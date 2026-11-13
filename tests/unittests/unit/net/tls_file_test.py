@@ -7,13 +7,19 @@
 import os
 import tempfile
 import unittest
+from base64 import b64encode
 from unittest.mock import patch
 
 
 SAMPLE_CERT = (
     b"-----BEGIN CERTIFICATE-----\n"
-    b"MIICpDCCAYwCCQDU+pQ4pHgSpDANBgkqhkiG9w0BAQsFADAUMRIwEAYDVQQDDAls\n"
-    b"b2NhbGhvc3QwHhcN...\n"
+    + b64encode(b"certificate-one") + b"\n"
+    b"-----END CERTIFICATE-----\n"
+)
+
+SAMPLE_CERT_2 = (
+    b"-----BEGIN CERTIFICATE-----\n"
+    + b64encode(b"certificate-two") + b"\n"
     b"-----END CERTIFICATE-----\n"
 )
 
@@ -53,6 +59,39 @@ class TestStripCert(unittest.TestCase):
     def test_empty_input(self):
         from xpra.net.tls.file import strip_cert
         assert strip_cert(b"") == b""
+
+
+class TestExtractCertificates(unittest.TestCase):
+
+    def test_extracts_only_certificate_chain(self):
+        from xpra.net.tls.file import extract_certificates
+        data = b"leading data\n" + SAMPLE_KEY + b"middle data\n" + SAMPLE_CERT + SAMPLE_CERT_2 + b"trailing data\n"
+        result = extract_certificates(data)
+        self.assertEqual(result.count(b"-----BEGIN CERTIFICATE-----"), 2)
+        self.assertNotIn(b"PRIVATE KEY", result)
+        self.assertNotIn(b"leading data", result)
+        self.assertNotIn(b"middle data", result)
+        self.assertNotIn(b"trailing data", result)
+
+    def test_rejects_missing_and_malformed_certificates(self):
+        from xpra.net.tls.file import extract_certificates
+        for data in (
+            b"", SAMPLE_KEY,
+            b"-----BEGIN CERTIFICATE-----\nmissing end",
+            b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----",
+            b"-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
+        ):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                extract_certificates(data)
+
+    def test_loads_certificate_only_file_data(self):
+        from xpra.net.tls.file import load_certificates
+        with tempfile.NamedTemporaryFile() as certificate_file:
+            certificate_file.write(SAMPLE_KEY + SAMPLE_CERT)
+            certificate_file.flush()
+            result = load_certificates(certificate_file.name)
+        self.assertNotIn(b"PRIVATE KEY", result)
+        self.assertEqual(result.count(b"-----BEGIN CERTIFICATE-----"), 1)
 
 
 class TestLoadSslOptions(unittest.TestCase):

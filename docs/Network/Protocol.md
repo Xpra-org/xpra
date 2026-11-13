@@ -276,6 +276,10 @@ valid even when omitted from that list.
 Challenge algorithms and transport TLS configuration are specified in the
 [authentication](../Usage/Authentication.md) and [TLS](SSL.md) documents.
 
+For `ssl-upgrade`, `attributes.cert-data` contains only canonical PEM certificate
+blocks from the server's certificate chain. Private keys and other contents of
+the certificate file MUST NOT be included.
+
 ### 5.4 Connection Profiles
 
 A `request` capability selects a profile. Unless stated otherwise, the server

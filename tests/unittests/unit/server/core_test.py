@@ -7,6 +7,8 @@
 import unittest
 import signal
 import sys
+import tempfile
+from base64 import b64encode
 from threading import Event
 from time import monotonic, sleep
 from types import SimpleNamespace
@@ -24,6 +26,9 @@ from xpra.server.auth import AuthenticationManager
 from xpra.server.core import ServerCore
 from xpra.util.objects import typedict
 from unit.test_util import silence_error
+
+
+SAMPLE_CERT = b"-----BEGIN CERTIFICATE-----\n" + b64encode(b"certificate") + b"\n-----END CERTIFICATE-----\n"
 
 
 class TestServerCore(unittest.TestCase):
@@ -202,7 +207,7 @@ class TestServerCore(unittest.TestCase):
         hello = Packet("hello", capabilities)
         with (
             patch("xpra.server.core.GLib.idle_add") as idle_add,
-            patch("xpra.server.core.load_binary_file", return_value=b"certificate") as load_cert,
+            patch("xpra.net.tls.file.load_certificates", return_value=SAMPLE_CERT) as load_cert,
             patch("xpra.server.core.start_thread") as start_thread,
         ):
             server._process_hello(proto, hello)
@@ -215,7 +220,7 @@ class TestServerCore(unittest.TestCase):
             if expected:
                 load_cert.assert_called_once_with(cert)
                 proto.send_now.assert_called_once()
-                self.assertEqual(tuple(proto.send_now.call_args.args[0]), ("ssl-upgrade", {"cert-data": b"certificate"}))
+                self.assertEqual(tuple(proto.send_now.call_args.args[0]), ("ssl-upgrade", {"cert-data": SAMPLE_CERT}))
                 start_thread.assert_not_called()
                 conn.disable_peek.assert_not_called()
             else:
@@ -226,6 +231,36 @@ class TestServerCore(unittest.TestCase):
                 )
                 conn.disable_peek.assert_called_once_with()
         proto.close.assert_not_called()
+
+    def ssl_upgrade_with_certificate_file(self, certificate_data: bytes):
+        with tempfile.NamedTemporaryFile() as certificate_file:
+            certificate_file.write(certificate_data)
+            certificate_file.flush()
+            server = ServerCore.__new__(ServerCore)
+            server.compression_level = 0
+            server.ssl_upgrade = True
+            server._ssl_attributes = {"cert": certificate_file.name}
+            server.disconnect_client = Mock()
+            proto = Mock(_conn=SimpleNamespace(socktype="tcp", options={}))
+            proto.enable_encoder_from_caps.return_value = True
+            packet = Packet("hello", {"version": "7.0", "protocol-version": (7, 0), "ssl-upgrade": True})
+            with patch("xpra.server.core.GLib.idle_add", side_effect=lambda callback: callback()):
+                server._process_hello(proto, packet)
+        return proto, server.disconnect_client
+
+    def test_ssl_upgrade_sends_certificates_only(self):
+        private_key = b"-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----\n"
+        proto, disconnect_client = self.ssl_upgrade_with_certificate_file(private_key + SAMPLE_CERT + b"unrelated\n")
+        proto.send_now.assert_called_once()
+        cert_data = proto.send_now.call_args.args[0].get_dict(1)["cert-data"]
+        self.assertEqual(cert_data, SAMPLE_CERT)
+        disconnect_client.assert_not_called()
+
+    def test_ssl_upgrade_rejects_invalid_certificate_file(self):
+        private_key = b"-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----\n"
+        proto, disconnect_client = self.ssl_upgrade_with_certificate_file(private_key)
+        proto.send_now.assert_not_called()
+        disconnect_client.assert_called_once_with(proto, ConnectionMessage.SERVER_ERROR, "invalid SSL certificate")
 
     def test_ssl_upgrade_capabilities(self):
         cases = (
