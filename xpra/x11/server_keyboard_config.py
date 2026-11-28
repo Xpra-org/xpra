@@ -568,9 +568,11 @@ class KeyboardConfig(KeyboardConfigBase):
                     else:
                         kmlog("adding '%s' to modifiers", mod)
                         modifiers.append(mod)
-                #keypad overrules shift state (see #2702):
                 if keyname.startswith("KP_"):
-                    if numlock_modifier and not numlock:
+                    # Preserve the Shift keypad policy (#2702). For unshifted
+                    # keys, use NumLock to select the matched level.
+                    target_numlock = "shift" in modifiers or bool(level & 1)
+                    if numlock_modifier and target_numlock != bool(numlock):
                         toggle_modifier(numlock_modifier)
                 elif (level & 1) ^ shift:
                     #shift state does not match

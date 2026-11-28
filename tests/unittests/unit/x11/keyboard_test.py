@@ -4,11 +4,24 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-import os
 import unittest
+from itertools import product
+from unittest.mock import patch
 
 from unit.server_test_util import ServerTestUtil, log
-from xpra.os_util import OSX, POSIX
+from xpra.os_util import OSEnvContext, OSX, POSIX
+
+
+def windows_client_keymap(options=""):
+    # Windows clients send keysyms without a native X11 keycode map.
+    from xpra.x11.server_keyboard_config import KeyboardConfig
+    config = KeyboardConfig()
+    config.layout = "us"
+    config.options = options
+    config.query_struct = {}
+    config.keycodes = ((97, "a", 38, 0, 0), )
+    config.set_keymap()
+    return config
 
 
 class TestX11Keyboard(ServerTestUtil):
@@ -18,17 +31,24 @@ class TestX11Keyboard(ServerTestUtil):
         ServerTestUtil.setUpClass()
         display = cls.find_free_display()
         cls.xvfb = cls.start_Xvfb(display)
-        os.environ["DISPLAY"] = display
-        os.environ["GDK_BACKEND"] = "x11"
-        from xpra.x11.bindings.posix_display_source import init_posix_display_source    #@UnresolvedImport
-        cls.display_ptr = init_posix_display_source()
+        env_context = OSEnvContext(DISPLAY=display, GDK_BACKEND="x11")
+        env_context.__enter__()
+        cls.addClassCleanup(env_context.__exit__)
+        # ProcessTestUtil.setUp restores these before each test.
+        cls.default_env.update(DISPLAY=display, GDK_BACKEND="x11")
         from xpra.x11.gtk3.gdk_display_util import verify_gdk_display
-        verify_gdk_display(display)
+        cls.gdk_display = verify_gdk_display(display)
+        from xpra.x11.gtk3.gdk_display_source import init_gdk_display_source  # @UnresolvedImport
+        init_gdk_display_source()
 
     @classmethod
     def tearDownClass(cls):
-        from xpra.x11.bindings.posix_display_source import close_display_source         #@UnresolvedImport
-        close_display_source(cls.display_ptr)
+        from xpra.x11.bindings.display_source import clear_display  # @UnresolvedImport
+        from xpra.x11.gtk3.gdk_display_source import close_gdk_display_source  # @UnresolvedImport
+        clear_display()
+        close_gdk_display_source()
+        cls.gdk_display.close()
+        cls.gdk_display = None
         ServerTestUtil.tearDownClass()
         cls.xvfb.terminate()
 
@@ -59,6 +79,61 @@ class TestX11Keyboard(ServerTestUtil):
         display = Display.get_default()
         grok_modifier_map(display, None)
         grok_modifier_map(display, {})
+
+    def test_keypad_numlock_level(self):
+        from xpra.x11.xkbhelper import do_set_keymap
+        from xpra.x11.bindings.keyboard import X11KeyboardBindings
+        keyboard = X11KeyboardBindings()
+        try:
+            config = windows_client_keymap()
+            pairs = (
+                ("KP_Insert", "KP_0"), ("KP_End", "KP_1"), ("KP_Down", "KP_2"),
+                ("KP_Next", "KP_3"), ("KP_Left", "KP_4"), ("KP_Begin", "KP_5"),
+                ("KP_Right", "KP_6"), ("KP_Home", "KP_7"), ("KP_Up", "KP_8"),
+                ("KP_Prior", "KP_9"), ("KP_Delete", "KP_Decimal"),
+            )
+            numlock_modifier = next(mod for mod, names in config.keynames_for_mod.items() if "Num_Lock" in names)
+            held_modifiers = ([], ["shift"], ["control"], ["mod1"], ["lock"])
+            for pair in pairs:
+                for level, keysym in enumerate(pair):
+                    for held, numlock in product(held_modifiers, (False, True)):
+                        with self.subTest(keysym=keysym, held=held, numlock=numlock):
+                            modifiers = held + ([numlock_modifier] if numlock else [])
+                            keycode, group = config.get_keycode(
+                                0, keysym, True, modifiers, keyboard.parse_keysym(keysym), "", 0,
+                            )
+                            self.assertEqual(group, 0)
+                            keysyms = config.keycode_mappings[keycode]
+                            self.assertEqual(keysyms[level], keysym)
+                            if len(set(filter(None, keysyms))) > 1:
+                                self.assertEqual(numlock_modifier in modifiers, "shift" in held or bool(level))
+                            self.assertEqual(set(modifiers) - {numlock_modifier}, set(held))
+        finally:
+            do_set_keymap("us", "", "", {})
+
+    def test_keypad_shift_numlock_compatibility(self):
+        # With numpad:pc, Shift+NumLock selects navigation. Keep that
+        # behavior with physical Shift even when Shift Lock is enabled.
+        from xpra.x11.xkbhelper import do_set_keymap
+        from xpra.x11.bindings.keyboard import X11KeyboardBindings
+        keyboard = X11KeyboardBindings()
+        try:
+            config = windows_client_keymap("numpad:pc")
+            numlock_modifier = next(mod for mod, names in config.keynames_for_mod.items() if "Num_Lock" in names)
+            keysyms = ("KP_Down", "KP_2", "KP_Begin", "KP_5", "KP_Up", "KP_8")
+            held_modifiers = (["shift"], ["shift", "lock"])
+            with patch("xpra.x11.server_keyboard_config.SHIFT_LOCK", True):
+                for keysym, held, numlock in product(keysyms, held_modifiers, (False, True)):
+                    with self.subTest(keysym=keysym, held=held, numlock=numlock):
+                        modifiers = held + ([numlock_modifier] if numlock else [])
+                        keycode, group = config.get_keycode(
+                            0, keysym, True, modifiers, keyboard.parse_keysym(keysym), "", 0,
+                        )
+                        self.assertGreater(keycode, 0)
+                        self.assertEqual(group, 0)
+                        self.assertEqual(set(modifiers), set(held) | {numlock_modifier})
+        finally:
+            do_set_keymap("us", "", "", {})
 
 
 def main():
