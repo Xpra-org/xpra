@@ -348,6 +348,41 @@ class Test_CSC_Colorspace(unittest.TestCase):
                     out.free()
                     converter.clean()
 
+    def test_libyuv_yuv_to_rgb_channel_order(self):
+        # libyuv names formats by word order (its `RGB24` is B,G,R in memory),
+        # so check that every packed output puts each channel where its name says,
+        # with a colour whose R, G and B values are all different (Y=100, U=90, V=200)
+        csc_mod = loader.load_codec("csc_libyuv")
+        if not csc_mod:
+            self.skipTest("csc_libyuv is not available")
+        from xpra.codecs.image import ImageWrapper
+        w, h = 16, 8
+        planes = {
+            "NV12": ([bytes([100]) * w * h, bytes([90, 200]) * (w // 2) * (h // 2)], [w, w]),
+            "YUV420P": ([bytes([100]) * w * h, bytes([90]) * (w // 2) * (h // 2), bytes([200]) * (w // 2) * (h // 2)],
+                        [w, w // 2, w // 2]),
+        }
+        # expected R,G,B for studio and full range:
+        expected = {False: (213, 54, 22), True: (201, 61, 33)}
+        formats = csc_mod.get_info()["formats"]
+        for src_format, (pixels, strides) in planes.items():
+            for dst_format in formats[src_format]:
+                if not dst_format.startswith(("RGB", "BGR", "XBGR")):
+                    continue
+                for full_range in (False, True):
+                    if dst_format == "XBGR" and full_range:
+                        # `I420ToRGBA` has no full-range variant
+                        continue
+                    with self.subTest(src=src_format, dst=dst_format, full_range=full_range):
+                        image = ImageWrapper(0, 0, w, h, list(pixels), src_format, 24, list(strides), 1, len(pixels))
+                        image.set_full_range(full_range)
+                        converter = csc_mod.Converter()
+                        converter.init_context(w, h, src_format, w, h, dst_format, typedict({"full-range": full_range}))
+                        out = memoryview_to_bytes(converter.convert_image(image).get_pixels())
+                        converter.clean()
+                        rgb = tuple(out[dst_format.index(c)] for c in "RGB")
+                        cmpe(f"{src_format} to {dst_format} gave R,G,B={rgb}", rgb, expected[full_range], 2)
+
 
 def main():
     unittest.main()
