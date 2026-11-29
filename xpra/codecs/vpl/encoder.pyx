@@ -221,6 +221,7 @@ cdef class Encoder:
     cdef uint8_t ready
     cdef int delayed
     cdef int full_range
+    cdef uint8_t range_pending
 
     cdef object __weakref__
 
@@ -251,6 +252,7 @@ cdef class Encoder:
         self.frames = 0
         self.delayed = 0
         self.full_range = options.boolget("full-range", True)
+        self.range_pending = 0
         self.create_context()
 
         self.file = None
@@ -285,6 +287,8 @@ cdef class Encoder:
         with nogil:
             vpl_encoder_destroy(context)
         self.delayed = 0
+        # signal the new range with the first frame this encoder outputs, which may be delayed:
+        self.range_pending = 1
         self.create_context()
 
     def is_ready(self) -> bool:
@@ -411,7 +415,7 @@ cdef class Encoder:
             info["content-info"] = CONTENT_NAMES.get(vpl_encoder_get_content_info(self.context), "")
         return info
 
-    cdef tuple _make_result(self, VPLEncodedFrame *frame, bint range_changed=False):
+    cdef tuple _make_result(self, VPLEncodedFrame *frame):
         bdata = frame.data[:frame.size]
         f = self.file
         if f:
@@ -425,8 +429,9 @@ cdef class Encoder:
         if self.delayed:
             self.delayed = max(0, self.delayed - 1)
             client_options["delayed"] = self.delayed
-        if range_changed or (self.frames == 0 and not self.full_range):
+        if self.range_pending or (self.frames == 0 and not self.full_range):
             client_options["full-range"] = bool(self.full_range)
+            self.range_pending = 0
         if self.frames == 0:
             client_options["profile"] = self.profile
         self.frames += 1
@@ -448,8 +453,7 @@ cdef class Encoder:
             if image.get_pixel_format() != "NV12":
                 raise ValueError("expected NV12 but got %s" % image.get_pixel_format())
 
-            range_changed = bool(image.get_full_range()) != bool(self.full_range)
-            if range_changed:
+            if bool(image.get_full_range()) != bool(self.full_range):
                 self.full_range = bool(image.get_full_range())
                 self.reinit_context()
 
@@ -493,7 +497,7 @@ cdef class Encoder:
                 raise RuntimeError("vpl encode error: %s (detail: %s, sts=%d)" % (
                     vpl_encode_status_str(status).decode("latin-1"), detail, last_sts))
 
-            bdata, client_options = self._make_result(&frame, range_changed)
+            bdata, client_options = self._make_result(&frame)
             elapsed = int((monotonic() - start) * 1000000)
             log("vpl encoded %dx%d frame %i as %s: %i bytes in %dms copy=%dus submit=%dus sync=%dus",
                 self.width, self.height, self.frames, client_options.get("type", ""),
