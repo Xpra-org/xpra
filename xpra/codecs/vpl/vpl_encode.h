@@ -59,7 +59,7 @@ void            vpl_encode_shutdown(void);
 
 VPLEncodeStatus vpl_encoder_create(VPLEncoder **out, int width, int height,
                                    int quality, int speed, VPLEncodeProfile profile, int level,
-                                   int low_power, int content_hint);
+                                   int low_power, int content_hint, int full_range);
 void            vpl_encoder_destroy(VPLEncoder *enc);
 
 VPLEncodeStatus vpl_encoder_encode(VPLEncoder *enc,

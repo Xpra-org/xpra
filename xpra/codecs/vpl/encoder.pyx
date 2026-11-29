@@ -72,7 +72,7 @@ cdef extern from "vpl_encode.h":
     void            vpl_encode_shutdown()
     VPLEncodeStatus vpl_encoder_create(VPLEncoder **out, int width, int height,
                                         int quality, int speed, VPLEncodeProfile profile, int level,
-                                        int low_power, int content_hint) nogil
+                                        int low_power, int content_hint, int full_range) nogil
     void            vpl_encoder_destroy(VPLEncoder *enc) nogil
     VPLEncodeStatus vpl_encoder_encode(VPLEncoder *enc,
                                         const uint8_t *y, int y_stride,
@@ -251,17 +251,7 @@ cdef class Encoder:
         self.frames = 0
         self.delayed = 0
         self.full_range = options.boolget("full-range", True)
-
-        cdef VPLEncodeStatus status
-        cdef VPLEncodeProfile profile_id = PROFILE_IDS[self.profile]
-        cdef int level_idc = get_level_value(self.level, "h264") if self.level else 0
-        with nogil:
-            status = vpl_encoder_create(&self.context, width, height, self.quality,
-                                        self.speed, profile_id, level_idc, self.low_power,
-                                        self.content_hint)
-        if status != VPL_ENC_OK:
-            raise RuntimeError("failed to create VPL encoder (%dx%d): %s" % (
-                width, height, vpl_encode_status_str(status).decode("latin-1")))
+        self.create_context()
 
         self.file = None
         save_to_file = os.environ.get("XPRA_SAVE_TO_FILE", "")
@@ -274,6 +264,28 @@ cdef class Encoder:
         log("vpl h264 %s profile encoder initialized: hardware=%s, low-power=%s, content-types=%s, scenario=%s",
             self.profile, bool(vpl_encoder_is_hardware(self.context)), bool(self.low_power),
             self.content_types, SCENARIO_NAMES.get(vpl_encoder_get_scenario(self.context), ""))
+
+    cdef void create_context(self):
+        cdef VPLEncodeStatus status
+        cdef VPLEncodeProfile profile_id = PROFILE_IDS[self.profile]
+        cdef int level_idc = get_level_value(self.level, "h264") if self.level else 0
+        with nogil:
+            status = vpl_encoder_create(&self.context, self.width, self.height, self.quality,
+                                        self.speed, profile_id, level_idc, self.low_power,
+                                        self.content_hint, self.full_range)
+        if status != VPL_ENC_OK:
+            raise RuntimeError("failed to create VPL encoder (%dx%d): %s" % (
+                self.width, self.height, vpl_encode_status_str(status).decode("latin-1")))
+
+    cdef void reinit_context(self):
+        # the colour range is baked into the SPS VUI when the encoder is created,
+        # so a range change needs a new encoder (and the next frame is a keyframe):
+        cdef VPLEncoder *context = self.context
+        self.context = NULL
+        with nogil:
+            vpl_encoder_destroy(context)
+        self.delayed = 0
+        self.create_context()
 
     def is_ready(self) -> bool:
         return bool(self.ready)
@@ -399,7 +411,7 @@ cdef class Encoder:
             info["content-info"] = CONTENT_NAMES.get(vpl_encoder_get_content_info(self.context), "")
         return info
 
-    cdef tuple _make_result(self, VPLEncodedFrame *frame, full_range=False):
+    cdef tuple _make_result(self, VPLEncodedFrame *frame, bint range_changed=False):
         bdata = frame.data[:frame.size]
         f = self.file
         if f:
@@ -413,8 +425,8 @@ cdef class Encoder:
         if self.delayed:
             self.delayed = max(0, self.delayed - 1)
             client_options["delayed"] = self.delayed
-        if self.full_range != full_range or (self.frames == 0 and not full_range):
-            client_options["full-range"] = full_range
+        if range_changed or (self.frames == 0 and not self.full_range):
+            client_options["full-range"] = bool(self.full_range)
         if self.frames == 0:
             client_options["profile"] = self.profile
         self.frames += 1
@@ -435,6 +447,11 @@ cdef class Encoder:
             assert image.get_height() >= self.height
             if image.get_pixel_format() != "NV12":
                 raise ValueError("expected NV12 but got %s" % image.get_pixel_format())
+
+            range_changed = bool(image.get_full_range()) != bool(self.full_range)
+            if range_changed:
+                self.full_range = bool(image.get_full_range())
+                self.reinit_context()
 
             requested_quality = options.intget("quality", -1)
             if requested_quality >= 0:
@@ -476,7 +493,7 @@ cdef class Encoder:
                 raise RuntimeError("vpl encode error: %s (detail: %s, sts=%d)" % (
                     vpl_encode_status_str(status).decode("latin-1"), detail, last_sts))
 
-            bdata, client_options = self._make_result(&frame, image.get_full_range())
+            bdata, client_options = self._make_result(&frame, range_changed)
             elapsed = int((monotonic() - start) * 1000000)
             log("vpl encoded %dx%d frame %i as %s: %i bytes in %dms copy=%dus submit=%dus sync=%dus",
                 self.width, self.height, self.frames, client_options.get("type", ""),
@@ -500,7 +517,7 @@ cdef class Encoder:
                 last_sts = vpl_encoder_get_last_status(self.context)
                 raise RuntimeError("vpl flush error: %s (detail: %s, sts=%d)" % (
                     vpl_encode_status_str(status).decode("latin-1"), detail, last_sts))
-            return self._make_result(&frame, self.full_range)
+            return self._make_result(&frame)
 
 
 def selftest(full=False) -> None:
