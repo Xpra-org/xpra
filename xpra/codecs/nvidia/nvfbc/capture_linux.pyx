@@ -495,8 +495,8 @@ PIXEL_FORMAT_CONST: dict[str, int] = {
     "XRGB"      : NVFBC_BUFFER_FORMAT_ARGB,
     "BGRX"      : NVFBC_BUFFER_FORMAT_BGRA,
     "RGB"       : NVFBC_BUFFER_FORMAT_RGB,
-    "YUV420P"   : NVFBC_BUFFER_FORMAT_YUV420P,
-    "YUV444P"   : NVFBC_BUFFER_FORMAT_YUV444P,
+    # the YUV formats are not supported: the planes would be wrapped as a single packed buffer,
+    # they use BT.709 weights and the colour range is not documented
 }
 
 
