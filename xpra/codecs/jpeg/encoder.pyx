@@ -429,7 +429,7 @@ cdef MemBuf do_encode_rgb(tjhandle compressor, pfstr, pixels,
 
 cdef MemBuf encode_yuv(tjhandle compressor, image, int quality, int grayscale=0):
     pfstr = image.get_pixel_format()
-    assert pfstr in ("YUV420P", "YUV422P"), "invalid yuv pixel format %s" % pfstr
+    assert pfstr in ("YUV420P", "YUV422P", "YUV444P"), "invalid yuv pixel format %s" % pfstr
     cdef TJSAMP subsamp
     if grayscale:
         subsamp = TJSAMP_GRAY
