@@ -611,11 +611,36 @@ class WindowBackingBase:
 
     def do_paint_jpeg(self, encoding: str, img_data, x: int, y: int, width: int, height: int,
                       options: typedict, callbacks: PaintCallbacks) -> None:
-        img = self.nv_decode(encoding, img_data, width, height, options)
+        assert self.jpeg_decoder is not None
+        if not options.boolget("full-range", True):
+            # libjpeg-turbo and nvjpeg can only convert YUV to RGB as full range:
+            img = self.studio_jpeg_to_rgb(img_data, options)
+        else:
+            img = self.nv_decode(encoding, img_data, width, height, options)
         if img is None:
-            assert self.jpeg_decoder is not None
             img = self.jpeg_decoder.decompress_to_rgb(img_data, options)
         self.paint_image_wrapper(encoding, img, x, y, width, height, options, callbacks)
+
+    def studio_jpeg_to_rgb(self, img_data, options: typedict) -> ImageWrapper | None:
+        yuv = self.jpeg_decoder.decompress_to_yuv(img_data, options)
+        w = yuv.get_width()
+        h = yuv.get_height()
+        pixel_format = yuv.get_pixel_format()
+        try:
+            if pixel_format not in ("YUV420P", "YUV422P", "YUV444P") or w < 2 or h < 2:
+                return None
+            # use a one-off csc so we don't disturb the video csc decoder:
+            csc = self.make_csc(w, h, pixel_format, w, h, self.get_rgb_formats(), options)
+            try:
+                return csc.convert_image(yuv)
+            finally:
+                csc.clean()
+        except Exception as e:
+            log("studio_jpeg_to_rgb(%i bytes, %s)", len(img_data), options, exc_info=True)
+            log.warn(f"Warning: failed to convert studio range {pixel_format} jpeg to RGB: {e}")
+            return None
+        finally:
+            yuv.free()
 
     def paint_avif(self, img_data, x: int, y: int, width: int, height: int,
                    options: typedict, callbacks: PaintCallbacks):
