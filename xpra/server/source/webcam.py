@@ -326,7 +326,8 @@ class WebcamConnection(StubClientConnection):
             tw = webcam.get_width()
             th = webcam.get_height()
             csc = csc_spec.make_instance()
-            csc.init_context(w, h, rgb_pixel_format, tw, th, src_format, typedict())
+            # v4l2 devices expect studio range YUV:
+            csc.init_context(w, h, rgb_pixel_format, tw, th, src_format, typedict({"full-range": False}))
             image = csc.convert_image(bgrx_image)
             webcam.push_image(image)
             # tell the client all is good:

@@ -43,6 +43,9 @@ cdef extern from "./video.h":
     #int V4L2_FIELD_INTERLACED_TB
     #int V4L2_FIELD_INTERLACED_BT
     int V4L2_COLORSPACE_SRGB
+    unsigned int V4L2_PIX_FMT_PRIV_MAGIC
+    int V4L2_YCBCR_ENC_601
+    int V4L2_QUANTIZATION_LIM_RANGE
     int V4L2_COLORSPACE_470_SYSTEM_M
     int V4L2_COLORSPACE_470_SYSTEM_BG
     int V4L2_COLORSPACE_SMPTE170M
@@ -93,8 +96,8 @@ cdef extern from "./video.h":
         uint32_t colorspace     # enum v4l2_colorspace */
         uint32_t priv           # private data, depends on pixelformat */
         uint32_t flags          # format flags (V4L2_PIX_FMT_FLAG_*) */
-        #uint32_t ycbcr_enc      # enum v4l2_ycbcr_encoding */
-        #uint32_t quantization   # enum v4l2_quantization */
+        uint32_t ycbcr_enc      # enum v4l2_ycbcr_encoding */
+        uint32_t quantization   # enum v4l2_quantization */
         #uint32_t xfer_func      # enum v4l2_xfer_func */
 
     cdef struct v4l2_pix_format_mplane:
@@ -342,8 +345,11 @@ cdef class VirtualWebcam:
         vid_format.fmt.pix.field = V4L2_FIELD_NONE
         #vid_format.fmt.pix.n_v4l_planes = 3
         vid_format.fmt.pix.colorspace = V4L2_COLORSPACE_SRGB
-        #vid_format.fmt.pix.ycbcr_enc = V4L2_YCBCR_ENC_DEFAULT
-        #vid_format.fmt.pix.quantization = V4L2_QUANTIZATION_DEFAULT
+        # we feed BT.601 studio range YUV, which is also the default for YUV with sRGB,
+        # the extended fields are only honoured when `priv` has the magic value:
+        vid_format.fmt.pix.priv = V4L2_PIX_FMT_PRIV_MAGIC
+        vid_format.fmt.pix.ycbcr_enc = V4L2_YCBCR_ENC_601
+        vid_format.fmt.pix.quantization = V4L2_QUANTIZATION_LIM_RANGE
         #vid_format.fmt.pix.xfer_func = V4L2_XFER_FUNC_DEFAULT
         r = ioctl(self.device.fileno(), VIDIOC_S_FMT, &vid_format)
         log("ioctl(%s, VIDIOC_S_FMT, %#x)=%s", self.device_name, <unsigned long> &vid_format, r)
