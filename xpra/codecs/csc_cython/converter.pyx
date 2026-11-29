@@ -176,6 +176,36 @@ DEF VB = -5308      #-0.081  * 2**16
 DEF Vc = 128
 DEF VC = 8388608
 
+# RGB to YUV studio range.  Selecting these coefficients once per image keeps
+# the pixel loops branch-free while producing Y=16..235 and UV=16..240.
+DEF YR_STUDIO = 16829
+DEF YG_STUDIO = 33039
+DEF YB_STUDIO = 6416
+DEF YC_STUDIO = 1048576       # 16 * 2**16
+DEF UR_STUDIO = -9730
+DEF UG_STUDIO = -19055
+DEF UB_STUDIO = 28785
+DEF UC_STUDIO = 8388608       # 128 * 2**16
+DEF VR_STUDIO = 28784
+DEF VG_STUDIO = -24122
+DEF VB_STUDIO = -4662
+DEF VC_STUDIO = 8388608       # 128 * 2**16
+
+# The 10-bit studio range is Y=64..940 and UV=64..960.  r210 input retains
+# all ten bits, so it needs coefficients scaled for a 0..1023 RGB domain.
+DEF YR_STUDIO_10 = 16779
+DEF YG_STUDIO_10 = 32942
+DEF YB_STUDIO_10 = 6397
+DEF YC_STUDIO_10 = 4194304    # 64 * 2**16
+DEF UR_STUDIO_10 = -9701
+DEF UG_STUDIO_10 = -18999
+DEF UB_STUDIO_10 = 28700
+DEF UC_STUDIO_10 = 33554432   # 512 * 2**16
+DEF VR_STUDIO_10 = 28700
+DEF VG_STUDIO_10 = -24051
+DEF VB_STUDIO_10 = -4649
+DEF VC_STUDIO_10 = 33554432   # 512 * 2**16
+
 
 DEF MAX_CLAMP = 16777216    #2**(16+8)
 DEF MAX_CLAMP10 = 67108864  #2**(16+10)
@@ -233,6 +263,20 @@ DEF SBY = 76309      #1 * 1.1643835616438356          * 2**16
 DEF SBU = 132052     #1.77 * 1.1383928571428572       * 2**16
 DEF SBV = 0
 
+# The 10-bit studio range has 876 luma codes and 896 chroma codes.  It needs
+# slightly different inverse scaling to cover the full 0..1023 RGB domain.
+DEF SRY10 = 76533
+DEF SRU10 = 0
+DEF SRV10 = 104980
+
+DEF SGY10 = 76533
+DEF SGU10 = -25740
+DEF SGV10 = -53425
+
+DEF SBY10 = 76533
+DEF SBU10 = 132441
+DEF SBV10 = 0
+
 
 cdef inline unsigned char clamp(const long value) noexcept nogil:
     if value <= 0:
@@ -272,26 +316,6 @@ cdef inline unsigned char clamp10_8(const long value) noexcept nogil:
     return <unsigned char> (v>>18)
 
 
-cdef inline unsigned char clamp_studio_UV(const long value) noexcept nogil:
-    if value <= 0:
-        return 16
-    cdef long v = value + 2**15
-    if v >= MAX_CLAMP:
-        return 240
-    # 240-16
-    return <unsigned char> (16 + (v // 74898))
-
-
-cdef inline unsigned char clamp_studio_Y(const long value) noexcept nogil:
-    if value <= 0:
-        return 16
-    cdef long v = value + 2**15
-    if v >= MAX_CLAMP:
-        return 235
-    # 235-16
-    return <unsigned char> (16 + (v // 76608))
-
-
 cdef inline void r210_to_BGR48_copy(unsigned short *bgr48, const unsigned int *r210,
                                     unsigned int w, unsigned int h,
                                     unsigned int src_stride, unsigned int dst_stride) noexcept nogil:
@@ -329,11 +353,28 @@ cdef inline void gbrp10_to_r210_copy(uintptr_t r210, uintptr_t[3] gbrp10,
 cdef inline void r210_to_YUV444P10_copy(unsigned short *Y, unsigned short *U, unsigned short *V, uintptr_t r210data,
                                         unsigned int width, unsigned int height,
                                         unsigned int Ystride, unsigned int Ustride, unsigned int Vstride,
-                                        unsigned int r210_stride) noexcept nogil:
+                                        unsigned int r210_stride, unsigned char full_range) noexcept nogil:
     cdef const unsigned int *r210_row
     cdef unsigned int r210
     cdef unsigned int R, G, B
     cdef unsigned int x, y
+    cdef int yr = YR, yg = YG, yb = YB
+    cdef int ur = UR, ug = UG, ub = UB
+    cdef int vr = VR, vg = VG, vb = VB
+    cdef long yc = YC*4, uc = UC*4, vc = VC*4
+    if not full_range:
+        yr = YR_STUDIO_10
+        yg = YG_STUDIO_10
+        yb = YB_STUDIO_10
+        yc = YC_STUDIO_10
+        ur = UR_STUDIO_10
+        ug = UG_STUDIO_10
+        ub = UB_STUDIO_10
+        uc = UC_STUDIO_10
+        vr = VR_STUDIO_10
+        vg = VG_STUDIO_10
+        vb = VB_STUDIO_10
+        vc = VC_STUDIO_10
     for y in range(height):
         r210_row = <unsigned int*> (r210data + r210_stride*y)
         for x in range(width):
@@ -341,9 +382,9 @@ cdef inline void r210_to_YUV444P10_copy(unsigned short *Y, unsigned short *U, un
             R = (r210&0x3ff00000) >> 20
             G = (r210&0x000ffc00) >> 10
             B = (r210&0x000003ff)
-            Y[x] = clamp10(YR * R + YG * G + YB * B + YC*4)
-            U[x] = clamp10(UR * R + UG * G + UB * B + UC*4)
-            V[x] = clamp10(VR * R + VG * G + VB * B + VC*4)
+            Y[x] = clamp10(yr * R + yg * G + yb * B + yc)
+            U[x] = clamp10(ur * R + ug * G + ub * B + uc)
+            V[x] = clamp10(vr * R + vg * G + vb * B + vc)
         Y = <unsigned short *> ((<uintptr_t> Y) + Ystride)
         U = <unsigned short *> ((<uintptr_t> U) + Ustride)
         V = <unsigned short *> ((<uintptr_t> V) + Vstride)
@@ -352,26 +393,44 @@ cdef inline void r210_to_YUV444P10_copy(unsigned short *Y, unsigned short *U, un
 cdef inline void YUV444P10_to_r210_copy(uintptr_t r210data, const unsigned short *Ybuf, const unsigned short *Ubuf, const unsigned short *Vbuf,
                                         unsigned int width, unsigned int height,
                                         unsigned int r210_stride,
-                                        unsigned int Ystride, unsigned int Ustride, unsigned int Vstride) noexcept nogil:
+                                        unsigned int Ystride, unsigned int Ustride, unsigned int Vstride,
+                                        unsigned char full_range) noexcept nogil:
         cdef unsigned short *Yrow
         cdef unsigned short *Urow
         cdef unsigned short *Vrow
         cdef short Y, U, V
         cdef unsigned int *r210row
         cdef unsigned int x, y
+        cdef short yc = Yc*4, uc = Uc*4, vc = Vc*4
+        cdef int ry = RY, ru = RU, rv = RV
+        cdef int gy = GY, gu = GU, gv = GV
+        cdef int by = BY, bu = BU, bv = BV
+        if not full_range:
+            yc = SYc*4
+            uc = SUc*4
+            vc = SVc*4
+            ry = SRY10
+            ru = SRU10
+            rv = SRV10
+            gy = SGY10
+            gu = SGU10
+            gv = SGV10
+            by = SBY10
+            bu = SBU10
+            bv = SBV10
         for y in range(height):
             Yrow = <unsigned short*> ((<uintptr_t> Ybuf) + y*Ystride)
             Urow = <unsigned short*> ((<uintptr_t> Ubuf) + y*Ustride)
             Vrow = <unsigned short*> ((<uintptr_t> Vbuf) + y*Vstride)
             r210row = <unsigned int*> (r210data + y*r210_stride)
             for x in range(width):
-                Y = (Yrow[x] & 0x3ff) - Yc*4
-                U = (Urow[x] & 0x3ff) - Uc*4
-                V = (Vrow[x] & 0x3ff) - Vc*4
+                Y = (Yrow[x] & 0x3ff) - yc
+                U = (Urow[x] & 0x3ff) - uc
+                V = (Vrow[x] & 0x3ff) - vc
                 r210row[x] = (
-                    (clamp10(RY * Y + RU * U + RV * V)<<20) |
-                    (clamp10(GY * Y + GU * U + GV * V)<<10) |
-                    (clamp10(BY * Y + BU * U + BV * V))
+                    (clamp10(ry * Y + ru * U + rv * V)<<20) |
+                    (clamp10(gy * Y + gu * U + gv * V)<<10) |
+                    (clamp10(by * Y + bu * U + bv * V))
                     )
 
 
@@ -826,7 +885,23 @@ cdef class Converter:
         cdef unsigned int dst_width = self.dst_width
         cdef unsigned int dst_height = self.dst_height
         cdef unsigned char full_range = self.full_range
-
+        cdef int yr = YR, yg = YG, yb = YB
+        cdef int ur = UR, ug = UG, ub = UB
+        cdef int vr = VR, vg = VG, vb = VB
+        cdef long yc = YC, uc = UC, vc = VC
+        if not full_range:
+            yr = YR_STUDIO
+            yg = YG_STUDIO
+            yb = YB_STUDIO
+            yc = YC_STUDIO
+            ur = UR_STUDIO
+            ug = UG_STUDIO
+            ub = UB_STUDIO
+            uc = UC_STUDIO
+            vr = VR_STUDIO
+            vg = VG_STUDIO
+            vb = VB_STUDIO
+            vc = VC_STUDIO
         #we process 4 pixels at a time:
         cdef unsigned int workw = roundup(dst_width, 2)//2
         cdef unsigned int workh = roundup(dst_height, 2)//2
@@ -861,15 +936,15 @@ cdef class Converter:
                                 G = (r210&0x000ffc00) >> 12
                                 B = (r210&0x000003ff) >> 2
                                 o = oy*Ystride + ox
-                                Y[o] = clamp(YR * R + YG * G + YB * B + YC)
+                                Y[o] = clamp(yr * R + yg * G + yb * B + yc)
                                 count += 1
                                 Rsum += R
                                 Gsum += G
                                 Bsum += B
                         #write 1U and 1V:
                         if count>0:
-                            U[y*Ustride + x] = clamp(UR * Rsum//count + UG * Gsum//count + UB * Bsum//count + UC)
-                            V[y*Vstride + x] = clamp(VR * Rsum//count + VG * Gsum//count + VB * Bsum//count + VC)
+                            U[y*Ustride + x] = clamp(ur * Rsum//count + ug * Gsum//count + ub * Bsum//count + uc)
+                            V[y*Vstride + x] = clamp(vr * Rsum//count + vg * Gsum//count + vb * Bsum//count + vc)
         else:
             with nogil:
                 for y in range(workh):
@@ -891,10 +966,7 @@ cdef class Converter:
                                 G = input_image[o + Gindex]
                                 B = input_image[o + Bindex]
                                 o = oy*Ystride + ox
-                                if full_range:
-                                    Y[o] = clamp(YR * R + YG * G + YB * B + YC)
-                                else:
-                                    Y[o] = clamp_studio_Y(YR * R + YG * G + YB * B + YC)
+                                Y[o] = clamp(yr * R + yg * G + yb * B + yc)
                                 count += 1
                                 Rsum += R
                                 Gsum += G
@@ -904,12 +976,8 @@ cdef class Converter:
                             Rsum /= count
                             Gsum /= count
                             Bsum /= count
-                            if full_range:
-                                U[y*Ustride + x] = clamp(UR * Rsum + UG * Gsum + UB * Bsum + UC)
-                                V[y*Vstride + x] = clamp(VR * Rsum + VG * Gsum + VB * Bsum + VC)
-                            else:
-                                U[y*Ustride + x] = clamp_studio_UV(UR * Rsum + UG * Gsum + UB * Bsum + UC)
-                                V[y*Vstride + x] = clamp_studio_UV(VR * Rsum + VG * Gsum + VB * Bsum + VC)
+                            U[y*Ustride + x] = clamp(ur * Rsum + ug * Gsum + ub * Bsum + uc)
+                            V[y*Vstride + x] = clamp(vr * Rsum + vg * Gsum + vb * Bsum + vc)
         PyBuffer_Release(&py_buf)
         return self.planar3_image_wrapper(<void *> output_image)
 
@@ -958,6 +1026,24 @@ cdef class Converter:
         cdef unsigned int src_height = self.src_height
         cdef unsigned int dst_width = self.dst_width
         cdef unsigned int dst_height = self.dst_height
+        cdef unsigned char full_range = self.full_range
+        cdef int yr = YR, yg = YG, yb = YB
+        cdef int ur = UR, ug = UG, ub = UB
+        cdef int vr = VR, vg = VG, vb = VB
+        cdef long yc = YC, uc = UC, vc = VC
+        if not full_range:
+            yr = YR_STUDIO
+            yg = YG_STUDIO
+            yb = YB_STUDIO
+            yc = YC_STUDIO
+            ur = UR_STUDIO
+            ug = UG_STUDIO
+            ub = UB_STUDIO
+            uc = UC_STUDIO
+            vr = VR_STUDIO
+            vg = VG_STUDIO
+            vb = VB_STUDIO
+            vc = VC_STUDIO
 
         #we process 4 pixels at a time:
         cdef unsigned int workw = roundup(dst_width, 2) // 2
@@ -987,7 +1073,7 @@ cdef class Converter:
                             R = input_image[o + Rindex]
                             G = input_image[o + Gindex]
                             B = input_image[o + Bindex]
-                            Y[oy * Ystride + ox] = clamp16(YR * R + YG * G + YB * B + YC)
+                            Y[oy * Ystride + ox] = clamp16(yr * R + yg * G + yb * B + yc)
                             count += 1
                             Rsum += R
                             Gsum += G
@@ -997,8 +1083,8 @@ cdef class Converter:
                         Rsum /= count
                         Gsum /= count
                         Bsum /= count
-                        U[y * Ustride + x] = clamp16(UR * Rsum + UG * Gsum + UB * Bsum + UC)
-                        V[y * Vstride + x] = clamp16(VR * Rsum + VG * Gsum + VB * Bsum + VC)
+                        U[y * Ustride + x] = clamp16(ur * Rsum + ug * Gsum + ub * Bsum + uc)
+                        V[y * Vstride + x] = clamp16(vr * Rsum + vg * Gsum + vb * Bsum + vc)
         PyBuffer_Release(&py_buf)
         return self.planar3_image_wrapper(<void *> output_image, 48)
 
@@ -1045,6 +1131,23 @@ cdef class Converter:
         cdef unsigned int dst_width = self.dst_width
         cdef unsigned int dst_height = self.dst_height
         cdef unsigned char full_range = self.full_range
+        cdef int yr = YR, yg = YG, yb = YB
+        cdef int ur = UR, ug = UG, ub = UB
+        cdef int vr = VR, vg = VG, vb = VB
+        cdef long yc = YC, uc = UC, vc = VC
+        if not full_range:
+            yr = YR_STUDIO
+            yg = YG_STUDIO
+            yb = YB_STUDIO
+            yc = YC_STUDIO
+            ur = UR_STUDIO
+            ug = UG_STUDIO
+            ub = UB_STUDIO
+            uc = UC_STUDIO
+            vr = VR_STUDIO
+            vg = VG_STUDIO
+            vb = VB_STUDIO
+            vc = VC_STUDIO
 
         cdef const unsigned char *input_image
         cdef uintptr_t buf
@@ -1061,14 +1164,9 @@ cdef class Converter:
                         R = input_image[o + Rindex]
                         G = input_image[o + Gindex]
                         B = input_image[o + Bindex]
-                        if full_range:
-                            Y[y * Ystride + x] = clamp(YR * R + YG * G + YB * B + YC)
-                            U[y * Ustride + x] = clamp(UR * R + UG * G + UB * B + UC)
-                            V[y * Vstride + x] = clamp(VR * R + VG * G + VB * B + VC)
-                        else:
-                            Y[y * Ystride + x] = clamp_studio_Y(YR * R + YG * G + YB * B + YC)
-                            U[y * Ustride + x] = clamp_studio_UV(UR * R + UG * G + UB * B + UC)
-                            V[y * Vstride + x] = clamp_studio_UV(VR * R + VG * G + VB * B + VC)
+                        Y[y * Ystride + x] = clamp(yr * R + yg * G + yb * B + yc)
+                        U[y * Ustride + x] = clamp(ur * R + ug * G + ub * B + uc)
+                        V[y * Vstride + x] = clamp(vr * R + vg * G + vb * B + vc)
         return self.planar3_image_wrapper(<void *> output_image)
 
     cdef object planar3_image_wrapper(self, void *buf, unsigned char bpp=24):
@@ -1117,6 +1215,7 @@ cdef class Converter:
         cdef unsigned int Ystride = self.dst_strides[0]
         cdef unsigned int Ustride = self.dst_strides[1]
         cdef unsigned int Vstride = self.dst_strides[2]
+        cdef unsigned char full_range = self.full_range
 
         cdef uintptr_t buf
         with buffer_context(pixels) as bc:
@@ -1126,12 +1225,12 @@ cdef class Converter:
                     r210_to_YUV444P10_copy(Y, U, V, buf,
                                            self.dst_width, self.dst_height,
                                            Ystride, Ustride, Vstride,
-                                           input_stride)
+                                           input_stride, full_range)
             else:
                 r210_to_YUV444P10_copy(Y, U, V, buf,
                                        self.dst_width, self.dst_height,
                                        Ystride, Ustride, Vstride,
-                                       input_stride)
+                                       input_stride, full_range)
         return self.planar3_image_wrapper(output_image)
 
     def YUV444P10_to_r210(self, image: ImageWrapper) -> CythonImageWrapper:
@@ -1143,6 +1242,7 @@ cdef class Converter:
         #copy to local variables:
         cdef unsigned int width = self.dst_width
         cdef unsigned int height = self.dst_height
+        cdef unsigned char full_range = image.get_full_range()
 
         #allocate output buffer:
         cdef char *output_image = <char *> memalign(self.buffer_size)
@@ -1166,12 +1266,14 @@ cdef class Converter:
                 YUV444P10_to_r210_copy(<uintptr_t> output_image, YUV[0], YUV[1], YUV[2],
                                        width, height,
                                        stride,
-                                       YUVstrides[0], YUVstrides[1], YUVstrides[2])
+                                       YUVstrides[0], YUVstrides[1], YUVstrides[2],
+                                       full_range)
         else:
             YUV444P10_to_r210_copy(<uintptr_t> output_image, YUV[0], YUV[1], YUV[2],
                                    width, height,
                                    stride,
-                                   YUVstrides[0], YUVstrides[1], YUVstrides[2])
+                                   YUVstrides[0], YUVstrides[1], YUVstrides[2],
+                                   full_range)
         for i in range(3):
             PyBuffer_Release(&py_buf[i])
         return self.packed_image_wrapper(output_image, 30)
@@ -1189,7 +1291,7 @@ cdef class Converter:
         #allocate output buffer:
         cdef char *output_image = <char *> memalign(self.buffer_size)
         cdef unsigned int stride = self.dst_strides[0]
-        cdef unsigned char full_range = self.full_range
+        cdef unsigned char full_range = image.get_full_range()
 
         cdef unsigned int YUVstrides[3]
         cdef Py_buffer py_buf[3]
@@ -1237,7 +1339,7 @@ cdef class Converter:
         #allocate output buffer:
         cdef char *output_image = <char *> memalign(self.buffer_size)
         cdef unsigned int stride = self.dst_strides[0]
-        cdef unsigned char full_range = self.full_range
+        cdef unsigned char full_range = image.get_full_range()
 
         cdef unsigned int YUVstrides[3]
         cdef Py_buffer py_buf[3]
@@ -1421,7 +1523,9 @@ cdef class Converter:
                     V16[y * Vstride_out + x] = <unsigned short> Vbuf[y * Vstride_in + x] << 8
         for i in range(3):
             PyBuffer_Release(&py_buf[i])
-        return self.planar3_image_wrapper(<void *> output_image, 48)
+        out_image = self.planar3_image_wrapper(<void *> output_image, 48)
+        out_image.set_full_range(image.get_full_range())
+        return out_image
 
     def YUV420P_to_RGBX(self, image: ImageWrapper) -> CythonImageWrapper:
         return self.do_YUV420P_to_RGB(image, 4, RGBX_B, RGBX_G, RGBX_R, RGBX_X)
@@ -1476,7 +1580,7 @@ cdef class Converter:
         cdef unsigned char *Ybuf = <unsigned char *> py_buf[0].buf
         cdef unsigned char *Ubuf = <unsigned char *> py_buf[1].buf
         cdef unsigned char *Vbuf = <unsigned char *> py_buf[2].buf
-        cdef unsigned char full_range = self.full_range
+        cdef unsigned char full_range = image.get_full_range()
 
         cdef unsigned char yc = Yc
         cdef unsigned char uc = Uc

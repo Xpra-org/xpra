@@ -4,6 +4,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import sys
 import unittest
 
 from xpra.codecs.constants import ColorRange
@@ -140,6 +141,90 @@ class FullRangeCSCTest(unittest.TestCase):
         self._report(tested)
         if not tested:
             self.skipTest("no CSC module able to convert BGRX to YUV420P")
+
+    def test_cython_high_depth_output_range(self):
+        csc_mod = loader.load_codec("csc_cython")
+        if not csc_mod:
+            self.skipTest("csc_cython is not available")
+        width = height = 4
+        cases = (
+            ("BGRX", "YUV420P16", "000000ff", "ffffffff",
+             {False: (0x1000, 0xEB00), True: (0x0000, 0xFF00)}),
+            ("r210", "YUV444P10",
+             (0).to_bytes(4, sys.byteorder).hex(),
+             (0x3FFFFFFF).to_bytes(4, sys.byteorder).hex(),
+             {False: (64, 940), True: (0, 1023)}),
+        )
+        for src_format, dst_format, black, white, expected in cases:
+            spec = find_spec(csc_mod.get_specs(), src_format, dst_format)
+            self.assertIsNotNone(spec, f"missing {src_format}->{dst_format} spec")
+            sample_size = 2
+            for full_range in (False, True):
+                for color, pixel in (("black", black), ("white", white)):
+                    converter = spec.codec_class()
+                    converter.init_context(width, height, src_format,
+                                           width, height, dst_format,
+                                           typedict({"full-range": full_range}))
+                    try:
+                        out = converter.convert_image(make_test_image(src_format, width, height, pixel))
+                    finally:
+                        converter.clean()
+                    want = expected[full_range][color == "white"]
+                    luma = int.from_bytes(memoryview(out.get_plane(0))[:sample_size], sys.byteorder)
+                    self.assertEqual(luma, want,
+                                     f"{src_format}->{dst_format} {color} full-range={full_range}")
+                    self.assertEqual(bool(out.get_full_range()), full_range)
+
+    def test_cython_r210_range_roundtrip(self):
+        csc_mod = loader.load_codec("csc_cython")
+        if not csc_mod:
+            self.skipTest("csc_cython is not available")
+        width = height = 4
+        encode_spec = find_spec(csc_mod.get_specs(), "r210", "YUV444P10")
+        decode_spec = find_spec(csc_mod.get_specs(), "YUV444P10", "r210")
+        self.assertIsNotNone(encode_spec)
+        self.assertIsNotNone(decode_spec)
+        for full_range in (False, True):
+            for value in (0, 0x3FFFFFFF):
+                pixel = value.to_bytes(4, sys.byteorder).hex()
+                encoder = encode_spec.codec_class()
+                encoder.init_context(width, height, "r210", width, height, "YUV444P10",
+                                     typedict({"full-range": full_range}))
+                try:
+                    yuv = encoder.convert_image(make_test_image("r210", width, height, pixel))
+                finally:
+                    encoder.clean()
+                # Deliberately initialize with the opposite value: YUV input metadata is authoritative.
+                decoder = decode_spec.codec_class()
+                decoder.init_context(width, height, "YUV444P10", width, height, "r210",
+                                     typedict({"full-range": not full_range}))
+                try:
+                    rgb = decoder.convert_image(yuv)
+                finally:
+                    decoder.clean()
+                actual = int.from_bytes(memoryview(rgb.get_plane(0))[:4], sys.byteorder)
+                for shift in (0, 10, 20):
+                    self.assertLessEqual(abs(((actual >> shift) & 0x3FF) - ((value >> shift) & 0x3FF)), 2,
+                                         f"r210 roundtrip full-range={full_range}: {value:#x} -> {actual:#x}")
+
+    def test_cython_yuv_depth_conversion_preserves_range(self):
+        csc_mod = loader.load_codec("csc_cython")
+        if not csc_mod:
+            self.skipTest("csc_cython is not available")
+        width = height = 4
+        spec = find_spec(csc_mod.get_specs(), "YUV420P", "YUV420P16")
+        self.assertIsNotNone(spec)
+        for full_range in (False, True):
+            image = make_test_image("YUV420P", width, height)
+            image.set_full_range(full_range)
+            converter = spec.codec_class()
+            converter.init_context(width, height, "YUV420P", width, height, "YUV420P16",
+                                   typedict({"full-range": not full_range}))
+            try:
+                out = converter.convert_image(image)
+            finally:
+                converter.clean()
+            self.assertEqual(bool(out.get_full_range()), full_range)
 
     def _report(self, tested) -> None:
         print(f"tested full-range CSC handling with: {sorted_nicely(tested)}")
