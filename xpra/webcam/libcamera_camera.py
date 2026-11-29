@@ -27,6 +27,19 @@ LIBCAMERA_PIXEL_FORMATS: dict[str, str] = {
     "RGBA8888": "RGBX",
 }
 
+# the formats which carry a YCbCr colour range:
+YUV_FORMATS = ("NV12", "YUYV")
+
+
+def _get_full_range(stream_config) -> bool:
+    # cameras usually deliver studio range YUV, libcamera tells us which one we got:
+    try:
+        import libcamera
+        return stream_config.color_space.range == libcamera.ColorSpace.Range.Full
+    except Exception as e:
+        log("unable to get the colour range from %s: %s", stream_config, e)
+        return False
+
 
 def _get_pixel_format(stream_config) -> str:
     """Map a libcamera PixelFormat to an Xpra pixel format string."""
@@ -94,6 +107,9 @@ class LibcameraCamera(CameraDevice):
         log(" using %ix%i %s with stride=%i", self._width, self._height, self._pixel_format, self._stride)
 
         self._camera.configure(self._config)
+        # RGB formats have no studio range:
+        self._full_range = self._pixel_format not in YUV_FORMATS or _get_full_range(stream_config)
+        log(" full-range=%s", self._full_range)
 
         # Allocate frame buffers
         alloc = libcamera.FrameBufferAllocator(self._camera)
@@ -199,7 +215,8 @@ class LibcameraCamera(CameraDevice):
             return None
 
         w, h = self._width, self._height
-        image = ImageWrapper(0, 0, w, h, raw, self._pixel_format, 0, self._stride, planes=ImageWrapper.PACKED)
+        image = ImageWrapper(0, 0, w, h, raw, self._pixel_format, 0, self._stride,
+                             planes=ImageWrapper.PACKED, full_range=self._full_range)
         log("%r.read()=%s", self, image)
 
         # Re-queue the request so the camera keeps filling buffers

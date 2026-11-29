@@ -68,6 +68,9 @@ DS_PIXEL_FORMATS: dict[str, str] = {
     str(MEDIASUBTYPE_RGB32): "BGRX",
 }
 
+# DirectShow YUV formats use studio range (BT.601):
+STUDIO_RANGE_FORMATS = frozenset(("YUYV", "NV12", "YUV420P"))
+
 # Formats stored bottom-up by DirectShow; read() flips them to top-down
 BOTTOM_UP_FORMATS = frozenset(("BGR", "BGRX"))
 
@@ -549,7 +552,8 @@ class DirectShowCamera(CameraDevice):
                     raw = b"".join(raw[i * rs:(i + 1) * rs] for i in range(h - 1, -1, -1))
 
                 image = ImageWrapper(0, 0, w, h, raw, self._pixel_format, 0, self._stride,
-                                     planes=ImageWrapper.PACKED)
+                                     planes=ImageWrapper.PACKED,
+                                     full_range=self._pixel_format not in STUDIO_RANGE_FORMATS)
                 log("%r.read()=%s", self, image)
                 return image
             except Exception as e:

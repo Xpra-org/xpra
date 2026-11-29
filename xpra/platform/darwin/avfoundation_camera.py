@@ -56,6 +56,9 @@ AVF_PIXEL_FORMATS: dict[int, str] = {
     kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: "NV12",
 }
 
+# "VideoRange" formats are studio range:
+STUDIO_RANGE_AVF_FORMATS = frozenset((kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, ))
+
 # Preference order: BGRX first (no CSC needed for the common case), NV12 fallback
 PREFERRED_AVF_FORMATS: tuple[int, ...] = (
     kCVPixelFormatType_32BGRA,
@@ -239,7 +242,8 @@ class AVFoundationCamera(CameraDevice):
             return
 
         self._frames += 1
-        image = ImageWrapper(0, 0, w, h, raw, pixel_format, 0, stride, planes=ImageWrapper.PACKED)
+        image = ImageWrapper(0, 0, w, h, raw, pixel_format, 0, stride, planes=ImageWrapper.PACKED,
+                             full_range=fmt_int not in STUDIO_RANGE_AVF_FORMATS)
         with self._cond:
             if self._latest is not None:
                 self._overwritten += 1
