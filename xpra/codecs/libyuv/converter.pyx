@@ -48,6 +48,29 @@ cdef extern from "libyuv/convert_argb.h" namespace "libyuv":
                int width,
                int height) nogil
 
+    #full range NV12 needs the explicit matrix variants (the plain functions use studio range):
+    struct YuvConstants:
+        pass
+    const YuvConstants kYuvJPEGConstants
+    const YuvConstants kYvuJPEGConstants
+
+    int NV12ToRGB24Matrix(const uint8_t* src_y, int src_stride_y,
+                          const uint8_t* src_uv, int src_stride_uv,
+                          uint8_t* dst_rgb24, int dst_stride_rgb24,
+                          const YuvConstants* yuvconstants,
+                          int width, int height) nogil
+    int NV12ToARGBMatrix(const uint8_t* src_y, int src_stride_y,
+                         const uint8_t* src_uv, int src_stride_uv,
+                         uint8_t* dst_argb, int dst_stride_argb,
+                         const YuvConstants* yuvconstants,
+                         int width, int height) nogil
+    #NV12 to ABGR is NV21 to ARGB with the mirrored (`Yvu`) matrix:
+    int NV21ToARGBMatrix(const uint8_t* src_y, int src_stride_y,
+                         const uint8_t* src_vu, int src_stride_vu,
+                         uint8_t* dst_argb, int dst_stride_argb,
+                         const YuvConstants* yuvconstants,
+                         int width, int height) nogil
+
 cdef extern from "libyuv/convert_from_argb.h" namespace "libyuv":
     #int BGRAToI420(const uint8_t* src_frame, ...
     #this is actually BGRX for little endian systems:
@@ -755,6 +778,7 @@ cdef class Converter:
         strides = image.get_rowstride()
         cdef int y_stride = strides[0]
         cdef int uv_stride = strides[1]
+        cdef int full_range = image.get_full_range()
         cdef int Bpp = len(self.dst_format)
         cdef int rowstride = self.dst_width*Bpp
         cdef MemBuf rgb_buffer = getbuf(rowstride*height, 0)
@@ -776,32 +800,50 @@ cdef class Converter:
                 uv = <uintptr_t> int(uv_buf)
                 rgb = <uint8_t*> rgb_buffer.get_mem()
                 if self.dst_format=="RGB":
-                    fn_name = "NV12ToRGB24"
+                    fn_name = "NV12ToRGB24Matrix" if full_range else "NV12ToRGB24"
                     with nogil:
-                        r = NV12ToRGB24(<const uint8_t*> y, y_stride,
-                                        <const uint8_t*> uv, uv_stride,
-                                        rgb, rowstride,
-                                        width, height)
+                        if full_range:
+                            r = NV12ToRGB24Matrix(<const uint8_t*> y, y_stride,
+                                                  <const uint8_t*> uv, uv_stride,
+                                                  rgb, rowstride,
+                                                  &kYuvJPEGConstants, width, height)
+                        else:
+                            r = NV12ToRGB24(<const uint8_t*> y, y_stride,
+                                            <const uint8_t*> uv, uv_stride,
+                                            rgb, rowstride,
+                                            width, height)
                 elif self.dst_format=="BGRX":
-                    fn_name = "NV12ToARGB"
+                    fn_name = "NV12ToARGBMatrix" if full_range else "NV12ToARGB"
                     with nogil:
-                        r = NV12ToARGB(<const uint8_t*> y, y_stride,
-                                        <const uint8_t*> uv, uv_stride,
-                                        rgb, rowstride,
-                                        width, height)
+                        if full_range:
+                            r = NV12ToARGBMatrix(<const uint8_t*> y, y_stride,
+                                                 <const uint8_t*> uv, uv_stride,
+                                                 rgb, rowstride,
+                                                 &kYuvJPEGConstants, width, height)
+                        else:
+                            r = NV12ToARGB(<const uint8_t*> y, y_stride,
+                                           <const uint8_t*> uv, uv_stride,
+                                           rgb, rowstride,
+                                           width, height)
                 elif self.dst_format=="RGBX":
-                    fn_name = "NV12ToABGR"
+                    fn_name = "NV21ToARGBMatrix" if full_range else "NV12ToABGR"
                     with nogil:
-                        r = NV12ToABGR(<const uint8_t*> y, y_stride,
-                                        <const uint8_t*> uv, uv_stride,
-                                        rgb, rowstride,
-                                        width, height)
+                        if full_range:
+                            r = NV21ToARGBMatrix(<const uint8_t*> y, y_stride,
+                                                 <const uint8_t*> uv, uv_stride,
+                                                 rgb, rowstride,
+                                                 &kYvuJPEGConstants, width, height)
+                        else:
+                            r = NV12ToABGR(<const uint8_t*> y, y_stride,
+                                           <const uint8_t*> uv, uv_stride,
+                                           rgb, rowstride,
+                                           width, height)
                 else:
                     raise RuntimeError(f"unexpected dst format {self.dst_format}")
         if r!=0:
             raise RuntimeError(f"libyuv NV12ToRGB failed and returned {r}")
         cdef double elapsed = monotonic()-start
-        log("libyuv.%s took %.1fms", fn_name, 1000.0*elapsed)
+        log("libyuv.%s took %.1fms (full-range=%s)", fn_name, 1000.0*elapsed, bool(full_range))
         self.time += elapsed
         return ImageWrapper(0, 0, self.dst_width, self.dst_height,
                             (rgb_buffer,), self.dst_format, Bpp*8, rowstride, Bpp, ImageWrapper.PACKED)
