@@ -1193,7 +1193,7 @@ fi
 
 
 %changelog
-* Fri Nov 27 2026 Antoine Martin <antoine@xpra.org> 7.0.1-10
+* Mon Nov 30 2026 Antoine Martin <antoine@xpra.org> 7.0.1-10
 - 🔧 Platforms, build and packaging:
    the codec package depended on unavailable OpenJPH library versions on Debian Forky and Sid and Ubuntu Noble
    `libvpl` is only available for `x86_64` RPM builds
@@ -1229,21 +1229,38 @@ fi
    the X11 desktop work area was offset when a monitor sat left of or above the primary display
    application window icons were missing when the desktop entry matched only by `StartupWMClass`
    a failed signal watcher shutdown request could leave an open file and trigger a Python resource warning
+   NumLock for unshifted keypad navigation
 - OpenGL:
    do clamp window size
 - 🖧 Network:
+   cap the per-client send backlog to prevent a memory DoS
    QUIC connections were incompatible with aioquic 1.9 and could fail to fall back when datagrams were unavailable, with required dependencies missing from some packaged builds
-   proxy connections to older clients, including HTML5, could time out despite receiving ping replies
-   the proxy could stop detecting late or missing ping replies after receiving its first reply
    clients could reconnect after an intentional detach or shutdown because the disconnect reason never arrived
    malformed packets could consume excessive memory or raise unhandled errors
    packets with missing fields could raise unhandled errors
    peers could send protocol-internal packet types over the network
    clients could send microphone audio using codecs the server had not advertised
+- Proxy Server:
+   connections to older clients, including HTML5, could time out despite receiving ping replies + fixup
+   expose platform info
+   could stop detecting late or missing ping replies after receiving its first reply
 - 🌈 Encodings:
    vp8 and vp9 encoding could read past the end of scaled video buffers with odd dimensions + test fixup
    vp8 and vp9 streams kept using the old bandwidth limit until encoding quality changed
    vp9 crash with older libvpx versions
+   accept YUV444P input in the jpeg encoder
+   fix nvjpeg encoder specs
+   drop the nvfbc YUV capture modes
+   build the nvdec decoder again
+- Color Range synchronization:
+   honour full range in libyuv NV12 to RGB, YUYV to BGRX, YUV420P to XBGR, BGRX and RGBX to NV12
+   honour studio range in jpeg YUV decoding
+   paint studio range jpeg via a range aware csc
+   unused libyuv RGB24 mode is actually BGR
+   tag the colour range of webcam YUV frames
+   request studio range YUV for the virtual webcam
+   signal the colour range in vpl encoded streams
+   always signal the colour range for libva vp8 and vp9
 - Testing:
    client display tests could segfault on OpenBSD
    modal popup tests failed after the window positioning changes

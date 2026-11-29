@@ -1,6 +1,6 @@
 # Changelog
 
-## [7.0.1] 2026-11-27
+## [7.0.1] 2026-11-30
 * 🔧 Platforms, build and packaging:
   * [the codec package depended on unavailable OpenJPH library versions on Debian Forky and Sid](https://github.com/Xpra-org/xpra/commit/5cf7aeb44a6d948391fa2dc3c95f3e3ce70fa9a8) [and Ubuntu Noble](https://github.com/Xpra-org/xpra/commit/d1683afb6f8c129674fa29202fbff4ded95bc768)
   * [`libvpl` is only available for `x86_64` RPM builds](https://github.com/Xpra-org/xpra/commit/57cfe768d13f165c77ab674500988be420cd2374)
@@ -36,21 +36,38 @@
   * [the X11 desktop work area was offset when a monitor sat left of or above the primary display](https://github.com/Xpra-org/xpra/commit/befa84b85dac648242953bffa02dc932bfe3c9fa)
   * [application window icons were missing when the desktop entry matched only by `StartupWMClass`](https://github.com/Xpra-org/xpra/commit/d3dbfb2c1cfc065b0a477a8196e9bc380cbf400c)
   * [a failed signal watcher shutdown request could leave an open file and trigger a Python resource warning](https://github.com/Xpra-org/xpra/commit/8df0bac994cfbffe287197f585dae220d0976709)
+  * [NumLock for unshifted keypad navigation](https://github.com/Xpra-org/xpra/commit/f8eb8be6aaca37481a9060a333e774761f97a9f8)
 * OpenGL:
   * [do clamp window size](https://github.com/Xpra-org/xpra/commit/8dd8a73c3e8c31170eedf4a20b275c8b4b346c90)
 * 🖧 Network:
+  * [cap the per-client send backlog to prevent a memory DoS](https://github.com/Xpra-org/xpra/commit/ba0745bff850172746e79dc60c09777cd356fac4)
   * [QUIC connections were incompatible with aioquic 1.9 and could fail to fall back when datagrams were unavailable](https://github.com/Xpra-org/xpra/commit/408481eab12e236759d685a2c6a666389ddf1d7f), [with required dependencies missing from some packaged builds](https://github.com/Xpra-org/xpra/commit/2b72e164d5f770ac81601083101e67828d134fc7)
-  * [proxy connections to older clients, including HTML5, could time out despite receiving ping replies](https://github.com/Xpra-org/xpra/commit/fcef78ca3e3fd39c58d466c9a8fda238a85e15a0)
-  * [the proxy could stop detecting late or missing ping replies after receiving its first reply](https://github.com/Xpra-org/xpra/commit/84fef36b705c1f43329f29b9eff816d23d355545)
   * [clients could reconnect after an intentional detach or shutdown because the disconnect reason never arrived](https://github.com/Xpra-org/xpra/commit/190f09edd995aa94f8886930f6b3512bdb7713e0)
   * [malformed packets could consume excessive memory or raise unhandled errors](https://github.com/Xpra-org/xpra/commit/aad356486b8f6d60f4043c0ab1d800b459396f8f)
   * [packets with missing fields could raise unhandled errors](https://github.com/Xpra-org/xpra/commit/b7fae3f044c7a42751229ec8f3e244e5becc7bb4)
   * [peers could send protocol-internal packet types over the network](https://github.com/Xpra-org/xpra/commit/2bf17ec76dad9103bb84dc14ae730b78289337f6)
   * [clients could send microphone audio using codecs the server had not advertised](https://github.com/Xpra-org/xpra/commit/e7d625df93abcf5f99703d1828f9f8ea695211a8)
+* Proxy Server:
+  * [connections to older clients, including HTML5, could time out despite receiving ping replies](https://github.com/Xpra-org/xpra/commit/fcef78ca3e3fd39c58d466c9a8fda238a85e15a0) [+ fixup](https://github.com/Xpra-org/xpra/commit/2ab4d62c59269c9849b9d2b9a061fc9e03e4437d)
+  * [expose platform info](https://github.com/Xpra-org/xpra/commit/0e478f86f4c2657ff78c7242a22dcff1a706c81a)
+  * [could stop detecting late or missing ping replies after receiving its first reply](https://github.com/Xpra-org/xpra/commit/84fef36b705c1f43329f29b9eff816d23d355545)
 * 🌈 Encodings:
   * [vp8 and vp9 encoding could read past the end of scaled video buffers with odd dimensions](https://github.com/Xpra-org/xpra/commit/db840722f61adf0090ad88f12dc3b56a7cfbc9d1) [+ test fixup](https://github.com/Xpra-org/xpra/commit/f4bca807cbf35792e3514e485ced9c6f46ee6ba1)
   * [vp8 and vp9 streams kept using the old bandwidth limit until encoding quality changed](https://github.com/Xpra-org/xpra/commit/5132a5eaab538c2227616029eeabf1bc6c0acb97)
   * [vp9 crash with older libvpx versions](https://github.com/Xpra-org/xpra/commit/4ea5643e8fc11fbf708a36c04ca6bab9002bf5b8)
+  * [accept YUV444P input in the jpeg encoder](https://github.com/Xpra-org/xpra/commit/b5be17d8091e00914ec07905e8b741f5c7b408be)
+  * [fix nvjpeg encoder specs](https://github.com/Xpra-org/xpra/commit/7590e4ffb5f1e73beab0f1e82c382446e433fe5c)
+  * [drop the nvfbc YUV capture modes](https://github.com/Xpra-org/xpra/commit/dd42d84165f388eb2448f92b740b3e2a5670bb53)
+  * [build the nvdec decoder again](https://github.com/Xpra-org/xpra/commit/399cb2ed10253ed40889c71d60a90fdd5c0764bd)
+* Color Range synchronization:
+  * [honour full range in libyuv NV12 to RGB](https://github.com/Xpra-org/xpra/commit/5f92a22bb00fb6159f9526ec9962d9ad4e59614e), [YUYV to BGRX](https://github.com/Xpra-org/xpra/commit/e3a4e7674f875f2381a0d02b72ebfed753c7ca0f), [YUV420P to XBGR](https://github.com/Xpra-org/xpra/commit/befce198924bffb4ba538a5bd173fdc1ae90e16b), [BGRX and RGBX to NV12](https://github.com/Xpra-org/xpra/commit/b66da7411501ba08f369cd5d5cad6e8eee67a862)
+  * [honour studio range in jpeg YUV decoding](https://github.com/Xpra-org/xpra/commit/269b22bfaa4a1702fb9ef78c0406d2269d9aa814)
+  * [paint studio range jpeg via a range aware csc](https://github.com/Xpra-org/xpra/commit/cd07844cff8a0ac6da758a24b7b63a3a7b6c5152)
+  * [unused libyuv RGB24 mode is actually BGR](https://github.com/Xpra-org/xpra/commit/d1d06cf7fad91ac8d2d2e9208dc83091b4272a02)
+  * [tag the colour range of webcam YUV frames](https://github.com/Xpra-org/xpra/commit/a300e3724eb6204e539b61fa282f66fe842cc974)
+  * [request studio range YUV for the virtual webcam](https://github.com/Xpra-org/xpra/commit/23b143e4e0ee14fcea840689450836f8c637d806)
+  * [signal the colour range in vpl encoded streams](https://github.com/Xpra-org/xpra/commit/a299599619f2b1203970249097cc4b57b050fb83)
+  * [always signal the colour range for libva vp8 and vp9](https://github.com/Xpra-org/xpra/commit/437a7ff84ac841009b2db87cdacd8784ebf6d3b1)
 * Testing:
   * [client display tests could segfault on OpenBSD](https://github.com/Xpra-org/xpra/commit/4135d32e20532fd9ac52a2fef5cc5102623cd8bc)
   * [modal popup tests failed after the window positioning changes](https://github.com/Xpra-org/xpra/commit/bddb8bb80bc74022d7a4b95ba41f04443053a037)
