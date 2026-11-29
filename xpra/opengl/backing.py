@@ -1413,8 +1413,11 @@ class GLWindowBackingBase(WindowBackingBase):
 
     def do_paint_jpeg(self, encoding, img_data, x: int, y: int, width: int, height: int,
                       options: typedict, callbacks: PaintCallbacks) -> None:
+        # libjpeg-turbo and nvjpeg can only convert YUV to RGB as full range,
+        # our YUV shaders handle studio range:
+        full_range = options.boolget("full-range", True)
         if width >= 16 and height >= 16:
-            if self.nvjpeg_decoder and NVJPEG:
+            if self.nvjpeg_decoder and NVJPEG and full_range:
                 def paint_nvjpeg(gl_context) -> None:
                     self.paint_nvjpeg(gl_context, encoding, img_data, x, y, width, height, options, callbacks)
 
@@ -1426,7 +1429,7 @@ class GLWindowBackingBase(WindowBackingBase):
 
                 self.with_gfx_context(paint_nvdec)
                 return
-        if JPEG_YUV and width >= 2 and height >= 2:
+        if (JPEG_YUV or not full_range) and width >= 2 and height >= 2:
             img = self.jpeg_decoder.decompress_to_yuv(img_data, options)
         else:
             img = self.jpeg_decoder.decompress_to_rgb(img_data, options)
