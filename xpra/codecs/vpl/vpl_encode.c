@@ -85,7 +85,8 @@ struct VPLEncoder {
     mfxSession      session;
     mfxVideoParam   param;
     mfxExtCodingOption3 co3;
-    mfxExtBuffer   *ext_param[1];
+    mfxExtVideoSignalInfo vsi;
+    mfxExtBuffer   *ext_param[2];
     mfxFrameSurface1 surface;
     uint8_t        *surface_data;
     size_t          surface_size;
@@ -101,6 +102,7 @@ struct VPLEncoder {
     int             level;          /* client requested level_idc (10 x the level), 0 = unset */
     int             low_power;
     int             content_hint;   /* VPLEncodeContent */
+    int             full_range;     /* colour range of the input, signalled in the SPS VUI */
     int             use_ext;        /* 1 if the mfxExtCodingOption3 hints were accepted */
     int             use_icq;        /* 1 if ICQ rate-control is in use; 0 = CQP */
     int             next_qp;        /* per-frame mfxEncodeCtrl.QP override (CQP only); 0 = use configured */
@@ -236,7 +238,7 @@ void vpl_encode_shutdown(void) {
    costs nothing. This buffer is init-only, which is also why a window that
    changes content-type keeps the hint it started with: re-opening a hardware
    encoder (and forcing an IDR) is far too expensive for an advisory hint. */
-static void fill_ext_params(VPLEncoder *enc, mfxVideoParam *param) {
+static void fill_co3(VPLEncoder *enc) {
     memset(&enc->co3, 0, sizeof(enc->co3));
     enc->co3.Header.BufferId = MFX_EXTBUFF_CODING_OPTION3;
     enc->co3.Header.BufferSz = sizeof(enc->co3);
@@ -256,9 +258,29 @@ static void fill_ext_params(VPLEncoder *enc, mfxVideoParam *param) {
         enc->co3.ContentInfo = MFX_CONTENT_UNKNOWN;
         break;
     }
-    enc->ext_param[0] = (mfxExtBuffer *)&enc->co3;
+}
+
+/* without a video signal type in the SPS VUI, decoders that rely on the bitstream
+   (rather than the client options) assume studio range: */
+static void fill_vsi(VPLEncoder *enc) {
+    memset(&enc->vsi, 0, sizeof(enc->vsi));
+    enc->vsi.Header.BufferId = MFX_EXTBUFF_VIDEO_SIGNAL_INFO;
+    enc->vsi.Header.BufferSz = sizeof(enc->vsi);
+    enc->vsi.VideoFormat = 5;                   /* unspecified */
+    enc->vsi.VideoFullRange = enc->full_range ? 1 : 0;
+    enc->vsi.ColourDescriptionPresent = 0;
+}
+
+static void fill_ext_params(VPLEncoder *enc, mfxVideoParam *param) {
+    mfxU16 n = 0;
+    fill_vsi(enc);
+    enc->ext_param[n++] = (mfxExtBuffer *)&enc->vsi;
+    if (enc->use_ext) {
+        fill_co3(enc);
+        enc->ext_param[n++] = (mfxExtBuffer *)&enc->co3;
+    }
     param->ExtParam = enc->ext_param;
-    param->NumExtParam = 1;
+    param->NumExtParam = n;
 }
 
 static void fill_params(VPLEncoder *enc, mfxVideoParam *param, int use_icq) {
@@ -304,8 +326,7 @@ static void fill_params(VPLEncoder *enc, mfxVideoParam *param, int use_icq) {
         param->mfx.QPP = q;
         param->mfx.QPB = q;
     }
-    if (enc->use_ext)
-        fill_ext_params(enc, param);
+    fill_ext_params(enc, param);
 }
 
 static VPLEncodeStatus allocate_buffers(VPLEncoder *enc) {
@@ -331,7 +352,7 @@ static VPLEncodeStatus allocate_buffers(VPLEncoder *enc) {
 
 VPLEncodeStatus vpl_encoder_create(VPLEncoder **out, int width, int height,
                                    int quality, int speed, VPLEncodeProfile profile, int level,
-                                   int low_power, int content_hint) {
+                                   int low_power, int content_hint, int full_range) {
     VPLEncoder *enc;
     mfxStatus sts;
     int use_icq;
@@ -358,6 +379,7 @@ VPLEncodeStatus vpl_encoder_create(VPLEncoder **out, int width, int height,
     enc->level = level;
     enc->low_power = !!low_power;
     enc->content_hint = content_hint;
+    enc->full_range = !!full_range;
     enc->is_hw = 1;
     enc->last_sts = MFX_ERR_NONE;
 
@@ -380,9 +402,9 @@ VPLEncodeStatus vpl_encoder_create(VPLEncoder **out, int width, int height,
         enc->use_ext = attempt < 2;
         enc->use_icq = use_icq;
         fill_params(enc, &enc->param, use_icq);
-        vpl_log("vpl encoder create: %dx%d quality=%d speed=%d profile=%d level=%d low-power=%d rc=%s hints=%d",
+        vpl_log("vpl encoder create: %dx%d quality=%d speed=%d profile=%d level=%d low-power=%d rc=%s hints=%d full-range=%d",
                 width, height, quality, speed, (int)profile, enc->level, enc->low_power,
-                use_icq ? "ICQ" : "CQP", enc->use_ext);
+                use_icq ? "ICQ" : "CQP", enc->use_ext, enc->full_range);
 
         sts = MFXVideoENCODE_Init(enc->session, &enc->param);
         if (sts == MFX_ERR_NONE || sts == MFX_WRN_PARTIAL_ACCELERATION ||
