@@ -163,8 +163,8 @@ MAX_WIDTH = 32768
 MAX_HEIGHT = 32768
 COLORSPACES = {
     "BGRX" : ("YUV420P", "NV12"),
-    "NV12" : ("RGB", "BGRX", "RGBX"),
-    "YUV420P" : ("RGB", "XBGR", "RGBX"),
+    "NV12" : ("BGR", "BGRX", "RGBX"),
+    "YUV420P" : ("BGR", "XBGR", "RGBX"),
 }
 
 
@@ -335,7 +335,7 @@ cdef class ColorspaceConverter:
             self.yuv_scaling = False
             self.rgb_scaling = scaling
             self.init_yuv_output()
-        elif dst_format in ("RGB", "BGRX", "RGBX", "XBGR"):
+        elif dst_format in ("BGR", "BGRX", "RGBX", "XBGR"):
             if scaling:
                 raise ValueError(f"cannot scale {src_format} to {dst_format}")
             self.planes = 1
@@ -493,7 +493,7 @@ cdef class ColorspaceConverter:
         cdef int height = self.src_height
         if iplanes!=2:
             raise ValueError(f"invalid number of planes: {iplanes} for {self.src_format}")
-        if self.dst_format not in ("RGB", "BGRX", "RGBX"):
+        if self.dst_format not in ("BGR", "BGRX", "RGBX"):
             raise ValueError(f"invalid dst format {self.dst_format}")
         if self.rgb_scaling:
             raise ValueError(f"cannot scale {self.src_format}")
@@ -516,7 +516,7 @@ cdef class ColorspaceConverter:
             with buffer_context(pixels[1]) as uv_buf:
                 uv = <uintptr_t> int(uv_buf)
                 rgb = <uint8_t*> rgb_buffer.get_mem()
-                if self.dst_format=="RGB":
+                if self.dst_format=="BGR":
                     with nogil:
                         r = NV12ToRGB24(<const uint8_t*> y, y_stride,
                                         <const uint8_t*> uv, uv_stride,
@@ -552,7 +552,7 @@ cdef class ColorspaceConverter:
         cdef int height = self.src_height
         if iplanes!=3:
             raise ValueError(f"invalid number of planes: {iplanes} for {self.src_format}")
-        if self.dst_format not in ("RGB", "XBGR", "RGBX"):
+        if self.dst_format not in ("BGR", "XBGR", "RGBX"):
             raise ValueError(f"invalid dst format {self.dst_format}")
         if self.rgb_scaling:
             raise ValueError(f"cannot scale {self.src_format}")
@@ -578,7 +578,7 @@ cdef class ColorspaceConverter:
                 with buffer_context(pixels[2]) as v_buf:
                     v = <uintptr_t> int(v_buf)
                     rgb = <uint8_t*> rgb_buffer.get_mem()
-                    if self.dst_format=="RGB":
+                    if self.dst_format=="BGR":
                         with nogil:
                             r = I420ToRGB24(<const uint8_t*> y, y_stride,
                                             <const uint8_t*> u, u_stride,
