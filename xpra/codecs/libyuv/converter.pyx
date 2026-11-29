@@ -48,7 +48,7 @@ cdef extern from "libyuv/convert_argb.h" namespace "libyuv":
                int width,
                int height) nogil
 
-    #full range YUYV and NV12 need the explicit matrix variants (the plain functions use studio range):
+    #full range YUYV, NV12 and YUV420P to XBGR need the explicit matrix variants (the plain functions use studio range):
     struct YuvConstants:
         pass
     const YuvConstants kYuvJPEGConstants
@@ -157,6 +157,13 @@ cdef extern from "libyuv/convert_from_argb.h" namespace "libyuv":
                    const uint8_t* src_v, int src_stride_v,
                    uint8_t* dst_rgba, int dst_stride_rgba,
                    int width, int height) nogil
+    #libyuv's `RGBA` is A,B,G,R in memory, ie: XBGR
+    int I420ToRGBAMatrix(const uint8_t* src_y, int src_stride_y,
+                         const uint8_t* src_u, int src_stride_u,
+                         const uint8_t* src_v, int src_stride_v,
+                         uint8_t* dst_rgba, int dst_stride_rgba,
+                         const YuvConstants* yuvconstants,
+                         int width, int height) nogil
 
     int I420ToABGR(const uint8_t* src_y, int src_stride_y,
                    const uint8_t* src_u, int src_stride_u,
@@ -1251,14 +1258,20 @@ cdef class Converter:
                                                 rgb, rowstride,
                                                 width, height)
                     elif self.dst_format=="XBGR" and self.src_format=="YUV420P":
-                        fn_name = "I420ToRGBA"
-                        # we can't handle full-range here!
+                        fn_name = "I420ToRGBAMatrix" if full_range else "I420ToRGBA"
                         with nogil:
-                            r = I420ToRGBA(<const uint8_t*> y, y_stride,
-                                           <const uint8_t*> u, u_stride,
-                                           <const uint8_t*> v, v_stride,
-                                           rgb, rowstride,
-                                           width, height)
+                            if full_range:
+                                r = I420ToRGBAMatrix(<const uint8_t*> y, y_stride,
+                                                     <const uint8_t*> u, u_stride,
+                                                     <const uint8_t*> v, v_stride,
+                                                     rgb, rowstride,
+                                                     &kYuvJPEGConstants, width, height)
+                            else:
+                                r = I420ToRGBA(<const uint8_t*> y, y_stride,
+                                               <const uint8_t*> u, u_stride,
+                                               <const uint8_t*> v, v_stride,
+                                               rgb, rowstride,
+                                               width, height)
                     elif self.dst_format=="BGRX" and self.src_format=="YUV444P":
                         fn_name = "J444ToARGB" if full_range else "I444ToARGB"
                         with nogil:
