@@ -18,8 +18,7 @@ from xpra.util.str_fn import csv
 from xpra.util.objects import AtomicInteger, typedict
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.nvidia.cuda.decoded_image import CUDADecodedImageWrapper
-from xpra.codecs.constants import ColorRange, EncodingNotSupported, VideoSpec
-from xpra.codecs.h264_util import get_video_full_range
+from xpra.codecs.constants import EncodingNotSupported, VideoSpec
 from xpra.codecs.nvidia.cuda.errors import cudacheck, get_error_name
 from xpra.codecs.nvidia.cuda.context import get_default_device_context
 from xpra.log import Logger
@@ -86,6 +85,14 @@ cdef extern from "nvcuvid.h":
         unsigned int numerator
         unsigned int denominator
 
+    # an anonymous struct in nvcuvid.h, only ever accessed as `CUVIDEOFORMAT.video_signal_description`:
+    ctypedef struct CUVIDEOSIGNALDESCRIPTION:
+        unsigned char video_format              #OUT: 0-Component, 1-PAL, 2-NTSC, 3-SECAM, 4-MAC, 5-Unspecified
+        unsigned char video_full_range_flag     #OUT: indicates the black level and luma and chroma range
+        unsigned char color_primaries
+        unsigned char transfer_characteristics
+        unsigned char matrix_coefficients
+
     ctypedef struct CUVIDEOFORMAT:
         cudaVideoCodec codec                    #OUT: Compression format
         frame_rate frame_rate
@@ -99,6 +106,7 @@ cdef extern from "nvcuvid.h":
         cudaVideoChromaFormat chroma_format     #OUT:  Chroma format
         unsigned int bitrate                    #OUT: video bitrate (bps, 0=unknown)
         #display_aspect_ratio: int x, int y
+        CUVIDEOSIGNALDESCRIPTION video_signal_description
 
     ctypedef struct CUVIDPARSERDISPINFO:
         int picture_index           #OUT: Index of the current picture                                                         */
@@ -584,6 +592,7 @@ cdef class Decoder:
     cdef object buffer
     cdef object image
     cdef bint full_range
+    cdef bint range_option
     cdef bint closing
     cdef bint decoded
     cdef object error
@@ -614,6 +623,7 @@ cdef class Decoder:
         self.width = width
         self.height = height
         self.full_range = True
+        self.range_option = False
         self.closing = False
         self.decoded = False
         self.error = None
@@ -658,6 +668,11 @@ cdef class Decoder:
         log(" coded size: %sx%s", vf.coded_width, vf.coded_height)
         #print(" display_area=%s", vf.display_area)
         log(" chroma_format=%s", CHROMA_NAMES.get(vf.chroma_format, vf.chroma_format))
+        log(" video_format=%s, video_full_range_flag=%s",
+            vf.video_signal_description.video_format, vf.video_signal_description.video_full_range_flag)
+        if not self.range_option:
+            # the parser fills this in for all codecs, a stream without a video signal type is studio range:
+            self.full_range = bool(vf.video_signal_description.video_full_range_flag)
         if encoding!=self.encoding:
             log.error(f"Error: expected {self.encoding!r} but parser found {encoding!r}")
             return 0
@@ -781,16 +796,12 @@ cdef class Decoder:
             self.image = None
             self.error = None
             self.decoded = False
-            # honoured by get_output_image (called from the parser callback); when modern mode
-            # omits steady-state full-range=True, we fall back to the value signalled by the
-            # bitstream itself - which only carries it on keyframes (in the SPS VUI),
-            # so we keep it in `self.full_range` for the frames that follow:
-            if "full-range" in options:
+            # honoured by get_output_image (called from the parser callback),
+            # the client option takes precedence over the range signalled in the bitstream
+            # (see `sequence_callback`), and we keep it in `self.full_range` for the frames that follow:
+            self.range_option = "full-range" in options
+            if self.range_option:
                 self.full_range = options.boolget("full-range")
-            elif self.encoding == "h264":
-                bitstream = get_video_full_range(data)
-                if bitstream != ColorRange.UNKNOWN:
-                    self.full_range = bitstream == ColorRange.FULL
             stream = options.get("stream", None)
             if stream:
                 self.stream = <CUstream> (<uintptr_t> stream.handle)
