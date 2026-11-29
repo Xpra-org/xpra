@@ -599,7 +599,7 @@ cdef class Converter:
         self.src_height = src_height
         self.dst_width = dst_width
         self.dst_height = dst_height
-        self.dst_full_range = options.boolget("full-range")
+        self.dst_full_range = options.boolget("full-range", True)
         self.out_buffer_size = 0
         self.scaled_buffer_size = 0
         self.time = 0
