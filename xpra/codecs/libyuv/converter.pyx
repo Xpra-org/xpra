@@ -290,6 +290,31 @@ cdef extern from *:
                         int width, int height) nogil
 
 
+cdef int to_full_range_nv12(const uint8_t* src, int stride, int abgr,
+                            uint8_t* dst_y, int dst_stride_y,
+                            uint8_t* dst_uv, int dst_stride_uv,
+                            int width, int height) noexcept nogil:
+    # libyuv has no full range `*ToJNV12` for ARGB or ABGR input,
+    # so convert to J420 with temporary U and V planes, then interleave them:
+    cdef int uv_width = (width + 1) // 2
+    cdef int uv_height = (height + 1) // 2
+    cdef size_t uv_size = (<size_t> uv_width) * (<size_t> uv_height)
+    cdef uint8_t *uv_buffer = <uint8_t*> memalign(uv_size * 2)
+    if uv_buffer == NULL:
+        return -1
+    cdef uint8_t *u = uv_buffer
+    cdef uint8_t *v = uv_buffer + uv_size
+    cdef int r
+    if abgr:
+        r = xpra_ABGRToJ420(src, stride, dst_y, dst_stride_y, u, uv_width, v, uv_width, width, height)
+    else:
+        r = ARGBToJ420(src, stride, dst_y, dst_stride_y, u, uv_width, v, uv_width, width, height)
+    if r == 0:
+        MergeUVPlane(u, uv_width, v, uv_width, dst_uv, dst_stride_uv, uv_width, uv_height)
+    memfree(uv_buffer)
+    return r
+
+
 cdef extern from "libyuv/scale.h" namespace "libyuv":
     ctypedef enum FilterMode:
         kFilterNone
@@ -319,6 +344,10 @@ cdef extern from "libyuv/planar_functions.h" namespace "libyuv":
                    int dst_stride_argb,
                    int width,
                    int height) nogil
+    void MergeUVPlane(const uint8_t* src_u, int src_stride_u,
+                      const uint8_t* src_v, int src_stride_v,
+                      uint8_t* dst_uv, int dst_stride_uv,
+                      int width, int height) nogil
 
 cdef extern from "libyuv/convert.h" namespace "libyuv":
     int NV12ToI420(const uint8_t* src_y,
@@ -1400,9 +1429,14 @@ cdef class Converter:
         fn_name = ""
         with buffer_context(pixels) as bc:
             src = <const uint8_t*> (<uintptr_t> int(bc))
-            if self.dst_format=="NV12":
-                # we can't handle full-range here!
-                full_range = 0
+            if self.dst_format=="NV12" and full_range:
+                fn_name = "ARGBToJ420+MergeUVPlane"
+                with nogil:
+                    result = to_full_range_nv12(src, stride, 0,
+                                                out_planes[0], self.out_stride[0],
+                                                out_planes[1], self.out_stride[1],
+                                                width, height)
+            elif self.dst_format=="NV12":
                 fn_name = "ARGBToNV12"
                 with nogil:
                     result = ARGBToNV12(src, stride,
@@ -1538,8 +1572,15 @@ cdef class Converter:
         fn_name = ""
         with buffer_context(pixels) as bc:
             src = <const uint8_t*> (<uintptr_t> int(bc))
-            if self.dst_format=="NV12":
-                # we can't handle full-range here!
+            if self.dst_format=="NV12" and full_range and xpra_libyuv_has_ABGRToJ420():
+                fn_name = "ABGRToJ420+MergeUVPlane"
+                with nogil:
+                    result = to_full_range_nv12(src, stride, 1,
+                                                out_planes[0], self.out_stride[0],
+                                                out_planes[1], self.out_stride[1],
+                                                width, height)
+            elif self.dst_format=="NV12":
+                # older libyuv snapshots lack ABGRToJ420, fall back to studio range:
                 full_range = 0
                 fn_name = "ABGRToNV12"
                 with nogil:
