@@ -299,7 +299,9 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
         elapsed = monotonic()-start
         log("decompress jpeg to %s: %4i MB/s (%9i bytes in %2.1fms)",
             pixel_format, total_size/elapsed//1024//1024, total_size, 1000*elapsed)
-    return ImageWrapper(0, 0, w, h, pyplanes, pixel_format, nplanes*8, pystrides, planes=nplanes)
+    # the encoder flags studio range YUV input with "full-range": False:
+    full_range = options.boolget("full-range", True)
+    return ImageWrapper(0, 0, w, h, pyplanes, pixel_format, nplanes*8, pystrides, planes=nplanes, full_range=full_range)
 
 
 def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:

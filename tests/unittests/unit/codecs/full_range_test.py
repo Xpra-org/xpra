@@ -422,6 +422,32 @@ class FullRangeRoundtripTest(unittest.TestCase):
             decoder.clean()
 
 
+class JPEGFullRangeTest(unittest.TestCase):
+    """ JPEG has no range signalling in the bitstream,
+        so the YUV decoder must take it from the "full-range" client option """
+
+    def test_yuv_roundtrip(self):
+        enc_mod = loader.load_codec("enc_jpeg")
+        dec_mod = loader.load_codec("dec_jpeg")
+        if not enc_mod or not dec_mod:
+            self.skipTest("jpeg codecs not available")
+        w, h = TEST_SIZE
+        for in_cs in ("YUV420P", "YUV422P", "YUV444P"):
+            for full_range in (True, False):
+                encoder = enc_mod.Encoder()
+                encoder.init_context("jpeg", w, h, in_cs, typedict({"quality": 90}))
+                try:
+                    image = make_test_image(in_cs, w, h)
+                    image.set_full_range(full_range)
+                    data, client_options = encoder.compress_image(image, typedict())[:2]
+                finally:
+                    encoder.clean()
+                decoded = dec_mod.decompress_to_yuv(data, typedict(client_options))
+                self.assertEqual(bool(decoded.get_full_range()), full_range,
+                                 f"jpeg {in_cs}: decoded full-range={decoded.get_full_range()}"
+                                 f" for input full-range={full_range}, client options={client_options}")
+
+
 class H264FullRangeParserTest(unittest.TestCase):
     """ verify the standalone H.264 SPS parser recovers video_full_range_flag """
 
