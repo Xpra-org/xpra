@@ -372,8 +372,8 @@ MAX_HEIGHT = 32768
 COLORSPACES: Dict[str, Sequence[str]] = {
     "BGRX" : ("YUV444P", "YUV420P", "NV12"),
     "RGBX" : ("YUV444P", "YUV420P", "NV12"),
-    "NV12" : ("RGB", "BGRX", "RGBX", "YUV420P"),
-    "YUV420P" : ("RGB", "XBGR", "RGBX", "BGRX", "NV12"),
+    "NV12" : ("BGR", "BGRX", "RGBX", "YUV420P"),
+    "YUV420P" : ("BGR", "XBGR", "RGBX", "BGRX", "NV12"),
     "YUV444P" : ("BGRX", "RGBX"),
     "YUYV" : ("BGRX", ),
 }
@@ -570,7 +570,7 @@ cdef class Converter:
             else:
                 self.rgb_scaling = scaling
                 self.init_yuv_output()
-        elif dst_format in ("RGB", "BGRX", "RGBX", "XBGR"):
+        elif dst_format in ("BGR", "BGRX", "RGBX", "XBGR"):
             self.planes = 1
             self.yuv_scaling = scaling
             if scaling:
@@ -770,7 +770,7 @@ cdef class Converter:
         cdef int height = self.dst_height
         if iplanes!=2:
             raise ValueError(f"invalid number of planes: {iplanes} for {self.src_format}")
-        if self.dst_format not in ("RGB", "BGRX", "RGBX"):
+        if self.dst_format not in ("BGR", "BGRX", "RGBX"):
             raise ValueError(f"invalid dst format {self.dst_format!r}")
         if self.rgb_scaling:
             raise ValueError(f"cannot scale {self.src_format!r}")
@@ -799,7 +799,7 @@ cdef class Converter:
             with buffer_context(pixels[1]) as uv_buf:
                 uv = <uintptr_t> int(uv_buf)
                 rgb = <uint8_t*> rgb_buffer.get_mem()
-                if self.dst_format=="RGB":
+                if self.dst_format=="BGR":
                     fn_name = "NV12ToRGB24Matrix" if full_range else "NV12ToRGB24"
                     with nogil:
                         if full_range:
@@ -1140,7 +1140,7 @@ cdef class Converter:
             raise ValueError(f"invalid number of planes: {iplanes} for {self.src_format}")
         if self.src_format not in ("YUV420P", "YUV444P"):
             raise ValueError(f"invalid src format {self.src_format!r}")
-        if self.dst_format not in ("RGB", "XBGR", "RGBX", "BGRX"):
+        if self.dst_format not in ("BGR", "XBGR", "RGBX", "BGRX"):
             raise ValueError(f"invalid dst format {self.dst_format!r}")
         if self.rgb_scaling:
             raise ValueError(f"cannot scale {self.src_format}")
@@ -1174,7 +1174,7 @@ cdef class Converter:
                 with buffer_context(pixels[2]) as v_buf:
                     v = <uintptr_t> int(v_buf)
                     rgb = <uint8_t*> rgb_buffer.get_mem()
-                    if self.dst_format=="RGB" and self.src_format=="YUV420P":
+                    if self.dst_format=="BGR" and self.src_format=="YUV420P":
                         fn_name = "J420ToRGB24" if full_range else "I420ToRGB24"
                         with nogil:
                             if full_range:
