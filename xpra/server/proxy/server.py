@@ -574,14 +574,12 @@ class ProxyServer(ServerCore):
                 nosession("failed to start a new session")
                 return
         if display is None:
-            # modern clients send the display name in the `session` namespace,
-            # legacy clients send it as a top level string:
             display = typedict(c.dictget("session") or {}).strget("display")
             selected_display = sessions.selected_display
             authlog("proxy_session: proxy-virtual-display=%s (ignored), user specified display=%s, "
                     "selected=%s, found displays=%s",
                     proxy_virtual_display, display, selected_display, displays)
-            if display == proxy_virtual_display:
+            if display and display == proxy_virtual_display:
                 nosession("invalid display: proxy display")
                 return
             if display:
@@ -593,10 +591,12 @@ class ProxyServer(ServerCore):
                     else:
                         nosession(f"display {display!r} not found")
                         return
-            else:
-                # client did not request a specific display: pick the best
-                # transport from the proxy-preferred ordering above.
+            elif len(displays) == 1 or selected_display in displays:
+                # The registry can resolve one session with multiple transports.
                 display = displays[0]
+            else:
+                nosession("please specify a display, more than one is available: " + csv(sorted(displays)))
+                return
 
         connect = c.boolget("connect", True)
         # ConnectTestXpraClient doesn't want to connect to the real session either:

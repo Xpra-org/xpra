@@ -130,6 +130,44 @@ class ProxyControlTest(unittest.TestCase):
             sock.close()
             peer.close()
 
+    def test_proxy_session_display_selection(self):
+        from xpra.net.constants import ConnectionMessage
+        from xpra.server.proxy.server import ProxyServer
+        from xpra.server.session_registry import Session
+
+        def selected(caps: dict, displays=(":100", ), proxy_display="", selected_display="") -> str | tuple[str, ...]:
+            server = ProxyServer.__new__(ProxyServer)
+            server._start_sessions = False
+            network = Mock()
+            server.subsystems = {"network": network}
+            proto = Mock(authenticators=(Mock(username="test"), ))
+            session = Session(1000, 1000, list(displays), selected_display=selected_display)
+            with patch.dict("os.environ", {"DISPLAY": proxy_display}):
+                server.proxy_session(proto, typedict({**caps, "connect": False}), {}, session)
+            if network.send_disconnect.called:
+                proto.send_now.assert_not_called()
+                network.send_disconnect.assert_called_once()
+                args = network.send_disconnect.call_args.args
+                self.assertEqual(args[:2], (proto, ConnectionMessage.SESSION_NOT_FOUND))
+                return args[2:]
+            proto.send_now.assert_called_once()
+            return proto.send_now.call_args.args[0][1]["display"]
+
+        display_caps = {"refresh-rate": 59, "desktop_size": (1946, 1238)}
+        self.assertEqual(selected({}), ":100")
+        self.assertEqual(selected({"display": display_caps}), ":100")
+        self.assertEqual(selected({}, (":99", ":100", ":proxy-1"), proxy_display=":99"), ":100")
+        self.assertEqual(selected({"display": display_caps}, (":101", ":100")),
+                         ("please specify a display, more than one is available: :100, :101", ))
+        self.assertEqual(selected({"display": display_caps, "session": {"display": ":101"}}, (":100", ":101")), ":101")
+        self.assertEqual(selected({"session": {"display": ":200"}}), ("display ':200' not found", ))
+        self.assertEqual(selected({"session": {"display": ":99"}}, proxy_display=":99"), ("invalid display: proxy display", ))
+
+        # A single session resolved by the registry can have multiple transports.
+        ssh_display = "ssh://192.0.2.1/100"
+        tcp_display = "tcp://192.0.2.1/100"
+        self.assertEqual(selected({}, (ssh_display, tcp_display), selected_display=ssh_display), tcp_display)
+
     @unittest.skipUnless(POSIX, "unix domain sockets are only used on posix")
     def test_control_socket_directories(self):
         # the user may not be allowed to use the first socket directory,
