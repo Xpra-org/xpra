@@ -627,10 +627,16 @@ class WindowBackingBase:
         h = yuv.get_height()
         pixel_format = yuv.get_pixel_format()
         try:
-            if pixel_format not in ("YUV420P", "YUV422P", "YUV444P") or w < 2 or h < 2:
+            rgb_formats = self.get_rgb_formats()
+            in_options = CSC_OPTIONS.get(pixel_format, {})
+            if not any(not self.validate_csc_size(spec, w, h, w, h)
+                       for rgb_format in rgb_formats for spec in in_options.get(rgb_format, ())):
+                # no csc module can convert this, ie: YUV422P without libyuv,
+                # let libjpeg-turbo convert it as full range instead:
+                log("studio_jpeg_to_rgb: no csc for %s %ix%i to %s", pixel_format, w, h, csv(rgb_formats))
                 return None
             # use a one-off csc so we don't disturb the video csc decoder:
-            csc = self.make_csc(w, h, pixel_format, w, h, self.get_rgb_formats(), options)
+            csc = self.make_csc(w, h, pixel_format, w, h, rgb_formats, options)
             try:
                 return csc.convert_image(yuv)
             finally:
