@@ -578,7 +578,9 @@ class ProxyServer(ServerCore):
             # modern clients send the display name in the `session` namespace,
             # legacy clients send it as a top level string:
             display = typedict(c.dictget("session") or {}).strget("display")
-            if not display and BACKWARDS_COMPATIBLE:
+            # (newer clients use the top level `display` attribute for the display capabilities:
+            # ignore it unless it is a string, so that we fall back to the session found below)
+            if not display and BACKWARDS_COMPATIBLE and isinstance(c.get("display"), (str, bytes)):
                 display = c.strget("display")
             selected_display = sessions.selected_display
             authlog("proxy_session: proxy-virtual-display=%s (ignored), user specified display=%s, "

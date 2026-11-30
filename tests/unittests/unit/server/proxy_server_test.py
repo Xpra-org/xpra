@@ -48,6 +48,44 @@ class ProxyFixTest(unittest.TestCase):
             sock.close()
             peer.close()
 
+    def test_proxy_session_display_selection(self):
+        # the top level `display` attribute is only a display name with legacy clients,
+        # newer clients (ie: the html5 client) use it for the display capabilities
+        from xpra.server.proxy.server import ProxyServer
+        from xpra.server.session_registry import Session
+
+        def selected(caps: dict, displays=(":100", )) -> str:
+            server = ProxyServer.__new__(ProxyServer)
+            server._start_sessions = False
+            server.send_disconnect = Mock()
+            found = []
+
+            class Stop(Exception):
+                pass
+
+            def parse_display_name(_opts, display):
+                found.append(display)
+                raise Stop()
+            with patch("xpra.server.proxy.server.parse_display_name", side_effect=parse_display_name):
+                try:
+                    server.proxy_session(Mock(), typedict(caps), {}, Session(1000, 1000, list(displays)))
+                except Stop:
+                    pass
+            if not found:
+                return server.send_disconnect.call_args[0][2:]
+            return found[0]
+
+        display_caps = {"refresh-rate": 59, "desktop_size": (1946, 1238)}
+        # display capabilities: connect to the session found:
+        self.assertEqual(selected({"display": display_caps}), ":100")
+        # display name in the session namespace, with display capabilities:
+        self.assertEqual(selected({"display": display_caps, "session": {"display": ":101"}},
+                                  (":100", ":101")), ":101")
+        # nothing specified:
+        self.assertEqual(selected({}), ":100")
+        # unknown display:
+        self.assertEqual(selected({"session": {"display": ":200"}}), ("display ':200' not found", ))
+
     @unittest.skipUnless(POSIX, "unix domain sockets are only used on posix")
     def test_control_socket_directories(self):
         # the user may not be allowed to use the first socket directory,
