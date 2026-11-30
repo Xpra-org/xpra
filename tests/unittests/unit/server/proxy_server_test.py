@@ -54,7 +54,7 @@ class ProxyFixTest(unittest.TestCase):
         from xpra.server.proxy.server import ProxyServer
         from xpra.server.session_registry import Session
 
-        def selected(caps: dict, displays=(":100", )) -> str:
+        def selected(caps: dict, displays=(":100", ), proxy_display="", selected_display="") -> str | tuple[str, ...]:
             server = ProxyServer.__new__(ProxyServer)
             server._start_sessions = False
             server.send_disconnect = Mock()
@@ -66,9 +66,11 @@ class ProxyFixTest(unittest.TestCase):
             def parse_display_name(_opts, display):
                 found.append(display)
                 raise Stop()
-            with patch("xpra.server.proxy.server.parse_display_name", side_effect=parse_display_name):
+            session = Session(1000, 1000, list(displays), selected_display=selected_display)
+            with patch.dict("os.environ", {"DISPLAY": proxy_display}), \
+                    patch("xpra.server.proxy.server.parse_display_name", side_effect=parse_display_name):
                 try:
-                    server.proxy_session(Mock(), typedict(caps), {}, Session(1000, 1000, list(displays)))
+                    server.proxy_session(Mock(), typedict(caps), {}, session)
                 except Stop:
                     pass
             if not found:
@@ -83,8 +85,18 @@ class ProxyFixTest(unittest.TestCase):
                                   (":100", ":101")), ":101")
         # nothing specified:
         self.assertEqual(selected({}), ":100")
+        self.assertEqual(selected({}, (":99", ":100", ":proxy-1"), proxy_display=":99"), ":100")
+        # multiple displays require a choice, even when display capabilities are supplied:
+        self.assertEqual(selected({"display": display_caps}, (":101", ":100")),
+                         ("please specify a display, more than one is available: :100, :101", ))
+        # the registry can resolve one session that is reachable over multiple transports:
+        ssh_display = "ssh://192.0.2.1/100"
+        tcp_display = "tcp://192.0.2.1/100"
+        self.assertEqual(selected({}, (ssh_display, tcp_display), selected_display=ssh_display), tcp_display)
         # unknown display:
         self.assertEqual(selected({"session": {"display": ":200"}}), ("display ':200' not found", ))
+        # explicit request for the proxy's own display:
+        self.assertEqual(selected({"session": {"display": ":99"}}, proxy_display=":99"), ("invalid display: proxy display", ))
 
     @unittest.skipUnless(POSIX, "unix domain sockets are only used on posix")
     def test_control_socket_directories(self):
