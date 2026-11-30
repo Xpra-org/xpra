@@ -1229,9 +1229,10 @@ fi
    the X11 desktop work area was offset when a monitor sat left of or above the primary display
    application window icons were missing when the desktop entry matched only by `StartupWMClass`
    a failed signal watcher shutdown request could leave an open file and trigger a Python resource warning
+- Major:
+   lost server termination signals during a log write
    NumLock for unshifted keypad navigation
-- OpenGL:
-   do clamp window size
+   do clamp OpenGL window size
 - 🖧 Network:
    cap the per-client send backlog to prevent a memory DoS
    QUIC connections were incompatible with aioquic 1.9 and could fail to fall back when datagrams were unavailable, with required dependencies missing from some packaged builds
@@ -1245,6 +1246,7 @@ fi
    expose platform info
    could stop detecting late or missing ping replies after receiving its first reply
    only use the legacy display attribute if it is valid
+   only select an unambiguous proxy display automatically
 - 🌈 Encodings:
    vp8 and vp9 encoding could read past the end of scaled video buffers with odd dimensions + test fixup
    vp8 and vp9 streams kept using the old bandwidth limit until encoding quality changed
@@ -1263,9 +1265,12 @@ fi
    request studio range YUV for the virtual webcam
    signal the colour range in vpl encoded streams
    always signal the colour range for libva vp8 and vp9
+   only convert studio range jpeg via csc when a csc module can handle it
 - Testing:
    client display tests could segfault on OpenBSD
    modal popup tests failed after the window positioning changes
+   dump the python stack of tests that crash in native code
+   find the GdkPixbuf and GLib libraries on OpenBSD
 - Cosmetic:
    outdated comment
 * Mon Nov 16 2026 Antoine Martin <antoine@xpra.org> 7.0-10

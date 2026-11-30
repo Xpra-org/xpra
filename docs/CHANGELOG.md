@@ -36,9 +36,10 @@
   * [the X11 desktop work area was offset when a monitor sat left of or above the primary display](https://github.com/Xpra-org/xpra/commit/befa84b85dac648242953bffa02dc932bfe3c9fa)
   * [application window icons were missing when the desktop entry matched only by `StartupWMClass`](https://github.com/Xpra-org/xpra/commit/d3dbfb2c1cfc065b0a477a8196e9bc380cbf400c)
   * [a failed signal watcher shutdown request could leave an open file and trigger a Python resource warning](https://github.com/Xpra-org/xpra/commit/8df0bac994cfbffe287197f585dae220d0976709)
+* Major:
+  * [lost server termination signals during a log write](https://github.com/Xpra-org/xpra/commit/e1279b7ee68a0c701b13746fe1f2ce812fcedc0a)
   * [NumLock for unshifted keypad navigation](https://github.com/Xpra-org/xpra/commit/f8eb8be6aaca37481a9060a333e774761f97a9f8)
-* OpenGL:
-  * [do clamp window size](https://github.com/Xpra-org/xpra/commit/8dd8a73c3e8c31170eedf4a20b275c8b4b346c90)
+  * [do clamp OpenGL window size](https://github.com/Xpra-org/xpra/commit/8dd8a73c3e8c31170eedf4a20b275c8b4b346c90)
 * 🖧 Network:
   * [cap the per-client send backlog to prevent a memory DoS](https://github.com/Xpra-org/xpra/commit/ba0745bff850172746e79dc60c09777cd356fac4)
   * [QUIC connections were incompatible with aioquic 1.9 and could fail to fall back when datagrams were unavailable](https://github.com/Xpra-org/xpra/commit/408481eab12e236759d685a2c6a666389ddf1d7f), [with required dependencies missing from some packaged builds](https://github.com/Xpra-org/xpra/commit/2b72e164d5f770ac81601083101e67828d134fc7)
@@ -52,6 +53,7 @@
   * [expose platform info](https://github.com/Xpra-org/xpra/commit/0e478f86f4c2657ff78c7242a22dcff1a706c81a)
   * [could stop detecting late or missing ping replies after receiving its first reply](https://github.com/Xpra-org/xpra/commit/84fef36b705c1f43329f29b9eff816d23d355545)
   * [only use the legacy display attribute if it is valid](https://github.com/Xpra-org/xpra/commit/1d9aa5f95a5711216b2fd746f2d9874c69b1860c)
+  * [only select an unambiguous proxy display automatically](https://github.com/Xpra-org/xpra/commit/3e835dc0856c8896953db21ffa0e5fa17ea7fdf9)
 * 🌈 Encodings:
   * [vp8 and vp9 encoding could read past the end of scaled video buffers with odd dimensions](https://github.com/Xpra-org/xpra/commit/db840722f61adf0090ad88f12dc3b56a7cfbc9d1) [+ test fixup](https://github.com/Xpra-org/xpra/commit/f4bca807cbf35792e3514e485ced9c6f46ee6ba1)
   * [vp8 and vp9 streams kept using the old bandwidth limit until encoding quality changed](https://github.com/Xpra-org/xpra/commit/5132a5eaab538c2227616029eeabf1bc6c0acb97)
@@ -70,9 +72,12 @@
   * [request studio range YUV for the virtual webcam](https://github.com/Xpra-org/xpra/commit/23b143e4e0ee14fcea840689450836f8c637d806)
   * [signal the colour range in vpl encoded streams](https://github.com/Xpra-org/xpra/commit/a299599619f2b1203970249097cc4b57b050fb83)
   * [always signal the colour range for libva vp8 and vp9](https://github.com/Xpra-org/xpra/commit/437a7ff84ac841009b2db87cdacd8784ebf6d3b1)
+  * [only convert studio range jpeg via csc when a csc module can handle it](https://github.com/Xpra-org/xpra/commit/a2e3c92bf3fd16d58674d3603d4d67f4bc108e5d)
 * Testing:
   * [client display tests could segfault on OpenBSD](https://github.com/Xpra-org/xpra/commit/4135d32e20532fd9ac52a2fef5cc5102623cd8bc)
   * [modal popup tests failed after the window positioning changes](https://github.com/Xpra-org/xpra/commit/bddb8bb80bc74022d7a4b95ba41f04443053a037)
+  * [dump the python stack of tests that crash in native code](https://github.com/Xpra-org/xpra/commit/7d2dfbe9f6c00b11d75776116157e50680d7ee1e)
+  * [find the GdkPixbuf and GLib libraries on OpenBSD](https://github.com/Xpra-org/xpra/commit/30ac50262cea89619d4effbb2b785e9d1816810b)
 * Cosmetic:
   * [outdated comment](https://github.com/Xpra-org/xpra/commit/c5bc2e61cca39fcb7bdba675545422d7a37ad08a)
 
