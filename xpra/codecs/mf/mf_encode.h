@@ -100,10 +100,14 @@ void           mf_encode_shutdown(void);
 MFEncodeStatus mf_encode_set_device(void *d3d11_device);
 
 /* Lifecycle - `tuning` may be NULL for the defaults.
+   `full_range` is the colour range of the YUV420P frames, which goes on the media
+   types as their nominal range: it cannot be changed on an open MFT. "BGRX" frames
+   are always converted to studio range.
    A "BGRX" encoder is only ever a hardware MFT on the adapter of the device given
    to `mf_encode_set_device`: MF_ENC_NOT_AVAILABLE if there is no such MFT. */
 MFEncodeStatus mf_encoder_create(MFEncoder **out, int codec, int input_format,
-                                 int width, int height, const MFEncoderTuning *tuning);
+                                 int width, int height, int full_range,
+                                 const MFEncoderTuning *tuning);
 void           mf_encoder_destroy(MFEncoder *enc);
 
 /* Update the quality / speed / bandwidth limit of a running encoder.

@@ -14,7 +14,8 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.codecs.constants import (
-    VideoSpec, EncodingNotSupported, get_profile, get_level, get_level_value, get_level_tuple, is_screen_content,
+    VideoSpec, ColorRange, EncodingNotSupported,
+    get_profile, get_level, get_level_value, get_level_tuple, is_screen_content,
 )
 from xpra.util.env import envint, envbool, first_time
 from xpra.util.objects import typedict
@@ -93,7 +94,8 @@ cdef extern from "mf_encode.h":
     void           mf_encode_shutdown()
     MFEncodeStatus mf_encode_set_device(void *d3d11_device)
     MFEncodeStatus mf_encoder_create(MFEncoder **out, int codec, int input_format,
-                                     int width, int height, const MFEncoderTuning *tuning)
+                                     int width, int height, int full_range,
+                                     const MFEncoderTuning *tuning)
     void           mf_encoder_destroy(MFEncoder *enc)
     MFEncodeStatus mf_encoder_set_tuning(MFEncoder *enc, const MFEncoderTuning *tuning)
     void           mf_encoder_get_tuning_info(MFEncoder *enc, MFTuningInfo *info)
@@ -320,7 +322,9 @@ cdef class Encoder:
     cdef object profile
     cdef double level
     cdef object src_format
-    cdef bint full_range
+    cdef bint full_range        # the colour range of the frames the current MFT encodes
+    cdef bint range_pending     # the range has not been sent with a frame from this MFT yet
+    cdef int range_signalled    # does this MFT's SPS carry the range: -1 until it has been checked
     cdef int quality
     cdef int speed
     cdef int bandwidth_limit
@@ -385,7 +389,7 @@ cdef class Encoder:
                 raise EncodingNotSupported("no D3D11 device for MF %s encoding from %s" % (
                     self.encoding, self.src_format))
         cdef MFEncodeStatus status = mf_encoder_create(&self.context, codec, input_format,
-                                                       self.width, self.height, &tuning)
+                                                       self.width, self.height, self.full_range, &tuning)
         if status != MF_ENC_OK:
             if status == MF_ENC_NOT_AVAILABLE:
                 raise EncodingNotSupported("failed to create MF %s encoder (%dx%d): %s" % (
@@ -396,9 +400,14 @@ cdef class Encoder:
                 mf_encode_status_str(status).decode("latin-1")))
         self.device = device
         self.last_reinit = monotonic()
-        log("mf %s encoder created (%dx%d) from %s, content-type=%s quality=%i speed=%i",
+        # the first frame out of this MFT tells the client which range it is in, wherever it comes from:
+        self.range_pending = True
+        # we only know how to find the range in an H.264 SPS:
+        self.range_signalled = -1 if self.encoding == "h264" else 0
+        log("mf %s encoder created (%dx%d) from %s, content-type=%s quality=%i speed=%i, %s range",
             self.encoding, self.width, self.height, self.src_format,
-            CONTENT_TYPE_NAMES.get(self.content_type, ""), self.quality, self.speed)
+            CONTENT_TYPE_NAMES.get(self.content_type, ""), self.quality, self.speed,
+            "full" if self.full_range else "studio")
 
     def supports_gpu_input(self) -> bool:
         """ can we encode `D3D11Texture` buffers directly, see `DXGIImageWrapper.freeze_on_gpu()` """
@@ -432,6 +441,43 @@ cdef class Encoder:
         self.profile = "constrained-baseline"
         self.reinit_encoder()
         return False
+
+    cdef bint range_in_bitstream(self, data, bint keyframe) except -1:
+        """
+        Does the bitstream tell the decoder which colour range it is in?
+        No MFT documents what it does with the nominal range of its media types,
+        so look for it in the SPS of the first keyframe: until then, or if it is not there,
+        the client is told the range with every frame - as many of its decoders only
+        fall back to the bitstream for the frames that do not say.
+        """
+        if self.range_signalled < 0 and keyframe:
+            from xpra.codecs.h264_util import get_video_full_range
+            bitstream = get_video_full_range(data)
+            expected = ColorRange.FULL if self.full_range else ColorRange.STUDIO
+            self.range_signalled = int(bitstream == expected)
+            log("%r writes %s range in its SPS, expected %s",
+                mf_encoder_get_name(self.context).decode("utf-8", "replace"),
+                bitstream.name.lower(), expected.name.lower())
+        return self.range_signalled > 0
+
+    cdef dict make_client_options(self, data, MFEncodedFrame *frame):
+        """ the options for a frame the MFT handed back, from `compress_image` or `flush` """
+        client_options: dict[str, Any] = {
+            "frame"     : int(self.frames),
+        }
+        if self.src_format == "BGRX":
+            client_options["csc"] = "YUV420P"
+        if not self.range_in_bitstream(data, frame.is_keyframe) or self.range_pending:
+            client_options["full-range"] = bool(self.full_range)
+            self.range_pending = False
+        if frame.is_keyframe:
+            client_options["type"] = "IDR"
+        if frame.delayed > 0:
+            client_options["delayed"] = frame.delayed
+        if self.frames == 0:
+            client_options["profile"] = self.profile
+        self.frames += 1
+        return client_options
 
     cdef void reinit_encoder(self) except *:
         # close and reopen the MFT with the current tuning:
@@ -521,6 +567,9 @@ cdef class Encoder:
             info["mft"] = mf_encoder_get_name(self.context).decode("utf-8", "replace")
             info["hardware"] = bool(mf_encoder_is_hardware(self.context))
             info["gpu-input"] = self.device != 0
+            info["full-range"] = bool(self.full_range)
+            if self.range_signalled >= 0:
+                info["range-in-bitstream"] = bool(self.range_signalled)
             if self.poc_type >= 0:
                 info["pic-order-cnt-type"] = self.poc_type
             info["tuning"] = self.get_tuning_info()
@@ -581,22 +630,24 @@ cdef class Encoder:
         cdef int quality = options.intget("quality", self.quality)
         cdef int speed = options.intget("speed", self.speed)
         cdef int bandwidth_limit = options.intget("bandwidth-limit", self.bandwidth_limit)
-        if content_type != self.content_type:
-            # the rate control mode, the GOP length and the encoder's own content
-            # hint are all chosen when the MFT is created and no open MFT will take
-            # them back, so a window that changes content-type (ie: a browser tab
-            # that starts playing a video) gets a new encoder - and a new IDR:
+        # the video processor converts "BGRX" to studio range:
+        cdef bint full_range = self.src_format != "BGRX" and image.get_full_range()
+        # The rate control mode, the GOP length and the encoder's own content
+        # hint are all chosen when the MFT is created and no open MFT will take
+        # them back, so a window that changes content-type (ie: a browser tab
+        # that starts playing a video) gets a new encoder - and a new IDR.
+        # So does a new colour range, which is set on the media types: that way
+        # every frame an MFT hands back, even a delayed one, is in its range.
+        cdef bint reinit = content_type != self.content_type or full_range != self.full_range
+        if not reinit and (quality != self.quality or speed != self.speed or bandwidth_limit != self.bandwidth_limit):
+            reinit = not self.set_tuning(quality, speed, bandwidth_limit) and self.should_reinit(quality, speed)
+        if reinit:
             self.content_type = content_type
+            self.full_range = full_range
             self.quality = quality
             self.speed = speed
             self.bandwidth_limit = bandwidth_limit
             self.reinit_encoder()
-        elif quality != self.quality or speed != self.speed or bandwidth_limit != self.bandwidth_limit:
-            if not self.set_tuning(quality, speed, bandwidth_limit) and self.should_reinit(quality, speed):
-                self.quality = quality
-                self.speed = speed
-                self.bandwidth_limit = bandwidth_limit
-                self.reinit_encoder()
 
         if self.src_format == "BGRX":
             status = self._compress_bgrx(image, &frame)
@@ -625,30 +676,10 @@ cdef class Encoder:
             # this is the first frame we send, so encode it again with the Baseline encoder:
             return self.compress_image(image, options)
 
-        # the video processor converts "BGRX" to studio range:
-        cdef bint full_range = self.src_format != "BGRX" and image.get_full_range()
-        cdef bint range_changed = full_range != self.full_range
-        self.full_range = full_range
-
         log("mf encoded %8d bytes %dx%d keyframe=%s (input=%dus output=%dus)",
             frame.data_len, width, height, bool(frame.is_keyframe),
             frame.us_input, frame.us_output)
-
-        client_options: dict[str, Any] = {
-            "frame"     : int(self.frames),
-        }
-        if self.src_format == "BGRX":
-            client_options["csc"] = "YUV420P"
-        if range_changed or (self.frames == 0 and not full_range):
-            client_options["full-range"] = bool(full_range)
-        if frame.is_keyframe:
-            client_options["type"] = "IDR"
-        if frame.delayed > 0:
-            client_options["delayed"] = frame.delayed
-        if self.frames == 0:
-            client_options["profile"] = self.profile
-        self.frames += 1
-        return data, client_options
+        return data, self.make_client_options(data, &frame)
 
     def flush(self, unsigned long frame_no) -> tuple[bytes, dict]:
         """ ask the encoder for a frame it is still holding (see `mf_encoder_flush`) """
@@ -666,17 +697,9 @@ cdef class Encoder:
             # we no longer have the frame to encode it again,
             # the next one will be the first keyframe from the Baseline encoder:
             return b"", {}
-        client_options: dict[str, Any] = {
-            "frame"     : int(self.frames),
-        }
-        if frame.is_keyframe:
-            client_options["type"] = "IDR"
-        if frame.delayed > 0:
-            client_options["delayed"] = frame.delayed
-        self.frames += 1
         log("mf flushed %8d bytes keyframe=%s delayed=%d",
             frame.data_len, bool(frame.is_keyframe), frame.delayed)
-        return data, client_options
+        return data, self.make_client_options(data, &frame)
 
     cdef MFEncodeStatus _compress_bgrx(self, image, MFEncodedFrame *frame):
         """ from the texture the image is frozen in on the GPU, or else from its pixels """

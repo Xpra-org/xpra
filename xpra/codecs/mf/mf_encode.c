@@ -129,6 +129,7 @@ struct MFEncoder {
     int             input_format; /* MFInputFormat */
     int             width;
     int             height;
+    int             full_range;   /* the colour range of the NV12 frames, on both media types */
     /* "BGRX" input: the D3D11 video processor converting it to NV12 */
     ID3D11Device                   *device;
     ID3D11DeviceContext            *context;
@@ -1142,6 +1143,9 @@ static MFEncodeStatus activate_mft(MFEncoder *enc, IMFActivate *activate, const 
     UINT32 d3d_aware = 0;
     DWORD i;
     int found = 0;
+    /* No MFT documents what it does with the range, but without one the bitstream
+       cannot say which range it is in: the caller checks what ends up in the SPS. */
+    const UINT32 nominal_range = enc->full_range ? MFNominalRange_0_255 : MFNominalRange_16_235;
 
     /* the friendly name is the only thing that tells the candidates apart in a log */
     {
@@ -1251,6 +1255,7 @@ static MFEncodeStatus activate_mft(MFEncoder *enc, IMFActivate *activate, const 
     IMFMediaType_SetUINT64(enc->output_type, &MF_MT_FRAME_RATE,        ((UINT64)MF_FPS << 32) | 1ULL);
     IMFMediaType_SetUINT64(enc->output_type, &MF_MT_PIXEL_ASPECT_RATIO,((UINT64)1  << 32) | 1ULL);
     IMFMediaType_SetUINT32(enc->output_type, &MF_MT_AVG_BITRATE,       enc->mean_bitrate);
+    IMFMediaType_SetUINT32(enc->output_type, &MF_MT_VIDEO_NOMINAL_RANGE, nominal_range);
     IMFMediaType_SetUINT32(enc->output_type, &MF_MT_MPEG2_PROFILE,     profile);
     enc->applied.profile = (int)profile;
     /* the level is only ever a client request: an MFT is free to ignore it, and one
@@ -1273,13 +1278,21 @@ static MFEncodeStatus activate_mft(MFEncoder *enc, IMFActivate *activate, const 
         hr = IMFTransform_SetOutputType(enc->transform, 0, enc->output_type, 0);
     }
     if (FAILED(hr)) {
+        /* nor is any MFT documented to take a nominal range, which is set on the input type too: */
+        enc_log("mf_encoder_create: SetOutputType(%s) failed: 0x%08lX, retrying without the nominal range",
+                enc_codec_to_name(enc->codec), (unsigned long)hr);
+        IMFMediaType_DeleteItem(enc->output_type, &MF_MT_VIDEO_NOMINAL_RANGE);
+        hr = IMFTransform_SetOutputType(enc->transform, 0, enc->output_type, 0);
+    }
+    if (FAILED(hr)) {
         enc_log("mf_encoder_create: SetOutputType(%s) failed: 0x%08lX",
                 enc_codec_to_name(enc->codec), (unsigned long)hr);
         return MF_ENC_NOT_AVAILABLE;
     }
-    enc_log("mf_encoder_create: output type set (%s, %dx%d, %lubps, profile=%d)",
+    enc_log("mf_encoder_create: output type set (%s, %dx%d, %lubps, profile=%d, %s range)",
             enc_codec_to_name(enc->codec), enc->width, enc->height,
-            (unsigned long)enc->mean_bitrate, enc->applied.profile);
+            (unsigned long)enc->mean_bitrate, enc->applied.profile,
+            enc->full_range ? "full" : "studio");
 
     /* enumerate input types offered by the MFT, select NV12 */
     for (i = 0; ; i++) {
@@ -1310,8 +1323,15 @@ static MFEncodeStatus activate_mft(MFEncoder *enc, IMFActivate *activate, const 
                rows `width` bytes apart, which skews the picture diagonally for every
                width that is not already a multiple of 16. */
             IMFMediaType_SetUINT32(candidate, &MF_MT_DEFAULT_STRIDE,    (UINT32)enc->width);
+            IMFMediaType_SetUINT32(candidate, &MF_MT_VIDEO_NOMINAL_RANGE, nominal_range);
 
             hr = IMFTransform_SetInputType(enc->transform, 0, candidate, 0);
+            if (FAILED(hr)) {
+                enc_log("mf_encoder_create: SetInputType(NV12) failed: 0x%08lX, retrying without the nominal range",
+                        (unsigned long)hr);
+                IMFMediaType_DeleteItem(candidate, &MF_MT_VIDEO_NOMINAL_RANGE);
+                hr = IMFTransform_SetInputType(enc->transform, 0, candidate, 0);
+            }
             enc->input_type = candidate; /* take ownership */
             if (FAILED(hr)) {
                 enc_log("mf_encoder_create: SetInputType(NV12) failed: 0x%08lX", (unsigned long)hr);
@@ -1378,7 +1398,8 @@ static MFEncodeStatus activate_mft(MFEncoder *enc, IMFActivate *activate, const 
 }
 
 MFEncodeStatus mf_encoder_create(MFEncoder **out, int codec, int input_format,
-                                 int width, int height, const MFEncoderTuning *tuning) {
+                                 int width, int height, int full_range,
+                                 const MFEncoderTuning *tuning) {
     HRESULT hr;
     MFEncoder *enc;
     IMFActivate **activates = NULL;
@@ -1402,6 +1423,8 @@ MFEncodeStatus mf_encoder_create(MFEncoder **out, int codec, int input_format,
     enc->input_format = input_format;
     enc->width  = width;
     enc->height = height;
+    /* the video processor converts "BGRX" to studio range, whatever we are told */
+    enc->full_range = input_format == MF_INPUT_BGRX ? 0 : (full_range ? 1 : 0);
     if (tuning) {
         enc->tuning = *tuning;
     } else {
