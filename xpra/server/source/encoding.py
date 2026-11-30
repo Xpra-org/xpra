@@ -363,7 +363,11 @@ class EncodingsConnection(StubClientConnection):
             "lz4": "rgb_lz4",
             "zstd": "rgb_zstd",
         }.items():
-            if k in c:
+            # legacy clients used a boolean,
+            # the network compression capabilities use a dictionary - ie: {"": True},
+            # which must not be mistaken for pixel compression support
+            # (the proxy server replaces the client's network caps with its own!)
+            if isinstance(c.get(k), (bool, int)) and ek not in eopts:
                 self.encoding_options[ek] = c.boolget(k)
         # 2: standardized encoding options:
         self.icons_encoding_options.update(self.encoding_options.pop("icons", None) or {})

@@ -44,6 +44,26 @@ class EncodingConnectionTest(unittest.TestCase):
         source.parse_encoding_caps(typedict(), typedict(encoding | {"auto_refresh_delay": 0}))
         self.assertEqual(source.auto_refresh_delay, 0)
 
+    def test_rgb_compression(self):
+        # ie: the html5 client only supports lz4 pixel compression:
+        encoding = {"core": ("rgb24", "png", "jpeg"), "rgb_formats": ("RGB", ), "setting": "auto", "rgb_lz4": True}
+
+        def rgb_options(caps: dict) -> tuple:
+            with patch("xpra.server.source.encoding.BACKWARDS_COMPATIBLE", True):
+                options = self.parse(caps).encoding_options
+            return options.get("rgb_lz4"), options.get("rgb_zstd")
+        self.assertEqual(rgb_options({"encoding": encoding}), (True, None))
+        # the network compression capabilities are not pixel compression flags,
+        # the proxy server replaces the client's network caps with its own,
+        # which must not enable zstd pixel compression for the html5 client:
+        network = {"lz4": {"": True}, "zstd": {"": True}, "compressors": ("lz4", "zstd")}
+        self.assertEqual(rgb_options({"encoding": encoding} | network), (True, None))
+        # legacy clients used booleans:
+        self.assertEqual(rgb_options({"encoding": {"core": ("rgb24", ), "rgb_formats": ("RGB", )},
+                                      "lz4": True, "zstd": False}), (True, False))
+        # but those must not override the namespaced values:
+        self.assertEqual(rgb_options({"encoding": encoding | {"rgb_zstd": False}, "zstd": True}), (True, False))
+
 
 if __name__ == "__main__":
     unittest.main()
