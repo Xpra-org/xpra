@@ -201,6 +201,30 @@ cdef extern from "libyuv/convert_from_argb.h" namespace "libyuv":
                    uint8_t* dst_abgr, int dst_stride_abgr,
                    int width, int height) nogil
 
+    int I422ToARGB(const uint8_t* src_y, int src_stride_y,
+                   const uint8_t* src_u, int src_stride_u,
+                   const uint8_t* src_v, int src_stride_v,
+                   uint8_t* dst_argb, int dst_stride_argb,
+                   int width, int height) nogil
+
+    int I422ToABGR(const uint8_t* src_y, int src_stride_y,
+                   const uint8_t* src_u, int src_stride_u,
+                   const uint8_t* src_v, int src_stride_v,
+                   uint8_t* dst_abgr, int dst_stride_abgr,
+                   int width, int height) nogil
+
+    int J422ToARGB(const uint8_t* src_y, int src_stride_y,
+                   const uint8_t* src_u, int src_stride_u,
+                   const uint8_t* src_v, int src_stride_v,
+                   uint8_t* dst_argb, int dst_stride_argb,
+                   int width, int height) nogil
+
+    int J422ToABGR(const uint8_t* src_y, int src_stride_y,
+                   const uint8_t* src_u, int src_stride_u,
+                   const uint8_t* src_v, int src_stride_v,
+                   uint8_t* dst_abgr, int dst_stride_abgr,
+                   int width, int height) nogil
+
     int J444ToARGB(const uint8_t* src_y, int src_stride_y,
                    const uint8_t* src_u, int src_stride_u,
                    const uint8_t* src_v, int src_stride_v,
@@ -438,6 +462,7 @@ COLORSPACES: dict[str, Sequence[str]] = {
     "RGBX" : ("YUV444P", "YUV420P", "NV12"),
     "NV12" : ("RGB", "BGR", "BGRX", "RGBX", "YUV420P"),
     "YUV420P" : ("RGB", "BGR", "XBGR", "RGBX", "BGRX", "NV12"),
+    "YUV422P" : ("BGRX", "RGBX"),
     "YUV444P" : ("BGRX", "RGBX"),
     "YUYV" : ("BGRX", ),
 }
@@ -817,7 +842,7 @@ cdef class Converter:
             if self.dst_format=="YUV420P":
                 return self.nv12_to_yuv(image)
             return self.convert_nv12_image(image)
-        if self.src_format in ("YUV420P", "YUV444P"):
+        if self.src_format in ("YUV420P", "YUV422P", "YUV444P"):
             if self.dst_format == "NV12":
                 return self.yuv_to_nv12(image)
             return self.convert_yuv_image(image)
@@ -1220,7 +1245,7 @@ cdef class Converter:
         cdef int full_range = image.get_full_range()
         if iplanes!=3:
             raise ValueError(f"invalid number of planes: {iplanes} for {self.src_format}")
-        if self.src_format not in ("YUV420P", "YUV444P"):
+        if self.src_format not in ("YUV420P", "YUV422P", "YUV444P"):
             raise ValueError(f"invalid src format {self.src_format!r}")
         if self.dst_format not in ("RGB", "BGR", "XBGR", "RGBX", "BGRX"):
             raise ValueError(f"invalid dst format {self.dst_format!r}")
@@ -1346,6 +1371,36 @@ cdef class Converter:
                                                 <const uint8_t*> v, v_stride,
                                                 rgb, rowstride,
                                                 width, height)
+                    elif self.dst_format=="RGBX" and self.src_format=="YUV422P":
+                        fn_name = "J422ToABGR" if full_range else "I422ToABGR"
+                        with nogil:
+                            if full_range:
+                                r = J422ToABGR(<const uint8_t*> y, y_stride,
+                                               <const uint8_t*> u, u_stride,
+                                               <const uint8_t*> v, v_stride,
+                                               rgb, rowstride,
+                                               width, height)
+                            else:
+                                r = I422ToABGR(<const uint8_t*> y, y_stride,
+                                               <const uint8_t*> u, u_stride,
+                                               <const uint8_t*> v, v_stride,
+                                               rgb, rowstride,
+                                               width, height)
+                    elif self.dst_format=="BGRX" and self.src_format=="YUV422P":
+                        fn_name = "J422ToARGB" if full_range else "I422ToARGB"
+                        with nogil:
+                            if full_range:
+                                r = J422ToARGB(<const uint8_t*> y, y_stride,
+                                               <const uint8_t*> u, u_stride,
+                                               <const uint8_t*> v, v_stride,
+                                               rgb, rowstride,
+                                               width, height)
+                            else:
+                                r = I422ToARGB(<const uint8_t*> y, y_stride,
+                                               <const uint8_t*> u, u_stride,
+                                               <const uint8_t*> v, v_stride,
+                                               rgb, rowstride,
+                                               width, height)
                     elif self.dst_format=="RGBX" and self.src_format=="YUV444P":
                         fn_name = "J444ToABGR" if full_range else "I444ToABGR"
                         with nogil:
