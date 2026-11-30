@@ -8,12 +8,23 @@ import sys
 import time
 import shutil
 import shlex
+import signal
 import os.path
 import subprocess
 from argparse import ArgumentParser
 
 TEST_COVERAGE = os.environ.get("XPRA_TEST_COVERAGE", "1") == "1"
 COVERAGE = os.environ.get("COVERAGE", shutil.which("coverage") or shutil.which("python3-coverage"))
+
+
+def exit_str(exit_code: int) -> str:
+    # `Popen.returncode` is the negated signal number when the process was killed by a signal:
+    if exit_code < 0:
+        try:
+            return f"exit code={exit_code}, killed by {signal.Signals(-exit_code).name}"
+        except ValueError:
+            pass
+    return f"exit code={exit_code}"
 
 
 def getargs() -> ArgumentParser:
@@ -48,6 +59,9 @@ def main(args) -> int:
             os.environ["XPRA_COMMAND"] = shlex.join(run_cmd + shlex.split(xpra_cmd))
     else:
         run_cmd = [os.environ.get("PYTHON", "python3")]
+    # a test that crashes in native code (ie: SIGSEGV) exits without a traceback or a unittest summary,
+    # so make the interpreter dump the python stack of every thread when that happens:
+    os.environ.setdefault("PYTHONFAULTHANDLER", "1")
 
     #ie: unit_dir = "/path/to/Xpra/trunk/src/unittests/unit"
     paths = args.test or [unit_dir]
@@ -78,11 +92,11 @@ def main(args) -> int:
         write(f"  successful tests: {len(passed)}")
         write(f"  failed tests: {len(failed)}")
         for name, exit_code in failed:
-            write(f"    - {name} (exit code={exit_code})")
+            write(f"    - {name} ({exit_str(exit_code)})")
         if ignored:
             write(f"  ignored failures: {len(ignored)}")
             for name, exit_code in ignored:
-                write(f"    - {name} (exit code={exit_code})")
+                write(f"    - {name} ({exit_str(exit_code)})")
         if skipped:
             write(f"  skipped tests: {len(skipped)}")
             for name in skipped:
@@ -111,11 +125,11 @@ def main(args) -> int:
             write(f"failed to execute {p} using {cmd}: {e}")
             v = 1
         if v != 0 and (p in skip_fail or name in skip_fail):
-            write(f"ignore failure {v} as requested: {p}")
+            write(f"ignore failure {exit_str(v)} as requested: {p}")
             ignored.append((name, v))
             v = 0
         elif v != 0:
-            write(f"failure on {name}, exit code={v}")
+            write(f"failure on {name}, {exit_str(v)}")
             failed.append((name, v))
         else:
             passed.append(name)
