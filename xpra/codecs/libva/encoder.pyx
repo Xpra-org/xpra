@@ -449,9 +449,8 @@ cdef class Encoder:
         client_options = {
             "frame": int(self.frames),
         }
-        # only the h264 bitstream carries the colour range (SPS VUI):
-        # vp8 has no range syntax and the VA-API vp9 parameters cannot set color_range,
-        # so the client has to be told the range with every vp8 / vp9 frame:
+        # VP8 relies on packet metadata. Keep sending it for VP9 too in case
+        # the driver returns a keyframe whose colour range cannot be patched.
         if self.encoding != "h264" or range_changed or (self.frames == 0 and not image_range):
             client_options["full-range"] = bool(image_range)
         frame_type = frame_type_name(frame.frame_type)

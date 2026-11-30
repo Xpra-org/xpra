@@ -737,6 +737,7 @@ class BitstreamRangeChangeTest(unittest.TestCase):
         ("enc_openh264", "h264", "YUV420P", "dec_libva"),
         ("enc_libva", "h264", "NV12", "dec_libva"),
         ("enc_libva", "h264", "NV12", "dec_openh264"),
+        ("enc_libva", "vp9", "NV12", "dec_vpx"),
         ("enc_vpx", "vp9", "YUV420P", "dec_vpx"),
         ("enc_vpx", "vp9", "YUV420P", "dec_libva"),
     )

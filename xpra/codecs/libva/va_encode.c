@@ -132,7 +132,7 @@ struct LibVAEncoder {
     int             ref_surface_index;
     int             ref_frame_num;
     int             ref_poc_lsb;
-    int             full_range;     /* colour range to signal in the headers (video_full_range_flag) */
+    int             full_range;     /* colour range to signal in H.264 and VP9 headers */
     int             screen_content; /* sharp synthetic edges rather than continuous tone */
     int             cabac;          /* h264 entropy coder: CABAC rather than CAVLC */
     int             last_status;
@@ -1615,6 +1615,19 @@ static LibVAEncodeStatus vp8_encoder_encode(LibVAEncoder *enc,
     return LIBVA_ENC_OK;
 }
 
+static int vp9_set_keyframe_range(uint8_t *data, size_t size, int full_range) {
+    /* Profile 0 keyframes start with an 8-bit frame tag and a 24-bit sync code.
+       The next byte starts with color_space (3 bits) and color_range (1 bit).
+       Check the marker, profile, show_existing_frame and frame_type in the tag.
+       Require enough data for the fixed header through render_and_frame_size_different. */
+    if (size < 9 || (data[0] & 0xfc) != 0x80 ||
+        data[1] != 0x49 || data[2] != 0x83 || data[3] != 0x42 ||
+        (data[4] & 0xe0) == 0xe0)  /* sRGB has no explicit range bit */
+        return 0;
+    data[4] = (uint8_t)((data[4] & 0xef) | (full_range ? 0x10 : 0));
+    return 1;
+}
+
 static LibVAEncodeStatus vp9_encoder_encode(LibVAEncoder *enc,
                                             const uint8_t *y, int y_stride,
                                             const uint8_t *uv, int uv_stride,
@@ -1755,6 +1768,8 @@ static LibVAEncodeStatus vp9_encoder_encode(LibVAEncoder *enc,
     destroy_buffers(enc, buffers, nbuf);
     if (estatus != LIBVA_ENC_OK)
         return estatus;
+    if (is_key && !vp9_set_keyframe_range(enc->bitstream_data, (size_t)frame->size, enc->full_range))
+        libva_log("could not set colour range on the encoded VP9 keyframe");
     frame->us_submit = (int)(t1 - t0);
     frame->us_sync = (int)(t2 - t1);
     frame->frame_type = is_key ? LIBVA_ENC_FRAME_I : LIBVA_ENC_FRAME_P;
@@ -1773,7 +1788,7 @@ LibVAEncodeStatus libva_encoder_encode(LibVAEncoder *enc,
         return LIBVA_ENC_ERROR;
     enc->screen_content = screen_content;
     if (full_range != enc->full_range) {
-        /* the colour range is written into the headers (h264 SPS VUI) only on keyframes,
+        /* H.264 and VP9 carry the colour range in their keyframe headers,
            so restart the GOP to emit a fresh IDR/keyframe that carries the new range: */
         enc->full_range = full_range;
         enc->frames = 0;
