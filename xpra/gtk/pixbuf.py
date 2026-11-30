@@ -21,7 +21,7 @@ log = Logger("gtk", "util")
 PIXBUF_FORMATS: Sequence[str] = tuple(x.strip() for x in os.environ.get("XPRA_PIXBUF_FORMATS", "png,jpeg,svg").split(",") if x.strip())
 
 
-def get_library(*names: str):
+def get_library(basename: str, *names: str):
     # GLib and GdkPixbuf are already loaded, so this finds the libraries they are using without touching the filesystem:
     from ctypes import CDLL
     for name in names:
@@ -29,6 +29,15 @@ def get_library(*names: str):
             return CDLL(name)
         except OSError:
             continue
+    # other platforms use different library names, ie: OpenBSD uses `libglib-2.0.so.<major>.<minor>`,
+    # so we have to look it up:
+    from ctypes.util import find_library
+    name = find_library(basename)
+    if name:
+        try:
+            return CDLL(name)
+        except OSError:
+            pass
     return None
 
 
@@ -40,8 +49,8 @@ def restrict_formats(formats: Sequence[str] = PIXBUF_FORMATS) -> list[str]:
     Returns the list of formats that were disabled.
     """
     from ctypes import Structure, POINTER, c_void_p, c_int, string_at
-    lib = get_library("libgdk_pixbuf-2.0.so.0", "libgdk_pixbuf-2.0-0.dll", "libgdk_pixbuf-2.0.0.dylib")
-    glib = get_library("libglib-2.0.so.0", "libglib-2.0-0.dll", "libglib-2.0.0.dylib")
+    lib = get_library("gdk_pixbuf-2.0", "libgdk_pixbuf-2.0.so.0", "libgdk_pixbuf-2.0-0.dll", "libgdk_pixbuf-2.0.0.dylib")
+    glib = get_library("glib-2.0", "libglib-2.0.so.0", "libglib-2.0-0.dll", "libglib-2.0.0.dylib")
     if not lib or not glib:
         log.warn("Warning: unable to restrict the GdkPixbuf loaders to %s", csv(formats))
         return []
