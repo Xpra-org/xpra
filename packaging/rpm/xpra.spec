@@ -1244,6 +1244,7 @@ fi
    connections to older clients, including HTML5, could time out despite receiving ping replies + fixup
    expose platform info
    could stop detecting late or missing ping replies after receiving its first reply
+   only use the legacy display attribute if it is valid
 - 🌈 Encodings:
    vp8 and vp9 encoding could read past the end of scaled video buffers with odd dimensions + test fixup
    vp8 and vp9 streams kept using the old bandwidth limit until encoding quality changed
@@ -1252,6 +1253,7 @@ fi
    fix nvjpeg encoder specs
    drop the nvfbc YUV capture modes
    build the nvdec decoder again
+   don't enable pixel compression attributes from network capabilities
 - Color Range synchronization:
    honour full range in libyuv NV12 to RGB, YUYV to BGRX, YUV420P to XBGR, BGRX and RGBX to NV12
    honour studio range in jpeg YUV decoding

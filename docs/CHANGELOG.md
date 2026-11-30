@@ -51,6 +51,7 @@
   * [connections to older clients, including HTML5, could time out despite receiving ping replies](https://github.com/Xpra-org/xpra/commit/fcef78ca3e3fd39c58d466c9a8fda238a85e15a0) [+ fixup](https://github.com/Xpra-org/xpra/commit/2ab4d62c59269c9849b9d2b9a061fc9e03e4437d)
   * [expose platform info](https://github.com/Xpra-org/xpra/commit/0e478f86f4c2657ff78c7242a22dcff1a706c81a)
   * [could stop detecting late or missing ping replies after receiving its first reply](https://github.com/Xpra-org/xpra/commit/84fef36b705c1f43329f29b9eff816d23d355545)
+  * [only use the legacy display attribute if it is valid](https://github.com/Xpra-org/xpra/commit/1d9aa5f95a5711216b2fd746f2d9874c69b1860c)
 * 🌈 Encodings:
   * [vp8 and vp9 encoding could read past the end of scaled video buffers with odd dimensions](https://github.com/Xpra-org/xpra/commit/db840722f61adf0090ad88f12dc3b56a7cfbc9d1) [+ test fixup](https://github.com/Xpra-org/xpra/commit/f4bca807cbf35792e3514e485ced9c6f46ee6ba1)
   * [vp8 and vp9 streams kept using the old bandwidth limit until encoding quality changed](https://github.com/Xpra-org/xpra/commit/5132a5eaab538c2227616029eeabf1bc6c0acb97)
@@ -59,6 +60,7 @@
   * [fix nvjpeg encoder specs](https://github.com/Xpra-org/xpra/commit/7590e4ffb5f1e73beab0f1e82c382446e433fe5c)
   * [drop the nvfbc YUV capture modes](https://github.com/Xpra-org/xpra/commit/dd42d84165f388eb2448f92b740b3e2a5670bb53)
   * [build the nvdec decoder again](https://github.com/Xpra-org/xpra/commit/399cb2ed10253ed40889c71d60a90fdd5c0764bd)
+  * [don't enable pixel compression attributes from network capabilities](https://github.com/Xpra-org/xpra/commit/240f42993c2bdb50fbcb2a9037d970313fe2cd78)
 * Color Range synchronization:
   * [honour full range in libyuv NV12 to RGB](https://github.com/Xpra-org/xpra/commit/5f92a22bb00fb6159f9526ec9962d9ad4e59614e), [YUYV to BGRX](https://github.com/Xpra-org/xpra/commit/e3a4e7674f875f2381a0d02b72ebfed753c7ca0f), [YUV420P to XBGR](https://github.com/Xpra-org/xpra/commit/befce198924bffb4ba538a5bd173fdc1ae90e16b), [BGRX and RGBX to NV12](https://github.com/Xpra-org/xpra/commit/b66da7411501ba08f369cd5d5cad6e8eee67a862)
   * [honour studio range in jpeg YUV decoding](https://github.com/Xpra-org/xpra/commit/269b22bfaa4a1702fb9ef78c0406d2269d9aa814)

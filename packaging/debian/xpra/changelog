@@ -49,6 +49,7 @@ xpra (7.0.1-1) UNRELEASED; urgency=low
     connections to older clients, including HTML5, could time out despite receiving ping replies + fixup
     expose platform info
     could stop detecting late or missing ping replies after receiving its first reply
+    only use the legacy display attribute if it is valid
   * 🌈 Encodings:
     vp8 and vp9 encoding could read past the end of scaled video buffers with odd dimensions + test fixup
     vp8 and vp9 streams kept using the old bandwidth limit until encoding quality changed
@@ -57,6 +58,7 @@ xpra (7.0.1-1) UNRELEASED; urgency=low
     fix nvjpeg encoder specs
     drop the nvfbc YUV capture modes
     build the nvdec decoder again
+    don't enable pixel compression attributes from network capabilities
   * Color Range synchronization:
     honour full range in libyuv NV12 to RGB, YUYV to BGRX, YUV420P to XBGR, BGRX and RGBX to NV12
     honour studio range in jpeg YUV decoding
@@ -72,7 +74,7 @@ xpra (7.0.1-1) UNRELEASED; urgency=low
   * Cosmetic:
     outdated comment
 
- -- Antoine Martin <antoine@xpra.org>  Mon, 30 Nov 2026 02:38:54 +0700
+ -- Antoine Martin <antoine@xpra.org>  Mon, 30 Nov 2026 14:16:48 +0700
 
 xpra (7.0-1) UNRELEASED; urgency=low
   * 🔧 Platforms, build and packaging:
