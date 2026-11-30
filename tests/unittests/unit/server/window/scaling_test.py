@@ -122,6 +122,16 @@ class ScalingPolicyTest(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertEqual(calculate_scaling(replace(self.state, **changes), self.settings, fps=60), expected)
 
+    def test_hardware_encoder(self):
+        # glxspheres at q=45, s=58 and ~35fps, which used to downscale even with nvenc:
+        state = replace(self.state, width=1562, height=1161, quality=45, speed=58)
+        self.assertEqual(calculate_scaling(state, self.settings, fps=35), (1, 2))
+        hw_state = replace(state, hardware=True)
+        self.assertEqual(calculate_scaling(hw_state, self.settings, fps=35), (1, 1))
+        self.assertEqual(calculate_scaling(hw_state, replace(self.settings, hardware_multiplier=1), fps=35), (1, 2))
+        # very large and fast updates can still be downscaled:
+        self.assertEqual(calculate_scaling(replace(hw_state, width=3840, height=2160), self.settings, fps=60), (1, 2))
+
     def test_video_subregion_classification(self):
         state = replace(self.state, content_types=())
         for matches, video, expected in ((True, True, (1, 3)), (True, False, (1, 2)), (False, True, (1, 2))):

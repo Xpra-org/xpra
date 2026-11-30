@@ -19,6 +19,9 @@ class ScalingSettings:
     options: tuple[Scaling, ...] = DEFAULT_SCALING_OPTIONS
     pps_target: int = 25*1920*1080
     min_pps: int = 25*320*240
+    # hardware encoders handle large frames at little cost,
+    # so they can be given many more pixels before we downscale:
+    hardware_multiplier: int = 8
     downscale: bool = True
     downscale_threshold: int = 20
     text_quality: int = 100
@@ -46,6 +49,7 @@ class ScalingState:
     image_depth: int = 24
     fullscreen: bool = False
     maximized: bool = False
+    hardware: bool = False
 
 
 def get_min_required_scaling(state: ScalingState, settings: ScalingSettings, default: Scaling = (1, 1)) -> Scaling:
@@ -123,6 +127,8 @@ def _get_auto_scaling(state: ScalingState, settings: ScalingSettings, fps: int, 
         target *= 2
     if state.image_depth == 30:
         target *= 10
+    if state.hardware:
+        target *= settings.hardware_multiplier
     target = target * (100+max(0, state.quality-video*30))**2 // 200**2
     target = target * 60**2 // (state.speed+20)**2
     min_num, min_den = get_min_required_scaling(state, settings)

@@ -85,6 +85,7 @@ SCALING = envbool("XPRA_SCALING", True)
 SCALING_HARDCODED = parse_scaling_value(os.environ.get("XPRA_SCALING_HARDCODED", ""))
 SCALING_PPS_TARGET = envint("XPRA_SCALING_PPS_TARGET", 25*1920*1080)
 SCALING_MIN_PPS = envint("XPRA_SCALING_MIN_PPS", 25*320*240)
+SCALING_HARDWARE_MULTIPLIER = envint("XPRA_SCALING_HARDWARE_MULTIPLIER", 8)
 
 ALWAYS_FREEZE = envbool("XPRA_IMAGE_ALWAYS_FREEZE", False)
 
@@ -215,6 +216,9 @@ class WindowVideoSource(WindowSource):
         self.width_mask: int = 0xFFFF
         self.height_mask: int = 0xFFFF
         self.actual_scaling = (1, 1)
+        # whether the last video pipeline used a hardware encoder,
+        # kept after the encoder is cleaned so that re-creating it does not flip the scaling:
+        self.hardware_encoder = False
 
         self.last_pipeline_params : tuple = ()
         self.last_pipeline_scores: tuple[PipelineScore, ...] = ()
@@ -320,6 +324,7 @@ class WindowVideoSource(WindowSource):
             sri["video-mode"] = self.subregion_is_video()
             info["video_subregion"] = sri
         info["scaling"] = self.actual_scaling
+        info["hardware-encoder"] = self.hardware_encoder
         info["video-max-size"] = self.video_max_size
 
         def addcinfo(prefix, x) -> None:
@@ -1491,10 +1496,11 @@ class WindowVideoSource(WindowSource):
             quality=self._current_quality, speed=self._current_speed,
             bandwidth_limit=self.bandwidth_limit, is_shadow=self.is_shadow,
             image_depth=self.image_depth, fullscreen=self.fullscreen, maximized=self.maximized,
+            hardware=self.hardware_encoder,
         )
         settings = ScalingSettings(
             forced_scaling=SCALING_HARDCODED, options=SCALING_OPTIONS,
-            pps_target=SCALING_PPS_TARGET, min_pps=SCALING_MIN_PPS,
+            pps_target=SCALING_PPS_TARGET, min_pps=SCALING_MIN_PPS, hardware_multiplier=SCALING_HARDWARE_MULTIPLIER,
             downscale=DOWNSCALE, downscale_threshold=DOWNSCALE_THRESHOLD, text_quality=TEXT_QUALITY,
         )
         scaling = get_scaling_override(state, settings)
@@ -1769,6 +1775,7 @@ class WindowVideoSource(WindowSource):
         ve.init_context(encoding, enc_width, enc_height, enc_in_format, typedict(options))
         # record new actual limits:
         self.actual_scaling = scaling
+        self.hardware_encoder = encoder_spec.gpu_cost > encoder_spec.cpu_cost
         self.width_mask = width_mask
         self.height_mask = height_mask
         self.min_w = min_w
