@@ -25,14 +25,24 @@ class XpraDesktopPointerManager(X11PointerManager):
 
     def _adjust_pointer(self, proto, device_id: int, wid: int, pointer):
         pointerlog("_adjust_pointer%s", (proto, device_id, wid, pointer))
-        window_sub = self.get_subsystem("window")
-        window = window_sub.get_window(wid) if window_sub else None
-        if not window:
-            pointerlog("adjust pointer: no window, suspending cursor")
-            self.suspend_cursor(proto)
+        if not pointer or len(pointer) < 2:
+            pointerlog("adjust pointer: invalid pointer position %s", pointer)
             return None
-        pointer = super()._adjust_pointer(proto, device_id, wid, pointer)
-        ww, wh = window.get_dimensions()
+        if wid == 0:
+            display = self.get_subsystem("display")
+            if not display:
+                pointerlog("adjust pointer: no display subsystem to bound the root window position")
+                return None
+            ww, wh = display.get_display_size()
+        else:
+            window_sub = self.get_subsystem("window")
+            window = window_sub.get_window(wid) if window_sub else None
+            if not window:
+                pointerlog("adjust pointer: no window, suspending cursor")
+                self.suspend_cursor(proto)
+                return None
+            pointer = super()._adjust_pointer(proto, device_id, wid, pointer)
+            ww, wh = window.get_dimensions()
         x, y = pointer[:2]
         if x < 0 or x >= ww or y < 0 or y >= wh:
             pointerlog("adjust pointer: pointer outside desktop, suspending cursor")
@@ -42,7 +52,7 @@ class XpraDesktopPointerManager(X11PointerManager):
         return pointer
 
     def _move_pointer(self, device_id: int, wid: int, pos, props=None) -> None:
-        if wid >= 0:
+        if wid > 0:
             window_sub = self.get_subsystem("window")
             window = window_sub.get_window(wid) if window_sub else None
             if not window:
