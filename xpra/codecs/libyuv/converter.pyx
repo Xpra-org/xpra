@@ -32,13 +32,6 @@ cdef extern from "Python.h":
     int PyBUF_WRITE
 
 cdef extern from "libyuv/convert_argb.h" namespace "libyuv":
-    int YUY2ToARGB(const uint8_t* src_yuy2,
-               int src_stride_yuy2,
-               uint8_t* dst_argb,
-               int dst_stride_argb,
-               int width,
-               int height) nogil
-
     #RGBX / RGBA source (`ABGR` in libyuv's own naming: R,G,B,A/pad in memory)
     #byte-swapped to `ARGB` (ie: BGRX/BGRA) - a SIMD shuffle, not a real conversion:
     int ABGRToARGB(const uint8_t* src_abgr,
@@ -48,16 +41,12 @@ cdef extern from "libyuv/convert_argb.h" namespace "libyuv":
                int width,
                int height) nogil
 
-    #full range YUYV, NV12 and YUV420P to XBGR need the explicit matrix variants (the plain functions use studio range):
+    #full range NV12 and YUV420P to XBGR need the explicit matrix variants (the plain functions use studio range):
     struct YuvConstants:
         pass
     const YuvConstants kYuvJPEGConstants
     const YuvConstants kYvuJPEGConstants
 
-    int YUY2ToARGBMatrix(const uint8_t* src_yuy2, int src_stride_yuy2,
-                         uint8_t* dst_argb, int dst_stride_argb,
-                         const YuvConstants* yuvconstants,
-                         int width, int height) nogil
     int NV12ToRGB24Matrix(const uint8_t* src_y, int src_stride_y,
                           const uint8_t* src_uv, int src_stride_uv,
                           uint8_t* dst_rgb24, int dst_stride_rgb24,
@@ -198,11 +187,49 @@ cdef extern from "libyuv/convert_from_argb.h" namespace "libyuv":
 
 cdef extern from *:
     """
+    #include <memory>
+    #include <new>
     #include <libyuv/version.h>
+    #include <libyuv/convert_argb.h>
     #include <libyuv/convert_from_argb.h>
+    #include <libyuv/planar_functions.h>
     #ifndef LIBYUV_VERSION
     #define LIBYUV_VERSION 0
     #endif
+    static inline int xpra_YUY2ToARGB(const uint8_t* src, int src_stride,
+                                     uint8_t* dst, int dst_stride,
+                                     int width, int height, int full_range) {
+        if (!full_range) {
+            return libyuv::YUY2ToARGB(src, src_stride, dst, dst_stride, width, height);
+        }
+    #if LIBYUV_VERSION >= 1885
+        return libyuv::YUY2ToARGBMatrix(src, src_stride, dst, dst_stride,
+                                       &libyuv::kYuvJPEGConstants, width, height);
+    #else
+        // Unpack one 4:2:2 row at a time to preserve chroma with a single scratch row.
+        const size_t uv_width = (static_cast<size_t>(width) + 1) / 2;
+        std::unique_ptr<uint8_t[]> row(new (std::nothrow) uint8_t[width + 2 * uv_width]);
+        if (!row) {
+            return -1;
+        }
+        uint8_t* y = row.get();
+        uint8_t* u = y + width;
+        uint8_t* v = u + uv_width;
+        for (int i = 0; i < height; ++i) {
+            int r = libyuv::YUY2ToI422(src, 0, y, 0, u, 0, v, 0, width, 1);
+            if (r != 0) {
+                return r;
+            }
+            r = libyuv::J422ToARGB(y, 0, u, 0, v, 0, dst, 0, width, 1);
+            if (r != 0) {
+                return r;
+            }
+            src += src_stride;
+            dst += dst_stride;
+        }
+        return 0;
+    #endif
+    }
     static inline int xpra_libyuv_has_ARGBToJ444(void) {
     #if LIBYUV_VERSION >= 1910
         return 1;
@@ -252,6 +279,9 @@ cdef extern from *:
     #endif
     }
     """
+    int xpra_YUY2ToARGB(const uint8_t* src, int src_stride,
+                        uint8_t* dst, int dst_stride,
+                        int width, int height, int full_range) nogil
     int xpra_libyuv_has_ARGBToJ444()
     int xpra_ARGBToJ444(const uint8_t* src_argb, int src_stride_argb,
                         uint8_t* dst_y, int dst_stride_y,
@@ -1149,24 +1179,16 @@ cdef class Converter:
         cdef uint8_t *rgb
         cdef int r = 0
         cdef int full_range = image.get_full_range()
-        fn_name = "YUY2ToARGBMatrix" if full_range else "YUY2ToARGB"
         with buffer_context(pixels) as yuyv_buf:
             yuyv = <uintptr_t> int(yuyv_buf)
             rgb = <uint8_t*> rgb_buffer.get_mem()
             with nogil:
-                if full_range:
-                    r = YUY2ToARGBMatrix(<const uint8_t*> yuyv, stride,
-                                         rgb, dst_stride,
-                                         &kYuvJPEGConstants, width, height)
-                else:
-                    r = YUY2ToARGB(<const uint8_t*> yuyv, stride,
-                                   rgb, dst_stride,
-                                   width, height)
+                r = xpra_YUY2ToARGB(<const uint8_t*> yuyv, stride, rgb, dst_stride, width, height, full_range)
         if r!=0:
-            raise RuntimeError(f"libyuv {fn_name} failed and returned {r}")
+            raise RuntimeError(f"libyuv YUYV to BGRX conversion failed and returned {r}")
         image.free()
         cdef double elapsed = monotonic()-start
-        log("libyuv.%s took %.1fms (full-range=%s)", fn_name, 1000.0*elapsed, bool(full_range))
+        log("libyuv YUYV to BGRX took %.1fms (full-range=%s)", 1000.0*elapsed, bool(full_range))
         self.time += elapsed
         img = ImageWrapper(0, 0, self.dst_width, self.dst_height,
                            rgb_buffer, self.dst_format, 24, dst_stride, 4, ImageWrapper.PACKED)
