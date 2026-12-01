@@ -120,6 +120,7 @@ class TestCalculateScaling(unittest.TestCase):
             last_scroll_time=0, last_pipeline_time=0, content_types=("video",),
             _current_quality=40, _current_speed=50, bandwidth_limit=0,
             is_shadow=False, image_depth=24, fullscreen=False, maximized=False,
+            hardware_encoder=False,
             matches_video_subregion=Mock(return_value=True), subregion_is_video=Mock(return_value=True),
             get_video_fps=Mock(return_value=60),
         )
