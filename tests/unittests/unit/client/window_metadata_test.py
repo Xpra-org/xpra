@@ -6,6 +6,7 @@
 import unittest
 from types import SimpleNamespace
 
+from xpra.client.gui.fake_client import FakeWindowHost
 from xpra.client.gui.window_base import ClientWindowBase
 from xpra.util.objects import typedict
 
@@ -65,6 +66,12 @@ class WindowMetadataTest(unittest.TestCase):
                 window.set_metadata = lambda _metadata: None
                 window.update_metadata(typedict({}))
                 self.assertEqual("size-constraints" in window._metadata, readonly)
+
+    def test_fake_window_host_accepts_typedict_metadata(self):
+        # `test_gl_client_window` passes a `typedict`, which a `dict` annotation rejects once compiled with Cython:
+        metadata = typedict({"title": "test"})
+        args = FakeWindowHost().make_window(lambda *args: args, 1, (0, 0, 10, 10), metadata)
+        self.assertIn(metadata, args)
 
 
 def main():
