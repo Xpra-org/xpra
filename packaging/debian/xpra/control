@@ -31,6 +31,8 @@ Build-Depends: debhelper (>= 8)
               ,libde265-dev
               ,libopenh264-dev
 #jammy:              ,libvpl-dev [amd64]
+# jammy's libvpl-dev does not depend on libvpl2, leaving the libvpl.so symlink dangling:
+#jammy:              ,libvpl2 [amd64]
 #noble:              ,libvpl-dev [amd64]
 #questing:              ,libvpl-dev [amd64]
 #resolute:              ,libvpl-dev [amd64]
