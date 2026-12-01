@@ -22,8 +22,10 @@ class X11SeamlessPointerManager(X11PointerManager):
             window.raise_window_under_pointer(wid)
         # X11 delivers a zero-distance XTest motion as a real `MotionNotify`,
         # which applications see as a drag when a button is held down:
-        if self.is_pointer_at(device_id, pos):
-            log("pointer already at %s", tuple(pos[:2]))
+        target = tuple(pos[:2])
+        # query_pointer() returns (-1, -1) when the pointer is on another X screen.
+        if target != (-1, -1) and self.is_pointer_at(device_id, target):
+            log("pointer already at %s", target)
             return
         super()._move_pointer(device_id, wid, pos, props)
 
