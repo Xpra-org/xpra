@@ -17,6 +17,7 @@ from xpra.util.objects import typedict
 from xpra.util.str_fn import hexstr, memoryview_to_bytes, repr_ellipsized
 from xpra.codecs import loader
 from xpra.codecs.checks import make_test_image, h2b
+from xpra.codecs.image import ImageWrapper
 
 
 def cmpp(p1, p2) -> int:
@@ -326,6 +327,31 @@ class Test_CSC_Colorspace(unittest.TestCase):
                     self.assertTrue(all(abs(v - grey) <= 3 for v in values),
                                     f"expected Y={grey} everywhere, got {sorted(values)}")
 
+    def test_libyuv_yuyv_to_bgrx(self):
+        csc_mod = loader.load_codec("csc_libyuv")
+        if not csc_mod:
+            self.skipTest("csc_libyuv is not available")
+        # Three pixels per row, with a final chroma pair and four padding bytes.
+        # Only the second row has a non-neutral U value.
+        pixels = bytes.fromhex("10 80 eb 80 80 80 00 80 ff ff ff ff"
+                               " 80 ff 80 80 eb 80 00 80 ff ff ff ff")
+        for full_range, expected in (
+            (True, "101010ff ebebebff 808080ff ff5480ff ff5480ff ebebebff"),
+            (False, "000000ff ffffffff 828282ff ff5182ff ff5182ff ffffffff"),
+        ):
+            with self.subTest(full_range=full_range):
+                image = ImageWrapper(0, 0, 3, 2, (pixels,), "YUYV", 16, 12, 2, full_range=full_range)
+                converter = csc_mod.Converter()
+                converter.init_context(3, 2, "YUYV", 3, 2, "BGRX", typedict())
+                out = converter.convert_image(image)
+                try:
+                    result = to_bytes(out.get_plane(0))
+                    self.assertEqual(len(result), 24)
+                    cmpe(f"YUYV to BGRX (full-range={full_range})", result, bytes.fromhex(expected))
+                finally:
+                    out.free()
+                    converter.clean()
+
     def test_libyuv_odd_dimensions(self):
         # video encoders round odd dimensions up when subsampling,
         # so the chroma planes must hold `(height + 1) // 2` rows of `(width + 1) // 2` pixels
@@ -355,7 +381,6 @@ class Test_CSC_Colorspace(unittest.TestCase):
         csc_mod = loader.load_codec("csc_libyuv")
         if not csc_mod:
             self.skipTest("csc_libyuv is not available")
-        from xpra.codecs.image import ImageWrapper
         w, h = 16, 8
         planes = {
             "NV12": ([bytes([100]) * w * h, bytes([90, 200]) * (w // 2) * (h // 2)], [w, w]),
