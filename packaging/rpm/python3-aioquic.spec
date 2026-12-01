@@ -13,7 +13,7 @@ Autoreq: 0
 %define python3_sitearch %(%{python3} -Ic "from sysconfig import get_path; print(get_path('platlib').replace('/usr/local/', '/usr/'))" 2> /dev/null)
 
 Name:           %{py3rpmname}-aioquic
-Version:        1.9.1
+Version:        1.9.2
 Release:        1%{?dist}
 Summary:        aioquic is a library for the QUIC network protocol in Python
 Group:          Development/Languages
@@ -46,7 +46,7 @@ to read or write HTTP/3 headers compressed with QPACK.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "cba2660ebf9619703bc3f23b0a9dda52067ad94fcc4eb18c6ad9de30e49cf010" ]; then
+if [ "${sha256}" != "badbe512bc69f45e52414159a050140eab0f7ba3f91aab228e55dfa42f409504" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -76,6 +76,9 @@ rm -rf $RPM_BUILD_ROOT
 
 
 %changelog
+* Tue Dec 01 2026 Antoine Martin <antoine@xpra.org> - 1.9.2-1
+- new upstream release
+
 * Mon Nov 23 2026 Antoine Martin <antoine@xpra.org> - 1.9.1-1
 - new upstream release
 
