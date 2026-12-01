@@ -21,7 +21,7 @@ exit
 
 %global pypi_name packaging
 Name:           %{py3rpmname}-%{pypi_name}
-Version:        26.3
+Version:        26.4
 Release:        1%{?dist}
 Summary:        Core utilities for Python packages
 License:        ASL 2.0 or BSD
@@ -47,7 +47,7 @@ wheel is built for the matching python interpreter.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79" ]; then
+if [ "${sha256}" != "c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -87,6 +87,9 @@ EOF
 
 
 %changelog
+* Tue Dec 01 2026 Antoine Martin <antoine@xpra.org> - 26.4-1
+- new upstream release
+
 * Thu Oct 15 2026 Antoine Martin <antoine@xpra.org> - 26.3-1
 - new upstream release
 
