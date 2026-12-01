@@ -4,26 +4,43 @@
 Autoreq: 0
 
 Name:           python3-aioquic
+# EL8 and EL9 use system Python older than 3.10.
+%if 0%{?el8} || 0%{?el9}
 Version:        1.3.0
+%else
+Version:        1.9.2
+%endif
 Release:        1%{?dist}
 Summary:        aioquic is a library for the QUIC network protocol in Python
 Group:          Development/Languages
-License:        MIT
+License:        BSD-3-Clause
 URL:            https://github.com/aiortc/aioquic
 Source0:        https://files.pythonhosted.org/packages/source/a/aioquic/aioquic-%{version}.tar.gz
+%if 0%{?el8} || 0%{?el9}
 Patch0:         aioquic-pycrypto-tls-utc.patch
+%endif
 Patch1:         aioquic-licensenonsense.patch
 BuildRoot:      %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
-BuildRequires:  python3-devel
 BuildRequires:  python3-setuptools
 BuildRequires:  python3-wheel
-BuildRequires:  openssl-devel
 BuildRequires:  gcc
+Requires:       python3-certifi
+%if 0%{?el8} || 0%{?el9}
+BuildRequires:  python3-devel
+BuildRequires:  openssl-devel
 Requires:       python3
 Requires:       python3-cryptography
-Requires:       python3-certifi
 Requires:       python3-pyOpenSSL
 Requires:       python3-pylsqpack
+%else
+BuildRequires:  python3-devel >= 3.10
+Requires:       python3 >= 3.10
+Requires:       python3-cryptography >= 48.0.0
+Requires:       python3-pyOpenSSL >= 24
+Requires:       python3-pylsqpack >= 1.1.1
+Requires:       python3-pylsqpack < 2.0.0
+Requires:       python3-service-identity >= 24.1.0
+%endif
 Recommends:     python3-uvloop
 
 %description
@@ -37,12 +54,18 @@ to read or write HTTP/3 headers compressed with QPACK.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
+%if 0%{?el8} || 0%{?el9}
 if [ "${sha256}" != "28d070b2183e3e79afa9d4e7bd558960d0d53aeb98bc0cf0a358b279ba797c92" ]; then
+%else
+if [ "${sha256}" != "badbe512bc69f45e52414159a050140eab0f7ba3f91aab228e55dfa42f409504" ]; then
+%endif
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
 %setup -q -n aioquic-%{version}
+%if 0%{?el8} || 0%{?el9}
 %patch -P 0 -p1
+%endif
 %patch -P 1 -p1
 
 
@@ -68,6 +91,9 @@ rm -rf $RPM_BUILD_ROOT
 
 
 %changelog
+* Tue Dec 01 2026 Antoine Martin <antoine@xpra.org> - 1.9.2-1
+- new upstream release, retaining 1.3.0 on EL8 and EL9
+
 * Tue Oct 14 2025 Antoine Martin <antoine@xpra.org> - 1.3.0-1
 - new upstream release
 
