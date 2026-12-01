@@ -38,7 +38,7 @@ from xpra.platform.win32.common import (
     SetWindowTextW,
     InvalidateRect,
     BeginPaint, EndPaint, PAINTSTRUCT,
-    SetForegroundWindow, GetForegroundWindow,
+    SetForegroundWindow, GetForegroundWindow, IsWindowVisible,
     SetWindowLongA, GWLP_HWNDPARENT, SetWindowLongPtrValueW,
     MINMAXINFO, WINDOWPOS, FLASHWINFO, FlashWindowEx,
     MonitorFromWindow, GetMonitorInfo, EnumDisplayMonitors,
@@ -949,6 +949,10 @@ class ClientWindow(GObject.GObject):
         exstyle = (exstyle | win32con.WS_EX_TOOLWINDOW) if want else (exstyle & ~win32con.WS_EX_TOOLWINDOW)
         was_focused = self.has_toplevel_focus()
         SetWindowLongA(self.hwnd, win32con.GWL_EXSTYLE, exstyle)
+        if not IsWindowVisible(self.hwnd):
+            # not mapped yet (ie: metadata applied from `create()`),
+            # the taskbar picks up the new style when `show_all()` maps it:
+            return
         # the taskbar / alt-tab list doesn't reliably refresh from SWP_FRAMECHANGED alone
         # for this bit, a hide/show cycle is the documented workaround:
         ShowWindow(self.hwnd, win32con.SW_HIDE)
