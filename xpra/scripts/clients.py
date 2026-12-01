@@ -32,6 +32,8 @@ from xpra.scripts.common import no_gi_gtk_modules
 
 # pylint: disable=import-outside-toplevel
 
+CLIENT_ONLY_BACKENDS = ("qt", "pyglet", "tk", "terminal", "win32")
+
 
 def werr(*msg) -> None:
     for x in msg:
@@ -588,7 +590,7 @@ def make_client(opts):
         from xpra.client.terminal.client import guess_kitty_capable_terminal
         if guess_kitty_capable_terminal():
             backend = "terminal"
-    BACKENDS = ("qt", "gtk", "pyglet", "tk", "terminal", "win32", "auto") + ("native", ) * int(WIN32)
+    BACKENDS = ("gtk", "auto", *CLIENT_ONLY_BACKENDS) + ("native", ) * int(WIN32)
     if backend == "help":
         raise InitInfo("xpra clients support the following gui backends:\n * %s" % "\n * ".join(BACKENDS))
     if LINUX and backend in ("qt", "pyglet", "tk") and (opts.landlock or "no") != "no":
