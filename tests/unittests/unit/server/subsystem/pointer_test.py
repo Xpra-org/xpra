@@ -429,6 +429,38 @@ class PointerPipelineTest(unittest.TestCase):
         self.assertTrue(m.may_move_pointer(other))
 
 
+class DesktopPointerTest(unittest.TestCase):
+
+    def setUp(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+        from xpra.x11.desktop.pointer import XpraDesktopPointerManager
+
+        server = make_server()
+        server.get_sources_by_type = lambda *_args: ()
+        server.subsystems["display"] = Mock(get_display_size=lambda: (200, 100))
+        window = Mock(get_dimensions=lambda: (100, 100))
+        server.subsystems["window"] = Mock(get_window={1: window}.get)
+        self.pointer = XpraDesktopPointerManager(server)
+        self.device = Mock(get_position=lambda: (0, 0))
+        self.pointer.pointer_device = self.device
+        self.enterContext(patch("xpra.x11.desktop.pointer.xsync", nullcontext()))
+
+    def test_root_pointer_move(self):
+        self.pointer._move_pointer(-1, 0, (150, 50))
+        self.device.move_pointer.assert_called_once_with(150, 50, {})
+
+    def test_root_button_uses_display_bounds(self):
+        proto = object()
+        self.pointer.process_pointer_button(proto, 0, 0, 1, True, (200, 50), {})
+        self.device.move_pointer.assert_not_called()
+        self.device.click.assert_not_called()
+
+        self.pointer.process_pointer_button(proto, 0, 0, 1, True, (150, 50), {})
+        self.device.move_pointer.assert_called_once_with(150, 50, {})
+        self.device.click.assert_called_once_with(1, True, {})
+
+
 def main():
     unittest.main()
 
