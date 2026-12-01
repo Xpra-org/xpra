@@ -177,8 +177,7 @@ class PointerManager(StubSubsystem):
         target = self.get_pointer_target(proto, wid, pointer, props)
         if not target:
             return None
-        if self.SKIP_REDUNDANT_MOVES and self.input_devices != "xi" \
-                and self.get_pointer_device(device_id).get_position() == target:
+        if self.SKIP_REDUNDANT_MOVES and self.is_pointer_at(device_id, target):
             log("pointer already at %s", target)
         else:
             self._move_pointer(device_id, wid, target, props)
@@ -186,6 +185,16 @@ class PointerManager(StubSubsystem):
         self.may_record_pointer_event("pointer-motion", device_id, seq, wid, pointer, props or {},
                                       exclude=self.get_server_source(proto))
         return pointer
+
+    def is_pointer_at(self, device_id: int, pos) -> bool:
+        """ whether the pointer device is already at `pos`, so moving it would be redundant """
+        if self.input_devices == "xi":
+            return False
+        device = self.get_pointer_device(device_id)
+        get_position = getattr(device, "get_position", None)
+        if get_position is None:
+            return False
+        return tuple(get_position()) == tuple(pos[:2])
 
     def may_record_pointer_event(self, packet_type: str, *data: PacketElement, exclude=None) -> None:
         """ forward this event to all the clients which have pointer synchronization enabled,
