@@ -142,6 +142,7 @@ STDOUT_SUBCOMMANDS = (
     "root-size",
     "monitor-info",
 )
+CLIENT_ONLY_BACKENDS = ("qt", "pyglet", "tk", "terminal", "win32")
 CLIENT_SUBCOMMANDS = (
     "attach", "listen", "detach",
     "screenshot", "icon", "version", "info", "id",
@@ -1930,7 +1931,7 @@ def make_client(opts):
         from xpra.client.terminal.client import guess_kitty_capable_terminal
         if guess_kitty_capable_terminal():
             backend = "terminal"
-    BACKENDS = ("qt", "gtk", "pyglet", "tk", "terminal", "win32", "auto") + ("native", ) * int(WIN32)
+    BACKENDS = ("gtk", "auto", *CLIENT_ONLY_BACKENDS) + ("native", ) * int(WIN32)
     if backend == "help":
         raise InitInfo("xpra clients support the following gui backends:\n * %s" % "\n * ".join(BACKENDS))
     if LINUX and backend in ("qt", "pyglet", "tk") and (opts.landlock or "no") != "no":
@@ -2259,8 +2260,10 @@ def run_remote_server(script_file: str, cmdline, opts, args, mode: str, defaults
                 proxy_args[pos] = display
             elif display:
                 proxy_args.append(display)
-        for x in get_start_server_args(opts, compat=True, cmdline=cmdline):
-            proxy_args.append(x)
+        for arg in get_start_server_args(opts, compat=True, cmdline=cmdline):
+            if arg.startswith("--backend=") and arg.removeprefix("--backend=") in CLIENT_ONLY_BACKENDS:
+                continue
+            proxy_args.append(arg)
         # we have consumed the start[-child] options
         for x in (
                 "start", "start-child",

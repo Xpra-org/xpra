@@ -263,6 +263,50 @@ class TestMain(unittest.TestCase):
         self.assertEqual(events, ["run", "connect", "protocol"])
         app.cleanup.assert_called_once_with()
 
+    def test_remote_start_keeps_client_only_backends_local(self):
+        from xpra.scripts.config import fixup_backend, make_defaults_struct
+        from xpra.scripts.main import run_remote_server
+
+        for transport in ("ssh", "wsl"):
+            uri = f"{transport}://host/100"
+            for backend, local_backend, remote_backend in (
+                ("win32", "win32", None),
+                ("native", "win32", None),
+                ("auto", "win32", None),
+                ("qt", "qt", None),
+                ("pyglet", "pyglet", None),
+                ("tk", "tk", None),
+                ("terminal", "terminal", None),
+                ("gtk", "gtk", "gtk"),
+                ("x11", "x11", "x11"),
+                ("wayland", "wayland", "wayland"),
+            ):
+                with self.subTest(transport=transport, backend=backend):
+                    defaults = make_defaults_struct()
+                    opts = make_defaults_struct()
+                    opts.backend = backend
+                    opts.attach = True
+                    opts.reconnect = False
+                    with patch("xpra.scripts.config.WIN32", True):
+                        fixup_backend(opts)
+
+                    app = Mock()
+                    desc = {"type": transport, "display": "100"}
+                    cmdline = ["xpra", "start", uri, f"--backend={backend}"]
+                    with patch("xpra.scripts.main.parse_display_name", return_value=desc), \
+                         patch("xpra.scripts.main.match_client_display_size"), \
+                         patch("xpra.scripts.main.make_client", return_value=app) as make_client, \
+                         patch("xpra.scripts.main.connect_to_server") as connect, \
+                         patch("xpra.scripts.main.do_run_client", return_value=ExitCode.OK):
+                        run_remote_server("xpra", cmdline, opts, [uri], "seamless", defaults)
+
+                    make_client.assert_called_once_with(opts)
+                    self.assertEqual(opts.backend, local_backend)
+                    proxy = connect.call_args.args[1]
+                    self.assertEqual(proxy["proxy_command"], ["_proxy_start"])
+                    backend_args = [arg for arg in proxy["display_as_args"] if arg.startswith("--backend=")]
+                    self.assertEqual(backend_args, [f"--backend={remote_backend}"] if remote_backend else [])
+
     def test_reconnect_remote_display(self):
         from xpra.scripts.main import get_remote_display
         remote_info = SimpleNamespace(_remote_display=":10")
