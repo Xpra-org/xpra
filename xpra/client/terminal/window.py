@@ -71,7 +71,8 @@ class ClientWindow(ClientWindowBase):
         # the image id the terminal currently holds for this window,
         # 0 means "nothing transmitted yet" (see `BACK_IMAGE_OFFSET`):
         self._image_id = 0
-        self._resize_counter = 0
+        # the server counts the geometries it sends us from 1, for the geometry the window is created with:
+        self._resize_counter = 1
         self._window_state: dict[str, Any] = {}
         self._transient_for = 0
         self._decorated = True

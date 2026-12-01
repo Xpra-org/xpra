@@ -167,10 +167,16 @@ that scales the display (see [display](Display.md)) converts them both ways.
 Positions are absolute positions on the server's display, unless the client uses
 the `monitor-relative` mode described below.
 
-The `resize_counter` sent with `window-move-resize` and `window-resized` is an
-opaque server value. The client stores the last one it received for each window
+The `resize_counter` sent with `window-move-resize` and `window-resized` counts the geometries
+the server has sent to this client for this window. The geometry sent with the new window is `1`,
+so the first counter these packets carry is `2`.
+The client starts at `1`, stores the last counter it received for each window
 and sends it back as `resize-counter` in its following `window-configure`, so the
-server can tell whether the client had seen its latest resize.
+server can tell whether the client had seen its latest geometry.
+The counter is kept separately for each client and each window, and the server ignores
+the geometry of a `window-configure` sent with an older counter than the last one it sent
+to that client, since applying it would undo that change.
+A counter of `0` means that the client does not use the counters, so it is never out of date.
 
 <div class="docs-section-heading" markdown="1">
 

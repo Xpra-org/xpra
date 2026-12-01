@@ -218,6 +218,96 @@ class WebcamMixinTest(ServerMixinTest):
         manager.window_movers[1] = "mover", monotonic() - CLIENT_CONFIGURE_TIMEOUT - 1
         self.assertFalse(manager.is_moved_by_another_client(follower, 1))
 
+    def test_x11_stale_configure_geometry(self):
+        # a configure packet sent before the client received the latest geometry would undo it,
+        # and forwarding a geometry to another client must not stop it from configuring the window
+        from xpra.server.source.window import WindowsConnection
+        from xpra.x11.subsystem import window as window_module
+        from xpra.x11.subsystem.window import SeamlessWindowServer
+
+        class FakeWindow:
+            def __init__(self):
+                self.props = {"client-geometry": (0, 0, 100, 100), "shown": True}
+
+            @staticmethod
+            def is_tray() -> bool:
+                return False
+
+            @staticmethod
+            def is_OR() -> bool:
+                return False
+
+            def get_property(self, name: str):
+                return self.props.get(name)
+
+            def set_property(self, name: str, value) -> None:
+                self.props[name] = value
+
+            def _update_client_geometry(self) -> None:
+                pass
+
+        def make_source(uuid: str, sync_position=False):
+            source = WindowsConnection()
+            WindowsConnection.__init__(source)
+            source.init_state()
+            source.uuid = uuid
+            source.hello_sent = True
+            source.window_enabled = True
+            source.window_sync_position = sync_position
+            source.packets = []
+            source.send = lambda *packet: source.packets.append(packet)
+            return source
+
+        mover, follower = make_source("mover"), make_source("follower", True)
+        protos = {"mover": mover, "follower": follower}
+
+        class TestWindowServer(SeamlessWindowServer):
+            def window_sources(self, exclude=None) -> tuple:
+                return mover, follower
+
+            def schedule_configure_damage(self, wid: int, delay=0) -> None:
+                pass
+
+            def _window_mapped_at(self, proto, wid: int, window, coords=None) -> None:
+                pass
+
+        server = AdHocStruct()
+        server.ui_driver = "mover"
+        server.get_server_source = protos.get
+        server.subsystems = {}
+        manager = TestWindowServer(server)
+        window = FakeWindow()
+        manager._id_to_window[1] = window
+
+        def configure(proto: str, geometry, counter: int) -> None:
+            config = typedict({"geometry": geometry, "resize-counter": counter})
+            manager.do_process_window_configure(proto, 1, config)
+
+        with patch.object(window_module, "CLAMP_WINDOW_TO_ROOT", False):
+            # the application moved the window, the mover has not received that yet:
+            mover.move_resize_window(1, window, 50, 50, 100, 100)
+            window.props["client-geometry"] = (50, 50, 100, 100)
+            configure("mover", (10, 10, 100, 100), 0)
+            self.assertEqual(window.get_property("client-geometry"), (10, 10, 100, 100), "counter 0 is never stale")
+            mover.move_resize_window(1, window, 50, 50, 100, 100)
+            window.props["client-geometry"] = (50, 50, 100, 100)
+            # sent before receiving that move, or before receiving any (1 is the geometry of the new window):
+            for counter in (2, 1):
+                configure("mover", (10, 10, 100, 100), counter)
+                self.assertEqual(window.get_property("client-geometry"), (50, 50, 100, 100))
+            configure("mover", (20, 20, 100, 100), 3)
+            self.assertEqual(window.get_property("client-geometry"), (20, 20, 100, 100))
+            # the follower is sent each new position with its own counter:
+            self.assertEqual([p[-1] for p in follower.packets], [2, 3])
+            self.assertEqual(follower.packets[-1], ("window-move-resize", 1, 20, 20, 100, 100, 3))
+            # and once the mover is done, the follower can move the window itself:
+            manager.window_movers.clear()
+            configure("follower", (30, 30, 100, 100), 3)
+            self.assertEqual(window.get_property("client-geometry"), (30, 30, 100, 100))
+            # the mover does not follow positions, so its counter is unchanged:
+            configure("mover", (40, 40, 100, 100), 3)
+            self.assertEqual(window.get_property("client-geometry"), (40, 40, 100, 100))
+
     def test_hidden_window_guard(self):
         # `sharing=combine`: the inbound packet handlers ignore the windows
         # that a client cannot see, this is the weak dependency they use

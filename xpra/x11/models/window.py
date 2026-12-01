@@ -35,7 +35,6 @@ focuslog = Logger("x11", "window", "focus")
 geomlog = Logger("x11", "window", "geometry")
 
 GObject = gi_import("GObject")
-GLib = gi_import("GLib")
 
 X11Window = X11WindowBindings()
 
@@ -153,15 +152,6 @@ class WindowModel(BaseWindowModel):
             GObject.TYPE_BOOLEAN,
             "Is this window shown somewhere", "",
             False,
-            GObject.ParamFlags.READWRITE,
-        ),
-        # To prevent resizing loops,
-        # the client must provide this counter when resizing the window
-        # (and if the counter has been incremented since, we ignore the request)
-        "resize-counter": (
-            GObject.TYPE_INT64,
-            "", "",
-            0, GLib.MAXINT64, 1,
             GObject.ParamFlags.READWRITE,
         ),
         "client-geometry": (
@@ -342,7 +332,6 @@ class WindowModel(BaseWindowModel):
         # or if the window is deleted already:
         assert X11Window.getGeometry(self.xid)
         self._internal_set_property("shown", False)
-        self._internal_set_property("resize-counter", 0)
         self._internal_set_property("client-geometry", None)
 
     def _clamp_to_desktop(self, x: int, y: int, w: int, h: int) -> tuple[int, int]:

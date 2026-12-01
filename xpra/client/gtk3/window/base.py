@@ -277,7 +277,8 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         self.init_drawing_area()
         self.set_decorated(self._is_decorated(metadata))
         self._window_state = {}
-        self._resize_counter = 0
+        # the server counts the geometries it sends us from 1, for the geometry the window is created with:
+        self._resize_counter = 1
         self._current_frame_extents = None
         self._monitor = None
         self._frozen: bool = False

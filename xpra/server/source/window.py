@@ -134,6 +134,9 @@ class WindowsConnection(StubClientConnection):
         self.system_tray = False
         # for handling resize synchronization between client and server (this is not xsync!):
         self.window_configure_time = 0.0
+        # the last `resize_counter` sent to this client for each window,
+        # its `window-configure` packets carry the last one it has received:
+        self.window_resize_counters: dict[int, int] = {}
         self.window_record = False
         # `sharing=combine`: the windows that fall outside this client's display area,
         # which are sent to it but not shown (see `HIDDEN_METADATA`)
@@ -144,6 +147,7 @@ class WindowsConnection(StubClientConnection):
             window_source.cleanup()
         self.window_sources = {}
         self.hidden_windows = set()
+        self.window_resize_counters = {}
         for ws in tuple(self.subsurface_sources.values()):
             ws.cleanup()
         self.subsurface_sources = {}
@@ -584,6 +588,8 @@ class WindowsConnection(StubClientConnection):
             metadata.update(v)
         log("new_window(%s, %#x, %s, %i, %i, %i, %i, %s) metadata(%s)=%s",
             packet_type, wid, window, x, y, w, h, client_properties, send_props, metadata)
+        # the client counts from 1 again:
+        self.window_resize_counters.pop(wid, None)
         self.send_async(packet_type, wid, x, y, w, h, metadata, client_properties or {})
         if hidden and (hidden_metadata := self.get_hidden_metadata(window, True)):
             # showing a new window usually de-iconifies it,
@@ -602,7 +608,21 @@ class WindowsConnection(StubClientConnection):
     def lost_window(self, wid: int, _window) -> None:
         self.send(WINDOW_DESTROY, wid)
 
-    def move_resize_window(self, wid: int, window, x: int, y: int, ww: int, wh: int, resize_counter: int = 0) -> None:
+    def next_resize_counter(self, wid: int) -> int:
+        # 1 is the geometry sent with the new window:
+        counter = self.window_resize_counters.get(wid, 1) + 1
+        self.window_resize_counters[wid] = counter
+        return counter
+
+    def is_stale_configure(self, wid: int, resize_counter: int) -> bool:
+        """
+        Whether a `window-configure` packet was sent before the client received
+        the latest geometry we sent it for this window, ie: it would undo it.
+        A counter of zero means that the client does not use the counters.
+        """
+        return 0 < resize_counter < self.window_resize_counters.get(wid, 0)
+
+    def move_resize_window(self, wid: int, window, x: int, y: int, ww: int, wh: int) -> None:
         """
         The server detected that the application window has been moved and/or resized,
         we forward it if the client supports this type of event.
@@ -611,13 +631,13 @@ class WindowsConnection(StubClientConnection):
             return
         self.update_window_visibility(wid, window, (x, y, ww, wh))
         x, y = self.to_client_position(x, y)
-        self.send(WINDOW_MOVE_RESIZE, wid, x, y, ww, wh, resize_counter)
+        self.send(WINDOW_MOVE_RESIZE, wid, x, y, ww, wh, self.next_resize_counter(wid))
 
-    def resize_window(self, wid: int, window, ww: int, wh: int, resize_counter: int = 0) -> None:
+    def resize_window(self, wid: int, window, ww: int, wh: int) -> None:
         if not self.can_send_window(window):
             return
         self.update_window_visibility(wid, window)
-        self.send(WINDOW_RESIZED, wid, ww, wh, resize_counter)
+        self.send(WINDOW_RESIZED, wid, ww, wh, self.next_resize_counter(wid))
 
     def cancel_damage(self, wid: int) -> None:
         """
@@ -669,6 +689,7 @@ class WindowsConnection(StubClientConnection):
     def remove_window(self, wid: int, window) -> None:
         """ The given window is gone, ensure we free all the related resources """
         self.hidden_windows.discard(window)
+        self.window_resize_counters.pop(wid, None)
         if not self.can_send_window(window):
             return
         if ws := self.window_sources.pop(wid, None):

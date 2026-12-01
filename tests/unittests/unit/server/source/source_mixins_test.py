@@ -533,6 +533,64 @@ class SourceMixinsTest(unittest.TestCase):
             ("window-metadata", 3, {"iconic": True, "skip-taskbar": False, "skip-pager": False}),
         ])
 
+    def test_window_resize_counters(self):
+        # each client has its own counter for each window,
+        # so it can tell whether a configure packet was sent before the latest geometry it received
+        from xpra.server.source.window import WindowsConnection
+
+        class FakeWindow:
+            @staticmethod
+            def is_tray() -> bool:
+                return False
+
+            @staticmethod
+            def get_property_names() -> tuple:
+                return ()
+
+        def make_source():
+            source = WindowsConnection()
+            WindowsConnection.__init__(source)
+            source.init_state()
+            source.hello_sent = True
+            source.window_enabled = True
+            source.packets = []
+            source.send = source.send_async = lambda *packet: source.packets.append(packet)
+            source.update_window_visibility = lambda *_args, **_kwargs: False
+            # from the encodings mixin:
+            source.calculate_window_pixels = {}
+            return source
+
+        window = FakeWindow()
+        source, other = make_source(), make_source()
+        source.move_resize_window(1, window, 10, 20, 300, 200)
+        source.resize_window(1, window, 400, 300)
+        source.resize_window(2, window, 400, 300)
+        other.resize_window(1, window, 400, 300)
+        # 1 is the geometry sent with the new window:
+        self.assertEqual(source.packets, [
+            ("window-move-resize", 1, 10, 20, 300, 200, 2),
+            ("window-resized", 1, 400, 300, 3),
+            ("window-resized", 2, 400, 300, 2),
+        ])
+        self.assertEqual(other.packets, [("window-resized", 1, 400, 300, 2)])
+        # zero is a client which does not use the counters, never stale:
+        self.assertFalse(source.is_stale_configure(1, 0))
+        # sent before receiving any of them:
+        self.assertTrue(source.is_stale_configure(1, 1))
+        self.assertTrue(source.is_stale_configure(1, 2))
+        self.assertFalse(source.is_stale_configure(1, 3))
+        self.assertTrue(other.is_stale_configure(1, 1))
+        self.assertFalse(other.is_stale_configure(1, 2))
+        source.remove_window(1, window)
+        self.assertFalse(source.is_stale_configure(1, 1))
+        # sending the window again starts again from 1:
+        source.new_window("window-create", 2, window, 0, 0, 400, 300, {})
+        self.assertFalse(source.is_stale_configure(2, 1))
+        source.resize_window(2, window, 500, 300)
+        self.assertEqual(source.packets[-1], ("window-resized", 2, 500, 300, 2))
+        # legacy clients may send -1:
+        self.assertFalse(source.is_stale_configure(2, -1))
+
     def test_window_readonly_size_constraints(self):
         # a read-only client cannot resize the windows, so their size is fixed:
         from xpra.server.source.window import WindowsConnection

@@ -303,7 +303,8 @@ class ClientWindow(GObject.GObject):
         # the cursor to show over the window contents, owned by the client:
         self.hcursor = 0
         self.style = 0
-        self.resize_counter = 0
+        # the server counts the geometries it sends us from 1, for the geometry the window is created with:
+        self.resize_counter = 1
         # state:
         self.minimized = False
         self.maximized = False

@@ -259,7 +259,7 @@ class TerminalWindowTest(unittest.TestCase):
         self.assertEqual(window._pos, (20, 40))
         self.assertEqual(window._size, (64, 32))
         self.assertEqual(window.get_size(), (64, 32))
-        self.assertEqual(window._resize_counter, 0)
+        self.assertEqual(window._resize_counter, 1)
         self.assertFalse(window._override_redirect)
         self.assertEqual(window.sp(10, 20), (10, 20))
         self.assertFalse(window.is_OR())
