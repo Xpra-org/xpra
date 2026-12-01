@@ -103,7 +103,10 @@ DECORATION_STYLE = win32con.WS_CAPTION | win32con.WS_THICKFRAME | win32con.WS_SY
 # window-type values (see xpra/client/gtk3/window/common.py) that should be
 # treated like "skip-taskbar" on win32 (no clean equivalent to X11 dialog/utility
 # window-manager hints, so we just hide them from the taskbar/alt-tab list):
-WINDOW_TYPE_TOOLWINDOW = {"DIALOG", "UTILITY", "SPLASHSCREEN"}
+WINDOW_TYPE_TOOLWINDOW = {"UTILITY", "SPLASHSCREEN"}
+# only when they have an owner window to stay with,
+# an ownerless dialog would be unreachable once it falls behind other windows:
+OWNED_WINDOW_TYPE_TOOLWINDOW = {"DIALOG"}
 
 
 # the `WM_SYSCOMMAND` `wparam` that starts the native move / resize loop
@@ -248,7 +251,8 @@ class ClientWindow(GObject.GObject):
         self._above = False
         self._below = False
         self._skip_taskbar = False
-        self._type_toolwindow = False
+        self._window_types: set[str] = set()
+        self._owned = False
         self.attention_requested = False
         self.backing = None
         log("new window: %#x %s", self.wid, self.metadata)
@@ -777,7 +781,10 @@ class ClientWindow(GObject.GObject):
             wm = self.client.get_subsystem("window")
             owner = wm.get_window(wid) if wm else None
             owner_hwnd = getattr(owner, "hwnd", 0) or 0
+        log("apply_transient_for(%#x) owner hwnd=%#x", wid, owner_hwnd)
         SetWindowLongPtrValueW(self.hwnd, GWLP_HWNDPARENT, owner_hwnd)
+        self._owned = bool(owner_hwnd)
+        self._apply_toolwindow()
 
     def set_fullscreen(self, fullscreen: bool) -> None:
         if fullscreen == self.fullscreen or not self.hwnd:
@@ -840,7 +847,7 @@ class ClientWindow(GObject.GObject):
     def _apply_toolwindow(self) -> None:
         if not self.hwnd:
             return
-        want = self._skip_taskbar or self._type_toolwindow
+        want = self._skip_taskbar or self.is_toolwindow_type()
         exstyle = GetWindowLongW(self.hwnd, win32con.GWL_EXSTYLE)
         have = bool(exstyle & win32con.WS_EX_TOOLWINDOW)
         if want == have:
@@ -861,8 +868,13 @@ class ClientWindow(GObject.GObject):
         self._skip_taskbar = skip_taskbar
         self._apply_toolwindow()
 
+    def is_toolwindow_type(self) -> bool:
+        if self._window_types & WINDOW_TYPE_TOOLWINDOW:
+            return True
+        return self._owned and bool(self._window_types & OWNED_WINDOW_TYPE_TOOLWINDOW)
+
     def set_window_type(self, window_types) -> None:
-        self._type_toolwindow = bool(set(window_types) & WINDOW_TYPE_TOOLWINDOW)
+        self._window_types = set(window_types)
         self._apply_toolwindow()
 
     def set_shape(self, shape: dict) -> None:
