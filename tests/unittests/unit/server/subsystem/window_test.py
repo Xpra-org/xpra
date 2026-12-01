@@ -50,7 +50,7 @@ class WebcamMixinTest(ServerMixinTest):
                 server.readonly = readonly
                 if manager_class is SeamlessWindowServer:
                     manager._has_focus = 1 if focused else 2
-                pointer.process_mouse_common.return_value = (10, 20) if pointer_moved else None
+                pointer.process_configure_pointer.return_value = (10, 20) if pointer_moved else None
                 for config_modifiers, pointer_modifiers, expected in cases:
                     with self.subTest(manager=manager_class.__name__, config=config_modifiers, pointer=pointer_modifiers,
                                       focused=focused, readonly=readonly, pointer_moved=pointer_moved):

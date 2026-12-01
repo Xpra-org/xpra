@@ -102,6 +102,18 @@ class PointerPipelineTest(unittest.TestCase):
         m2.process_mouse_common(object(), 0, 1, (10, 20))
         self.assertIn("move", [c[0] for c in m2.calls])
 
+    def test_configure_does_not_move_a_held_pointer(self):
+        # #5191: a `configure-window` packet sent during a click must not drag the pointer
+        m = self.make_manager()
+        m.process_pointer_button(object(), 0, 1, 1, True, (10, 20), {})
+        m.calls.clear()
+        self.assertIsNone(m.process_configure_pointer(object(), 0, 1, (11, 21)))
+        self.assertEqual(m.calls, [])
+        m.process_pointer_button(object(), 0, 1, 1, False, (10, 20), {})
+        m.calls.clear()
+        self.assertEqual(m.process_configure_pointer(object(), 0, 1, (11, 21)), (11, 21))
+        self.assertIn(("move", 1, (11, 21)), m.calls)
+
     def test_redundant_move_check_without_a_device(self):
         m = self.make_manager()
         m.pointer_device = None

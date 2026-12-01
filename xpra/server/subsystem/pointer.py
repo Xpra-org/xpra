@@ -186,6 +186,19 @@ class PointerManager(StubSubsystem):
                                       exclude=self.get_server_source(proto))
         return pointer
 
+    def process_configure_pointer(self, proto, device_id: int, wid: int, pointer, props=None):
+        """
+        Move the pointer to the position sent with a `configure-window` packet,
+        unless a button is held down: the button and motion events are the authority during a drag,
+        and the configure position may not match theirs exactly - moving it would drag the pointer.
+        Returns the adjusted pointer position, or `None` if the event was dropped.
+        """
+        if self.buttons_pressed:
+            log("not moving the pointer to %s from a window configure: buttons %s are pressed",
+                pointer, self.buttons_pressed)
+            return None
+        return self.process_mouse_common(proto, device_id, wid, pointer, props)
+
     def is_pointer_at(self, device_id: int, pos) -> bool:
         """ whether the pointer device is already at `pos`, so moving it would be redundant """
         if self.input_devices == "xi":

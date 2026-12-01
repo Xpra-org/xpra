@@ -1018,7 +1018,7 @@ class SeamlessWindowServer(WindowServer):
             props = pointer_data.dictget("properties")
             if pwid == wid and window.is_OR():
                 pwid = 0
-            if pointer.process_mouse_common(proto, device_id, pwid, position, props):
+            if pointer.process_configure_pointer(proto, device_id, pwid, position, props):
                 modifiers_data = config if "modifiers" in config else pointer_data
                 if self._has_focus == pwid and "modifiers" in modifiers_data:
                     modifiers = modifiers_data.strtupleget("modifiers")
