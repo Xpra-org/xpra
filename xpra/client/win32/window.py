@@ -847,12 +847,20 @@ class ClientWindow(GObject.GObject):
     def _apply_toolwindow(self) -> None:
         if not self.hwnd:
             return
+        if self.is_OR():
+            # override-redirect windows keep the styles they were created with:
+            return
         want = self._skip_taskbar or self.is_toolwindow_type()
         exstyle = GetWindowLongW(self.hwnd, win32con.GWL_EXSTYLE)
-        have = bool(exstyle & win32con.WS_EX_TOOLWINDOW)
-        if want == have:
+        # `WS_EX_APPWINDOW` takes precedence over `WS_EX_TOOLWINDOW` for the taskbar,
+        # so the two bits must be switched together:
+        if want:
+            new_exstyle = (exstyle | win32con.WS_EX_TOOLWINDOW) & ~win32con.WS_EX_APPWINDOW
+        else:
+            new_exstyle = (exstyle | win32con.WS_EX_APPWINDOW) & ~win32con.WS_EX_TOOLWINDOW
+        if new_exstyle == exstyle:
             return
-        exstyle = (exstyle | win32con.WS_EX_TOOLWINDOW) if want else (exstyle & ~win32con.WS_EX_TOOLWINDOW)
+        exstyle = new_exstyle
         was_focused = self.has_toplevel_focus()
         SetWindowLongA(self.hwnd, win32con.GWL_EXSTYLE, exstyle)
         if not IsWindowVisible(self.hwnd):
