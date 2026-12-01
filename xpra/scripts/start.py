@@ -33,7 +33,9 @@ from xpra.scripts.args import (
 )
 from xpra.scripts.picker import pick_display
 from xpra.scripts.common import bypass_no_gtk, reqx11
-from xpra.scripts.clients import run_client, make_client, connect_to_server, do_run_client, exec_reconnect
+from xpra.scripts.clients import (
+    CLIENT_ONLY_BACKENDS, run_client, make_client, connect_to_server, do_run_client, exec_reconnect,
+)
 from xpra.scripts.proxy import start_server_via_proxy
 
 # pylint: disable=import-outside-toplevel
@@ -240,8 +242,10 @@ def run_remote_server(script_file: str, cmdline, opts, args, mode: str, defaults
                 proxy_args[pos] = display
             elif display:
                 proxy_args.append(display)
-        for x in get_start_server_args(opts, compat=True, cmdline=cmdline):
-            proxy_args.append(x)
+        for arg in get_start_server_args(opts, compat=True, cmdline=cmdline):
+            if arg.startswith("--backend=") and arg.removeprefix("--backend=") in CLIENT_ONLY_BACKENDS:
+                continue
+            proxy_args.append(arg)
         # we have consumed the start[-child] options
         for x in (
                 "start", "start-child",
