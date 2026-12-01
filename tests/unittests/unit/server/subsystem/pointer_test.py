@@ -154,6 +154,14 @@ class PointerPipelineTest(unittest.TestCase):
         m.process_pointer_button(object(), 0, 1, 3, True, (10, 20), {})
         self.assertEqual(m.calls, [])
 
+    def test_readonly_drops_a_tracked_release(self):
+        m = self.make_manager()
+        m.buttons_pressed[0] = {1}
+        m.is_readonly = lambda _proto: True
+        m.process_pointer_button(object(), 0, 1, 1, False, (10, 20), {})
+        self.assertEqual(m.calls, [])
+        self.assertEqual(m.buttons_pressed, {0: {1}})
+
     def test_button_not_clicked_for_a_window_that_has_gone_away(self):
         m = self.make_manager()
         m.server.subsystems["window"] = AdHocStruct()
@@ -459,6 +467,22 @@ class DesktopPointerTest(unittest.TestCase):
         self.pointer.process_pointer_button(proto, 0, 0, 1, True, (150, 50), {})
         self.device.move_pointer.assert_called_once_with(150, 50, {})
         self.device.click.assert_called_once_with(1, True, {})
+
+    def test_release_outside_desktop_allows_configure_to_move_pointer_again(self):
+        proto = object()
+        self.pointer.process_pointer_button(proto, 0, 1, 1, True, (50, 50), {})
+        self.assertIsNone(self.pointer.process_configure_pointer(proto, 0, 1, (60, 60)))
+        self.device.reset_mock()
+
+        self.pointer.process_pointer_button(proto, 0, 1, 3, False, (100, 50), {})
+        self.device.click.assert_not_called()
+        self.pointer.process_pointer_button(proto, 0, 1, 1, False, (100, 50), {})
+        self.device.click.assert_called_once_with(1, False, {})
+        self.device.move_pointer.assert_not_called()
+        self.assertEqual(self.pointer.buttons_pressed, {})
+
+        self.assertEqual(self.pointer.process_configure_pointer(proto, 0, 1, (60, 60)), (60, 60))
+        self.device.move_pointer.assert_called_once_with(60, 60, {})
 
 
 def main():

@@ -342,33 +342,31 @@ class PointerManager(StubSubsystem):
 
     def process_pointer_button(self, proto, device_id: int, wid: int, button: int, pressed: bool,
                                pointer, props: dict) -> None:
-        """
-        Move the pointer to where the click happened, then click.
-        """
+        """Move the pointer when possible, then deliver the button event."""
+        if self.is_readonly(proto):
+            return
         if "modifiers" in props:
             self._update_modifiers(proto, wid, props.get("modifiers", ()))
         self._drag_scroll.record_button(wid, button, pressed, pointer, props)
         pointer_props = {
             key: props[key] for key in ("window-position", "monitor") if key in props
         }
-        if self.process_mouse_common(proto, device_id, wid, pointer, pointer_props):
-            # Pointer motion is still useful if a window disappears between
-            # the client sending the event and the server processing it, but
-            # a click must never be delivered to whichever window is now
-            # under that position.  ``wid == 0`` is the root/global target.
+        adjusted = self.process_mouse_common(proto, device_id, wid, pointer, pointer_props)
+        # A tracked release can be delivered at the current pointer position.
+        tracked_release = not pressed and button in self.buttons_pressed.get(device_id, ())
+        if not tracked_release:
+            if adjusted is None:
+                return
+            # never deliver a click to whichever window is now under that position:
             window_sub = self.get_subsystem("window")
             if wid > 0 and window_sub is not None and not window_sub.get_window(wid):
-                # Do let through a matching release for a button we already
-                # injected: dropping it would leave the pointer device's
-                # button state stuck down.
-                buttons = self.buttons_pressed.get(device_id, ())
-                if pressed or button not in buttons:
-                    log("dropping pointer button event for invalid window id: %s", wid)
-                    return
-            seq = self.pointer_sequence.get(device_id, 0)
-            self.may_record_pointer_event("pointer-button", device_id, seq, wid, button, pressed, pointer, {},
-                                          exclude=self.get_server_source(proto))
-            self.button_action(device_id, wid, button, pressed, props)
+                log("dropping pointer button event for invalid window id: %s", wid)
+                return
+
+        seq = self.pointer_sequence.get(device_id, 0)
+        self.may_record_pointer_event("pointer-button", device_id, seq, wid, button, pressed, pointer, {},
+                                      exclude=self.get_server_source(proto))
+        self.button_action(device_id, wid, button, pressed, props)
 
     def button_action(self, device_id: int, wid: int, button: int, pressed: bool, props: dict) -> None:
         device = self.get_pointer_device(device_id)
