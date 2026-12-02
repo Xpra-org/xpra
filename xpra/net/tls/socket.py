@@ -39,6 +39,11 @@ def get_err_clear_error():
     its first `SSL_read` that would just block then fails with that error instead,
     because `SSL_get_error` looks at the queue before checking for `SSL_ERROR_WANT_READ`.
     (seen on OpenBSD as a spurious `BrokenPipeError` on a perfectly healthy connection)
+
+    According to https://github.com/python/cpython/pull/158333
+    We should be able to remove this workaround for the next releases:
+    * Python 3.15.3
+    * Python 3.14.11
     """
     import ssl
     if not ssl.OPENSSL_VERSION.startswith("LibreSSL") or not LIBRESSL_CLEAR_ERRORS:
