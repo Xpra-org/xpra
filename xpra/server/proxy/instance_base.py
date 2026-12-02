@@ -488,8 +488,7 @@ class ProxyInstance:
         elif packet_type == CURSOR_DATA:
             packet = self._packet_recompress(packet, 7, "cursor")
         elif packet_type == WINDOW_ICON:
-            if not isinstance(packet[5], str):
-                packet = self._packet_recompress(packet, 5, "icon")
+            packet = self._packet_recompress(packet, 5, "icon")
         elif packet_type == FILE_SEND:
             packet = self.compressed_marker(packet, 6, "file-data")
         elif packet_type == FILE_SEND_CHUNK:
