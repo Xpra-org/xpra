@@ -2456,7 +2456,7 @@ class WindowSource(WindowIconSource):
         The fragments also carry the sequence of the last packet sent on the stream,
         so the client can paint them in order.
         """
-        client_options = packet[10]
+        client_options = packet.get_dict(10)
         nals = client_options.pop("nals", None)
         if not nals or client_options.get("type", "P") in KEYFRAME_TYPES:
             return []
@@ -2467,7 +2467,7 @@ class WindowSource(WindowIconSource):
         except ValueError as e:
             log("make_draw_fragments(..)", exc_info=True)
             if first_time(f"draw-fragments-{self.wid}"):
-                log.warn(f"Warning: cannot split {packet[6]!r} frame into fragments: {e}")
+                log.warn(f"Warning: cannot split {packet.get_str(6)!r} frame into fragments: {e}")
             return []
         count = len(fragments)
         if count > MAX_DRAW_FRAGMENTS:

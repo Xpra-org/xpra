@@ -326,10 +326,10 @@ class ProxyInstance:
             hello = self.filter_client_caps(CLIENT_REMOVE_CAPS_CHALLENGE)
             self.queue_server_packet(Packet(HELLO, hello))
             return
-        if packet_type in PING_ECHO_TYPES and self.client_ping_timer and len(packet) >= 7 and packet[6] == self.uuid:
+        if packet_type in PING_ECHO_TYPES and self.client_ping_timer and len(packet) >= 7 and packet.get_str(6) == self.uuid:
             # this is one of our ping packets:
             # the echo carries our ping timestamp in milliseconds, but we track time in seconds:
-            self.client_last_ping_echo = float(packet[1]) / 1000
+            self.client_last_ping_echo = packet.get_u64(1) / 1000
             self.client_last_ping_latency = 1000 * (monotonic() - self.client_last_ping_echo)
             log("ping-echo: client latency=%.1fms", self.client_last_ping_latency)
             return
@@ -341,14 +341,17 @@ class ProxyInstance:
                 self.client_protocol.close()
             else:
                 self.stop(None, "disconnect from client", *reasons)
-        elif packet_type == FILE_SEND and packet[6]:
+        elif packet_type == FILE_SEND:
             packet = self.compressed_marker(packet, 6, "file-data")
-        elif packet_type == FILE_SEND_CHUNK and packet[3]:
+        elif packet_type == FILE_SEND_CHUNK:
             packet = self.compressed_marker(packet, 3, "file-chunk-data")
         self.queue_server_packet(packet)
 
-    def compressed_marker(self, packet: Packet, index: int, description: str) -> Packet:
-        return replace_packet_item(packet, index, Compressed(description, packet[index]))
+    def compressed_marker(self, packet: Packet, index: int, description: str, min_size: int = 1) -> Packet:
+        data = packet.get_buffer(index)
+        if len(data) < min_size:
+            return packet
+        return replace_packet_item(packet, index, Compressed(description, data))
 
     def queue_server_packet(self, packet: Packet) -> None:
         log("queueing server packet: %s (queue size=%s)", packet, self.server_packets.qsize())
@@ -365,7 +368,7 @@ class ProxyInstance:
     def _packet_recompress(self, packet: Packet, index: int, name: str) -> Packet:
         if len(packet) <= index:
             return packet
-        data = packet[index]
+        data = packet.get_buffer(index)
         if len(data) < MIN_COMPRESS_SIZE:
             return packet
         # this is ugly and not generic!
@@ -464,7 +467,7 @@ class ProxyInstance:
             # may need to bump packet size:
             proto.max_packet_size = max(MAX_PACKET_SIZE, maxw * maxh * 4 * 4)
             packet = Packet(HELLO, caps)
-        elif packet_type in PING_ECHO_TYPES and self.server_ping_timer and len(packet) >= 7 and packet[6] == self.uuid:
+        elif packet_type in PING_ECHO_TYPES and self.server_ping_timer and len(packet) >= 7 and packet.get_str(6) == self.uuid:
             # this is one of our ping packets:
             # the echo carries our ping timestamp in milliseconds, but we track time in seconds:
             self.server_last_ping_echo = packet.get_u64(1) / 1000
@@ -478,26 +481,19 @@ class ProxyInstance:
             info = packet.get_dict(1)
             info.update(self.get_proxy_info(proto))
         elif packet_type in DRAW_PACKETS:
-            size = 0
-            pixel_data = packet.get_buffer(7)
-            size = len(pixel_data)
-            if size > 1024:
-                packet = self.compressed_marker(packet, 7, "pixel-data")
+            packet = self.compressed_marker(packet, 7, "pixel-data", min_size=1025)
         elif packet_type == AUDIO_DATA:
-            if packet[2]:
-                # best if we use raw packets for the actual audio-data chunk:
-                packet = self.compressed_marker(packet, 2, AUDIO_DATA)
+            # best if we use raw packets for the actual audio-data chunk:
+            packet = self.compressed_marker(packet, 2, AUDIO_DATA)
         elif packet_type == CURSOR_DATA:
             packet = self._packet_recompress(packet, 7, "cursor")
         elif packet_type == WINDOW_ICON:
             if not isinstance(packet[5], str):
                 packet = self._packet_recompress(packet, 5, "icon")
         elif packet_type == FILE_SEND:
-            if packet[6]:
-                packet = self.compressed_marker(packet, 6, "file-data")
+            packet = self.compressed_marker(packet, 6, "file-data")
         elif packet_type == FILE_SEND_CHUNK:
-            if packet[3]:
-                packet = self.compressed_marker(packet, 3, "file-chunk-data")
+            packet = self.compressed_marker(packet, 3, "file-chunk-data")
         elif packet_type == CHALLENGE:
             self.handle_server_challenge(packet)
             return

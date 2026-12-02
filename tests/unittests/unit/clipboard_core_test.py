@@ -123,9 +123,12 @@ class ClipboardCoreTest(unittest.TestCase):
         self.assertNotIn("clipboard-token", helper.get_packet_types())
 
     def test_modern_packet_defaults(self):
-        helper, proxy, _packets = self.make_helper()
-        helper.process_clipboard_packet(Packet("clipboard-data", "CLIPBOARD", {}))
-        self.assertEqual(proxy.tokens, [(None, None, True, False)])
+        for selection in ("CLIPBOARD", b"CLIPBOARD", 123):
+            with self.subTest(selection=selection):
+                helper, proxy, _packets = self.make_helper()
+                helper._remote_to_local["123"] = "CLIPBOARD"
+                helper.process_clipboard_packet(Packet("clipboard-data", selection, {}))
+                self.assertEqual(proxy.tokens, [(None, None, True, False)])
 
     def test_modern_packet_preserves_origin(self):
         helper, proxy, packets = self.make_helper()

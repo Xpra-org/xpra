@@ -32,6 +32,10 @@ WIRE_ENCODINGS: Sequence[str] = ("bytes", "integers", "atoms")
 FORMAT_SIZES: dict[int, int] = {8: 1, 16: 2, 32: struct.calcsize(b"@L")}
 
 
+def _valid_name(value: str, max_size: int) -> bool:
+    return 0 < len(value) <= max_size and all(" " <= c <= "~" for c in value)
+
+
 def get_name(value, max_size: int = MAX_TARGET_NAME, what: str = "target") -> str:
     """
     selection, target and type names: printable ASCII, from 1 to `max_size` characters,
@@ -42,13 +46,15 @@ def get_name(value, max_size: int = MAX_TARGET_NAME, what: str = "target") -> st
             value = bytes(value).decode("ascii")
         except UnicodeDecodeError:
             raise ValueError(f"invalid clipboard {what} name {repr_ellipsized(value)}") from None
-    if not isinstance(value, str) or not 0 < len(value) <= max_size or not all(" " <= c <= "~" for c in value):
+    if not isinstance(value, str) or not _valid_name(value, max_size):
         raise ValueError(f"invalid clipboard {what} name {repr_ellipsized(value)}")
     return value
 
 
-def get_selection(value) -> str:
-    return get_name(value, MAX_SELECTION_NAME, "selection")
+def get_selection(value: str) -> str:
+    if not _valid_name(value, MAX_SELECTION_NAME):
+        raise ValueError(f"invalid clipboard selection name {repr_ellipsized(value)}")
+    return value
 
 
 def get_names(values, what: str = "target") -> tuple[str, ...]:

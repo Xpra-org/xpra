@@ -373,7 +373,7 @@ class ClipboardProtocolHelperCore(SubsystemPacketHandlers):
     @packet_handler(CLIPBOARD_DATA)
     def _process_data(self, packet: Packet) -> None:
         packet.check_len(3, 3)
-        selection = get_selection(packet[1])
+        selection = get_selection(packet.get_str(1))
         options = packet.get_dict(2, MAX_CLIPBOARD_OPTIONS)
         for key in options:
             check_key(key, "clipboard option")
@@ -536,8 +536,8 @@ class ClipboardProtocolHelperCore(SubsystemPacketHandlers):
     def _process_request(self, packet: Packet) -> None:
         packet.check_len(4, 4)
         request_id = packet.get_u64(1)
-        selection = get_selection(packet[2])
-        target = get_name(packet[3])
+        selection = get_selection(packet.get_str(2))
+        target = get_name(packet.get_str(3))
 
         def no_contents():
             self._peer_requests.pop(request_id, None)
@@ -644,8 +644,8 @@ class ClipboardProtocolHelperCore(SubsystemPacketHandlers):
         # the html5 client does not send the `truncated` field:
         packet.check_len(7, 8)
         request_id = packet.get_u64(1)
-        selection = get_selection(packet[2])
-        dtype = get_name(packet[3], what="type")
+        selection = get_selection(packet.get_str(2))
+        dtype = get_name(packet.get_str(3), what="type")
         dformat = packet.get_u8(4)
         wire_encoding = packet.get_str(5, MAX_WIRE_ENCODING)
         wire_data, _size = parse_wire_data(wire_encoding, dformat, packet[6], self.max_clipboard_packet_size)
@@ -667,7 +667,7 @@ class ClipboardProtocolHelperCore(SubsystemPacketHandlers):
         log("process clipboard contents none")
         packet.check_len(3, 3)
         request_id = packet.get_u64(1)
-        selection = get_selection(packet[2])
+        selection = get_selection(packet.get_str(2))
         self._clipboard_got_contents(request_id, selection=selection)
 
     def _clipboard_got_contents(self, request_id: int, dtype: str = "", dformat: int = 0, data=None,

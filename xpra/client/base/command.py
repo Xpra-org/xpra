@@ -783,9 +783,9 @@ class PrintClient(SendCommandConnectClient):
         if self.exit_code is not None or not self.file_sent:
             super()._process_connection_close(packet)
             return
-        info = tuple(str(x) for x in packet[1:])
-        message = info[1] if len(info) > 1 else info[0]
-        if info[0] == ConnectionMessage.DONE.value:
+        reason = packet.get_str(1)
+        message = packet.get_str(2) if len(packet) > 2 else reason
+        if reason == ConnectionMessage.DONE.value:
             log.info("print request has been handled: %s", message)
             self.quit(ExitCode.OK)
         else:

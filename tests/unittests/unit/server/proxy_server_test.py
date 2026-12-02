@@ -227,6 +227,25 @@ class ProxyControlTest(unittest.TestCase):
         self.assertEqual(caps["proxy"], instance.proxy_info)
         self.assertIsNot(caps["proxy"], instance.proxy_info)
 
+    def test_ping_echo_uuid(self):
+        from xpra.net.common import Packet
+        from xpra.server.proxy.instance_base import ProxyInstance
+
+        instance = ProxyInstance({}, 0, {}, "", "", b"", typedict())
+        instance.client_ping_timer = instance.server_ping_timer = 1
+        instance.queue_server_packet = Mock()
+        instance.queue_client_packet = Mock()
+        proto = SimpleNamespace(receive_pending=False)
+        for uuid in (instance.uuid, instance.uuid.encode("ascii")):
+            with self.subTest(uuid=uuid):
+                packet = Packet("ping-echo", 1234, 0, 0, 0, 0, uuid)
+                instance.process_client_packet(proto, packet)
+                instance.process_server_packet(proto, packet)
+                self.assertEqual(instance.client_last_ping_echo, 1.234)
+                self.assertEqual(instance.server_last_ping_echo, 1.234)
+        instance.queue_client_packet.assert_not_called()
+        instance.queue_server_packet.assert_not_called()
+
 
 class ProxyServerTest(ServerTestUtil):
 
