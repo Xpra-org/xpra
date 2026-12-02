@@ -141,6 +141,12 @@ class NotificationIconsTest(unittest.TestCase):
         _nid, _hints, icon = self.notifier.shown[0]
         self.assertIsNone(icon)
 
+    def test_malformed_icon_is_dropped(self):
+        self.show(icon=("png",), hints={"image-data": ("png", 8, 8, 1)})
+        _nid, hints, icon = self.notifier.shown[0]
+        self.assertIsNone(icon)
+        self.assertNotIn("image-data", hints)
+
     def test_unsupported_encoding_is_dropped(self):
         self.show(icon=("tiff", 8, 8, png(8, 8)))
         _nid, _hints, icon = self.notifier.shown[0]

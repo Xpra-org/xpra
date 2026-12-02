@@ -320,6 +320,48 @@ class EncoderServerValidationTest(unittest.TestCase):
                              width=2, height=2, rowstride=8, options={"scaled-width": 50000})
 
 
+class EncoderContextPixelsTest(unittest.TestCase):
+
+    def setUp(self):
+        from xpra.server.encoder.server import EncoderServer
+        self.server = EncoderServer.__new__(EncoderServer)
+        self.source = Mock(uuid="test", allocate_cuda_device_context=Mock(return_value=None))
+        self.encoder = Mock()
+        self.encoder.get_encoding.return_value = "h264"
+        self.encoder.get_width.return_value = self.encoder.get_height.return_value = 2
+        self.encoder.compress_image.return_value = b"encoded", {}
+        self.server.encoders = {"test": {1: self.encoder}}
+
+    def compress(self, planes, pixels, **send_options):
+        from xpra.net.common import Packet
+        metadata = {
+            "x": 0, "y": 0, "width": 2, "height": 2, "depth": 24, "planes": planes,
+            "pixel_format": "YUV420P" if planes else "BGRX",
+            "rowstride": (2, 1, 1) if planes else 8,
+        }
+        self.server.do_process_context_compress(self.source, Packet("context-compress", 1, metadata, pixels, {}, send_options))
+        return self.encoder.compress_image.call_args.args[0].pixels
+
+    def test_inline_pixels(self):
+        packed = memoryview(b"\0" * 16)
+        self.assertEqual(self.compress(0, packed), (packed,))
+        planar = (b"\0" * 4, b"\0", b"\0")
+        self.assertEqual(self.compress(3, planar), planar)
+
+    def test_rejects_wrong_pixel_shape(self):
+        for planes, pixels in ((0, (b"",)), (3, b""), (3, [b""] * 2), (3, [0] * 3)):
+            with self.subTest(planes=planes, pixels=pixels), self.assertRaises((TypeError, ValueError)):
+                self.compress(planes, pixels)
+        self.encoder.compress_image.assert_not_called()
+
+    def test_mmap_planar_pixels(self):
+        planes = [memoryview(b"\0" * size) for size in (4, 1, 1)]
+        free = Mock()
+        self.source.mmap_read_area.mmap_read.side_effect = [(plane, free) for plane in planes]
+        self.assertEqual(self.compress(3, b"", chunks=(((0, 4),), ((4, 1),), ((5, 1),))), planes)
+        self.assertEqual(free.call_count, len(planes))
+
+
 def main():
     unittest.main()
 

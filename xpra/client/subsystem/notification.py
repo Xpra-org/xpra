@@ -7,7 +7,7 @@
 from time import monotonic
 from typing import Any
 from collections import deque
-from collections.abc import Sequence, Callable
+from collections.abc import Buffer, Sequence, Callable
 
 from xpra.common import noop
 from xpra.constants import NotificationID
@@ -190,12 +190,17 @@ class NotificationClient(StubClientSubsystem):
             self.idle_add(show_notification)
 
     def supported_icon_data(self, icon_data, what="icon"):
+        if not isinstance(icon_data, (tuple, list)) or len(icon_data) != 4:
+            return None
+        coding, width, height, data = icon_data
+        if not isinstance(coding, str) or type(width) is not int or type(height) is not int or not isinstance(data, Buffer):
+            return None
         # drop icon data we have no decoder for,
         # weak dependency on the `Encodings` subsystem:
         encoding = self.get_subsystem("encoding")
         core_encodings = encoding.get_core_encodings() if encoding else ()
-        if icon_data and icon_data[0] not in core_encodings:
-            log.warn(f"Warning: unsupported notification {what} encoding {icon_data[0]!r}")
+        if coding not in core_encodings:
+            log.warn(f"Warning: unsupported notification {what} encoding {coding!r}")
             log.warn(f" supported encodings: {csv(core_encodings)}")
             return None
         return icon_data
@@ -230,7 +235,7 @@ class NotificationClient(StubClientSubsystem):
         hints: dict = {}
         if len(packet) >= 10:
             # IconData or ()
-            icon = packet[9]
+            icon = packet.get_sequence(9)
         if len(packet) >= 12:
             actions = limit_actions(packet.get_strs(10, MAX_NOTIFICATION_ACTION_FIELDS, MAX_NOTIFICATION_ACTION_FIELD_SIZE))
             hints = dict(packet.get_dict(11, MAX_NOTIFICATION_HINTS))

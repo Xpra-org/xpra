@@ -120,8 +120,22 @@ class ServerSettingTest(unittest.TestCase):
     def test_client_settings(self):
         client = FakeUIClient()
         for setting in CLIENT_SETTINGS:
-            client.setting_change(setting, True)
-            self.assertIs(getattr(client, "server_" + setting.replace("-", "_")), True)
+            value = "work" if setting == "session_name" else True
+            client.setting_change(setting, value)
+            self.assertEqual(getattr(client, "server_" + setting.replace("-", "_")), value)
+
+    def test_invalid_setting_types(self):
+        client = FakeUIClient()
+        for setting, value in (("session_name", True), ("readonly", 1), ("bandwidth-limit", True),
+                               ("clipboard", "yes"), ("monitors", ())):
+            with self.subTest(setting=setting), self.assertRaises(TypeError):
+                client.setting_change(setting, value)
+        self.assertEqual(client.server_setting_updates, {})
+
+    def test_toggle_without_state(self):
+        client = FakeUIClient()
+        client.setting_change("bell", "")
+        self.assertIs(client.server_setting_updates["bell"], False)
 
     def test_subsystem_settings_not_on_client(self):
         client = FakeUIClient()

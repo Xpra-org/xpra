@@ -45,18 +45,37 @@ NOTIFICATION_EXIT_DELAY = envint("XPRA_NOTIFICATION_EXIT_DELAY", 2)
 FORCE_ALERT = envbool("XPRA_FORCE_ALERT", False)
 MAX_SESSION_NAME = 128
 
+# toggle-feature can send an empty string when its state argument was omitted:
+TOGGLE_SETTING_TYPES = (bool, str)
 # server settings stored on this object as `server_<setting>`:
-CLIENT_SETTINGS = (
-    "session_name", "sharing", "sharing-toggle", "lock", "lock-toggle", "readonly", "client-shutdown",
-)
+CLIENT_SETTINGS = {
+    "session_name": str,
+    "sharing": bool,
+    "sharing-toggle": bool,
+    "lock": bool,
+    "lock-toggle": bool,
+    "readonly": bool,
+    "client-shutdown": TOGGLE_SETTING_TYPES,
+}
 # server settings owned by the subsystems, which register for them from `init()`
 # (see `StubClientSubsystem.on_server_setting_changed`):
-SUBSYSTEM_SETTINGS = (
-    "bell", "border", "bandwidth-limit", "clipboard", "clipboard-direction", "cursors",
-    "menu", "start-new-commands", "webcam",
+SUBSYSTEM_SETTINGS = {
+    "bell": TOGGLE_SETTING_TYPES,
+    "border": str,
+    "bandwidth-limit": int,
+    "clipboard": TOGGLE_SETTING_TYPES,
+    "clipboard-direction": str,
+    "cursors": TOGGLE_SETTING_TYPES,
+    "menu": dict,
+    "start-new-commands": TOGGLE_SETTING_TYPES,
+    "webcam": TOGGLE_SETTING_TYPES,
     # only used by the UI (ie: the tray menu), or not used yet:
-    "clipboard-limits", "ibus-layouts", "monitors", "notifications", "randr",
-)
+    "clipboard-limits": dict,
+    "ibus-layouts": dict,
+    "monitors": dict,
+    "notifications": TOGGLE_SETTING_TYPES,
+    "randr": TOGGLE_SETTING_TYPES,
+}
 
 
 def session_name_str(name) -> str:
@@ -437,12 +456,19 @@ class UIXpraClient(XpraClientBase):
     @packet_handler(SETTING_CHANGE, main_thread=True)
     def _process_setting_change(self, packet: Packet) -> None:
         setting = packet.get_str(1)
-        value = packet[2]
+        value_type = CLIENT_SETTINGS.get(setting) or SUBSYSTEM_SETTINGS.get(setting)
+        if value_type is None:
+            log.info("unknown server setting changed: %s", setting)
+            return
+        value = packet.get_typed(2, value_type)
+        if value_type is TOGGLE_SETTING_TYPES and isinstance(value, str):
+            if value:
+                raise TypeError(f"{setting!r} setting requires a boolean or an empty string")
+            value = False
+        elif value_type is int and isinstance(value, bool):
+            raise TypeError(f"{setting!r} setting requires an integer")
         if setting in CLIENT_SETTINGS:
             setattr(self, "server_%s" % setting.replace("-", "_"), value)
-        elif setting not in SUBSYSTEM_SETTINGS:
-            log.info("unknown server setting changed: %s=%s", setting, repr_ellipsized(value))
-            return
         log("_process_setting_change: %s=%s", setting, Ellipsizer(value))
         # these are too big to log
         if setting not in ("menu", "monitors", "ibus-layouts"):

@@ -8,7 +8,7 @@ import os.path
 from math import ceil
 from typing import Any
 from time import monotonic
-from collections.abc import Sequence
+from collections.abc import Buffer, Sequence
 
 from xpra.common import noop
 from xpra.net.constants import ConnectionMessage
@@ -344,8 +344,6 @@ class EncoderServer(ServerBase):
     def do_process_context_compress(self, ss, packet: Packet) -> None:
         seq = packet.get_u64(1)
         metadata = packet.get_dict(2)
-        # can be a pixel buffer, or a list of pixel buffers for planar images:
-        pixels = packet[3]
         options = packet.get_dict(4)
         send_opts = packet.get_dict(5)
         encoder = self.encoders.get(ss.uuid, {}).get(seq)
@@ -362,31 +360,42 @@ class EncoderServer(ServerBase):
             free_cb[:] = []
 
         chunks = send_opts.pop("chunks", ())
-        planes = metadata.get("planes", 0)
+        planes = PlanarFormat(metadata.get("planes", PlanarFormat.PACKED))
+        if planes == PlanarFormat.INVALID:
+            raise ValueError("invalid pixel plane format")
+        packed = planes == PlanarFormat.PACKED
         log("compress request with %i planes, mmap chunks=%s", planes, chunks)
         start = monotonic()
-        if not pixels and chunks:
-            # get the pixels from the mmap chunks:
-            if planes == PlanarFormat.PACKED:
-                pixels, free = ss.mmap_read_area.mmap_read(*chunks)
-                free_cb.append(free)
-            else:
-                pixels = []
-                for plane in range(planes):
-                    plane_pixels, free = ss.mmap_read_area.mmap_read(*chunks[plane])
-                    free_cb.append(free)
-                    pixels.append(plane_pixels)
-
-        if send_opts.get("lz4", 0) > 0:
-            from xpra.net.lz4.lz4 import decompress
-            if planes == PlanarFormat.PACKED:
-                pixels = decompress(pixels)
-            else:
-                pixels = [decompress(plane) for plane in pixels]
-            free_all()
-
-        metadata["pixels"] = (pixels,) if planes == PlanarFormat.PACKED else pixels
         try:
+            if chunks:
+                if packet.get_typed(3, bytes):
+                    raise ValueError("mmap pixels require an empty inline payload")
+                if packed:
+                    pixels, free = ss.mmap_read_area.mmap_read(*chunks)
+                    free_cb.append(free)
+                else:
+                    if len(chunks) != planes:
+                        raise ValueError(f"expected {planes} mmap pixel planes, got {len(chunks)}")
+                    pixels = []
+                    for plane_chunks in chunks:
+                        plane_pixels, free = ss.mmap_read_area.mmap_read(*plane_chunks)
+                        free_cb.append(free)
+                        pixels.append(plane_pixels)
+            elif packed:
+                pixels = packet.get_typed(3, Buffer)
+            else:
+                pixels = packet.get_sequence(3)
+                if len(pixels) != planes:
+                    raise ValueError(f"expected {planes} pixel planes, got {len(pixels)}")
+                if not all(isinstance(plane, Buffer) for plane in pixels):
+                    raise TypeError("each pixel plane must support the buffer protocol")
+
+            if send_opts.get("lz4", 0) > 0:
+                from xpra.net.lz4.lz4 import decompress
+                pixels = decompress(pixels) if packed else [decompress(plane) for plane in pixels]
+                free_all()
+
+            metadata["pixels"] = (pixels,) if packed else pixels
             image = ImageWrapper(**metadata)
             log(f"{encoder=} {image=}")
             add_device_context(ss, options)

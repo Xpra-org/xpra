@@ -236,6 +236,23 @@ class PointerPipelineTest(unittest.TestCase):
         m.wheel_motion(self.make_source(), -1, 1, 5, -0.4, {})
         self.assertEqual(m.calls, [("wheel_motion", 5, -0.4)])
 
+    def test_wheel_packet_requires_properties(self):
+        from xpra.net.common import Packet
+        m = self.make_manager()
+        ss = self.make_source()
+        ss.uuid = "wheel-client"
+        m.server.get_server_source = lambda _proto: ss
+        m.pointer_device.has_precise_wheel = lambda: True
+        fields = ("pointer-wheel", 1, 5, -400, (10, 20), (), ())
+        proto = object()
+        with self.assertRaises(IndexError):
+            m._process_wheel(proto, Packet(*fields))
+        with self.assertRaises(TypeError):
+            m._process_wheel(proto, Packet(*fields, ()))
+        self.assertEqual(m.calls, [])
+        m._process_wheel(proto, Packet(*fields, {}))
+        self.assertIn(("wheel_motion", 5, -0.4), m.calls)
+
     def test_wheel_is_emulated_with_button_clicks(self):
         m = self.make_manager()
         ss = self.make_source()

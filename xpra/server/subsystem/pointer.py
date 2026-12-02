@@ -442,7 +442,7 @@ class PointerManager(StubSubsystem):
         modifiers = packet.get_strs(5)
         # buttons = packet.get_ints(6)
         device_id = -1
-        props = packet.get_dict(7) if len(packet) >= 8 and isinstance(packet[7], dict) else {}
+        props = packet.get_dict(7)
         self.record_wheel_event(wid, button)
         if self.process_mouse_common(proto, device_id, wid, pointer, props):
             self.last_mouse_user = ss.uuid

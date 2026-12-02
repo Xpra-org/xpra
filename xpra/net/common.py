@@ -7,7 +7,7 @@ import os
 import sys
 import struct
 import threading
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, TypeVar
 from collections.abc import Callable, Sequence
 
 from xpra.exit_codes import ExitCode
@@ -75,6 +75,7 @@ PacketElementTypes: tuple[type, ...] = (
 PacketElement: TypeAlias = (
     tuple | list | dict | int | bool | str | bytes | memoryview | Compressible | Compressed | LargeStructure
 )
+T = TypeVar("T")
 
 
 class Packet(Sequence):
@@ -209,6 +210,16 @@ class Packet(Sequence):
                 v = bytes(v)
         self._check_size(v, max_size, "buffer")
         return v
+
+    def get_typed(self, i: int, expected_type: type[T] | tuple[type[T], ...]) -> T:
+        """Read a field of the expected type without coercion."""
+        v = self.data[i]
+        if not isinstance(v, expected_type):
+            raise TypeError(f"{self.get_type()!r} field {i} expected {expected_type}, got {type(v).__name__}")
+        return v
+
+    def get_sequence(self, i: int) -> Sequence[Any]:
+        return self.get_typed(i, (tuple, list))
 
     def get_dict(self, i: int, max_items: int = 0) -> dict:
         v = self.data[i]
