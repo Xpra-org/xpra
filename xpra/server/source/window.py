@@ -132,8 +132,6 @@ class WindowsConnection(StubClientConnection):
         self.window_metadata_supported: Sequence[str] = ()
         self.window_grabs = False
         self.system_tray = False
-        # for handling resize synchronization between client and server (this is not xsync!):
-        self.window_configure_time = 0.0
         # the last `resize_counter` sent to this client for each window,
         # its `window-configure` packets carry the last one it has received:
         self.window_resize_counters: dict[int, int] = {}

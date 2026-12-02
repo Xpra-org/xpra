@@ -308,6 +308,147 @@ class WebcamMixinTest(ServerMixinTest):
             configure("mover", (40, 40, 100, 100), 3)
             self.assertEqual(window.get_property("client-geometry"), (40, 40, 100, 100))
 
+    def test_x11_size_notify_timers(self):
+        # the geometry notifications are delayed, each window must get its own
+        from xpra.x11.subsystem.window import SeamlessWindowServer
+
+        timers = {}
+
+        class TestWindowServer(SeamlessWindowServer):
+            def window_sources(self, exclude=None) -> tuple:
+                return ()
+
+        def make_window(wid: int):
+            props = {"geometry": (0, 0, 10, 10), "client-geometry": (0, 0, 10, 10), "shown": True}
+            window = Mock(get_property=props.get)
+            manager._id_to_window[wid] = window
+            manager._window_to_id[window] = wid
+            return window
+
+        def timeout_add(_delay, fn, *args) -> int:
+            timer = max(timers, default=0) + 1
+            timers[timer] = (fn, args)
+            return timer
+
+        manager = TestWindowServer(AdHocStruct())
+        manager.timeout_add = timeout_add
+        manager.source_remove = timers.pop
+        first, second = make_window(1), make_window(2)
+        for window in (first, second, first):
+            manager._window_resized_signaled(window)
+        self.assertEqual([args[0] for _, args in timers.values()], [second, first])
+        for fn, args in tuple(timers.values()):
+            fn(*args)
+        self.assertEqual(manager.snc_timers, {})
+
+    def test_x11_size_notify_positions(self):
+        # which clients are told the new position of a window only depends on the history of that window,
+        # and when the application moves its window, all the clients must be told where it is now
+        from xpra.server.source.window import WindowsConnection
+        from xpra.x11.subsystem import window as window_module
+        from xpra.x11.subsystem.window import SeamlessWindowServer
+
+        timers = {}
+
+        def timeout_add(_delay, fn, *args) -> int:
+            timer = max(timers, default=0) + 1
+            timers[timer] = (fn, args)
+            return timer
+
+        def fire_timers() -> None:
+            for fn, args in tuple(timers.values()):
+                fn(*args)
+            timers.clear()
+
+        def make_window(wid: int):
+            window = Mock()
+            props = {"geometry": (0, 0, 100, 100), "client-geometry": (0, 0, 100, 100), "shown": True}
+            window.get_property = props.get
+            window.set_property = props.__setitem__
+            window.is_tray.return_value = False
+            window.is_OR.return_value = False
+
+            def update_client_geometry() -> None:
+                # the window is configured as requested, and that is signaled straight away:
+                props["geometry"] = props["client-geometry"]
+                manager._window_resized_signaled(window)
+            window._update_client_geometry = update_client_geometry
+            manager._id_to_window[wid] = window
+            manager._window_to_id[window] = wid
+            return window
+
+        def make_source(uuid: str):
+            source = WindowsConnection()
+            WindowsConnection.__init__(source)
+            source.init_state()
+            source.uuid = uuid
+            source.hello_sent = True
+            source.window_enabled = True
+            source.packets = []
+            source.send = lambda *packet: source.packets.append(packet)
+            source.damage = lambda *_args: None
+            return source
+
+        first, second = make_source("first"), make_source("second")
+
+        class TestWindowServer(SeamlessWindowServer):
+            def window_sources(self, exclude=None) -> tuple:
+                return first, second
+
+            def schedule_configure_damage(self, wid: int, delay=0) -> None:
+                pass
+
+            def _window_mapped_at(self, proto, wid: int, window, coords=None) -> None:
+                pass
+
+        server = AdHocStruct()
+        server.ui_driver = "first"
+        server.get_server_source = {"first": first, "second": second}.get
+        server.subsystems = {}
+        manager = TestWindowServer(server)
+        manager.timeout_add = timeout_add
+        manager.source_remove = timers.pop
+        moved, other = make_window(1), make_window(2)
+
+        def configure(wid: int, x=10, y=10) -> None:
+            config = typedict({"geometry": (x, y, 100, 100), "resize-counter": 0})
+            manager.do_process_window_configure("second", wid, config)
+
+        def configure_other() -> None:
+            configure(2)
+            other.set_property("client-geometry", (0, 0, 100, 100))
+
+        def application_move(x: int) -> None:
+            moved.set_property("geometry", (x, 0, 100, 100))
+            manager._window_resized_signaled(moved)
+
+        def positions_sent() -> dict:
+            # the position each client was sent for the window, `None` if it was only sent the size:
+            positions = {}
+            for source in (first, second):
+                for packet in source.packets:
+                    if packet[0] in ("window-move-resize", "window-resized") and packet[1] == 1:
+                        positions[source.uuid] = packet[2:4] if packet[0] == "window-move-resize" else None
+                source.packets.clear()
+            return positions
+
+        with patch.object(window_module, "CLAMP_WINDOW_TO_ROOT", False):
+            # another client moved another window just before:
+            configure_other()
+            fire_timers()
+            application_move(200)
+            fire_timers()
+            self.assertEqual(positions_sent(), {"first": (200, 0), "second": (200, 0)})
+            # or just after:
+            application_move(300)
+            configure_other()
+            fire_timers()
+            self.assertEqual(positions_sent(), {"first": (300, 0), "second": (300, 0)})
+            # a client moving this window is the only one told its new position:
+            configure(1)
+            fire_timers()
+            self.assertEqual(positions_sent(), {"first": None, "second": (10, 10)})
+
     def test_hidden_window_guard(self):
         # `sharing=combine`: the inbound packet handlers ignore the windows
         # that a client cannot see, this is the weak dependency they use
