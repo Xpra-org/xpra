@@ -291,7 +291,7 @@ class CoreX11WindowModel(WindowModelStub):
     ]
     # exposed and changing (should be watched for notify signals):
     _dynamic_property_names = [
-        "title", "command", "shape", "class-instance", "protocols", "opaque-region", "actions",
+        "title", "locale", "role", "command", "shape", "class-instance", "protocols", "opaque-region", "actions",
     ]
     # should not be exported to the clients:
     _internal_property_names = [
