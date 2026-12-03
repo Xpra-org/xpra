@@ -748,7 +748,7 @@ class CoreX11WindowModel(WindowModelStub):
     def _handle_wm_local_name_change(self) -> None:
         locale = self.prop_get("WM_LOCALE_NAME", "latin1", True)
         metalog("WM_LOCALE_NAME=%s", locale)
-        if self._updateprop("locale", sanestr(str(locale) or "")):
+        if self._updateprop("locale", sanestr(str(locale) if locale else "")):
             metalog("locale changed: %r", locale)
 
     def _handle_role_change(self) -> None:
