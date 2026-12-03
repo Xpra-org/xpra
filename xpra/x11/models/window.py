@@ -843,7 +843,7 @@ class WindowModel(BaseWindowModel):
         if not icon_name:
             icon_name = self.prop_get("WM_ICON_NAME", "latin1", True)
             iconlog("WM_ICON_NAME=%s", icon_name)
-        self._updateprop("icon-title", sanestr(str(icon_name) or ""))
+        self._updateprop("icon-title", sanestr(str(icon_name) if icon_name else ""))
 
     def _handle_motif_wm_hints_change(self) -> None:
         motif_hints = self.prop_get("_MOTIF_WM_HINTS", "motif-hints", ignore_errors=False, raise_xerrors=True)
