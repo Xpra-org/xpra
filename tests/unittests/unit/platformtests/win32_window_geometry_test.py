@@ -4,7 +4,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-"""Verify the native window frame geometry."""
+"""Verify native window geometry and drag capture."""
 
 import unittest
 from types import SimpleNamespace
@@ -15,6 +15,41 @@ from xpra.os_util import WIN32
 
 @unittest.skipUnless(WIN32, "the win32 client is only available on MS Windows")
 class Win32WindowGeometryTest(unittest.TestCase):
+
+    def test_drag_capture(self) -> None:
+        # Capture keeps motion and release events coming after the pointer leaves the window.
+        from xpra.client.win32 import window as native
+        capture = [0]
+        released = []
+
+        def set_capture(hwnd: int) -> int:
+            capture[0] = hwnd
+            return 0
+
+        def release_capture() -> bool:
+            # WM_CAPTURECHANGED is sent synchronously during ReleaseCapture.
+            released.append(window._releasing_capture)
+            capture[0] = 0
+            return True
+
+        window = SimpleNamespace(_releasing_capture=False)
+        with (
+            patch.object(native, "GetCapture", lambda: capture[0]),
+            patch.object(native, "SetCapture", set_capture),
+            patch.object(native, "ReleaseCapture", release_capture),
+        ):
+            native.ClientWindow.update_drag_capture(window, 5, True, (1, ))
+            self.assertEqual(capture[0], 5)
+            native.ClientWindow.update_drag_capture(window, 5, True, (1, 3))
+            native.ClientWindow.update_drag_capture(window, 5, False, (3, ))
+            self.assertEqual(capture[0], 5)
+            self.assertEqual(released, [])
+            native.ClientWindow.update_drag_capture(window, 5, False, ())
+            self.assertEqual(capture[0], 0)
+            self.assertEqual(released, [True])
+            self.assertFalse(window._releasing_capture)
+            native.ClientWindow.update_drag_capture(window, 5, False, ())
+            self.assertEqual(released, [True])
 
     def test_system_geometry_large_coordinates(self) -> None:
         import win32con
