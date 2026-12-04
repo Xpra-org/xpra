@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+from collections import deque
 from time import monotonic
 from typing import Any, NamedTuple
 from collections.abc import Callable, Sequence
@@ -42,6 +43,7 @@ HIDDEN_METADATA: Sequence[str] = ("iconic", "skip-taskbar", "skip-pager")
 CONGESTION_WARNING_EVENT_COUNT = envint("XPRA_CONGESTION_WARNING_EVENT_COUNT", 10)
 CONGESTION_REPEAT_DELAY = envint("XPRA_CONGESTION_REPEAT_DELAY", 60)
 MIN_BANDWIDTH = envint("XPRA_MIN_BANDWIDTH", 5 * 1024 * 1024)
+MAX_PENDING_MOVES = 1024
 # the maximum size of video slices and fragments, so that each one can be sent in its own datagram:
 # -1 for automatic (only when the connection sends `window-draw-fragment` packets as datagrams), 0 to disable
 VIDEO_DATAGRAM_SIZE = envint("XPRA_VIDEO_DATAGRAM_SIZE", -1)
@@ -144,7 +146,7 @@ class WindowsConnection(StubClientConnection):
         # its `window-configure` packets carry the last one it has received:
         self.window_resize_counters: dict[int, int] = {}
         # the moves made by the application that this client has not shown yet:
-        self.window_pending_moves: dict[int, list[PendingMove]] = {}
+        self.window_pending_moves: dict[int, deque[PendingMove]] = {}
         self.window_record = False
         # `sharing=combine`: the windows that fall outside this client's display area,
         # which are sent to it but not shown (see `HIDDEN_METADATA`)
@@ -639,7 +641,10 @@ class WindowsConnection(StubClientConnection):
 
     def add_pending_move(self, wid: int, dx: int, dy: int) -> None:
         """ the application has moved its window, the client will be told later """
-        moves = self.window_pending_moves.setdefault(wid, [])
+        moves = self.window_pending_moves.get(wid)
+        if moves is None:
+            moves = deque(maxlen=MAX_PENDING_MOVES)
+            self.window_pending_moves[wid] = moves
         if moves and not moves[-1].counter:
             # merge it with the one that is still waiting to be sent:
             last = moves[-1]
@@ -655,7 +660,13 @@ class WindowsConnection(StubClientConnection):
         How far the application has moved its window since the geometry
         that the client was showing, which is identified by its `resize_counter`.
         """
-        moves = [move for move in self.window_pending_moves.get(wid, ()) if not move.counter or move.counter > resize_counter]
+        pending = self.window_pending_moves.get(wid)
+        if not pending:
+            return 0, 0
+        moves = deque(
+            (move for move in pending if not move.counter or move.counter > resize_counter),
+            maxlen=MAX_PENDING_MOVES,
+        )
         if not moves:
             self.clear_pending_moves(wid)
             return 0, 0

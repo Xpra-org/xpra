@@ -627,6 +627,15 @@ class SourceMixinsTest(unittest.TestCase):
             clear()
             self.assertEqual(source.get_pending_move(1, 1), (0, 0))
 
+        # Retain only the newest moves, even when the client never catches up.
+        for _ in range(1025):
+            source.add_pending_move(1, 1, 2)
+            source.move_resize_window(1, window, 20, 10, 100, 100)
+        self.assertEqual(source.get_pending_move(1, 1), (1024, 2048))
+        latest_counter = source.window_resize_counters[1]
+        self.assertEqual(source.get_pending_move(1, latest_counter - 1), (1, 2))
+        self.assertEqual(source.window_pending_moves[1].maxlen, 1024)
+
     def test_window_readonly_size_constraints(self):
         # a read-only client cannot resize the windows, so their size is fixed:
         from xpra.server.source.window import WindowsConnection
