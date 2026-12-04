@@ -1267,8 +1267,8 @@ def _do_run_server(script_file:str, cmdline,
         use_uinput = not shadowing and not proxying and opts.input_devices.lower() in ("uinput", "auto") and has_uinput()
         if start_vfb:
             progress(40, "starting a virtual display")
-            from xpra.x11.vfb_util import start_Xvfb, parse_resolutions
-            assert not proxying and xauth_data
+            from xpra.x11.vfb_util import start_Xvfb, parse_resolutions, xauth_remove
+            assert not proxying and xauth_data and xauthority
             pixel_depth = validate_pixel_depth(opts.pixel_depth, starting_desktop or starting_monitor)
             if use_uinput:
                 #this only needs to be fairly unique:
@@ -1281,10 +1281,16 @@ def _do_run_server(script_file:str, cmdline,
             if opts.resize_display.lower() not in ALL_BOOLEAN_OPTIONS:
                 vfb_geom = parse_resolutions(opts.resize_display, opts.refresh_rate)[0]
 
-            xvfb, display_name = start_Xvfb(opts.xvfb, vfb_geom, pixel_depth, display_name, cwd,
-                                            uid, gid, username, uinput_uuid)
-            assert xauthority
-            xauth_add(xauthority, display_name, xauth_data, uid, gid)
+            # The X server needs the cookie at startup, before -displayfd can report the display number.
+            placeholder = f"xpra-pending-{os.getpid()}/unix:0"
+            xauth_add(xauthority, placeholder, xauth_data, uid, gid)
+            try:
+                xvfb, display_name = start_Xvfb(opts.xvfb, vfb_geom, pixel_depth, display_name, cwd,
+                                                uid, gid, username, uinput_uuid)
+            except Exception:
+                xauth_remove(xauthority, placeholder, uid, gid)
+                raise
+            xauth_add(xauthority, display_name, xauth_data, uid, gid, remove=placeholder)
             xvfb_pid = xvfb.pid
             xvfb_pidfile = write_session_file("xvfb.pid", str(xvfb.pid))
             log(f"saved xvfb.pid={xvfb.pid}")

@@ -5,6 +5,8 @@
 # later version. See the file COPYING for details.
 
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -45,6 +47,33 @@ class TestVfbUtil(unittest.TestCase):
                 for per_display, name in ((True, "Xauthority-100"), (False, "Xauthority")):
                     with patch.object(vfb_util, "XAUTH_PER_DISPLAY", per_display):
                         self.assertEqual(vfb_util.get_xauthority_path(":100"), os.path.join(directory, "xpra", name))
+
+    @unittest.skipUnless(POSIX and shutil.which("xauth"), "xauth not found")
+    def test_xauth_replace_placeholder(self):
+        uid, gid = os.getuid(), os.getgid()
+        placeholder = "xpra-pending-123/unix:0"
+        cookie = "0123456789abcdef0123456789abcdef"
+
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "Xauthority")
+            with open(filename, "ab"):
+                pass
+
+            def xauth_list():
+                result = subprocess.run(["xauth", "-f", filename, "list"], stdout=subprocess.PIPE,
+                                        universal_newlines=True, check=True)
+                return [line.split() for line in result.stdout.splitlines()]
+
+            vfb_util.xauth_add(filename, placeholder, cookie, uid, gid)
+            self.assertEqual(xauth_list(), [[placeholder, "MIT-MAGIC-COOKIE-1", cookie]])
+            vfb_util.xauth_add(filename, ":7", cookie, uid, gid, remove=placeholder)
+            entries = xauth_list()
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0][0].rsplit(":", 1)[-1], "7")
+            self.assertEqual(entries[0][-1], cookie)
+            vfb_util.xauth_add(filename, placeholder, cookie, uid, gid)
+            vfb_util.xauth_remove(filename, placeholder, uid, gid)
+            self.assertEqual(xauth_list(), entries)
 
     def test_check_xorg_config(self):
         with tempfile.NamedTemporaryFile(suffix=".conf") as conf:
