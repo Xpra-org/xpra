@@ -62,7 +62,7 @@ from xpra.client.gtk3.window.base import HAS_X11_BINDINGS, make_window_cursor  #
 
 
 def get_group_ref(metadata: dict) -> str:
-    # ie: refs="group-leader-xid" or "pid+class-instance"
+    # ie: refs="group-leader-xid" or "pid.class-instance"
     for ref_str in WINDOW_GROUPING:
         refs = ref_str.split(".")
         # ie: ["pid", "class-instance"]
@@ -71,10 +71,10 @@ def get_group_ref(metadata: dict) -> str:
         group_refs = []
         for ref in refs:
             value = metadata[ref]
-            if isinstance(value, Iterable):
-                group_refs.append(f"{ref}:{csv(value)}")
+            if isinstance(value, Iterable) and not isinstance(value, (str, bytes)):
+                value = csv(value)
             group_refs.append(f"{ref}:{value}")
-        # ie: "pid=10,class-instance=foo"
+        # ie: "pid:10,class-instance:foo, Foo"
         return ",".join(group_refs)
     return ""
 
