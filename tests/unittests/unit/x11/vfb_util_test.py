@@ -60,6 +60,19 @@ class TestVfbUtil(unittest.TestCase):
         assert not any(self.COOKIE in arg for arg in args[0]), f"cookie found in {args[0]}"
         assert self.COOKIE.encode() in kwargs["input"]
 
+    def test_xauth_add_cookie_not_logged(self):
+        from xpra.x11.vfb_util import xauth_add
+        log = Mock()
+        with patch("xpra.x11.vfb_util.get_vfb_logger", return_value=log):
+            with patch("xpra.x11.vfb_util.run", return_value=Mock(returncode=1)):
+                # this fails, so it logs the debug and the error lines:
+                xauth_add("/nonexistent/Xauthority", ":7", self.COOKIE, os.getuid(), os.getgid())
+        log_calls = log.mock_calls
+        assert log.error.called
+        for call in log_calls:
+            for arg in call.args:
+                assert self.COOKIE not in str(arg), f"cookie logged in {call}"
+
     @unittest.skipUnless(shutil.which("xauth"), "xauth not found")
     def test_xauth_add(self):
         from xpra.x11.vfb_util import xauth_add
