@@ -563,7 +563,7 @@ class SocketProtocol:
             if not tmp_queue:
                 raise RuntimeError("packet callback used more than once!")
             qpacket = tmp_queue.pop()
-            return qpacket, True, self._source_has_more.is_set()
+            return qpacket, True, False
 
         self._get_packet_cb = packet_cb
         self.source_has_more()
@@ -586,21 +586,24 @@ class SocketProtocol:
     def write_format_thread_loop(self) -> None:
         log("write_format_thread_loop starting")
         try:
+            wakeup = self._source_has_more
+            more = False
             while not self._closed:
-                self._source_has_more.wait()
+                if not more:
+                    wakeup.wait()
+                # Cover any pending wakeup with the packet check that follows.
+                wakeup.clear()
                 gpc = self._get_packet_cb
                 if self._closed or not gpc:
                     return
-                self.add_packet_to_queue(*gpc())
+                packet, synchronous, more = gpc()
+                self.add_packet_to_queue(packet, synchronous, more)
         except Exception as e:
             if self._closed:
                 return
             self._internal_error("error in network packet write/format", e, exc_info=True)
 
     def add_packet_to_queue(self, packet: Packet, synchronous=True, more=False) -> None:
-        if not more:
-            if shm := self._source_has_more:
-                shm.clear()
         if not packet:
             return
         packet_type: str | int = packet[0]
