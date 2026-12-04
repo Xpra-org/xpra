@@ -223,6 +223,22 @@ class PointerClient(StubClientSubsystem):
             self.position_timer = 0
             self.source_remove(mpt)
 
+    def flush_position(self) -> None:
+        """
+        Send the pointer motion that is waiting now, ahead of the packets queued after this call.
+        Otherwise it would be sent after them: it may be waiting for `position_delay`,
+        and `next_packet` only sends it once the other queues are empty.
+        """
+        packet = self.position_pending if self.position_timer else self.position
+        self.cancel_send_mouse_position_timer()
+        # (the network thread may be reading `position`, so clear it before queuing the packet: it is only sent once)
+        self.position = None
+        if packet is None:
+            return
+        self.position_send_time = monotonic()
+        self.client._ordinary_packets.append(packet)
+        self.client.have_more()
+
     def send_button(self, device_id: int, wid: int, button: int, pressed: bool,
                     pointer, modifiers, buttons, props) -> None:
         client = self.client

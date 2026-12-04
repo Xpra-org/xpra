@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from xpra.platform.gui import get_window_min_size, get_window_max_size, is_session_locked
 from xpra.net.common import Packet, PacketElement, packet_handler
 from xpra.net.packet_type import (
-    WINDOW_UNMAP, WINDOW_REFRESH, WINDOW_STACKING, WINDOW_DESTROY, WINDOW_RAISE, WINDOW_RESIZED, WINDOW_RESTACK, WINDOW_MOVE_RESIZE, WINDOW_CREATE, WINDOW_METADATA, WINDOW_INITIATE_MOVERESIZE,
+    WINDOW_UNMAP, WINDOW_REFRESH, WINDOW_STACKING, WINDOW_CONFIGURE, WINDOW_DESTROY, WINDOW_RAISE, WINDOW_RESIZED, WINDOW_RESTACK, WINDOW_MOVE_RESIZE, WINDOW_CREATE, WINDOW_METADATA, WINDOW_INITIATE_MOVERESIZE,
 )
 from xpra.client.subsystem.window.grab import should_force_grab
 from xpra.client.subsystem.window.signalwatcher import kill_signalwatcher
@@ -267,6 +267,13 @@ class WindowManagerClient(StubClientSubsystem):
         """
         if self.server_window_stacking and (sw := self._stacking_watcher):
             sw.schedule_update()
+
+    def send(self, packet_type: str, *parts: PacketElement) -> None:
+        if packet_type == WINDOW_CONFIGURE and (pointer := self.get_subsystem("pointer")):
+            # once the server accepts this geometry, it forgets the moves it was waiting for us to show,
+            # but it still needs them for the pointer events sent before, which must not arrive after it, see #1941:
+            pointer.flush_position()
+        super().send(packet_type, *parts)
 
     def send_window_stacking(self, wids: Sequence[int]) -> None:
         """Send a backend-provided bottom-to-top order when the server supports it."""

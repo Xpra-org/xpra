@@ -181,6 +181,58 @@ class WindowManagerTest(ClientMixinTest):
         self.assertEqual(calls, ["ungrab", "destroy"])
         self.assertFalse(window_client.is_grabbed(3))
 
+    def test_configure_after_the_pointer_motion(self):
+        # once the server accepts a geometry, it forgets the moves needed by the pointer events sent before it,
+        # so a pointer motion that is still waiting to be sent must go first, see #1941:
+        from time import monotonic
+        from xpra.client.subsystem.window import WindowClient
+        from xpra.client.subsystem.pointer import PointerClient
+
+        queue = []
+        client = Mock(subsystems={}, _ordinary_packets=queue)
+        client.send.side_effect = lambda *packet: queue.append(tuple(packet))
+        pointer = client.subsystems["pointer"] = PointerClient(client)
+        pointer.position_delay = 5
+        window_client = WindowClient(client)
+        configure = ("window-configure", 1, {"geometry": (10, 20, 100, 100), "resize-counter": 2})
+
+        def motion(x: int, since_last: float) -> tuple:
+            pointer.position_send_time = monotonic() - since_last
+            pointer.send_mouse_position(1, 1, (x, 20, 5, 5), props={"resize-counter": 1})
+            return tuple(pointer.position_pending)
+
+        def sent() -> list[tuple]:
+            return [tuple(packet) for packet in queue]
+
+        # a motion waiting for the delay, which a newer motion replaces:
+        motion(100, 0)
+        self.assertTrue(pointer.position_timer)
+        latest = motion(101, 0)
+        window_client.send(*configure)
+        self.assertEqual(sent(), [latest, configure])
+        self.assertIsNone(pointer.position)
+        self.assertFalse(pointer.position_timer)
+
+        # a motion ready to be sent, but only once the other packets have been sent:
+        queue.clear()
+        ready = motion(102, 1)
+        self.assertEqual(tuple(pointer.position), ready)
+        window_client.send(*configure)
+        self.assertEqual(sent(), [ready, configure])
+        self.assertIsNone(pointer.position)
+
+        # nothing is waiting:
+        queue.clear()
+        window_client.send(*configure)
+        self.assertEqual(sent(), [configure])
+
+        # the other window packets don't need to be sent in order with the pointer motion:
+        queue.clear()
+        motion(103, 0)
+        window_client.send("window-map", 1, 10, 20, 100, 100, {})
+        self.assertTrue(pointer.position_timer)
+        self.assertEqual(len(queue), 1)
+
     def test_missing_resize_counter_defaults_to_zero(self):
         from xpra.client.subsystem.display import DisplayClient
         from xpra.client.subsystem.window.manager import WindowManagerClient

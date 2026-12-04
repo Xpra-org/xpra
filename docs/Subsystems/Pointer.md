@@ -62,6 +62,8 @@ They carry alternative coordinate spaces in the properties dictionary:
   the application would see that as more motion and move the window again.
   Outside a drag, the position is always resolved against the window's current geometry.
   A client that never applies the geometry sent by the server sends `0`.
+  A client that sends this counter must send its pointer events in order with its `window-configure` packets:
+  once the server accepts a geometry, it forgets the moves needed by the older events.
 - `monitor`: `{"index": monitor_index, "position": (monitor_x, monitor_y)}`
 
 Alternatively, the client can just supply the value `True` instead of the dictionary and the server will use default values.
