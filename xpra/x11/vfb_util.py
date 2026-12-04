@@ -574,40 +574,65 @@ def set_initial_resolution(resolutions, dpi: int = 0) -> None:
         log.estr(e)
 
 
-def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: int) -> None:
-    # pass the cookie on stdin, any local user can read the command line of any process:
+def run_xauth(filename: str, commands: Sequence[str], uid: int, gid: int) -> None:
+    """
+    Runs the xauth `commands` on `filename`, raises `OSError` if that fails.
+    The commands are passed on stdin, because any local user can read the command line of any process.
+    """
     xauth_args = ["-f", filename, "source", "-"]
-    xauth_input = f"add {display_name} MIT-MAGIC-COOKIE-1 {xauth_data}\n".encode()
-    log_input = f"add {display_name} MIT-MAGIC-COOKIE-1 {obsc(xauth_data)}"
+    xauth_input = "".join(f"{command}\n" for command in commands).encode()
     xauth_cmd = ["xauth"] + xauth_args
+
+    def preexec() -> None:
+        os.setsid()
+        if getuid() == 0 and uid:
+            setuidgid(uid, gid)
+    start = monotonic()
+    log = get_vfb_logger()
+    log("xauth command: %s", xauth_cmd)
+    code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
+    end = monotonic()
+    elapsed = round(end-start)
+    if code != 0 and elapsed >= 10:
+        log.warn(f"Warning: xauth command took {elapsed} seconds and failed")
+        # took more than 10 seconds to fail, check for stale locks:
+        if glob.glob(f"{filename}-*"):
+            log.warn("Warning: trying to clean some stale xauth locks")
+            xauth_cmd = ["xauth", "-b"]+xauth_args
+            log(f"xauth command: {xauth_cmd}")
+            code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
+    if code != 0:
+        raise OSError(f"command \"{' '.join(xauth_cmd)}\" returned non-zero exit code: {code}")
+
+
+def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: int, remove: str = "") -> None:
+    """
+    Adds the cookie for `display_name`.
+    The `remove` entry is removed in the same xauth run, so the file is never left without the cookie.
+    """
+    commands = [f"add {display_name} MIT-MAGIC-COOKIE-1 {xauth_data}"]
+    log_commands = [f"add {display_name} MIT-MAGIC-COOKIE-1 {obsc(xauth_data)}"]
+    if remove:
+        commands.append(f"remove {remove}")
+        log_commands.append(f"remove {remove}")
+    log = get_vfb_logger()
+    log("xauth_add%s commands=%s", (filename, display_name, obsc(xauth_data), uid, gid, remove), log_commands)
     try:
-        def preexec() -> None:
-            os.setsid()
-            if getuid() == 0 and uid:
-                setuidgid(uid, gid)
-        start = monotonic()
-        log = get_vfb_logger()
-        log("xauth command: %s, input: %r", xauth_cmd, log_input)
-        code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
-        end = monotonic()
-        elapsed = round(end-start)
-        if code != 0 and elapsed >= 10:
-            log.warn(f"Warning: xauth command took {elapsed} seconds and failed")
-            # took more than 10 seconds to fail, check for stale locks:
-            if glob.glob(f"{filename}-*"):
-                log.warn("Warning: trying to clean some stale xauth locks")
-                xauth_cmd = ["xauth", "-b"]+xauth_args
-                log(f"xauth command: {xauth_cmd}")
-                code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
-        if code != 0:
-            raise OSError(f"non-zero exit code: {code}")
+        run_xauth(filename, commands, uid, gid)
     except OSError as e:
         # trying to continue anyway!
-        log = get_vfb_logger()
-        log(f"xauth_add%s xauth_cmd={xauth_cmd}", (filename, display_name, obsc(xauth_data), uid, gid))
         log.error(f"Error adding xauth entry for {display_name}")
-        log.error(" using command \"%s\" with input %r:" % (" ".join(xauth_cmd), log_input))
+        log.error(f" using xauth commands {log_commands}:")
         log.estr(e)
+
+
+def xauth_remove(filename: str, display_name: str, uid: int, gid: int) -> None:
+    try:
+        run_xauth(filename, [f"remove {display_name}"], uid, gid)
+    except OSError as e:
+        log = get_vfb_logger()
+        log.warn(f"Warning: failed to remove xauth entry for {display_name}")
+        log.warn(f" {e}")
 
 
 def check_xvfb_process(xvfb=None, cmd: str = "Xvfb", timeout: int = 0, command=()) -> bool:
