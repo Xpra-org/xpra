@@ -818,7 +818,18 @@ class XpraTerminalClient(GObjectClientAdapter, UIXpraClient):
         else:
             if pointer_sub := self.get_subsystem("pointer"):
                 pointer_sub.send_mouse_position(-1, wid, pointer, modifiers=self._modifiers,
-                                                buttons=tuple(self._buttons))
+                                                buttons=tuple(self._buttons), props=self._geometry_props(window))
+
+    @staticmethod
+    def _geometry_props(window) -> dict[str, int]:
+        """
+        Tells the server which geometry the window-relative coordinates refer to.
+        The windows are moved as soon as we receive their new geometry,
+        so this is always the last one we received.
+        """
+        if window is None:
+            return {}
+        return {"resize-counter": window._resize_counter}
 
     def send_click(self, wid: int, window, button: int, pressed: bool, pointer) -> None:
         if button <= 0:
@@ -841,14 +852,14 @@ class XpraTerminalClient(GObjectClientAdapter, UIXpraClient):
             self._buttons.remove(button)
         if p := self.get_subsystem("pointer"):
             p.send_button(-1, wid, button, pressed, pointer,
-                          self._modifiers, tuple(self._buttons), {})
+                          self._modifiers, tuple(self._buttons), self._geometry_props(window))
 
     def send_wheel(self, wid: int, window, button: int, pointer) -> None:
         deltax, deltay = WHEEL_DELTAS.get(button, (0, 0))
         if window is None or (not deltax and not deltay):
             return
         if p := self.get_subsystem("pointer"):
-            p.wheel_event(-1, wid, deltax, deltay, pointer)
+            p.wheel_event(-1, wid, deltax, deltay, pointer, self._geometry_props(window))
 
     ######################################################################
     # window manager state: stacking order, z indexes and focus
@@ -1008,7 +1019,8 @@ class XpraTerminalClient(GObjectClientAdapter, UIXpraClient):
         cx, cy = x + w // 2, y + h // 2
         pointerlog("may_sync_pointer(%#x) parking the pointer at %s", wid, (cx, cy))
         self._pointer_pos = (cx, cy)
-        pointer.send_mouse_position(-1, wid, (cx, cy, w // 2, h // 2), self._modifiers, self._buttons)
+        pointer.send_mouse_position(-1, wid, (cx, cy, w // 2, h // 2), self._modifiers, self._buttons,
+                                    self._geometry_props(window))
 
     def hit_test(self, x: int, y: int) -> tuple[int, Any]:
         """ the topmost mapped window containing this terminal pixel """

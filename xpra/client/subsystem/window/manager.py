@@ -576,6 +576,7 @@ class WindowManagerClient(StubClientSubsystem):
             metadata["requested-position"] = x, y
             window = self.make_new_window(wid, geom, backing_size, metadata, override_redirect, client_properties)
             window._resize_counter = resize_counter
+            window._shown_counter = resize_counter
             # if we had a backing already,
             # restore the attributes we had saved from it
             if backing:

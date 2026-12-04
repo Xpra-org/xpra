@@ -308,6 +308,108 @@ class WebcamMixinTest(ServerMixinTest):
             configure("mover", (40, 40, 100, 100), 3)
             self.assertEqual(window.get_property("client-geometry"), (40, 40, 100, 100))
 
+    @staticmethod
+    def make_x11_drag_pointer(source, model):
+        """ a seamless pointer manager for one client and one window, and where its device put the pointer """
+        from xpra.x11.server.pointer import X11SeamlessPointerManager
+        server = AdHocStruct()
+        server.get_server_source = lambda _proto: source
+        server.get_sources_by_type = lambda *_args: ()
+        server.subsystems = {"window": Mock(get_window={1: model}.get)}
+        pointer = X11SeamlessPointerManager(server)
+        device = pointer.pointer_device = Mock()
+        position = [0, 0]
+
+        def move(x, y, _props):
+            position[:] = x, y
+
+        device.get_position.side_effect = lambda: tuple(position)
+        device.move_pointer.side_effect = move
+        return pointer, device, position
+
+    def test_x11_pointer_drag_uses_the_press_as_baseline(self):
+        # 1 is the geometry the window was created with:
+        pending = {1: (200, 0)}
+        source = AdHocStruct()
+        source.get_pending_move = lambda wid, counter: pending.get(counter, (0, 0))
+        model = Mock()
+        model.get_geometry.return_value = (300, 100, 100, 100)
+        pointer, device, position = self.make_x11_drag_pointer(source, model)
+        proto = object()
+        press = {"window-position": (10, 10), "resize-counter": 1}
+        pointer.process_pointer_button(proto, 0, 1, 1, True, (110, 110), press)
+        self.assertEqual(position, [310, 110])
+        device.click.assert_called_once_with(1, True, press)
+
+        # A motion at the same client point must stay at the press position.
+        device.move_pointer.reset_mock()
+        pointer.process_mouse_common(proto, 0, 1, (110, 110), press)
+        device.move_pointer.assert_not_called()
+
+        # The app moves the window again, then the client catches up. The
+        # pointer's one-pixel motion is independent of both window moves.
+        model.get_geometry.return_value = (330, 120, 100, 100)
+        pending[1] = (230, 20)
+        motion = {"window-position": (11, 11), "resize-counter": 1}
+        pointer.process_mouse_common(proto, 0, 1, (111, 111), motion)
+        self.assertEqual(position, [311, 111])
+        caught_up = {"window-position": (-219, -9), "resize-counter": 2}
+        device.move_pointer.reset_mock()
+        pointer.process_mouse_common(proto, 0, 1, (111, 111), caught_up)
+        pointer.process_pointer_button(proto, 0, 1, 1, False, (111, 111), caught_up)
+        device.move_pointer.assert_not_called()
+        device.click.assert_called_with(1, False, caught_up)
+
+        # A new click uses the current window even with a pending move.
+        pending[2] = (10, 0)
+        model.get_geometry.return_value = (340, 120, 100, 100)
+        click = {"window-position": (10, 10), "resize-counter": 2}
+        pointer.process_pointer_button(proto, 0, 1, 1, True, (340, 130), click)
+        pointer.process_pointer_button(proto, 0, 1, 1, False, (340, 130), click)
+        self.assertEqual(position, [350, 130])
+        self.assertEqual(pointer.drag_offsets, {})
+
+        # A missing or invalid counter still uses ordinary window hit testing.
+        for props in ({}, {"resize-counter": "1"}):
+            self.assertEqual(pointer.get_pointer_target(proto, 1, (0, 0), {"window-position": (10, 10), **props}), (350, 130))
+
+    def test_x11_pointer_drag_with_configure_from_the_client(self):
+        # a client which follows the application's moves:
+        # its `window-configure` echo is accepted and clears the moves recorded, in the middle of a drag
+        from xpra.server.source.window import WindowsConnection
+        source = WindowsConnection()
+        WindowsConnection.__init__(source)
+        source.init_state()
+        source.hello_sent = True
+        source.window_enabled = True
+        source.send = lambda *_packet: None
+        window = AdHocStruct()
+        window.is_tray = lambda: False
+        model = Mock()
+        model.get_geometry.return_value = (300, 100, 100, 100)
+        pointer, device, position = self.make_x11_drag_pointer(source, model)
+        proto = object()
+        press = {"window-position": (10, 10), "resize-counter": 1}
+        pointer.process_pointer_button(proto, 0, 1, 1, True, (310, 110), press)
+        self.assertEqual(position, [310, 110])
+        # the application moves its window, the client has not been told yet:
+        model.get_geometry.return_value = (500, 100, 100, 100)
+        source.add_pending_move(1, 200, 0)
+        pointer.process_mouse_common(proto, 0, 1, (311, 110), {"window-position": (11, 10), "resize-counter": 1})
+        self.assertEqual(position, [311, 110])
+        # the client is told, moves its window and sends back the new geometry, which clears the moves:
+        source.move_resize_window(1, window, 500, 100, 100, 100)
+        source.clear_pending_moves(1)
+        self.assertEqual(source.get_pending_move(1, 2), (0, 0))
+        # the pointer has not moved on the client, but its window has:
+        device.move_pointer.reset_mock()
+        moved = {"window-position": (-189, 10), "resize-counter": 2}
+        pointer.process_mouse_common(proto, 0, 1, (311, 110), moved)
+        pointer.process_pointer_button(proto, 0, 1, 1, False, (311, 110), moved)
+        device.move_pointer.assert_not_called()
+        self.assertEqual(position, [311, 110])
+        self.assertEqual(pointer.drag_offsets, {})
+
     def test_x11_size_notify_timers(self):
         # the geometry notifications are delayed, each window must get its own
         from xpra.x11.subsystem.window import SeamlessWindowServer
@@ -343,7 +445,9 @@ class WebcamMixinTest(ServerMixinTest):
 
     def test_x11_size_notify_positions(self):
         # which clients are told the new position of a window only depends on the history of that window,
-        # and when the application moves its window, all the clients must be told where it is now
+        # and when the application moves its window, all the clients must be told where it is now:
+        # a size-only update would leave the window at the old position on the client,
+        # and the move discounted from its pointer events would be dropped (the pointer would jump)
         from xpra.server.source.window import WindowsConnection
         from xpra.x11.subsystem import window as window_module
         from xpra.x11.subsystem.window import SeamlessWindowServer
@@ -439,15 +543,23 @@ class WebcamMixinTest(ServerMixinTest):
             application_move(200)
             fire_timers()
             self.assertEqual(positions_sent(), {"first": (200, 0), "second": (200, 0)})
+            # the move is still discounted until the clients show it:
+            self.assertEqual(first.get_pending_move(1, 1), (200, 0))
             # or just after:
             application_move(300)
             configure_other()
             fire_timers()
             self.assertEqual(positions_sent(), {"first": (300, 0), "second": (300, 0)})
+            self.assertEqual(first.get_pending_move(1, 1), (300, 0))
             # a client moving this window is the only one told its new position:
             configure(1)
             fire_timers()
             self.assertEqual(positions_sent(), {"first": None, "second": (10, 10)})
+            # unless the application moves it again just after:
+            configure(1, 20, 20)
+            application_move(400)
+            fire_timers()
+            self.assertEqual(positions_sent(), {"first": (400, 0), "second": (400, 0)})
 
     def test_hidden_window_guard(self):
         # `sharing=combine`: the inbound packet handlers ignore the windows

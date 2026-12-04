@@ -331,13 +331,22 @@ class XpraWin32Client(GObjectClientAdapter, UIXpraClient):
             x, y = display.cp(x, y)
         return absx, absy, x, y
 
+    @staticmethod
+    def _geometry_props(window) -> dict[str, int]:
+        """
+        Tells the server which geometry the window-relative coordinates refer to.
+        `SetWindowPos` is synchronous and Windows calculates the position within the window
+        when we retrieve the message, so this is always the last geometry we received.
+        """
+        return {"resize-counter": window.resize_counter}
+
     def window_mouse_moved_event(self, window, x: int, y: int, vk: Sequence[str], buttons: Sequence[int]) -> None:
         log("window_mouse_moved_event(%s, %i, %i, %s, %s)", window, x, y, vk, buttons)
         if self.is_readonly():
             return
         device_id = -1
         modifiers = self.get_modifiers()
-        props = {}
+        props = self._geometry_props(window)
         pos = self._pointer_data(window, x, y)
         self.get_subsystem("pointer").send_mouse_position(device_id, window.wid, pos, modifiers=modifiers, buttons=buttons, props=props)
 
@@ -345,7 +354,7 @@ class XpraWin32Client(GObjectClientAdapter, UIXpraClient):
         log("window_mouse_clicked_event(%s, %i, %s, %i, %i, %s, %s)", window, button, pressed, x, y, vk, buttons)
         device_id = -1
         modifiers = self.get_modifiers()
-        props = {}
+        props = self._geometry_props(window)
         pos = self._pointer_data(window, x, y)
         self.get_subsystem("pointer").send_button(device_id, window.wid, button, pressed, pos, modifiers=modifiers, buttons=buttons, props=props)
 
@@ -356,7 +365,8 @@ class XpraWin32Client(GObjectClientAdapter, UIXpraClient):
             # which is the same convention as the pointer subsystem's wheel deltas:
             clicks = delta / WHEEL_DELTA
             deltax, deltay = (0, clicks) if vertical else (clicks, 0)
-            pointer_sub.wheel_event(-1, window.wid, deltax, deltay, self._pointer_data(window, x, y))
+            pos = self._pointer_data(window, x, y)
+            pointer_sub.wheel_event(-1, window.wid, deltax, deltay, pos, self._geometry_props(window))
 
     def window_menu_action(self, window, action: str) -> None:
         # one of xpra's window menu items, which are implemented as shortcut actions:

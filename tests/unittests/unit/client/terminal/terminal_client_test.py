@@ -953,6 +953,27 @@ class TerminalClientTest(unittest.TestCase):
         self.assertEqual(client.get_raw_mouse_position(), (30, 50))
         self.assertEqual(pointer.positions, [(-1, 1, (30, 50, 10, 10), (), ())])
 
+    def test_mouse_events_send_the_resize_counter(self):
+        # the server needs it to tell which geometry the window-relative positions are for, see #1941:
+        client, window_sub = self.make_input_client()
+        window = self.add_window(client, window_sub, 1, (20, 40), (100, 100))
+        pointer = client.subsystems["pointer"]
+        # the parking position, with the geometry the window was created with:
+        self.assertEqual(pointer.props, [{"resize-counter": 1}])
+        pointer.props.clear()
+        # the window is moved as soon as the server's geometry arrives:
+        window._pos = (30, 40)
+        window._resize_counter = 5
+        client.process_input_events([MouseEvent(41, 51, 0, "motion", 0),
+                                     MouseEvent(41, 51, 1, "press", 0),
+                                     MouseEvent(41, 51, 4, "wheel", 0)])
+        self.assertEqual(pointer.positions[-1][2], (40, 50, 10, 10))
+        self.assertEqual(pointer.props, [{"resize-counter": 5}] * 3)
+        # a release outside every window is for the root window, which has no counter:
+        pointer.props.clear()
+        client.process_input_events([MouseEvent(501, 501, 1, "release", 0)])
+        self.assertEqual(pointer.props, [{}])
+
     def test_mouse_motion_outside_any_window(self):
         client, window_sub = self.make_input_client()
         self.add_window(client, window_sub, 1, (20, 40), (10, 10))

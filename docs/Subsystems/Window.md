@@ -177,6 +177,8 @@ The counter is kept separately for each client and each window, and the server i
 the geometry of a `window-configure` sent with an older counter than the last one it sent
 to that client, since applying it would undo that change.
 A counter of `0` means that the client does not use the counters, so it is never out of date.
+A move takes time, so the client may still see the window at its old position after receiving one.
+Until the move takes effect, it sends that old position with the counter of the geometry it was showing.
 
 <div class="docs-section-heading" markdown="1">
 

@@ -116,6 +116,7 @@ class FakeWindow:
         self._metadata = typedict()
         self._transient_for = 0
         self._override_redirect = override_redirect
+        self._resize_counter = 1
         self.placements = 0
 
     def is_OR(self) -> bool:
@@ -154,18 +155,23 @@ class FakePointerSubsystem:
         self.positions: list[tuple] = []
         self.buttons: list[tuple] = []
         self.wheels: list[tuple] = []
+        # the `props` of every packet above, in the order they were sent:
+        self.props: list[dict] = []
 
     def cleanup(self) -> None:
         """ the client cleans up every subsystem """
 
     def send_mouse_position(self, device_id, wid, pos, modifiers=None, buttons=None, props=None) -> None:
         self.positions.append((device_id, wid, pos, tuple(modifiers or ()), tuple(buttons or ())))
+        self.props.append(props)
 
     def send_button(self, device_id, wid, button, pressed, pointer, modifiers, buttons, props) -> None:
         self.buttons.append((device_id, wid, button, pressed, pointer, tuple(modifiers), tuple(buttons)))
+        self.props.append(props)
 
-    def wheel_event(self, device_id, wid, deltax, deltay, pointer) -> None:
+    def wheel_event(self, device_id, wid, deltax, deltay, pointer, props=None) -> None:
         self.wheels.append((device_id, wid, deltax, deltay, pointer))
+        self.props.append(props)
 
 
 class FakeDisplaySubsystem:

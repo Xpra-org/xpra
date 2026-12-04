@@ -36,11 +36,11 @@ class SimplePointerTest(unittest.TestCase):
         return [(packet[4], packet[5]) for packet in self.sent if packet[0] == POINTER_BUTTON]
 
     def test_split_position(self) -> None:
-        self.assertEqual(split_position((-100, 80, -10, 20)), ((-100, 80), {"window-position": (-10, 20)}))
+        self.assertEqual(split_position((-100, 80, -10, 20)), ((-100, 80), {"window-position": (-10, 20), "resize-counter": 0}))
 
     def test_motion(self) -> None:
         self.pointer.motion(1, POS)
-        self.assertEqual(self.sent, [(POINTER_MOTION, -1, 0, 1, (100, 80), {"window-position": (10, 20)})])
+        self.assertEqual(self.sent, [(POINTER_MOTION, -1, 0, 1, (100, 80), {"window-position": (10, 20), "resize-counter": 0})])
         self.sent.clear()
         # too soon: only the latest position is sent, when the timer fires
         self.pointer.motion(1, (101, 80, 11, 20))
@@ -49,7 +49,7 @@ class SimplePointerTest(unittest.TestCase):
         self.assertEqual(len(self.timers), 1)
         self.assertLessEqual(self.timers[0][0], 1000)
         self.run_timers()
-        self.assertEqual(self.sent, [(POINTER_MOTION, -1, 0, 2, (102, 80), {"window-position": (12, 20)})])
+        self.assertEqual(self.sent, [(POINTER_MOTION, -1, 0, 2, (102, 80), {"window-position": (12, 20), "resize-counter": 0})])
 
     def test_button_replaces_pending_motion(self) -> None:
         self.pointer.motion(1, POS)
@@ -58,7 +58,7 @@ class SimplePointerTest(unittest.TestCase):
         self.pointer.button(1, 1, True, (101, 80, 11, 20))
         self.run_timers()
         self.assertEqual([packet[0] for packet in self.sent], [POINTER_BUTTON])
-        self.assertEqual(self.sent[0][6:], ((101, 80), {"window-position": (11, 20)}))
+        self.assertEqual(self.sent[0][6:], ((101, 80), {"window-position": (11, 20), "resize-counter": 0}))
 
     def test_buttons(self) -> None:
         self.pointer.button(1, 1, True, POS)

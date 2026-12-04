@@ -46,7 +46,7 @@ class RecordingPointerManager(PointerManager):
         self.calls.append(("adjust", wid, tuple(pointer)))
         return pointer
 
-    def get_pointer_target(self, proto, wid, pos, props=None):
+    def get_pointer_target(self, proto, wid, pos, props=None, **kwargs):
         self.calls.append(("target", wid, tuple(pos)))
         return pos[0], pos[1]
 
@@ -377,7 +377,7 @@ class PointerPipelineTest(unittest.TestCase):
         from xpra.net.common import Packet
         m = self.make_manager()
         # use the real target calculation, from the window-relative position:
-        m.get_pointer_target = lambda proto, wid, pos, props=None: PointerManager.get_pointer_target(m, proto, wid, pos, props)
+        m.get_pointer_target = lambda *args, **kwargs: PointerManager.get_pointer_target(m, *args, **kwargs)
         window = AdHocStruct()
         window.get_geometry = lambda: (100, 200, 300, 400)
         windows = AdHocStruct()

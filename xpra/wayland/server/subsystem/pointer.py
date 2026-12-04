@@ -53,7 +53,7 @@ class WaylandPointerManager(PointerManager):
         self.set_pointer_focus(wid, pointer)
         return super()._adjust_pointer(proto, device_id, wid, pointer)
 
-    def get_pointer_target(self, proto, wid: int, pos, props=None) -> tuple[int, int]:
+    def get_pointer_target(self, proto, wid: int, pos, props=None, *, device_id=-1, start_drag=False) -> tuple[int, int]:
         # wayland surfaces are fed surface-relative coordinates:
         if len(pos) >= 4:
             return pos[2], pos[3]

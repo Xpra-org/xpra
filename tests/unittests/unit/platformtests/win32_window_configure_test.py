@@ -179,6 +179,28 @@ class Win32ConfigureTest(unittest.TestCase):
                 window.send_configure()
                 self.assertEqual(sent[0][2]["geometry"][2:], expected)
 
+    def test_pointer_resize_counter(self) -> None:
+        # #1941: the server must be told which geometry the pointer position is relative to
+        from xpra.client.win32.client import XpraWin32Client
+        from xpra.client.win32.window import ClientWindow
+        pointer = Mock()
+        client = SimpleNamespace(get_subsystem={"pointer": pointer}.get, is_readonly=lambda: False,
+                                 get_modifiers=lambda: (), _pointer_data=lambda _window, x, y: (x, y, x, y),
+                                 _geometry_props=XpraWin32Client._geometry_props)
+        window = SimpleNamespace(wid=7, hwnd=0, resize_counter=0)
+        for counter, expected in ((3, 3), (0, 3), (4, 4)):
+            # local changes use a counter of zero, the server's geometry is still the last one:
+            ClientWindow.move_resize(window, 10, 20, 100, 100, counter)
+            with self.subTest(counter=counter):
+                pointer.reset_mock()
+                XpraWin32Client.window_mouse_moved_event(client, window, 1, 2, (), ())
+                XpraWin32Client.window_mouse_clicked_event(client, window, 1, True, 1, 2, (), ())
+                XpraWin32Client.window_wheel_event(client, window, 1, 2, True, (), 120)
+                props = {"resize-counter": expected}
+                self.assertEqual(pointer.send_mouse_position.call_args.kwargs["props"], props)
+                self.assertEqual(pointer.send_button.call_args.kwargs["props"], props)
+                self.assertEqual(pointer.wheel_event.call_args.args[5], props)
+
     def test_system_geometry_large_coordinates(self) -> None:
         import win32con
         from xpra.client.win32.window import system_geometry

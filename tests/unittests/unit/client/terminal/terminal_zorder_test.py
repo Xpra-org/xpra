@@ -302,7 +302,7 @@ class TerminalZOrderTest(unittest.TestCase):
         pointer = self.client.get_subsystem("pointer")
         with patch.object(type(pointer), "send_mouse_position") as send_position:
             self.make_window(1, (20, 40, 100, 80))
-            send_position.assert_called_once_with(-1, 1, (70, 80, 50, 40), [], [])
+            send_position.assert_called_once_with(-1, 1, (70, 80, 50, 40), [], [], {"resize-counter": 1})
         self.assertEqual([packet[0] for packet in packets], [WINDOW_MAP, WINDOW_FOCUS])
 
     def test_override_redirect_does_not_take_the_focus(self):

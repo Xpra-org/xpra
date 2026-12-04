@@ -163,7 +163,7 @@ class PointerManager(StubSubsystem):
                             return [ax, ay] + list(pointer[2:])
         return pointer
 
-    def process_mouse_common(self, proto, device_id: int, wid: int, opointer, props=None):
+    def process_mouse_common(self, proto, device_id: int, wid: int, opointer, props=None, *, start_drag=False):
         """
         Move the pointer where the client asked us to.
         Returns the adjusted pointer position, or `None` if the event was dropped.
@@ -174,7 +174,7 @@ class PointerManager(StubSubsystem):
         pointer = self._adjust_pointer(proto, device_id, wid, opointer)
         if not pointer:
             return None
-        target = self.get_pointer_target(proto, wid, pointer, props)
+        target = self.get_pointer_target(proto, wid, pointer, props, device_id=device_id, start_drag=start_drag)
         if not target:
             return None
         if self.SKIP_REDUNDANT_MOVES and self.is_pointer_at(device_id, target):
@@ -308,7 +308,7 @@ class PointerManager(StubSubsystem):
                     log("_get_pointer_abs_coordinates(%i, %s)=%s window geometry=%s", wid, pos, (x, y), geom)
         return x, y
 
-    def get_pointer_target(self, proto, wid: int, pos, props=None) -> tuple[int, int]:
+    def get_pointer_target(self, proto, wid: int, pos, props=None, *, device_id=-1, start_drag=False) -> tuple[int, int]:
         return self._get_pointer_abs_coordinates(wid, pos, props)
 
     def _move_pointer(self, device_id: int, wid: int, pos, props=None) -> None:
@@ -349,9 +349,10 @@ class PointerManager(StubSubsystem):
             self._update_modifiers(proto, wid, props.get("modifiers", ()))
         self._drag_scroll.record_button(wid, button, pressed, pointer, props)
         pointer_props = {
-            key: props[key] for key in ("window-position", "monitor") if key in props
+            key: props[key] for key in ("window-position", "monitor", "resize-counter") if key in props
         }
-        adjusted = self.process_mouse_common(proto, device_id, wid, pointer, pointer_props)
+        start_drag = pressed and not 4 <= button <= 7 and device_id not in self.buttons_pressed
+        adjusted = self.process_mouse_common(proto, device_id, wid, pointer, pointer_props, start_drag=start_drag)
         # A tracked release can be delivered at the current pointer position.
         tracked_release = not pressed and button in self.buttons_pressed.get(device_id, ())
         if not tracked_release:

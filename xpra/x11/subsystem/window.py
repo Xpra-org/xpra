@@ -438,6 +438,11 @@ class SeamlessWindowServer(WindowServer):
         wid = self.get_wid(window)
         if not wid:
             return
+        if geom and tuple(geom[:2]) != (x, y):
+            # the clients' own changes are recorded in `client-geometry` first,
+            # so this is the application moving its window:
+            for ss in self.window_sources():
+                ss.add_pending_move(wid, x - geom[0], y - geom[1])
         if timer := self.snc_timers.pop(wid, 0):
             self.source_remove(timer)
         # TODO: find a better way to choose the timer delay
@@ -453,17 +458,23 @@ class SeamlessWindowServer(WindowServer):
             return
         self.snc_timers.pop(wid, 0)
         x, y, nw, nh = window.get_property("client-geometry")
+        sources = self.window_sources()
         # only this window's own history matters here, not the other windows configured by the clients:
         mover, configure_time = self.window_movers.get(wid, ("", 0.0))
         if 0 < last_configure_time < configure_time:
             geomlog("size_notify_clients: client %r has configured the window since", mover)
+            for ss in sources:
+                ss.clear_pending_moves(wid)
             return
         # if this geometry change was caused by a client configure event,
         # the position must only be sent to the client that caused it,
         # and to the clients that have asked to follow the window positions (`sharing=sync`).
-        # (if the application moved its own window, all the clients should follow)
-        client_driven = bool(mover) and monotonic() - configure_time < CLIENT_CONFIGURE_TIMEOUT
-        for ss in self.window_sources():
+        # But if the application has moved its own window since the clients were last told where it is,
+        # all the clients must follow, or the move would never be shown:
+        moved_by_application = any(ss.has_unsent_move(wid) for ss in sources)
+        recent = monotonic() - configure_time < CLIENT_CONFIGURE_TIMEOUT
+        client_driven = bool(mover) and recent and not moved_by_application
+        for ss in sources:
             sync_position = not client_driven or ss.uuid == mover or ss.follows_window_positions()
             geomlog("size_notify_clients: sending to %s, sync-position=%s", ss, sync_position)
             if sync_position:
@@ -1046,6 +1057,7 @@ class SeamlessWindowServer(WindowServer):
             x, y, w, h = geometry
             ocg = window.get_property("client-geometry") or ()
             geomlog("new geometry: %s", geometry)
+            ss.clear_pending_moves(wid)
             geometry = self.client_clamp_window(proto, wid, window, x, y, w, h)
             self.client_configure_window(window, geometry)
             ncg = window.get_property("client-geometry") or ()

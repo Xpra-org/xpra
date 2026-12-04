@@ -119,6 +119,80 @@ class ClientWindowTest(unittest.TestCase):
         # the pointer position, relative to the root and to the window:
         self.assertEqual(self.pointer_calls[0][5], (15, 26, 5, 6))
 
+    def test_shown_counter(self) -> None:
+        # the server is told which geometry the pointer events refer to,
+        # which only changes once the window is shown at its new position, or after a timeout
+        from xpra.client.gtk3.window.base import PendingMove
+        window = self.make_window()
+        # 1 is the geometry the window was created with:
+        window._pending_moves = [PendingMove(2, (50, 60), float("inf")), PendingMove(3, (70, 80), float("inf"))]
+        self.click(window)
+        self.assertEqual([call[8]["resize-counter"] for call in self.pointer_calls], [1, 1])
+        self.assertEqual(window.get_shown_counter((50, 60)), 2)
+        self.assertEqual(window.get_shown_counter((51, 60)), 2)
+        self.assertEqual(window.get_shown_counter((70, 80)), 3)
+        self.assertEqual(window._pending_moves, [])
+        # a window which is never shown where we asked, we don't give up during a drag:
+        window._pending_moves = [PendingMove(4, (50, 60), 0)]
+        window.button_pressed[1] = 1
+        self.assertEqual(window.get_shown_counter((0, 0)), 3)
+        # this includes the release event itself:
+        self.pointer_calls.clear()
+        window.drawing_area.emit("button-release-event", self.button_event(Gdk.EventType.BUTTON_RELEASE))
+        self.assertEqual([call[8]["resize-counter"] for call in self.pointer_calls], [3])
+        self.assertEqual(window.get_shown_counter((0, 0)), 4)
+
+    def test_configure_counter(self) -> None:
+        # a configure packet showing the window where we have since asked to move it away from
+        # is sent with the counter of the geometry it shows, so the server ignores it
+        from xpra.client.gtk3.window.base import PendingMove
+        window = self.make_window()
+        packets = []
+        self.host.get_subsystem("window").send = lambda *args: packets.append(args)
+
+        def configure_counter(x: int, y: int) -> int:
+            packets.clear()
+            window.send_configure_event(False, (x, y, 200, 100))
+            return packets[-1][2]["resize-counter"]
+
+        # 1 is the geometry the window was created with:
+        self.assertEqual(configure_counter(10, 20), 1)
+        # the first move:
+        with patch.object(window, "get_drawing_area_geometry", return_value=(10, 20, 200, 100)):
+            window.move_resize(50, 60, 200, 100, 2)
+        self.assertEqual(configure_counter(10, 20), 1)
+        # the move is on screen:
+        self.assertEqual(configure_counter(50, 60), 2)
+        self.assertEqual(window._pending_moves, [])
+        # the user moves it back:
+        self.assertEqual(configure_counter(10, 20), 2)
+
+        # two moves in a row:
+        window._resize_counter = 4
+        window._pending_moves = [PendingMove(3, (50, 60), float("inf")), PendingMove(4, (70, 80), float("inf"))]
+        # the first move is on screen, the second one is still pending:
+        self.assertEqual(configure_counter(50, 60), 3)
+        self.assertEqual(configure_counter(50, 60), 3)
+        # somewhere we did not ask for, ie: placed by the window manager:
+        self.assertEqual(configure_counter(90, 90), 4)
+        # the second move is on screen:
+        self.assertEqual(configure_counter(70, 80), 4)
+        self.assertEqual(window._pending_moves, [])
+        self.assertEqual(configure_counter(50, 60), 4)
+        # same if a pointer event shows the first move first:
+        window._resize_counter = 6
+        window._pending_moves = [PendingMove(5, (50, 60), float("inf")), PendingMove(6, (70, 80), float("inf"))]
+        self.assertEqual(window.get_shown_counter((50, 60)), 5)
+        self.assertEqual(configure_counter(50, 60), 5)
+        # we don't wait for the next move forever, ie: the window manager may not allow it,
+        # but we do during a drag: the server would move the window back in the middle of it
+        window._pending_moves = [PendingMove(7, (70, 80), 0)]
+        window._resize_counter = 7
+        window.button_pressed[1] = 1
+        self.assertEqual(configure_counter(50, 60), 5)
+        del window.button_pressed[1]
+        self.assertEqual(configure_counter(50, 60), 7)
+
     def test_button_transform(self) -> None:
         window = self.make_window()
         self.host.get_subsystem("pointer").button_transform = {("shift", 1): 3}

@@ -591,6 +591,42 @@ class SourceMixinsTest(unittest.TestCase):
         # legacy clients may send -1:
         self.assertFalse(source.is_stale_configure(2, -1))
 
+    def test_window_pending_moves(self):
+        # the moves made by the application, until the client is known to be showing them
+        from xpra.server.source.window import WindowsConnection
+        source = WindowsConnection()
+        WindowsConnection.__init__(source)
+        source.init_state()
+        source.hello_sent = True
+        source.window_enabled = True
+        source.send = lambda *_packet: None
+        window = AdHocStruct()
+        window.is_tray = lambda: False
+        # 1 is the geometry sent with the new window:
+        self.assertEqual(source.get_pending_move(1, 1), (0, 0))
+        # not sent yet, anything the client says about this window is out of date:
+        source.add_pending_move(1, 10, 5)
+        source.add_pending_move(1, 10, 5)
+        self.assertTrue(source.is_stale_configure(1, 0))
+        self.assertEqual(source.get_pending_move(1, 1), (20, 10))
+        source.move_resize_window(1, window, 20, 10, 100, 100)
+        self.assertFalse(source.is_stale_configure(1, 2))
+        source.add_pending_move(1, 1, 2)
+        self.assertEqual(source.get_pending_move(1, 1), (21, 12))
+        # the client is showing the first move:
+        self.assertEqual(source.get_pending_move(1, 2), (1, 2))
+        source.move_resize_window(1, window, 21, 12, 100, 100)
+        self.assertEqual(source.get_pending_move(1, 3), (0, 0))
+        self.assertEqual(source.window_pending_moves, {})
+        for clear in (
+            lambda: source.unmap_window(1, window),
+            lambda: source.resize_window(1, window, 10, 10),
+            lambda: source.clear_pending_moves(1),
+        ):
+            source.add_pending_move(1, 1, 1)
+            clear()
+            self.assertEqual(source.get_pending_move(1, 1), (0, 0))
+
     def test_window_readonly_size_constraints(self):
         # a read-only client cannot resize the windows, so their size is fixed:
         from xpra.server.source.window import WindowsConnection

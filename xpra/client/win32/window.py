@@ -1134,7 +1134,9 @@ class ClientWindow(GObject.GObject):
         `server_size` is the size the server asked for, if it is the one resizing the window:
         with fractional scaling, several server sizes map to the same window size.
         """
-        self.resize_counter = resize_counter
+        if resize_counter:
+            # not set for local changes: (ie: `rescale_window`)
+            self.resize_counter = resize_counter
         if not self.hwnd:
             return
         # in read-only mode, this is the only size allowed (see `apply_size_constraints`):

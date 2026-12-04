@@ -57,6 +57,11 @@ They carry alternative coordinate spaces in the properties dictionary:
 
 - `raw-position`: the absolute position before layout normalization
 - `window-position`: `(window_x, window_y)`
+- `resize-counter`: the [`resize_counter`](Window.md) of the geometry that was on screen when the event was generated (optional).
+  During a drag, the server uses it so that the pointer does not follow a window moved by the application:
+  the application would see that as more motion and move the window again.
+  Outside a drag, the position is always resolved against the window's current geometry.
+  A client that never applies the geometry sent by the server sends `0`.
 - `monitor`: `{"index": monitor_index, "position": (monitor_x, monitor_y)}`
 
 Alternatively, the client can just supply the value `True` instead of the dictionary and the server will use default values.

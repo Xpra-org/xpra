@@ -25,14 +25,20 @@ MOTION_DELAY = envint("XPRA_MOUSE_DELAY", 5)
 DEVICE_ID = -1
 SEQUENCE = 0
 
+# These clients do not handle `window-move-resize`, so the windows always have the geometry they gave them,
+# never one sent by the server: the position relative to the window is relative to that geometry.
+# The server uses this to stop the pointer from following a window moved by the application, see #1941.
+RESIZE_COUNTER = 0
+
 
 def split_position(position: Sequence[int]) -> tuple[tuple[int, int], dict]:
     """
     `(x_root, y_root, x, y)` to the pointer field of the packets: the position on the screen,
-    and their properties: the position relative to the window, which the server prefers
+    and their properties: the position relative to the window, which the server prefers,
+    and which geometry of the window it is relative to
     """
     x, y, wx, wy = position
-    return (x, y), {"window-position": (wx, wy)}
+    return (x, y), {"window-position": (wx, wy), "resize-counter": RESIZE_COUNTER}
 
 
 class SimplePointer:

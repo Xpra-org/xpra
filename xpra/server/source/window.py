@@ -6,7 +6,7 @@
 
 import os
 from time import monotonic
-from typing import Any
+from typing import Any, NamedTuple
 from collections.abc import Callable, Sequence
 
 from xpra.net.packet_type import (
@@ -73,6 +73,14 @@ def noid(_window) -> int:
     return 0
 
 
+class PendingMove(NamedTuple):
+    """ a move made by the application, which the client is not known to be showing yet """
+    # the `resize_counter` of the geometry sent to the client, zero until it is sent:
+    counter: int
+    dx: int
+    dy: int
+
+
 class WindowsConnection(StubClientConnection):
     """
     Handle window forwarding:
@@ -135,6 +143,8 @@ class WindowsConnection(StubClientConnection):
         # the last `resize_counter` sent to this client for each window,
         # its `window-configure` packets carry the last one it has received:
         self.window_resize_counters: dict[int, int] = {}
+        # the moves made by the application that this client has not shown yet:
+        self.window_pending_moves: dict[int, list[PendingMove]] = {}
         self.window_record = False
         # `sharing=combine`: the windows that fall outside this client's display area,
         # which are sent to it but not shown (see `HIDDEN_METADATA`)
@@ -146,6 +156,7 @@ class WindowsConnection(StubClientConnection):
         self.window_sources = {}
         self.hidden_windows = set()
         self.window_resize_counters = {}
+        self.window_pending_moves = {}
         for ws in tuple(self.subsurface_sources.values()):
             ws.cleanup()
         self.subsurface_sources = {}
@@ -618,7 +629,38 @@ class WindowsConnection(StubClientConnection):
         the latest geometry we sent it for this window, ie: it would undo it.
         A counter of zero means that the client does not use the counters.
         """
+        if self.has_unsent_move(wid):
+            return True
         return 0 < resize_counter < self.window_resize_counters.get(wid, 0)
+
+    def has_unsent_move(self, wid: int) -> bool:
+        """ the application has moved the window and we have not told the client yet """
+        return any(not move.counter for move in self.window_pending_moves.get(wid, ()))
+
+    def add_pending_move(self, wid: int, dx: int, dy: int) -> None:
+        """ the application has moved its window, the client will be told later """
+        moves = self.window_pending_moves.setdefault(wid, [])
+        if moves and not moves[-1].counter:
+            # merge it with the one that is still waiting to be sent:
+            last = moves[-1]
+            moves[-1] = PendingMove(0, last.dx + dx, last.dy + dy)
+        else:
+            moves.append(PendingMove(0, dx, dy))
+
+    def clear_pending_moves(self, wid: int) -> None:
+        self.window_pending_moves.pop(wid, None)
+
+    def get_pending_move(self, wid: int, resize_counter: int) -> tuple[int, int]:
+        """
+        How far the application has moved its window since the geometry
+        that the client was showing, which is identified by its `resize_counter`.
+        """
+        moves = [move for move in self.window_pending_moves.get(wid, ()) if not move.counter or move.counter > resize_counter]
+        if not moves:
+            self.clear_pending_moves(wid)
+            return 0, 0
+        self.window_pending_moves[wid] = moves
+        return sum(move.dx for move in moves), sum(move.dy for move in moves)
 
     def move_resize_window(self, wid: int, window, x: int, y: int, ww: int, wh: int) -> None:
         """
@@ -626,12 +668,20 @@ class WindowsConnection(StubClientConnection):
         we forward it if the client supports this type of event.
         """
         if not self.can_send_window(window):
+            self.clear_pending_moves(wid)
             return
         self.update_window_visibility(wid, window, (x, y, ww, wh))
         x, y = self.to_client_position(x, y)
-        self.send(WINDOW_MOVE_RESIZE, wid, x, y, ww, wh, self.next_resize_counter(wid))
+        counter = self.next_resize_counter(wid)
+        moves = self.window_pending_moves.get(wid)
+        if moves and not moves[-1].counter:
+            # (only the last move can be waiting to be sent, see `add_pending_move`)
+            moves[-1] = moves[-1]._replace(counter=counter)
+        self.send(WINDOW_MOVE_RESIZE, wid, x, y, ww, wh, counter)
 
     def resize_window(self, wid: int, window, ww: int, wh: int) -> None:
+        # this client is not told about the position:
+        self.clear_pending_moves(wid)
         if not self.can_send_window(window):
             return
         self.update_window_visibility(wid, window)
@@ -661,6 +711,7 @@ class WindowsConnection(StubClientConnection):
             self.schedule_coverage_recalculation()
 
     def unmap_window(self, wid: int, _window) -> None:
+        self.clear_pending_moves(wid)
         if ws := self.window_sources.get(wid):
             was_mapped = ws.mapped_at is not None
             ws.unmap()
@@ -688,6 +739,7 @@ class WindowsConnection(StubClientConnection):
         """ The given window is gone, ensure we free all the related resources """
         self.hidden_windows.discard(window)
         self.window_resize_counters.pop(wid, None)
+        self.clear_pending_moves(wid)
         if not self.can_send_window(window):
             return
         if ws := self.window_sources.pop(wid, None):

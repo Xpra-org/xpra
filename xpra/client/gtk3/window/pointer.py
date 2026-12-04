@@ -238,7 +238,8 @@ class PointerWindow(GtkStubWindow):
             _device_info(event), pointer_data, modifiers, buttons)
         device_id = 0
         if pointer:
-            pointer.send_mouse_position(device_id, wid, pointer_data, modifiers, buttons)
+            props = self._geometry_props(wid, event)
+            pointer.send_mouse_position(device_id, wid, pointer_data, modifiers, buttons, props)
 
     def get_mouse_position(self) -> tuple[int, int]:
         # this method is used on some platforms
@@ -264,6 +265,15 @@ class PointerWindow(GtkStubWindow):
         ox, oy = self._offset_pointer(x, y)
         cx, cy = self.cp(rx, ry)
         return ox, oy, cx, cy
+
+    def _geometry_props(self, wid: int, event) -> dict[str, int]:
+        """ tell the server which geometry the window-relative coordinates refer to """
+        # weak dependency on `GTKClientWindowBase`:
+        get_shown_counter = getattr(self, "get_shown_counter", None)
+        if not get_shown_counter or wid != self.wid:
+            return {}
+        origin = round(event.x_root - event.x), round(event.y_root - event.y)
+        return {"resize-counter": get_shown_counter(origin)}
 
     def _pointer_modifiers(self, event) -> tuple[tuple[int, int, int, int], list[str], list[int]]:
         pointer_data = self.get_pointer_data(event)
@@ -297,7 +307,8 @@ class PointerWindow(GtkStubWindow):
             norm_x = norm_scroll(event.delta_x)
             norm_y = norm_scroll(event.delta_y)
             if pointer_sub := self.get_subsystem("pointer"):
-                pointer_sub.wheel_event(device_id, self.wid, norm_x, -norm_y, pointer)
+                props = self._geometry_props(self.wid, event)
+                pointer_sub.wheel_event(device_id, self.wid, norm_x, -norm_y, pointer, props)
             return True
         pointer_sub = self.get_subsystem("pointer")
         duplicate = event.get_pointer_emulated() and event.time != self.scroll_stop_time
@@ -346,9 +357,11 @@ class PointerWindow(GtkStubWindow):
         log(" device=%s, pointer=%s, modifiers=%s, buttons=%s",
             _device_info(event), pointer_data, modifiers, buttons)
         device_id = 0
+        geometry_props = self._geometry_props(wid, event)
 
         def send_button(server_button, pressed, **kwargs) -> None:
-            sprops = props or {}
+            sprops = dict(props or {})
+            sprops.update(geometry_props)
             sprops.update(kwargs)
             pointer.send_button(device_id, wid, server_button, pressed, pointer_data, modifiers, buttons, sprops)
 

@@ -8,7 +8,7 @@
 
 import os.path
 from time import monotonic
-from typing import Any
+from typing import Any, NamedTuple
 from collections.abc import Callable, Sequence
 
 from cairo import RectangleInt, Region
@@ -98,6 +98,8 @@ MOVERESIZE_GDK = envbool("XPRA_MOVERESIZE_GDK", True)
 BUTTONS_NOT_RECORDED: list[int] = [-1]
 MOVERESIZE_POLLING_DELAY = envint("XPRA_MOVERESIZE_POLLING_DELAY", 20)
 DISPLAY_HAS_SCREEN_INDEX = POSIX and os.environ.get("DISPLAY", "").split(":")[-1].find(".") >= 0
+# how long to wait for a window to show up where the server asked for it:
+MOVE_TIMEOUT = envint("XPRA_MOVE_TIMEOUT", 500)
 CLAMP_WINDOW_TO_SCREEN = envbool("XPRA_CLAMP_WINDOW_TO_SCREEN", True)
 REPAINT_MAXIMIZED = envint("XPRA_REPAINT_MAXIMIZED", 0)
 REFRESH_MAXIMIZED = envbool("XPRA_REFRESH_MAXIMIZED", True)
@@ -108,6 +110,14 @@ DEICONIFY_TIMEOUT = envint("XPRA_DEICONIFY_TIMEOUT", 250)
 
 WINDOW_OVERFLOW_TOP = envbool("XPRA_WINDOW_OVERFLOW_TOP", False)
 AWT_RECENTER = envbool("XPRA_AWT_RECENTER", True)
+
+
+class PendingMove(NamedTuple):
+    """ a move the server asked for, which is not known to be on screen yet """
+    counter: int
+    position: tuple[int, int]
+    # when we stop waiting for it, see `MOVE_TIMEOUT`:
+    deadline: float
 
 
 def snap_to_increment(w: int, h: int, hints: dict, nearest: bool = False) -> tuple[int, int]:
@@ -279,6 +289,11 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         self._window_state = {}
         # the server counts the geometries it sends us from 1, for the geometry the window is created with:
         self._resize_counter = 1
+        # the counter of the last geometry known to be on screen, see `get_shown_counter`
+        self._shown_counter = 1
+        # where the window is shown while the moves we asked for are pending, see `get_configure_counter`
+        self._shown_position: tuple[int, int] | None = None
+        self._pending_moves: list[PendingMove] = []
         self._current_frame_extents = None
         self._monitor = None
         self._frozen: bool = False
@@ -1720,7 +1735,7 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
             config["state"] = state
         if not skip_geometry:
             config["geometry"] = (sx, sy, sw, sh)
-            config["resize-counter"] = self._resize_counter
+            config["resize-counter"] = self.get_configure_counter((x, y))
             if monitor := self.get_monitor_position(x, y):
                 config["monitor"] = monitor
         self.send(WINDOW_CONFIGURE, self.wid, config)
@@ -1819,6 +1834,9 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         geomlog("resize(%s, %s, %s, %s) drawing area=%s, chrome=%s, fullscreen=%s, maximized=%s",
                 w, h, resize_counter, server_size, (ww, wh), (cw, ch), self._fullscreen, self._maximized)
         self._resize_counter = resize_counter
+        if resize_counter and not self._pending_moves:
+            # the position is unchanged
+            self._shown_counter = resize_counter
         if (w, h) == (ww, wh):
             self._backing.offsets = 0, 0, 0, 0
             self.update_server_size(w, h, server_size)
@@ -1865,6 +1883,52 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         # adjust pointer coordinates:
         self.window_offset = ox, oy
 
+    def get_shown_counter(self, origin: tuple[int, int]) -> int:
+        """
+        The `resize_counter` of the geometry that was on screen when a pointer event was generated,
+        `origin` is the position of the window according to this event.
+        Moves are asynchronous: `_resize_counter` is updated when we request them.
+        """
+        self._shown_at(origin)
+        moves = self._pending_moves
+        if moves and not self._waiting_for_move():
+            self._shown_counter = moves[-1].counter
+            moves.clear()
+        return self._shown_counter
+
+    def _waiting_for_move(self) -> bool:
+        """
+        Whether we still expect the window to move where we asked.
+        Not forever: the window manager may have placed it elsewhere,
+        or it may not be possible to move it at all (ie: Wayland).
+        But always during a drag: giving up would make the pointer jump by as much as the window was meant to move,
+        and the server would move the window back.
+        """
+        moves = self._pending_moves
+        return bool(moves) and (bool(self.button_pressed) or monotonic() < moves[-1].deadline)
+
+    def _shown_at(self, position: tuple[int, int]) -> None:
+        """ the window is at `position`: the last move we asked for to this position is on screen """
+        moves = self._pending_moves
+        for i in range(len(moves) - 1, -1, -1):
+            if moves[i].position == position:
+                self._shown_counter = moves[i].counter
+                self._shown_position = position
+                del moves[:i + 1]
+                return
+
+    def get_configure_counter(self, position: tuple[int, int]) -> int:
+        """
+        The `resize_counter` to send with a configure packet that shows the window at `position`.
+        If we have asked to move the window away from there since, ie: the application has moved it,
+        the server must ignore this packet or it would move the window back:
+        send the older counter of the geometry it shows, see `_waiting_for_move`.
+        """
+        self._shown_at(position)
+        if position == self._shown_position and self._waiting_for_move():
+            return self._shown_counter
+        return self._resize_counter
+
     def move_resize(self, x: int, y: int, w: int, h: int, resize_counter: int = 0,
                     server_size: tuple[int, int] | None = None) -> None:
         geomlog("window %#x move_resize%s", self.wid, (x, y, w, h, resize_counter, server_size))
@@ -1879,6 +1943,14 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         self._resize_counter = resize_counter
         self.may_update_metadata(w, h)
         wx, wy = self.get_drawing_area_geometry()[:2]
+        if resize_counter:
+            if not self._pending_moves:
+                # the window stays here until the move takes effect, see `get_configure_counter`:
+                self._shown_position = wx, wy
+            if (wx, wy) == (x, y) and not self._pending_moves:
+                self._shown_counter = resize_counter
+            else:
+                self._pending_moves.append(PendingMove(resize_counter, (x, y), monotonic() + MOVE_TIMEOUT / 1000))
         if (wx, wy) == (x, y):
             # same location, just resize:
             if self._size == (w, h):
