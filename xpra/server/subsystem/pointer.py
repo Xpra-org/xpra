@@ -280,8 +280,7 @@ class PointerManager(StubSubsystem):
         target = self.get_pointer_target(proto, wid, pointer, props)
         if not target:
             return None
-        if self.SKIP_REDUNDANT_MOVES and self.input_devices != "xi" \
-                and self.get_pointer_device(device_id).get_position() == target:
+        if self.SKIP_REDUNDANT_MOVES and self.is_pointer_at(device_id, target):
             log("pointer already at %s", target)
         else:
             self._move_pointer(device_id, wid, target, props)
@@ -289,6 +288,29 @@ class PointerManager(StubSubsystem):
         self.may_record_pointer_event("pointer-motion", device_id, seq, wid, pointer, props or {},
                                       exclude=self.get_server_source(proto))
         return pointer
+
+    def process_configure_pointer(self, proto, device_id: int, wid: int, pointer, props=None):
+        """
+        Move the pointer to the position sent with a `configure-window` packet,
+        unless a button is held down: the button and motion events are the authority during a drag,
+        and the configure position may not match theirs exactly - moving it would drag the pointer.
+        Returns the adjusted pointer position, or `None` if the event was dropped.
+        """
+        if self.buttons_pressed:
+            log("not moving the pointer to %s from a window configure: buttons %s are pressed",
+                pointer, self.buttons_pressed)
+            return None
+        return self.process_mouse_common(proto, device_id, wid, pointer, props)
+
+    def is_pointer_at(self, device_id: int, pos) -> bool:
+        """ whether the pointer device is already at `pos`, so moving it would be redundant """
+        if self.input_devices == "xi":
+            return False
+        device = self.get_pointer_device(device_id)
+        get_position = getattr(device, "get_position", None)
+        if get_position is None:
+            return False
+        return tuple(get_position()) == tuple(pos[:2])
 
     def may_record_pointer_event(self, packet_type: str, *data: PacketElement, exclude=None) -> None:
         """ forward this event to all the clients which have pointer synchronization enabled,
@@ -447,9 +469,9 @@ class PointerManager(StubSubsystem):
 
     def process_pointer_button(self, proto, device_id: int, wid: int, button: int, pressed: bool,
                                pointer, props: dict) -> None:
-        """
-        Move the pointer to where the click happened, then click.
-        """
+        """Move the pointer when possible, then deliver the button event."""
+        if self.is_readonly(proto):
+            return
         if "modifiers" in props:
             self._update_modifiers(proto, wid, props.get("modifiers", ()))
         if DRAG_SCROLL_ENABLED and button == 1 and wid:
@@ -460,24 +482,20 @@ class PointerManager(StubSubsystem):
         pointer_props = {
             key: props[key] for key in ("window-position", "monitor") if key in props
         }
-        if self.process_mouse_common(proto, device_id, wid, pointer, pointer_props):
-            # Pointer motion is still useful if a window disappears between
-            # the client sending the event and the server processing it, but
-            # a click must never be delivered to whichever window is now
-            # under that position.  ``wid == 0`` is the root/global target.
+        adjusted = self.process_mouse_common(proto, device_id, wid, pointer, pointer_props)
+        tracked_release = not pressed and button in self.buttons_pressed.get(device_id, ())
+        if not tracked_release:
+            if adjusted is None:
+                return
+            # Never deliver a click to whichever window is now under that position.
             window_sub = self.get_subsystem("window")
             if wid > 0 and window_sub is not None and not window_sub.get_window(wid):
-                # Do let through a matching release for a button we already
-                # injected: dropping it would leave the pointer device's
-                # button state stuck down.
-                buttons = self.buttons_pressed.get(device_id, ())
-                if pressed or button not in buttons:
-                    log("dropping pointer button event for invalid window id: %s", wid)
-                    return
-            seq = self.pointer_sequence.get(device_id, 0)
-            self.may_record_pointer_event("pointer-button", device_id, seq, wid, button, pressed, pointer, {},
-                                          exclude=self.get_server_source(proto))
-            self.button_action(device_id, wid, button, pressed, props)
+                log("dropping pointer button event for invalid window id: %s", wid)
+                return
+        seq = self.pointer_sequence.get(device_id, 0)
+        self.may_record_pointer_event("pointer-button", device_id, seq, wid, button, pressed, pointer, {},
+                                      exclude=self.get_server_source(proto))
+        self.button_action(device_id, wid, button, pressed, props)
 
     def _make_button1_drag_state(self, wid: int, pointer, props=None) -> dict:
         """Snapshot the button-1 press for the drag-as-scroll heuristic.

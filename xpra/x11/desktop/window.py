@@ -140,7 +140,7 @@ class DesktopWindowServer(WindowServer):
             position = pointer_data.inttupleget("position")
             device_id = pointer_data.intget("device-id")
             props = pointer_data.dictget("properties")
-            if pointer.process_mouse_common(proto, device_id, pwid, position, props):
+            if pointer.process_configure_pointer(proto, device_id, pwid, position, props):
                 modifiers_data = config if "modifiers" in config else pointer_data
                 if "modifiers" in modifiers_data:
                     modifiers = modifiers_data.strtupleget("modifiers")

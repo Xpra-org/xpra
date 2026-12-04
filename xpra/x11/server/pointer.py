@@ -20,6 +20,11 @@ class X11SeamlessPointerManager(X11PointerManager):
         window = self.get_subsystem("window")
         if window:
             window.raise_window_under_pointer(wid)
+        target = tuple(pos[:2])
+        # XQueryPointer returns this sentinel when the pointer is on another X screen.
+        if target != (-1, -1) and self.is_pointer_at(device_id, target):
+            log("pointer already at %s", target)
+            return
         super()._move_pointer(device_id, wid, pos, props)
 
     def get_pointer_target(self, proto, wid: int, pos, props=None) -> tuple[int, int]:

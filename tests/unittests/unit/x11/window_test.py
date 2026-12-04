@@ -537,9 +537,17 @@ class X11WindowTest(ServerTestUtil):
         windows = SeamlessWindowServer(server)
         windows._id_to_window = {1: first, 2: second}
         server.subsystems["window"] = windows
+        moves = []
+
+        class RecordingPointerDevice(XTestPointerDevice):
+            def move_pointer(self, x: int, y: int, props: dict) -> None:
+                moves.append((x, y))
+                super().move_pointer(x, y, props)
+
         pointer = X11SeamlessPointerManager(server)
-        pointer.pointer_device = XTestPointerDevice()
+        pointer.pointer_device = RecordingPointerDevice()
         pointer.pointer_device.move_pointer(20, 20, {})
+        moves.clear()
         bindings = X11WindowBindings()
         root = get_root_xid()
         self.assertEqual(bindings.get_children(root)[-1], second.corral_xid)
@@ -547,6 +555,8 @@ class X11WindowTest(ServerTestUtil):
         # Wayland client windows can have the same server coordinates: changing
         # the target window must raise it even when the pointer does not move.
         props = {"window-position": (20, 20), "monitor": {"index": 0, "position": (400, 500)}}
+        # #5191: without injecting a zero-distance motion, which X11 delivers as
+        # a `MotionNotify` - a drag when sent between a button press and release:
         pointer.process_mouse_common(object(), 0, 1, (400, 500), props)
         self.assertEqual(bindings.get_children(root)[-1], first.corral_xid)
         self.assertEqual(pointer.pointer_device.get_position(), (20, 20))
@@ -554,6 +564,10 @@ class X11WindowTest(ServerTestUtil):
             pointer.process_pointer_button(object(), 0, 2, 1, pressed, (400, 500), props)
             self.assertEqual(bindings.get_children(root)[-1], second.corral_xid)
             self.assertEqual(pointer.pointer_device.get_position(), (20, 20))
+        self.assertEqual(moves, [])
+        # the pointer is still moved when the position does change:
+        pointer.process_mouse_common(object(), 0, 1, (400, 500), {"window-position": (30, 30)})
+        self.assertEqual(moves, [(30, 30)])
 
     def test_lost_active_window(self):
         """

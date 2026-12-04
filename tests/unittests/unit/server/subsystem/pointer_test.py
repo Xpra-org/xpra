@@ -103,6 +103,25 @@ class PointerPipelineTest(unittest.TestCase):
         m2.process_mouse_common(object(), 0, 1, (10, 20))
         self.assertIn("move", [c[0] for c in m2.calls])
 
+    def test_configure_does_not_move_a_held_pointer(self):
+        # #5191: a `configure-window` packet sent during a click must not drag the pointer
+        m = self.make_manager()
+        m.process_pointer_button(object(), 0, 1, 1, True, (10, 20), {})
+        m.calls.clear()
+        self.assertIsNone(m.process_configure_pointer(object(), 0, 1, (11, 21)))
+        self.assertEqual(m.calls, [])
+        m.process_pointer_button(object(), 0, 1, 1, False, (10, 20), {})
+        m.calls.clear()
+        self.assertEqual(m.process_configure_pointer(object(), 0, 1, (11, 21)), (11, 21))
+        self.assertIn(("move", 1, (11, 21)), m.calls)
+
+    def test_redundant_move_check_without_a_device(self):
+        m = self.make_manager()
+        m.pointer_device = None
+        self.assertFalse(m.is_pointer_at(0, (10, 20)))
+        m.process_mouse_common(object(), 0, 1, (10, 20))
+        self.assertIn("move", [c[0] for c in m.calls])
+
     def test_button_moves_then_clicks(self):
         m = self.make_manager()
         m.process_pointer_button(object(), 0, 1, 3, True, (10, 20), {})
@@ -115,11 +134,42 @@ class PointerPipelineTest(unittest.TestCase):
             ("click", 3, True, {}),
         ])
 
+    def test_seamless_button_moves_and_clicks_on_a_device_without_position(self):
+        from unittest.mock import Mock, call
+        from xpra.x11.server.pointer import X11SeamlessPointerManager
+
+        server = make_server()
+        server.get_sources_by_type = lambda *_args: ()
+        pointer = X11SeamlessPointerManager(server)
+        pointer.input_devices = "uinput"
+        device = Mock(spec=["move_pointer", "click"])
+        pointer.pointer_device_map[7] = device
+
+        pointer.process_pointer_button(object(), 7, 1, 1, True, (10, 20), {})
+
+        self.assertEqual(device.mock_calls, [call.move_pointer(10, 20, {}), call.click(1, True, {})])
+
     def test_button_not_clicked_when_event_is_dropped(self):
         m = self.make_manager()
         m._adjust_pointer = lambda *args: None
         m.process_pointer_button(object(), 0, 1, 3, True, (10, 20), {})
         self.assertEqual(m.calls, [])
+
+    def test_rejected_motion_delivers_only_the_tracked_release(self):
+        m = self.make_manager()
+        m.process_pointer_button(object(), 0, 1, 1, True, (10, 20), {})
+        m.calls.clear()
+        m._adjust_pointer = lambda *args: None
+        m.process_pointer_button(object(), 0, 1, 2, False, (11, 21), {})
+        self.assertEqual(m.calls, [])
+        m.is_readonly = lambda _proto: True
+        m.process_pointer_button(object(), 0, 1, 1, False, (11, 21), {})
+        self.assertEqual(m.calls, [])
+        self.assertEqual(m.buttons_pressed, {0: {1}})
+        m.is_readonly = lambda _proto: False
+        m.process_pointer_button(object(), 0, 1, 1, False, (11, 21), {})
+        self.assertEqual(m.calls, [("record", "pointer-button"), ("click", 1, False, {})])
+        self.assertEqual(m.buttons_pressed, {})
 
     def test_button_not_clicked_for_a_window_that_has_gone_away(self):
         m = self.make_manager()
