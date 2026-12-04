@@ -6,7 +6,7 @@
 
 import win32con
 from typing import Any
-from collections.abc import MutableSequence, Callable
+from collections.abc import MutableSequence, Sequence, Callable
 from contextlib import suppress
 from ctypes.wintypes import HWND, BYTE, HICON, HDC, POINT, MSG, SIZE
 from ctypes import byref, sizeof, cast, c_wchar, c_void_p, WinError, get_last_error, POINTER
@@ -32,7 +32,7 @@ from xpra.platform.win32.common import (
     ShowWindow, UpdateWindow,
     DestroyIcon,
     AdjustWindowRectEx, SetWindowPos, RECT, GetWindowLongW, GetWindowRect, SendMessageW,
-    PostMessageW, ReleaseCapture,
+    PostMessageW, ReleaseCapture, SetCapture, GetCapture,
     GetKeyState, ToUnicode, MapVirtualKeyW, GetKeyboardLayout,
     PeekMessageW, GetMessageTime,
     SetWindowTextW,
@@ -319,6 +319,7 @@ class ClientWindow(GObject.GObject):
         self._requested_server_size: tuple[int, int] | None = None
         self._above = False
         self._below = False
+        self._releasing_capture = False
         self._skip_taskbar = False
         self._window_types: set[str] = set()
         self._owned = False
@@ -670,7 +671,10 @@ class ClientWindow(GObject.GObject):
                 self.emit("focus-lost")
             if msg == win32con.WM_ACTIVATE:
                 log("%s: %s", msg_str, ACTIVATION.get(wparam, "unknown"))
-            if (msg == win32con.WM_ACTIVATEAPP and not wparam) or msg in (win32con.WM_CAPTURECHANGED, win32con.WM_CANCELMODE):
+            if msg == win32con.WM_CAPTURECHANGED and self._releasing_capture:
+                # we're the ones releasing it at the end of a drag:
+                log("drag capture released")
+            elif (msg == win32con.WM_ACTIVATEAPP and not wparam) or msg in (win32con.WM_CAPTURECHANGED, win32con.WM_CANCELMODE):
                 # we don't confine the pointer to grabbed popups,
                 # so clicking another application must dismiss them:
                 # (`WM_ACTIVATEAPP` is sent to all our windows, the first one dismisses the popups)
@@ -700,6 +704,7 @@ class ClientWindow(GObject.GObject):
                 vkeys = get_vk_mask(wparam)
                 buttons = get_vk_buttons(wparam)
                 self.emit("mouse-click", button, pressed, x, y, vkeys, buttons)
+                self.update_drag_capture(hwnd, pressed, buttons)
             if msg in (
                 # non-client area events:
                 win32con.WM_NCLBUTTONDOWN, win32con.WM_NCLBUTTONDBLCLK, win32con.WM_NCLBUTTONUP,
@@ -1182,6 +1187,26 @@ class ClientWindow(GObject.GObject):
             self.emit("resized")
             return
         self.resize(*new_size_fn(self.width, self.height))
+
+    def update_drag_capture(self, hwnd: int, pressed: bool, buttons: Sequence[int]) -> None:
+        """
+        Capture the mouse while a button is held, like an X11 implicit grab:
+        the motion and the release events keep coming to this window
+        when the pointer leaves it, or when the application moves its window away from the pointer.
+        Without the release, the server would think the button is still pressed.
+        """
+        captured = GetCapture() == hwnd
+        if pressed and not captured:
+            SetCapture(hwnd)
+            log("SetCapture(%#x)", hwnd)
+        elif not pressed and not buttons and captured:
+            # (the button being released is no longer in `buttons`)
+            self._releasing_capture = True
+            try:
+                ReleaseCapture()
+            finally:
+                self._releasing_capture = False
+            log("ReleaseCapture() for %#x", hwnd)
 
     def initiate_moveresize(self, x_root: int, y_root: int, direction: int, button: int,
                             source_indication: int) -> None:

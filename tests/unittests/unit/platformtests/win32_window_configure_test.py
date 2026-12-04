@@ -201,6 +201,45 @@ class Win32ConfigureTest(unittest.TestCase):
                 self.assertEqual(pointer.send_button.call_args.kwargs["props"], props)
                 self.assertEqual(pointer.wheel_event.call_args.args[5], props)
 
+    def test_drag_capture(self) -> None:
+        # the mouse is captured while a button is held, so we get the release
+        # even if the pointer is no longer over the window:
+        from xpra.client.win32 import window as window_module
+        from xpra.client.win32.window import ClientWindow
+        capture = [0]
+        released = []
+
+        def set_capture(hwnd: int) -> int:
+            capture[0] = hwnd
+            return 0
+
+        def release_capture() -> bool:
+            # `WM_CAPTURECHANGED` is sent synchronously, this is our own release:
+            released.append(window._releasing_capture)
+            capture[0] = 0
+            return True
+
+        window = SimpleNamespace(_releasing_capture=False)
+        with (
+            patch.object(window_module, "GetCapture", lambda: capture[0]),
+            patch.object(window_module, "SetCapture", set_capture),
+            patch.object(window_module, "ReleaseCapture", release_capture),
+        ):
+            ClientWindow.update_drag_capture(window, 5, True, (1, ))
+            self.assertEqual(capture[0], 5)
+            ClientWindow.update_drag_capture(window, 5, True, (1, 3))
+            # one button is still held:
+            ClientWindow.update_drag_capture(window, 5, False, (3, ))
+            self.assertEqual(capture[0], 5)
+            self.assertEqual(released, [])
+            ClientWindow.update_drag_capture(window, 5, False, ())
+            self.assertEqual(capture[0], 0)
+            self.assertEqual(released, [True])
+            self.assertFalse(window._releasing_capture)
+            # not captured, nothing to release:
+            ClientWindow.update_drag_capture(window, 5, False, ())
+            self.assertEqual(released, [True])
+
     def test_system_geometry_large_coordinates(self) -> None:
         import win32con
         from xpra.client.win32.window import system_geometry
