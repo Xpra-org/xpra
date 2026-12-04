@@ -104,6 +104,9 @@ jobs:
         XPRA_BACKWARDS_COMPATIBLE: ${{ matrix.compat }}
         # honoured by tests/unittests/unit/server_test_util.py: adds `--seccomp=...` to every xpra command
         XPRA_TEST_SECCOMP: ${{ matrix.seccomp }}
+        # honoured by tests/unittests/run -> setup.py install $EXTRA_ARGS:
+        # importing pytorch in the codec self tests gets the test process killed (SIGKILL) on the runners
+        EXTRA_ARGS: "--without-pytorch"
       run: >
         python3 setup.py unittests
         --skip-fail unit.client.splash_test
