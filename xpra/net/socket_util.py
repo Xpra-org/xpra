@@ -633,6 +633,9 @@ def parse_bind_ip(bind_ip: list[str], default_port=DEFAULT_PORT, min_port=0) -> 
     ip_sockets: dict[tuple[str, int], dict] = {}
     if bind_ip:
         for spec in bind_ip:
+            if not spec:
+                # ie: `--bind-tcp=`
+                continue
             # ie: "127.0.0.1:10000,someoption=somevalue"
             # split only on the first comma that is not inside parentheses:
             parts = split_dict_str(spec, ",")
@@ -683,6 +686,8 @@ def parse_bind_vsock(bind_vsock: list[str]) -> dict[tuple[int, int], dict]:
     if bind_vsock:
         from xpra.scripts.parsing import parse_vsock_cid  # pylint: disable=import-outside-toplevel
         for spec in bind_vsock:
+            if not spec:
+                continue
             parts = split_dict_str(spec, ",")
             cid_port = parts[0].split(":")
             if len(cid_port) != 2:

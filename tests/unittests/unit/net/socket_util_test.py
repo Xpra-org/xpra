@@ -203,6 +203,11 @@ class TestParseBindIp(unittest.TestCase):
     def test_empty(self):
         assert parse_bind_ip([]) == {}
 
+    def test_empty_value_ignored(self):
+        # ie: `--bind-tcp=`
+        assert parse_bind_ip([""]) == {}
+        assert list(parse_bind_ip(["", "127.0.0.1:10000"])) == [("127.0.0.1", 10000)]
+
     def test_basic(self):
         result = parse_bind_ip(["127.0.0.1:10000"])
         assert ("127.0.0.1", 10000) in result
@@ -423,6 +428,9 @@ class TestParseBindVsock(unittest.TestCase):
 
     def test_empty(self):
         assert parse_bind_vsock([]) == {}
+
+    def test_empty_value_ignored(self):
+        assert parse_bind_vsock([""]) == {}
 
     def test_invalid_format(self):
         try:
