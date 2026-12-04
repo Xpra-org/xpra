@@ -5,6 +5,8 @@
 # later version. See the file COPYING for details.
 
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -45,6 +47,27 @@ class TestVfbUtil(unittest.TestCase):
                 with patch("xpra.x11.vfb_util.PRIVATE_XAUTH", True):
                     with patch("xpra.x11.vfb_util.XAUTH_PER_DISPLAY", True):
                         assert get_xauthority_path(":7") == os.path.join(runtime_dir, "Xauthority-7")
+
+    # xauth_add
+    COOKIE = "0123456789abcdef0123456789abcdef"
+
+    def test_xauth_add_cookie_not_on_command_line(self):
+        from xpra.x11.vfb_util import xauth_add
+        with patch("xpra.x11.vfb_util.run", return_value=Mock(returncode=0)) as run:
+            xauth_add("/nonexistent/Xauthority", ":7", self.COOKIE, os.getuid(), os.getgid())
+        run.assert_called_once()
+        args, kwargs = run.call_args
+        assert not any(self.COOKIE in arg for arg in args[0]), f"cookie found in {args[0]}"
+        assert self.COOKIE.encode() in kwargs["input"]
+
+    @unittest.skipUnless(shutil.which("xauth"), "xauth not found")
+    def test_xauth_add(self):
+        from xpra.x11.vfb_util import xauth_add
+        with tempfile.TemporaryDirectory() as tmpdir:
+            filename = os.path.join(tmpdir, "Xauthority")
+            xauth_add(filename, ":7", self.COOKIE, os.getuid(), os.getgid())
+            out = subprocess.run(["xauth", "-f", filename, "list"], capture_output=True, text=True, check=True).stdout
+            assert ":7" in out and self.COOKIE in out, f"entry not found in {out!r}"
 
     # save_input_conf
     def test_save_input_conf_pointer(self):
