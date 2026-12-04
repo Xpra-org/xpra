@@ -233,6 +233,29 @@ class WindowManagerTest(ClientMixinTest):
         self.assertTrue(pointer.position_timer)
         self.assertEqual(len(queue), 1)
 
+    def test_new_pointer_motion_survives_packet_selection(self):
+        from xpra.client.base.client import XpraClientBase
+        from xpra.client.subsystem.pointer import PointerClient
+
+        client = XpraClientBase()
+        pointer = client.subsystems["pointer"] = PointerClient(client)
+        pointer.position_delay = 0
+        pointer.send_mouse_position(0, 1, (10, 20))
+        first = pointer.position
+
+        def publish_new_motion(*_args) -> None:
+            # The client publishes a new sample after the formatter snapshots the slot.
+            pointer.send_mouse_position(0, 1, (11, 20))
+
+        with patch("xpra.client.base.client.netlog", side_effect=publish_new_motion):
+            self.assertEqual(client.next_packet(), (first, False, True))
+        latest = pointer.position
+        self.assertIsNot(latest, first)
+        self.assertEqual(client.next_packet(), (latest, False, False))
+        self.assertEqual(client.next_packet(), (("none",), True, False))
+        pointer.flush_position()
+        self.assertEqual(client.next_packet(), (("none",), True, False))
+
     def test_missing_resize_counter_defaults_to_zero(self):
         from xpra.client.subsystem.display import DisplayClient
         from xpra.client.subsystem.window.manager import WindowManagerClient

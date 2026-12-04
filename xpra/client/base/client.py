@@ -147,6 +147,7 @@ class XpraClientBase(PacketDispatcher):
         self._protocol = None
         self._priority_packets: list[Packet] = []
         self._ordinary_packets: list[Packet] = []
+        self._last_pointer_sent: Packet | None = None
         # server state and caps:
         self.connection_established = False
         self.completed_startup = False
@@ -430,14 +431,16 @@ class XpraClientBase(PacketDispatcher):
             packet = self._priority_packets.pop(0)
         elif self._ordinary_packets:
             packet = self._ordinary_packets.pop(0)
-        elif mouse_position is not None:
+        elif mouse_position is not None and mouse_position is not self._last_pointer_sent:
             packet = mouse_position
             synchronous = False
-            pointer.position = mouse_position = None
+            self._last_pointer_sent = mouse_position
         else:
             packet = ("none", )
+        latest_position = pointer.position if pointer else None
         has_more = packet is not None and (
-            bool(self._priority_packets) or bool(self._ordinary_packets) or mouse_position is not None
+            bool(self._priority_packets) or bool(self._ordinary_packets)
+            or (latest_position is not None and latest_position is not self._last_pointer_sent)
         )
         return packet, synchronous, has_more
 

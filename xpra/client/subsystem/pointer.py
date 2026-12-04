@@ -231,9 +231,9 @@ class PointerClient(StubClientSubsystem):
         """
         packet = self.position_pending if self.position_timer else self.position
         self.cancel_send_mouse_position_timer()
-        # (the network thread may be reading `position`, so clear it before queuing the packet: it is only sent once)
         self.position = None
-        if packet is None:
+        # Skip a sample the formatter already selected from the slot.
+        if packet is None or packet is getattr(self.client, "_last_pointer_sent", None):
             return
         self.position_send_time = monotonic()
         self.client._ordinary_packets.append(packet)
