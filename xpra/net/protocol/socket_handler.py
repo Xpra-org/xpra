@@ -364,12 +364,20 @@ class SocketProtocol:
     def write_format_thread_loop(self) -> None:
         log("write_format_thread_loop starting")
         try:
+            wakeup = self._source_has_more
+            more = False
             while not self._closed:
-                self._source_has_more.wait()
+                if not more:
+                    wakeup.wait()
+                # A packet check covers wakeups received before it starts.
+                wakeup.clear()
                 gpc = self._get_packet_cb
                 if self._closed or not gpc:
                     return
-                self._add_packet_to_queue(*gpc())
+                packet_args = tuple(gpc())
+                # Short callback tuples default to has_more=False.
+                more = len(packet_args) > 5 and packet_args[5]
+                self._add_packet_to_queue(*packet_args)
         except Exception as e:
             if self._closed:
                 return
@@ -378,10 +386,6 @@ class SocketProtocol:
     def _add_packet_to_queue(self, packet : PacketType,
                              start_cb:Optional[Callable]=None, end_cb:Optional[Callable]=None, fail_cb:Optional[Callable]=None,
                              synchronous=True, has_more=False, wait_for_more=False) -> None:
-        if not has_more:
-            shm = self._source_has_more
-            if shm:
-                shm.clear()
         if packet is None:
             return
         #log("add_packet_to_queue(%s ... %s, %s, %s)", packet[0], synchronous, has_more, wait_for_more)

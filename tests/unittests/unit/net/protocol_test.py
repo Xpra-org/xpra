@@ -7,6 +7,7 @@
 import os
 import time
 import unittest
+from threading import Event
 from unittest.mock import Mock, patch
 from gi.repository import GLib  # @UnresolvedImport
 
@@ -293,6 +294,37 @@ class ProtocolTest(unittest.TestCase):
                 assert item
                 l.append(item)
         return l
+
+    def test_format_thread_keeps_wakeup_after_packet_read(self):
+        first = ("ping", 1, 0, 0, 0)
+        second = ("ping", 2, 0, 0, 0)
+        packets = [first]
+        second_queued = Event()
+
+        def get_packet():
+            packet = packets.pop(0) if packets else None
+            return packet, None, None, None, True, False
+
+        proto = self.make_memory_protocol(None, get_packet_cb=get_packet)
+        add_packet = proto._add_packet_to_queue
+
+        def publish_while_formatting(packet, *args):
+            if packet is first:
+                # The source has reported an empty queue. Wake it for the next packet.
+                packets.append(second)
+                proto.source_has_more()
+            add_packet(packet, *args)
+            if packet is second:
+                second_queued.set()
+
+        with patch.object(proto, "_add_packet_to_queue", side_effect=publish_while_formatting), patch.object(proto, "raw_write"):
+            proto.source_has_more()
+            format_thread = proto._write_format_thread
+            try:
+                self.assertTrue(second_queued.wait(2), "the formatter missed the second packet's wakeup")
+            finally:
+                proto.close()
+                format_thread.join(2)
 
     def test_format_thread(self):
         packets = self.make_test_packets()

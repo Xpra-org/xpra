@@ -6,7 +6,7 @@
 
 import socket
 from time import sleep, time, monotonic
-from queue import Queue
+from queue import Empty, Queue
 from typing import Dict, Any, Callable, Tuple
 
 from xpra.net.net_util import get_network_caps
@@ -316,7 +316,10 @@ class ProxyInstance:
 
     def get_client_packet(self):
         #server wants a packet
-        p = self.client_packets.get()
+        try:
+            p = self.client_packets.get_nowait()
+        except Empty:
+            return None, None, None, None, True, False
         s = self.client_packets.qsize()
         log("sending to client: %s (queue size=%i)", bytestostr(p[0]), s)
         return p, None, None, None, True, s>0 or self.server_has_more
@@ -385,7 +388,10 @@ class ProxyInstance:
 
     def get_server_packet(self):
         #server wants a packet
-        p = self.server_packets.get()
+        try:
+            p = self.server_packets.get_nowait()
+        except Empty:
+            return None, None, None, None, True, False
         s = self.server_packets.qsize()
         log("sending to server: %s (queue size=%i)", bytestostr(p[0]), s)
         return p, None, None, None, True, s>0 or self.client_has_more
