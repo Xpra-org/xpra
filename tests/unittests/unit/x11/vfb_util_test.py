@@ -104,6 +104,38 @@ class TestVfbUtil(unittest.TestCase):
             xauth_remove(filename, placeholder, uid, gid)
             assert xauth_list(filename) == entries
 
+    # start_xvfb_standalone: `xpra xvfb`
+    def start_xvfb_standalone_calls(self, xvfb_cmd: list[str]) -> Mock:
+        # records the xauth and start_Xvfb calls, in order:
+        from xpra.x11.vfb_util import start_xvfb_standalone
+        calls = Mock()
+        calls.start_Xvfb.return_value = (Mock(pid=1234), ":42")
+        with tempfile.NamedTemporaryFile() as xauth_file, \
+                patch.dict(os.environ, {"XAUTHORITY": xauth_file.name}), \
+                patch("xpra.x11.vfb_util.start_Xvfb", calls.start_Xvfb), \
+                patch("xpra.x11.vfb_util.xauth_add", calls.xauth_add), \
+                patch("xpra.x11.vfb_util.xauth_remove", calls.xauth_remove), \
+                patch("builtins.print"):
+            assert start_xvfb_standalone(xvfb_cmd, "", display_name="S1234", daemon=True) == 0
+            calls.xauth_file = xauth_file.name
+        return calls
+
+    def test_start_xvfb_standalone_adds_cookie_before_starting(self):
+        calls = self.start_xvfb_standalone_calls(["Xvfb", "-auth", "$XAUTHORITY"])
+        assert [name for name, _args, _kwargs in calls.mock_calls] == ["xauth_add", "start_Xvfb", "xauth_add"]
+        first, second = calls.xauth_add.call_args_list
+        filename, placeholder, cookie = first.args[:3]
+        assert filename == calls.xauth_file
+        assert len(cookie) == 32 and int(cookie, 16) >= 0
+        # the real entry replaces the placeholder, with the same cookie:
+        assert second.args[:3] == (filename, ":42", cookie)
+        assert second.kwargs == {"remove": placeholder}
+
+    def test_start_xvfb_standalone_without_xauthority(self):
+        # the X server does not read our auth file, so there is no point adding a cookie to it:
+        calls = self.start_xvfb_standalone_calls(["Xvfb"])
+        assert [name for name, _args, _kwargs in calls.mock_calls] == ["start_Xvfb"]
+
     # save_input_conf
     def test_save_input_conf_pointer(self):
         from xpra.x11.vfb_util import save_input_conf
