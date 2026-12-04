@@ -641,7 +641,9 @@ class WindowsConnection(StubClientConnection):
         # The current size may have changed while we are waiting to send the geometry notification.
         if known_revision := self.window_size_revisions.get(wid):
             counter, known_size = known_revision
-            return resize_counter >= counter and known_size == current_size
+            # a counter of zero (or less, from legacy clients) means that the client does not use the counters,
+            # so only the size can tell whether its size is out of date:
+            return (resize_counter <= 0 or resize_counter >= counter) and known_size == current_size
         return False
 
     def is_stale_configure(self, wid: int, resize_counter: int) -> bool:

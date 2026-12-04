@@ -180,7 +180,8 @@ The server then ignores its position, since applying it would undo that move.
 It still applies its size, unless the size has changed since the geometry that client was showing:
 applying it would undo that change too.
 A counter of `0` means that the client does not use the counters, so it is never older than the last one sent.
-But while a move made by the application has not been sent yet, the server ignores its whole geometry, size included.
+But while a move made by the application has not been sent yet, the server still ignores its position,
+and only applies its size if the size has not changed since it was last sent to that client.
 A move takes time, so the client may still see the window at its old position after receiving one.
 Until the move takes effect, it sends that old position with the counter of the geometry it was showing.
 

@@ -591,6 +591,16 @@ class WebcamMixinTest(ServerMixinTest):
             configure(1, 400, 0, (145, 120), counter)
             self.assertEqual(moved.get_property("client-geometry"), (460, 0, 160, 130))
 
+            # A client that does not use the counters keeps its new size too,
+            # unless the application has resized the window since we told it the size:
+            application_move(490, (160, 130))
+            configure(1, 400, 0, (150, 125))
+            self.assertEqual(moved.get_property("client-geometry"), (490, 0, 150, 125))
+            fire_timers()
+            application_move(520, (170, 140))
+            configure(1, 400, 0, (155, 128))
+            self.assertEqual(moved.get_property("client-geometry"), (520, 0, 170, 140))
+
     def test_hidden_window_guard(self):
         # `sharing=combine`: the inbound packet handlers ignore the windows
         # that a client cannot see, this is the weak dependency they use

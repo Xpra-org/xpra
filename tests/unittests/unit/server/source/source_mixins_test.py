@@ -590,6 +590,16 @@ class SourceMixinsTest(unittest.TestCase):
         self.assertEqual(source.packets[-1], ("window-resized", 2, 500, 300, 2))
         # legacy clients may send -1:
         self.assertFalse(source.is_stale_configure(2, -1))
+        # the size of a configure whose position is out of date,
+        # which may be older than the size we sent:
+        self.assertFalse(source.is_current_configure_size(2, 1, (500, 300)))
+        self.assertTrue(source.is_current_configure_size(2, 2, (500, 300)))
+        # or older than the current size, which we have not sent yet:
+        self.assertFalse(source.is_current_configure_size(2, 2, (600, 300)))
+        # without counters, only the size can tell:
+        for counter in (0, -1):
+            self.assertTrue(source.is_current_configure_size(2, counter, (500, 300)))
+            self.assertFalse(source.is_current_configure_size(2, counter, (600, 300)))
 
     def test_window_pending_moves(self):
         # the moves made by the application, until the client is known to be showing them
