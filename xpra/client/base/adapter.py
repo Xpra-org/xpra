@@ -319,6 +319,8 @@ class RemoteServerAdapter(baseclass):
         self.connect_event.set()
 
     def _next_packet(self) -> tuple[Any, bool, bool]:
+        if not self._ordinary_packets:
+            return Packet("none"), True, False
         return self._ordinary_packets.pop(0), True, bool(self._ordinary_packets)
 
     def disconnect(self) -> None:

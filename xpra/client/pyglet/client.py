@@ -142,6 +142,8 @@ class XpraPygletClient:
         self.have_more()
 
     def next_packet(self) -> tuple[Packet, bool, bool]:
+        if not self._ordinary_packets:
+            return Packet("none"), True, False
         packet = self._ordinary_packets.pop(0)
         return packet, True, bool(self._ordinary_packets)
 

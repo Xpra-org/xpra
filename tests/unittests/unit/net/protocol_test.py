@@ -7,7 +7,7 @@
 import os
 import time
 import unittest
-from threading import Thread, current_thread, main_thread
+from threading import Event, Thread, current_thread, main_thread
 from unittest.mock import patch
 from collections.abc import Sequence
 
@@ -557,6 +557,37 @@ class ProtocolTest(unittest.TestCase):
                 assert item
                 l.append(item)
         return l
+
+    def test_format_thread_keeps_wakeup_after_packet_read(self) -> None:
+        first = Packet("ping", 1, 0, 0, 0)
+        second = Packet("ping", 2, 0, 0, 0)
+        packets = [first]
+        second_sent = Event()
+
+        def get_packet() -> tuple[Packet, bool, bool]:
+            packet = packets.pop(0) if packets else Packet("none")
+            return packet, True, False
+
+        proto = self.make_memory_protocol(get_packet_cb=get_packet)
+        add_packet = proto.add_packet_to_queue
+
+        def publish_while_formatting(packet: Packet, synchronous: bool, more: bool) -> None:
+            if packet is first:
+                # The source already reported an empty queue. Wake it for the next packet.
+                packets.append(second)
+                proto.source_has_more()
+            add_packet(packet, synchronous, more)
+            if packet is second:
+                second_sent.set()
+
+        with patch.object(proto, "add_packet_to_queue", side_effect=publish_while_formatting), patch.object(proto, "raw_write"):
+            proto.source_has_more()
+            format_thread = proto._write_format_thread
+            try:
+                self.assertTrue(second_sent.wait(2), "the formatter missed the second packet's wakeup")
+            finally:
+                proto.close()
+                format_thread.join(2)
 
     def test_format_thread(self) -> None:
         packets = self.make_test_packets()
