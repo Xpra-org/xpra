@@ -21,7 +21,7 @@ import os.path
 from xpra.scripts.config import InitException, get_Xdummy_confdir
 from xpra.util.str_fn import csv, obsc
 from xpra.util.env import envint, envbool, shellsub, osexpand, get_exec_env, get_saved_env_var
-from xpra.os_util import getuid, getgid, POSIX, OSX, LINUX
+from xpra.os_util import getuid, getgid, get_hex_uuid, POSIX, OSX, LINUX
 from xpra.util.daemon import setuidgid
 from xpra.util.io import is_writable, pollwait, osclose, get_status_output
 from xpra.platform.displayfd import read_displayfd, parse_displayfd
@@ -457,7 +457,8 @@ def start_xvfb_standalone(xvfb_cmd: list[str], sessions_dir: str, pixel_depth=0,
     # we may have to tweak the environment to emulate having an xpra session
     # as the default xvfb commands may refer to $XAUTHORITY and $XPRA_SESSION_DIR
     xauthority = os.environ.get("XAUTHORITY", "")
-    if "$XAUTHORITY" in xvfb_cmd and not valid_xauth(xauthority):
+    uses_xauthority = "$XAUTHORITY" in xvfb_cmd
+    if uses_xauthority and not valid_xauth(xauthority):
         xauthority = osexpand(get_xauthority_path(display_name))
         os.environ["XAUTHORITY"] = xauthority
     if "$XPRA_SESSION_DIR" in xvfb_cmd and "XPRA_SESSION_DIR" not in os.environ:
@@ -466,15 +467,24 @@ def start_xvfb_standalone(xvfb_cmd: list[str], sessions_dir: str, pixel_depth=0,
         os.environ["XPRA_SESSION_DIR"] = session_dir
     vfb_geom = ()
     cwd = os.getcwd()
+
+    def start() -> tuple[Popen, str]:
+        return start_Xvfb(xvfb_cmd, vfb_geom, pixel_depth, fps, display_name,
+                          cwd, uid=getuid(), gid=getgid(), username="", uinput_uuid="")
     try:
-        xvfb, actual_display_name = start_Xvfb(xvfb_cmd, vfb_geom, pixel_depth, fps, display_name,
-                                               cwd, uid=getuid(), gid=getgid(), username="", uinput_uuid="")
+        if uses_xauthority:
+            # we know which auth file the X server reads, so we can give it a cookie:
+            xvfb, actual_display_name = start_with_xauth_cookie(xauthority, get_hex_uuid(), getuid(), getgid(), start)
+        else:
+            xvfb, actual_display_name = start()
     except Exception:
         log = get_vfb_logger()
         log.error("Error starting xvfb", exc_info=True)
         raise
     if actual_display_name != display_name:
         print(f"display {actual_display_name!r} started")
+    if uses_xauthority:
+        print(f"xauth cookie added to {xauthority!r}")
     print(f"xvfb pid: {xvfb.pid}")
     if daemon:
         return 0
@@ -625,6 +635,27 @@ def xauth_remove(filename: str, display_name: str, uid: int, gid: int) -> None:
         log = get_vfb_logger()
         log.warn(f"Warning: failed to remove xauth entry for {display_name}")
         log.warn(f" {e}")
+
+
+def start_with_xauth_cookie(xauthority: str, xauth_data: str, uid: int, gid: int,
+                            start: Callable[[], tuple[Popen, str]]) -> tuple[Popen, str]:
+    """
+    Calls `start` to start the X server, with the cookie already in its auth file.
+    Until it finds a cookie there, the X server lets any local client connect,
+    and those clients keep their access afterwards.
+    We may not know the display number yet (`-displayfd` mode),
+    so the cookie is added under a placeholder name that no client looks up,
+    then replaced with the real display name once the X server has started.
+    """
+    placeholder = f"xpra-pending-{os.getpid()}/unix:0"
+    xauth_add(xauthority, placeholder, xauth_data, uid, gid)
+    try:
+        xvfb, display_name = start()
+    except Exception:
+        xauth_remove(xauthority, placeholder, uid, gid)
+        raise
+    xauth_add(xauthority, display_name, xauth_data, uid, gid, remove=placeholder)
+    return xvfb, display_name
 
 
 def check_xvfb_process(xvfb=None, cmd: str = "Xvfb", timeout: int = 0, command=()) -> bool:
