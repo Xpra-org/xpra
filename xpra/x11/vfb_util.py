@@ -15,7 +15,7 @@ import signal
 from time import monotonic
 from typing import Callable, NoReturn
 from collections.abc import Sequence
-from subprocess import Popen, PIPE, call
+from subprocess import Popen, PIPE, run
 import os.path
 
 from xpra.scripts.config import InitException, get_Xdummy_confdir
@@ -567,7 +567,9 @@ def set_initial_resolution(resolutions, dpi: int = 0) -> None:
 
 
 def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: int) -> None:
-    xauth_args = ["-f", filename, "add", display_name, "MIT-MAGIC-COOKIE-1", xauth_data]
+    # pass the cookie on stdin, any local user can read the command line of any process:
+    xauth_args = ["-f", filename, "source", "-"]
+    xauth_input = f"add {display_name} MIT-MAGIC-COOKIE-1 {xauth_data}\n".encode()
     xauth_cmd = ["xauth"] + xauth_args
     try:
         def preexec() -> None:
@@ -577,7 +579,7 @@ def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: 
         start = monotonic()
         log = get_vfb_logger()
         log("xauth command: %s", xauth_cmd)
-        code = call(xauth_cmd, preexec_fn=preexec)
+        code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
         end = monotonic()
         elapsed = round(end-start)
         if code != 0 and elapsed >= 10:
@@ -587,7 +589,7 @@ def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: 
                 log.warn("Warning: trying to clean some stale xauth locks")
                 xauth_cmd = ["xauth", "-b"]+xauth_args
                 log(f"xauth command: {xauth_cmd}")
-                code = call(xauth_cmd, preexec_fn=preexec)
+                code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
         if code != 0:
             raise OSError(f"non-zero exit code: {code}")
     except OSError as e:
