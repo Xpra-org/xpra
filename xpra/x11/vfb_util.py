@@ -19,7 +19,7 @@ from subprocess import Popen, PIPE, run
 import os.path
 
 from xpra.scripts.config import InitException, get_Xdummy_confdir
-from xpra.util.str_fn import csv
+from xpra.util.str_fn import csv, obsc
 from xpra.util.env import envint, envbool, shellsub, osexpand, get_exec_env, get_saved_env_var
 from xpra.os_util import getuid, getgid, POSIX, OSX, LINUX
 from xpra.util.daemon import setuidgid
@@ -570,6 +570,7 @@ def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: 
     # pass the cookie on stdin, any local user can read the command line of any process:
     xauth_args = ["-f", filename, "source", "-"]
     xauth_input = f"add {display_name} MIT-MAGIC-COOKIE-1 {xauth_data}\n".encode()
+    log_input = f"add {display_name} MIT-MAGIC-COOKIE-1 {obsc(xauth_data)}"
     xauth_cmd = ["xauth"] + xauth_args
     try:
         def preexec() -> None:
@@ -578,7 +579,7 @@ def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: 
                 setuidgid(uid, gid)
         start = monotonic()
         log = get_vfb_logger()
-        log("xauth command: %s", xauth_cmd)
+        log("xauth command: %s, input: %r", xauth_cmd, log_input)
         code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
         end = monotonic()
         elapsed = round(end-start)
@@ -595,9 +596,9 @@ def xauth_add(filename: str, display_name: str, xauth_data: str, uid: int, gid: 
     except OSError as e:
         # trying to continue anyway!
         log = get_vfb_logger()
-        log(f"xauth_add%s xauth_cmd={xauth_cmd}", (filename, display_name, xauth_data, uid, gid))
+        log(f"xauth_add%s xauth_cmd={xauth_cmd}", (filename, display_name, obsc(xauth_data), uid, gid))
         log.error(f"Error adding xauth entry for {display_name}")
-        log.error(" using command \"%s\":" % (" ".join(xauth_cmd)))
+        log.error(" using command \"%s\" with input %r:" % (" ".join(xauth_cmd), log_input))
         log.estr(e)
 
 

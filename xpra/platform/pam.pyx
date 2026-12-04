@@ -9,6 +9,7 @@
 
 from typing import Any, Dict
 
+from xpra.util.str_fn import obsc
 from xpra.log import Logger
 log = Logger("auth")
 
@@ -252,11 +253,13 @@ cdef class pam_session:
                 l = addressof(s)
                 item = <const void *> l
             r = pam_set_item(self.pam_handle, item_type, item)
+            # don't log the xauth cookie:
+            log_value = obsc(v) if item_type == PAM_XAUTHDATA else v
             if r != PAM_SUCCESS:
-                log.error("Error %i: failed to set pam item '%s' to '%s'", r, k, v)
+                log.error("Error %i: failed to set pam item '%s' to '%s'", r, k, log_value)
                 log.error(" %r", self.pam_strerror(r))
             else:
-                log("pam_set_item: %s=%s", k, v)
+                log("pam_set_item: %s=%s", k, log_value)
 
     def open(self) -> bool:         #@ReservedAssignment
         assert self.pam_handle!=NULL
