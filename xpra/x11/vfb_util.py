@@ -490,27 +490,47 @@ def start_xvfb_standalone(xvfb_cmd: list[str], sessions_dir: str, pixel_depth=0,
     print(f"xvfb pid: {xvfb.pid}")
     if daemon:
         return 0
+    # the vfb leads its own process group, so it does not receive the signals sent to ours,
+    # we have to stop it ourselves - and not just for control-c (`SIGINT`):
+    received = signal.SIGINT
+
+    def stop(signum: int, _frame) -> NoReturn:
+        nonlocal received
+        received = signum
+        raise KeyboardInterrupt()
+    stop_signals = (signal.SIGTERM, signal.SIGHUP)
+    previous_handlers = {signum: signal.signal(signum, stop) for signum in stop_signals}
     try:
         return xvfb.wait()
     except KeyboardInterrupt:
         try:
-            xvfb.terminate()
+            terminate_xvfb(xvfb.pid)
         except OSError as e:
             print(f"failed to terminate xvfb process: {e}")
-        return 128-signal.SIGINT
+        return 128 + received
+    finally:
+        for signum, handler in previous_handlers.items():
+            signal.signal(signum, handler)
+
+
+def terminate_xvfb(xvfb_pid: int) -> None:
+    """
+    Sends `SIGTERM` to the vfb, raises `OSError` if that fails.
+    """
+    if POSIX and is_own_child(xvfb_pid) and os.getpgid(xvfb_pid) == xvfb_pid != os.getpgrp():
+        # the vfb leads its own process group (`start_Xvfb` uses `setpgrp` or `setsid`),
+        # so this also stops any processes started by a wrapper script:
+        get_vfb_logger()("killing process group %i", xvfb_pid)
+        os.killpg(xvfb_pid, signal.SIGTERM)
+    else:
+        os.kill(xvfb_pid, signal.SIGTERM)
 
 
 def kill_xvfb(xvfb_pid: int) -> None:
     log = get_vfb_logger()
     log.info("killing xvfb with pid %s", xvfb_pid)
     try:
-        if POSIX and is_own_child(xvfb_pid) and os.getpgid(xvfb_pid) == xvfb_pid != os.getpgrp():
-            # the vfb leads its own process group (`-displayfd` mode uses `setpgrp`),
-            # so this also stops any processes started by a wrapper script:
-            log("killing process group %i", xvfb_pid)
-            os.killpg(xvfb_pid, signal.SIGTERM)
-        else:
-            os.kill(xvfb_pid, signal.SIGTERM)
+        terminate_xvfb(xvfb_pid)
     except OSError as e:
         log.info("failed to kill xvfb process with pid %s:", xvfb_pid)
         log.info(" %s", e)

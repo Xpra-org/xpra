@@ -131,6 +131,49 @@ class TestVfbUtil(unittest.TestCase):
         assert second.args[:3] == (filename, ":42", cookie)
         assert second.kwargs == {"remove": placeholder}
 
+    def test_start_xvfb_standalone_stops_xvfb_on_signals(self):
+        # the vfb leads its own process group, so it doesn't receive the signals sent to ours:
+        import signal
+        from xpra.x11.vfb_util import start_xvfb_standalone
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=signum):
+                previous = signal.getsignal(signum)
+
+                def wait():
+                    # simulate receiving the signal while waiting for the vfb:
+                    signal.getsignal(signum)(signum, None)
+                xvfb = Mock(pid=1234, wait=wait)
+                with patch("xpra.x11.vfb_util.start_Xvfb", return_value=(xvfb, ":42")), \
+                        patch("xpra.x11.vfb_util.terminate_xvfb") as terminate_xvfb, \
+                        patch("builtins.print"):
+                    assert start_xvfb_standalone(["Xvfb"], "", display_name=":42") == 128 + signum
+                terminate_xvfb.assert_called_once_with(1234)
+                # the previous signal handler is restored:
+                assert signal.getsignal(signum) == previous
+
+    def test_terminate_xvfb(self):
+        import signal
+        from xpra.x11.vfb_util import terminate_xvfb
+        pgrp = os.getpgrp()
+        # (is own child, the vfb's process group) -> should the whole group be killed?
+        for own_child, vfb_pgid, kill_group in (
+            (True, 1234, True),
+            (False, 1234, False),  # the pid may have been recycled
+            (True, pgrp, False),  # the vfb shares our process group
+        ):
+            with self.subTest(own_child=own_child, vfb_pgid=vfb_pgid):
+                with patch("xpra.x11.vfb_util.is_own_child", return_value=own_child), \
+                        patch("xpra.x11.vfb_util.os.getpgid", return_value=vfb_pgid), \
+                        patch("xpra.x11.vfb_util.os.killpg") as killpg, \
+                        patch("xpra.x11.vfb_util.os.kill") as kill:
+                    terminate_xvfb(1234)
+                if kill_group:
+                    killpg.assert_called_once_with(1234, signal.SIGTERM)
+                    kill.assert_not_called()
+                else:
+                    kill.assert_called_once_with(1234, signal.SIGTERM)
+                    killpg.assert_not_called()
+
     def test_start_xvfb_standalone_without_xauthority(self):
         # the X server does not read our auth file, so there is no point adding a cookie to it:
         calls = self.start_xvfb_standalone_calls(["Xvfb"])
