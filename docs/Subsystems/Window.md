@@ -173,10 +173,14 @@ so the first counter these packets carry is `2`.
 The client starts at `1`, stores the last counter it received for each window
 and sends it back as `resize-counter` in its following `window-configure`, so the
 server can tell whether the client had seen its latest geometry.
-The counter is kept separately for each client and each window, and the server ignores
-the geometry of a `window-configure` sent with an older counter than the last one it sent
-to that client, since applying it would undo that change.
-A counter of `0` means that the client does not use the counters, so it is never out of date.
+The counter is kept separately for each client and each window.
+A `window-configure` is out of date when its counter is older than the last one sent to that client,
+or when the application has moved the window and that client has not been told yet.
+The server then ignores its position, since applying it would undo that move.
+It still applies its size, unless the size has changed since the geometry that client was showing:
+applying it would undo that change too.
+A counter of `0` means that the client does not use the counters, so it is never older than the last one sent.
+But while a move made by the application has not been sent yet, the server ignores its whole geometry, size included.
 A move takes time, so the client may still see the window at its old position after receiving one.
 Until the move takes effect, it sends that old position with the counter of the geometry it was showing.
 

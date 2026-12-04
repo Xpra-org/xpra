@@ -480,7 +480,7 @@ class SeamlessWindowServer(WindowServer):
             if sync_position:
                 ss.move_resize_window(wid, window, x, y, nw, nh)
             else:
-                ss.resize_window(wid, window, nw, nh)
+                ss.resize_window(wid, window, nw, nh, preserve_pending_moves=True)
             ss.damage(wid, window, 0, 0, nw, nh)
 
     def _add_new_or_window(self, xid: int) -> None:
@@ -932,6 +932,8 @@ class SeamlessWindowServer(WindowServer):
                 self._set_window_state(wid, window, state)
             geometry = self.client_clamp_window(proto, wid, window, x, y, w, h)
             self.client_configure_window(window, geometry)
+            if self.get_window_geometry(window)[2:4] == (w, h):
+                ss.record_client_size(wid, (w, h))
         self.refresh_window_area(window, 0, 0, w, h)
 
     def _process_unmap(self, proto, packet: Packet) -> None:
@@ -1044,27 +1046,34 @@ class SeamlessWindowServer(WindowServer):
             sharinglog("ignoring geometry %s for window %#x from %s: another client is moving it", geometry, wid, ss)
             geometry = ()
 
-        if geometry and ss.is_stale_configure(wid, config.intget("resize-counter", 0)):
-            # the client sent this before receiving the latest geometry we sent it,
-            # applying it would undo that change (ie: a window moved by the application):
-            geomlog("ignoring geometry %s for window %#x from %s: resize counter %i is out of date",
-                    geometry, wid, ss, config.intget("resize-counter", 0))
-            geometry = ()
-
-        if geometry and not window.is_OR() and not self.is_readonly(proto):
-            damage = not window.get_property("shown")
-
-            x, y, w, h = geometry
-            ocg = window.get_property("client-geometry") or ()
-            geomlog("new geometry: %s", geometry)
+        if not geometry or window.is_OR() or self.is_readonly(proto):
+            return
+        damage = not window.get_property("shown")
+        x, y, w, h = geometry
+        ocg = window.get_property("client-geometry") or ()
+        counter = config.intget("resize-counter", 0)
+        stale_position = ss.is_stale_configure(wid, counter)
+        if stale_position:
+            old_size = tuple(ocg[2:4])
+            if len(old_size) != 2 or (w, h) == old_size or not ss.is_current_configure_size(wid, counter, old_size):
+                geomlog("ignoring stale geometry %s for window %#x from %s at revision %i", geometry, wid, ss, counter)
+                return
+            # Apply the resize at the current position. The geometry notification will
+            # carry the new size along with any application move that is still queued.
+            geometry = (*ocg[:2], w, h)
+        else:
             ss.clear_pending_moves(wid)
             geometry = self.client_clamp_window(proto, wid, window, x, y, w, h)
-            self.client_configure_window(window, geometry)
-            ncg = window.get_property("client-geometry") or ()
-            if ocg != ncg:
+        geomlog("new geometry: %s", geometry)
+        self.client_configure_window(window, geometry)
+        ncg = window.get_property("client-geometry") or ()
+        if tuple(ncg[2:4]) == (w, h):
+            ss.record_client_size(wid, (w, h))
+        if ocg != ncg:
+            self.repaint_root_overlay()
+            damage = True
+            if not stale_position:
                 self.window_movers[wid] = ss.uuid, monotonic()
-                self.repaint_root_overlay()
-                damage = True
                 if len(ncg) == 4:
                     nx, ny, nw, nh = ncg
                     resized = ocg[2:4] != ncg[2:4]
@@ -1076,8 +1085,8 @@ class SeamlessWindowServer(WindowServer):
                             s.move_resize_window(wid, window, nx, ny, nw, nh)
                         elif resized and SHARING_SYNC_SIZE:
                             s.resize_window(wid, window, nw, nh)
-            if damage:
-                self.schedule_configure_damage(wid)
+        if damage:
+            self.schedule_configure_damage(wid)
 
     def is_moved_by_another_client(self, ss, wid: int) -> bool:
         if not ss.follows_window_positions():

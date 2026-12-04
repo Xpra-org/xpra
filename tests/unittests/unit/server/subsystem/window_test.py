@@ -443,7 +443,7 @@ class WebcamMixinTest(ServerMixinTest):
             fn(*args)
         self.assertEqual(manager.snc_timers, {})
 
-    def test_x11_size_notify_positions(self):
+    def test_x11_size_notify_geometry(self):
         # which clients are told the new position of a window only depends on the history of that window,
         # and when the application moves its window, all the clients must be told where it is now:
         # a size-only update would leave the window at the old position on the client,
@@ -514,16 +514,16 @@ class WebcamMixinTest(ServerMixinTest):
         manager.source_remove = timers.pop
         moved, other = make_window(1), make_window(2)
 
-        def configure(wid: int, x=10, y=10) -> None:
-            config = typedict({"geometry": (x, y, 100, 100), "resize-counter": 0})
+        def configure(wid: int, x=10, y=10, size=(100, 100), counter=0) -> None:
+            config = typedict({"geometry": (x, y, *size), "resize-counter": counter})
             manager.do_process_window_configure("second", wid, config)
 
         def configure_other() -> None:
             configure(2)
             other.set_property("client-geometry", (0, 0, 100, 100))
 
-        def application_move(x: int) -> None:
-            moved.set_property("geometry", (x, 0, 100, 100))
+        def application_move(x: int, size=(100, 100)) -> None:
+            moved.set_property("geometry", (x, 0, *size))
             manager._window_resized_signaled(moved)
 
         def positions_sent() -> dict:
@@ -560,6 +560,36 @@ class WebcamMixinTest(ServerMixinTest):
             application_move(400)
             fire_timers()
             self.assertEqual(positions_sent(), {"first": (400, 0), "second": (400, 0)})
+
+            # The client catches up, then resizes while it is still showing the old position.
+            counter = second.window_resize_counters[1]
+            peer_counter = first.window_resize_counters[1]
+            configure(1, 400, 0, counter=counter)
+            mover = manager.window_movers[1]
+            application_move(430)
+            configure(1, 400, 0, (120, 110), counter)
+            self.assertEqual(moved.get_property("client-geometry"), (430, 0, 120, 110))
+            self.assertEqual(manager.window_movers[1], mover)
+            self.assertTrue(second.has_unsent_move(1))
+            fire_timers()
+            self.assertEqual(second.packets[-1][2:6], (430, 0, 120, 110))
+            self.assertEqual(second.get_pending_move(1, counter), (30, 0))
+
+            # A resize still works after the move was sent, before the client shows it.
+            configure(1, 400, 0, (140, 115), counter)
+            self.assertEqual(moved.get_property("client-geometry"), (430, 0, 140, 115))
+            fire_timers()
+            self.assertEqual(first.packets[-1][:4], ("window-resized", 1, 140, 115))
+            self.assertEqual(first.get_pending_move(1, peer_counter), (30, 0))
+            self.assertEqual(second.get_pending_move(1, counter), (30, 0))
+
+            # A newer application resize takes precedence both before and after notification.
+            application_move(460, (160, 130))
+            configure(1, 400, 0, (145, 120), counter)
+            self.assertEqual(moved.get_property("client-geometry"), (460, 0, 160, 130))
+            fire_timers()
+            configure(1, 400, 0, (145, 120), counter)
+            self.assertEqual(moved.get_property("client-geometry"), (460, 0, 160, 130))
 
     def test_hidden_window_guard(self):
         # `sharing=combine`: the inbound packet handlers ignore the windows

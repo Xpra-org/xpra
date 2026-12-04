@@ -145,6 +145,8 @@ class WindowsConnection(StubClientConnection):
         # the last `resize_counter` sent to this client for each window,
         # its `window-configure` packets carry the last one it has received:
         self.window_resize_counters: dict[int, int] = {}
+        # The last size known to this client and the revision of the last size change we sent it:
+        self.window_size_revisions: dict[int, tuple[int, tuple[int, int]]] = {}
         # the moves made by the application that this client has not shown yet:
         self.window_pending_moves: dict[int, deque[PendingMove]] = {}
         self.window_record = False
@@ -158,6 +160,7 @@ class WindowsConnection(StubClientConnection):
         self.window_sources = {}
         self.hidden_windows = set()
         self.window_resize_counters = {}
+        self.window_size_revisions = {}
         self.window_pending_moves = {}
         for ws in tuple(self.subsurface_sources.values()):
             ws.cleanup()
@@ -601,6 +604,7 @@ class WindowsConnection(StubClientConnection):
             packet_type, wid, window, x, y, w, h, client_properties, send_props, metadata)
         # the client counts from 1 again:
         self.window_resize_counters.pop(wid, None)
+        self.window_size_revisions[wid] = 1, (w, h)
         self.send_async(packet_type, wid, x, y, w, h, metadata, client_properties or {})
         if hidden and (hidden_metadata := self.get_hidden_metadata(window, True)):
             # showing a new window usually de-iconifies it,
@@ -619,11 +623,26 @@ class WindowsConnection(StubClientConnection):
     def lost_window(self, wid: int, _window) -> None:
         self.send(WINDOW_DESTROY, wid)
 
-    def next_resize_counter(self, wid: int) -> int:
+    def next_resize_counter(self, wid: int, size: tuple[int, int]) -> int:
         # 1 is the geometry sent with the new window:
         counter = self.window_resize_counters.get(wid, 1) + 1
         self.window_resize_counters[wid] = counter
+        known_revision = self.window_size_revisions.get(wid)
+        if not known_revision or known_revision[1] != size:
+            self.window_size_revisions[wid] = counter, size
         return counter
+
+    def record_client_size(self, wid: int, size: tuple[int, int]) -> None:
+        # The client already knows the size it asked for.
+        counter, _ = self.window_size_revisions.get(wid, (1, size))
+        self.window_size_revisions[wid] = counter, size
+
+    def is_current_configure_size(self, wid: int, resize_counter: int, current_size: tuple[int, int]) -> bool:
+        # The current size may have changed while we are waiting to send the geometry notification.
+        if known_revision := self.window_size_revisions.get(wid):
+            counter, known_size = known_revision
+            return resize_counter >= counter and known_size == current_size
+        return False
 
     def is_stale_configure(self, wid: int, resize_counter: int) -> bool:
         """
@@ -683,20 +702,21 @@ class WindowsConnection(StubClientConnection):
             return
         self.update_window_visibility(wid, window, (x, y, ww, wh))
         x, y = self.to_client_position(x, y)
-        counter = self.next_resize_counter(wid)
+        counter = self.next_resize_counter(wid, (ww, wh))
         moves = self.window_pending_moves.get(wid)
         if moves and not moves[-1].counter:
             # (only the last move can be waiting to be sent, see `add_pending_move`)
             moves[-1] = moves[-1]._replace(counter=counter)
         self.send(WINDOW_MOVE_RESIZE, wid, x, y, ww, wh, counter)
 
-    def resize_window(self, wid: int, window, ww: int, wh: int) -> None:
-        # this client is not told about the position:
-        self.clear_pending_moves(wid)
+    def resize_window(self, wid: int, window, ww: int, wh: int, *, preserve_pending_moves=False) -> None:
+        # A size notification can follow a move the client has yet to show.
+        if not preserve_pending_moves:
+            self.clear_pending_moves(wid)
         if not self.can_send_window(window):
             return
         self.update_window_visibility(wid, window)
-        self.send(WINDOW_RESIZED, wid, ww, wh, self.next_resize_counter(wid))
+        self.send(WINDOW_RESIZED, wid, ww, wh, self.next_resize_counter(wid, (ww, wh)))
 
     def cancel_damage(self, wid: int) -> None:
         """
@@ -750,6 +770,7 @@ class WindowsConnection(StubClientConnection):
         """ The given window is gone, ensure we free all the related resources """
         self.hidden_windows.discard(window)
         self.window_resize_counters.pop(wid, None)
+        self.window_size_revisions.pop(wid, None)
         self.clear_pending_moves(wid)
         if not self.can_send_window(window):
             return
