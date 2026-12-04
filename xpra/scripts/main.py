@@ -1986,6 +1986,10 @@ def make_client(opts):
             raise InitExit(ExitCode.COMPONENT_MISSING, f"the terminal client component is missing: {e}") from None
     if backend == "win32":
         no_gi_gtk_modules()
+        # same as the GTK client: this sets the process AppUserModelID (taskbar grouping)
+        # and the DPI awareness, both of which must be done before any window is created:
+        from xpra.platform.gui import init as gui_init
+        gui_init()
         # probe before the client exists: `init_opengl` runs later, from `client.init(opts)`
         if opts.opengl in ("probe", "nowarn"):
             from xpra.scripts.glprobe import probe_opengl
