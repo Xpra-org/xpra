@@ -15,6 +15,10 @@ import subprocess
 from argparse import ArgumentParser
 
 TEST_COVERAGE = os.environ.get("XPRA_TEST_COVERAGE", "1") == "1"
+# a test file that runs for longer than this many seconds is killed and reported as a failure,
+# so that a hung test does not keep running until the CI runner is lost, along with the job's log:
+# (the slowest test files take ~2 minutes on CI, 0 disables the timeout)
+TEST_TIMEOUT = int(os.environ.get("XPRA_TEST_TIMEOUT", "600"))
 
 
 def get_coverage_launcher() -> list[str]:
@@ -57,10 +61,97 @@ def exit_str(exit_code: int) -> str:
     return f"exit code={exit_code}"
 
 
+def write(msg) -> None:
+    sys.stdout.write(f"{msg}\n")
+    sys.stdout.flush()
+
+
+def show_system_state() -> None:
+    # `axww` and these `-o` keywords are understood by both the procps and the BSD `ps`:
+    for cmd in (
+        ["ps", "axww", "-o", "pid,ppid,pgid,stat,etime,rss,command"],
+        ["free", "-m"],
+        ["df", "-h"],
+    ):
+        if not shutil.which(cmd[0]):
+            continue
+        write(f"$ {shlex.join(cmd)}")
+        try:
+            subprocess.run(cmd, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError) as e:
+            write(f" {e}")
+
+
+def get_descendants(pid: int) -> list[int]:
+    try:
+        out = subprocess.run(["ps", "ax", "-o", "pid=,ppid="], capture_output=True, text=True,
+                             timeout=30, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    children: dict[int, list[int]] = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and all(part.isdigit() for part in parts):
+            children.setdefault(int(parts[1]), []).append(int(parts[0]))
+    descendants: list[int] = []
+    todo = [pid]
+    while todo:
+        for child in children.get(todo.pop(), ()):
+            descendants.append(child)
+            todo.append(child)
+    return descendants
+
+
+def pid_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def kill_pids(pids: list[int], sig: int) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
+
+def kill_hung_test(proc: subprocess.Popen) -> None:
+    show_system_state()
+    if os.name != "posix":
+        proc.kill()
+        proc.wait()
+        return
+    # the processes started by the test, collected before they are re-parented by its death:
+    descendants = get_descendants(proc.pid)
+    # with `PYTHONFAULTHANDLER` set, `SIGABRT` makes the interpreter dump the python stack of every thread:
+    write(f"sending SIGABRT to test process {proc.pid}")
+    proc.send_signal(signal.SIGABRT)
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    if not descendants:
+        return
+    write(f"terminating the processes started by the test: {descendants}")
+    kill_pids(descendants, signal.SIGTERM)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and any(pid_exists(pid) for pid in descendants):
+        time.sleep(0.1)
+    kill_pids([pid for pid in descendants if pid_exists(pid)], signal.SIGKILL)
+
+
 def getargs() -> ArgumentParser:
     P = ArgumentParser()
     P.add_argument('--skip-fail', action='append', default=[])
     P.add_argument('--skip-slow', action='append', default=[])
+    P.add_argument('--timeout', type=int, default=TEST_TIMEOUT,
+                   help="kill test files that run for longer than this many seconds, 0 to disable")
     P.add_argument('-T', '--test', action='append')
     P.add_argument('test', nargs='*', default=[])
     return P
@@ -97,20 +188,22 @@ def main(args) -> int:
     paths = args.test or [unit_dir]
     skip_fail = set(args.skip_fail)
     skip_slow = set(args.skip_slow)
+    timeout = args.timeout or None
 
     #ie: unittests_dir = "/path/to/Xpra/trunk/src/unittests"
     sys.path.append(unittests_dir)
-
-    #now look for tests to run
-    def write(msg) -> None:
-        sys.stdout.write(f"{msg}\n")
-        sys.stdout.flush()
 
     passed: list[str] = []
     failed: list[tuple[str, int]] = []
     ignored: list[tuple[str, int]] = []
     skipped: list[str] = []
+    timed_out: set[str] = set()
     timings: list[tuple[float, str]] = []
+
+    def result_str(name: str, exit_code: int) -> str:
+        if name in timed_out:
+            return f"timed out after {timeout} seconds, {exit_str(exit_code)}"
+        return exit_str(exit_code)
 
     def write_summary() -> None:
         write("************************************************************")
@@ -122,11 +215,11 @@ def main(args) -> int:
         write(f"  successful tests: {len(passed)}")
         write(f"  failed tests: {len(failed)}")
         for name, exit_code in failed:
-            write(f"    - {name} ({exit_str(exit_code)})")
+            write(f"    - {name} ({result_str(name, exit_code)})")
         if ignored:
             write(f"  ignored failures: {len(ignored)}")
             for name, exit_code in ignored:
-                write(f"    - {name} ({exit_str(exit_code)})")
+                write(f"    - {name} ({result_str(name, exit_code)})")
         if skipped:
             write(f"  skipped tests: {len(skipped)}")
             for name in skipped:
@@ -155,16 +248,22 @@ def main(args) -> int:
         T0 = time.monotonic()
         try:
             with subprocess.Popen(cmd) as proc:
-                v = proc.wait()
+                try:
+                    v = proc.wait(timeout)
+                except subprocess.TimeoutExpired:
+                    write(f"{name} is still running after {timeout} seconds")
+                    timed_out.add(name)
+                    kill_hung_test(proc)
+                    v = proc.returncode
         except OSError as e:
             write(f"failed to execute {p} using {cmd}: {e}")
             v = 1
         if v != 0 and (p in skip_fail or name in skip_fail):
-            write(f"ignore failure {exit_str(v)} as requested: {p}")
+            write(f"ignore failure {result_str(name, v)} as requested: {p}")
             ignored.append((name, v))
             v = 0
         elif v != 0:
-            write(f"failure on {name}, {exit_str(v)}")
+            write(f"failure on {name}, {result_str(name, v)}")
             failed.append((name, v))
         else:
             passed.append(name)
