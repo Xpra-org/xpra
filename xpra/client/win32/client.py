@@ -212,6 +212,8 @@ class XpraWin32Client(GObjectClientAdapter, UIXpraClient):
         UIXpraClient.init(self, opts)
 
     def get_group_leader(self, wid: int, metadata: typedict, _override_redirect: bool):
+        # no group leader windows: each window sets its own AppUserModelID instead,
+        # see `ClientWindow.set_app_id`
         return None
 
     def destroy_window(self, wid: int, window, reinit=False) -> None:
