@@ -4,6 +4,9 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
+import re
+import hashlib
 import win32con
 from typing import Any
 from collections.abc import MutableSequence, Sequence, Callable
@@ -22,7 +25,11 @@ from xpra.util.gobject import n_arg_signal, no_arg_signal
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
 from xpra.platform.win32.constants import FLASHW_ALL, FLASHW_TIMERNOFG, FLASHW_STOP
-from xpra.platform.win32.gui import _apply_title_bar_theme, pointer_grab, pointer_ungrab
+from xpra.platform.win32.gui import (
+    _apply_title_bar_theme, pointer_grab, pointer_ungrab,
+    set_window_group, GROUP_LEADER, APP_ID,
+)
+from xpra.client.gui.window.grouping import get_group_ref
 from xpra.platform.win32.common import (
     GetModuleHandleA,
     WNDPROC, WNDCLASSEX, RegisterClassExW, UnregisterClassW,
@@ -67,6 +74,23 @@ keylog = Logger("keyboard")
 
 GObject = gi_import("GObject")
 GLib = gi_import("GLib")
+
+# an AppUserModelID is limited to 128 characters, including the terminating NUL:
+MAX_APP_ID_LENGTH = 127
+
+
+def get_app_id(ref: str) -> str:
+    """
+    Converts a window group ref into an AppUserModelID,
+    ie: "class-instance:xterm, XTerm" -> "Xpra.1234.class-instance_xterm_XTerm"
+    The client pid is included so that separate client instances do not share taskbar buttons.
+    AppUserModelIDs cannot contain spaces and should not have more than 4 dot separated sections.
+    """
+    prefix = f"{APP_ID or 'Xpra'}.{os.getpid()}."
+    key = re.sub(r"[^A-Za-z0-9-]+", "_", ref).strip("_")
+    if len(prefix) + len(key) > MAX_APP_ID_LENGTH:
+        key = hashlib.sha1(ref.encode(), usedforsecurity=False).hexdigest()
+    return (prefix + key)[:MAX_APP_ID_LENGTH]
 
 
 ACTIVATION: dict[int, str] = {
@@ -324,6 +348,8 @@ class ClientWindow(GObject.GObject):
         self._window_types: set[str] = set()
         self._owned = False
         self.attention_requested = False
+        # the AppUserModelID used for grouping the taskbar buttons:
+        self.app_id = ""
         self.backing = None
         log("new window: %#x %s", self.wid, self.metadata)
 
@@ -507,11 +533,44 @@ class ClientWindow(GObject.GObject):
                                0, 0, self.module_handle, None)
         if hwnd:
             self.fit_frame_to_dpi(hwnd, dwexstyle, client_geometry, x == win32con.CW_USEDEFAULT)
+            self.set_app_id(hwnd)
         try:
             _apply_title_bar_theme(hwnd or 0)
         except Exception:
             log("_apply_title_bar_theme(%#x)", hwnd or 0, exc_info=True)
         return hwnd
+
+    def set_app_id(self, hwnd: int) -> None:
+        """
+        The taskbar groups the windows using their AppUserModelID,
+        without one they all share the process one, ie: "Xpra".
+        Give each application its own, using the same grouping refs as the GTK client.
+        """
+        if not GROUP_LEADER or self.is_OR():
+            return
+        metadata = dict(self.metadata)
+        metadata["wid"] = self.wid
+        ref = get_group_ref(metadata)
+        if not ref:
+            return
+        app_id = get_app_id(ref)
+        log("set_app_id(%#x) ref=%r, app_id=%r", hwnd, ref, app_id)
+        try:
+            set_window_group(hwnd, app_id)
+        except Exception:
+            log("set_window_group(%#x, %r)", hwnd, app_id, exc_info=True)
+            log.warn("Warning: failed to set the taskbar grouping for window %i", self.wid)
+            return
+        self.app_id = app_id
+
+    def clear_app_id(self, hwnd: int) -> None:
+        # the property is not freed when the window is destroyed:
+        if self.app_id:
+            self.app_id = ""
+            try:
+                set_window_group(hwnd, None)
+            except Exception:
+                log("set_window_group(%#x, None)", hwnd, exc_info=True)
 
     def fit_frame_to_dpi(self, hwnd: int, exstyle: int, client_geometry: tuple[int, int, int, int],
                          default_position: bool) -> None:
@@ -757,6 +816,7 @@ class ClientWindow(GObject.GObject):
                 # Cleanup GDI resources (bitmaps, DCs, icons)
                 # but NOT the window class yet
                 log("WM_DESTROY: cleaning up GDI resources")
+                self.clear_app_id(hwnd)
                 self.cleanup()
                 # Don't return 0 here - let DefWindowProc handle it
             if msg == win32con.WM_NCDESTROY:

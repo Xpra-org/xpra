@@ -30,6 +30,9 @@ cdef extern from "setappid.h" namespace "utility":
 def set_window_group(hwnd, value):
     log("propsys.set_window_group(%i, %s)", hwnd, value)
     cdef HWND hWnd = <HWND> (<uintptr_t> hwnd)
+    if value is None:
+        # removes the property, which must be done before the window is destroyed:
+        return SetAppID(hWnd, NULL)
     s = str(value).encode()
     cdef char *cstr = s
     cdef WCHAR[128] wstr

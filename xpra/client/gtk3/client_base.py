@@ -6,7 +6,7 @@
 # later version. See the file COPYING for details.
 
 import os
-from collections.abc import Sequence, Iterable
+from collections.abc import Sequence
 from typing import Any
 
 from xpra.common import noop
@@ -18,6 +18,7 @@ from xpra.util.system import is_Wayland
 from xpra.net.common import Packet, FULL_INFO
 from xpra.common import is_covered_by_opaque_region
 from xpra.client.gui.window.backing import VIDEO_MAX_SIZE
+from xpra.client.gui.window.grouping import get_group_ref
 from xpra.constants import DEFAULT_METADATA_SUPPORTED
 from xpra.util.parsing import FALSE_OPTIONS
 from xpra.gtk.util import get_default_root_window, init_display_source
@@ -51,7 +52,6 @@ NO_OPENGL_WINDOW_TYPES = os.environ.get(
     "XPRA_NO_OPENGL_WINDOW_TYPES",
     "DOCK,TOOLBAR,MENU,UTILITY,SPLASH,DROPDOWN_MENU,POPUP_MENU,TOOLTIP,NOTIFICATION,COMBO,DND"
 ).split(",")
-WINDOW_GROUPING = os.environ.get("XPRA_WINDOW_GROUPING", "group-leader-xid,class-instance,pid,command").split(",")
 
 VREFRESH = envint("XPRA_VREFRESH", 0)
 
@@ -59,24 +59,6 @@ inject_css_overrides()
 init_display_source(False)
 # must come after init_display_source()
 from xpra.client.gtk3.window.base import HAS_X11_BINDINGS, make_window_cursor  # noqa: E402
-
-
-def get_group_ref(metadata: dict) -> str:
-    # ie: refs="group-leader-xid" or "pid.class-instance"
-    for ref_str in WINDOW_GROUPING:
-        refs = ref_str.split(".")
-        # ie: ["pid", "class-instance"]
-        if not all(ref in metadata for ref in refs):
-            continue
-        group_refs = []
-        for ref in refs:
-            value = metadata[ref]
-            if isinstance(value, Iterable) and not isinstance(value, (str, bytes)):
-                value = csv(value)
-            group_refs.append(f"{ref}:{value}")
-        # ie: "pid:10,class-instance:foo, Foo"
-        return ",".join(group_refs)
-    return ""
 
 
 def _add_statusicon_tray(tray_classes: list[type]) -> list[type]:
