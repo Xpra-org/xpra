@@ -7,6 +7,7 @@
 # later version. See the file COPYING for details.
 
 import os.path
+from collections import deque
 from time import monotonic
 from typing import Any, NamedTuple
 from collections.abc import Callable, Sequence
@@ -100,6 +101,8 @@ MOVERESIZE_POLLING_DELAY = envint("XPRA_MOVERESIZE_POLLING_DELAY", 20)
 DISPLAY_HAS_SCREEN_INDEX = POSIX and os.environ.get("DISPLAY", "").split(":")[-1].find(".") >= 0
 # how long to wait for a window to show up where the server asked for it:
 MOVE_TIMEOUT = envint("XPRA_MOVE_TIMEOUT", 500)
+# only the newest moves matter, see `_shown_at`:
+MAX_PENDING_MOVES = 1024
 CLAMP_WINDOW_TO_SCREEN = envbool("XPRA_CLAMP_WINDOW_TO_SCREEN", True)
 REPAINT_MAXIMIZED = envint("XPRA_REPAINT_MAXIMIZED", 0)
 REFRESH_MAXIMIZED = envbool("XPRA_REFRESH_MAXIMIZED", True)
@@ -293,7 +296,8 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         self._shown_counter = 1
         # where the window is shown while the moves we asked for are pending, see `get_configure_counter`
         self._shown_position: tuple[int, int] | None = None
-        self._pending_moves: list[PendingMove] = []
+        # (the oldest ones are dropped if the window never shows up where we asked for, ie: Wayland)
+        self._pending_moves: deque[PendingMove] = deque(maxlen=MAX_PENDING_MOVES)
         self._current_frame_extents = None
         self._monitor = None
         self._frozen: bool = False
@@ -1914,7 +1918,9 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
             if moves[i].position == position:
                 self._shown_counter = moves[i].counter
                 self._shown_position = position
-                del moves[:i + 1]
+                # this move and the older ones are done:
+                for _ in range(i + 1):
+                    moves.popleft()
                 return
 
     def get_configure_counter(self, position: tuple[int, int]) -> int:

@@ -98,6 +98,12 @@ class ClientWindowTest(unittest.TestCase):
         event.key.hardware_keycode = 38
         window.emit("key-press-event" if pressed else "key-release-event", event)
 
+    @staticmethod
+    def set_pending_moves(window, *moves) -> None:
+        # keep the same deque, and its size limit:
+        window._pending_moves.clear()
+        window._pending_moves.extend(moves)
+
     def test_no_client(self) -> None:
         window = self.make_window()
         self.assertFalse(hasattr(window, "_client"))
@@ -125,15 +131,15 @@ class ClientWindowTest(unittest.TestCase):
         from xpra.client.gtk3.window.base import PendingMove
         window = self.make_window()
         # 1 is the geometry the window was created with:
-        window._pending_moves = [PendingMove(2, (50, 60), float("inf")), PendingMove(3, (70, 80), float("inf"))]
+        self.set_pending_moves(window, PendingMove(2, (50, 60), float("inf")), PendingMove(3, (70, 80), float("inf")))
         self.click(window)
         self.assertEqual([call[8]["resize-counter"] for call in self.pointer_calls], [1, 1])
         self.assertEqual(window.get_shown_counter((50, 60)), 2)
         self.assertEqual(window.get_shown_counter((51, 60)), 2)
         self.assertEqual(window.get_shown_counter((70, 80)), 3)
-        self.assertEqual(window._pending_moves, [])
+        self.assertFalse(window._pending_moves)
         # a window which is never shown where we asked, we don't give up during a drag:
-        window._pending_moves = [PendingMove(4, (50, 60), 0)]
+        self.set_pending_moves(window, PendingMove(4, (50, 60), 0))
         window.button_pressed[1] = 1
         self.assertEqual(window.get_shown_counter((0, 0)), 3)
         # this includes the release event itself:
@@ -163,13 +169,13 @@ class ClientWindowTest(unittest.TestCase):
         self.assertEqual(configure_counter(10, 20), 1)
         # the move is on screen:
         self.assertEqual(configure_counter(50, 60), 2)
-        self.assertEqual(window._pending_moves, [])
+        self.assertFalse(window._pending_moves)
         # the user moves it back:
         self.assertEqual(configure_counter(10, 20), 2)
 
         # two moves in a row:
         window._resize_counter = 4
-        window._pending_moves = [PendingMove(3, (50, 60), float("inf")), PendingMove(4, (70, 80), float("inf"))]
+        self.set_pending_moves(window, PendingMove(3, (50, 60), float("inf")), PendingMove(4, (70, 80), float("inf")))
         # the first move is on screen, the second one is still pending:
         self.assertEqual(configure_counter(50, 60), 3)
         self.assertEqual(configure_counter(50, 60), 3)
@@ -177,21 +183,40 @@ class ClientWindowTest(unittest.TestCase):
         self.assertEqual(configure_counter(90, 90), 4)
         # the second move is on screen:
         self.assertEqual(configure_counter(70, 80), 4)
-        self.assertEqual(window._pending_moves, [])
+        self.assertFalse(window._pending_moves)
         self.assertEqual(configure_counter(50, 60), 4)
         # same if a pointer event shows the first move first:
         window._resize_counter = 6
-        window._pending_moves = [PendingMove(5, (50, 60), float("inf")), PendingMove(6, (70, 80), float("inf"))]
+        self.set_pending_moves(window, PendingMove(5, (50, 60), float("inf")), PendingMove(6, (70, 80), float("inf")))
         self.assertEqual(window.get_shown_counter((50, 60)), 5)
         self.assertEqual(configure_counter(50, 60), 5)
         # we don't wait for the next move forever, ie: the window manager may not allow it,
         # but we do during a drag: the server would move the window back in the middle of it
-        window._pending_moves = [PendingMove(7, (70, 80), 0)]
+        self.set_pending_moves(window, PendingMove(7, (70, 80), 0))
         window._resize_counter = 7
         window.button_pressed[1] = 1
         self.assertEqual(configure_counter(50, 60), 5)
         del window.button_pressed[1]
         self.assertEqual(configure_counter(50, 60), 7)
+
+    def test_pending_moves_limit(self) -> None:
+        # a window that never shows up where we asked, during a drag: we wait for the moves forever,
+        # but we only keep the newest ones
+        from xpra.client.gtk3.window.base import MAX_PENDING_MOVES
+        window = self.make_window()
+        window.button_pressed[1] = 1
+        last = MAX_PENDING_MOVES + 11
+        with patch.object(window, "get_drawing_area_geometry", return_value=(10, 20, 200, 100)):
+            for counter in range(2, last + 1):
+                window.move_resize(counter, 60, 200, 100, counter)
+        moves = window._pending_moves
+        self.assertEqual(len(moves), MAX_PENDING_MOVES)
+        self.assertEqual(moves[0].counter, last - MAX_PENDING_MOVES + 1)
+        self.assertEqual(moves[-1].counter, last)
+        # the window shows up at one of them, which drops it and the older ones:
+        self.assertEqual(window.get_shown_counter((500, 60)), 500)
+        self.assertEqual(moves[0].counter, 501)
+        self.assertEqual(len(moves), last - 500)
 
     def test_button_transform(self) -> None:
         window = self.make_window()
