@@ -82,6 +82,28 @@ class TestVfbUtil(unittest.TestCase):
             out = subprocess.run(["xauth", "-f", filename, "list"], capture_output=True, text=True, check=True).stdout
             assert ":7" in out and self.COOKIE in out, f"entry not found in {out!r}"
 
+    @unittest.skipUnless(shutil.which("xauth"), "xauth not found")
+    def test_xauth_replace_placeholder(self):
+        from xpra.x11.vfb_util import xauth_add, xauth_remove
+        uid, gid = os.getuid(), os.getgid()
+        placeholder = "xpra-pending-123/unix:0"
+
+        def xauth_list(filename: str) -> list[str]:
+            out = subprocess.run(["xauth", "-f", filename, "list"], capture_output=True, text=True, check=True).stdout
+            return [line.split()[0] for line in out.splitlines()]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            filename = os.path.join(tmpdir, "Xauthority")
+            xauth_add(filename, placeholder, self.COOKIE, uid, gid)
+            assert xauth_list(filename) == [placeholder]
+            xauth_add(filename, ":7", self.COOKIE, uid, gid, remove=placeholder)
+            entries = xauth_list(filename)
+            assert len(entries) == 1 and entries[0].endswith(":7"), f"unexpected entries {entries}"
+            # failed start:
+            xauth_add(filename, placeholder, self.COOKIE, uid, gid)
+            xauth_remove(filename, placeholder, uid, gid)
+            assert xauth_list(filename) == entries
+
     # save_input_conf
     def test_save_input_conf_pointer(self):
         from xpra.x11.vfb_util import save_input_conf

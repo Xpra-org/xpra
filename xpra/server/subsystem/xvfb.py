@@ -203,8 +203,8 @@ class XvfbManager(StubSubsystem):
         uinput_uuid = ""
         if self.start_vfb:
             progress(40, "starting a virtual display")
-            from xpra.x11.vfb_util import start_Xvfb, xauth_add
-            assert not proxying and self.xauth_data
+            from xpra.x11.vfb_util import start_Xvfb, xauth_add, xauth_remove
+            assert not proxying and self.xauth_data and xauthority
             pixel_depth = validate_pixel_depth(self.pixel_depth, starting in ("desktop", "monitor"))
             session_files = self.get_subsystem("session-files")
             if use_uinput:
@@ -226,11 +226,17 @@ class XvfbManager(StubSubsystem):
                 if resolutions:
                     vfb_geom = resolutions[0]
             fps = get_refresh_rate_for_value(self.refresh_rate, 60) if self.refresh_rate else 0
+            # Until it finds a cookie in its auth file, the X server lets any local client connect,
+            # so the cookie must be added before starting it.
+            # We may not know the display number yet, so use a placeholder name that no client looks up:
+            placeholder = f"xpra-pending-{os.getpid()}/unix:0"
+            xauth_add(xauthority, placeholder, self.xauth_data, self.uid, self.gid)
             try:
                 xvfb, display_name = start_Xvfb(result_cmd, vfb_geom, pixel_depth, fps, display_name, self.cwd,
                                                 self.uid, self.gid, self.username, uinput_uuid,
                                                 prepare_uinput if uinput_uuid else None)
             except Exception:
+                xauth_remove(xauthority, placeholder, self.uid, self.gid)
                 # start_Xvfb may fail after the virtual devices have been created.
                 for info in devices.values():
                     if device := info.get("uinput"):
@@ -239,8 +245,7 @@ class XvfbManager(StubSubsystem):
                         except Exception:
                             log("failed to destroy uinput device %s", device, exc_info=True)
                 raise
-            assert xauthority
-            xauth_add(xauthority, display_name, self.xauth_data, self.uid, self.gid)
+            xauth_add(xauthority, display_name, self.xauth_data, self.uid, self.gid, remove=placeholder)
             xvfb_pid = xvfb.pid
             if session_files:
                 self.xvfb_pidfile = session_files.write_session_file("xvfb.pid", str(xvfb.pid))

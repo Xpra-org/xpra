@@ -13,7 +13,7 @@ from io import StringIO
 import tempfile
 import unittest
 from types import ModuleType, SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from xpra.scripts.config import InitException, make_defaults_struct
 from xpra.scripts.session import save_session_file
@@ -481,12 +481,59 @@ class TestMain(unittest.TestCase):
         with patch("xpra.uinput.setup.has_uinput", return_value=True), \
                 patch("xpra.uinput.setup.create_input_devices", return_value=devices), \
                 patch("xpra.uinput.setup.wait_for_input_devices") as wait_for_devices, \
+                patch("xpra.x11.vfb_util.xauth_add"), \
+                patch("xpra.x11.vfb_util.xauth_remove"), \
                 patch("xpra.x11.vfb_util.start_Xvfb", side_effect=fail_start):
             with self.assertRaises(InitException):
                 xvfb.start_server_vfb(":42", ":42", "/tmp/xauth", {}, None,
                                       False, False, False, False, "seamless", lambda *_args: None)
         wait_for_devices.assert_called_once_with(devices)
         device.destroy.assert_called_once_with()
+
+    def start_server_vfb_calls(self, start_Xvfb_result=None, start_Xvfb_error=None) -> Mock:
+        # records the xauth and start_Xvfb calls, in order:
+        from xpra.server.subsystem.xvfb import XvfbManager
+        xvfb = XvfbManager(SimpleNamespace(subsystems={}))
+        xvfb.uid = os.getuid()
+        xvfb.gid = os.getgid()
+        xvfb.start_vfb = True
+        xvfb.xauth_data = "0123456789abcdef0123456789abcdef"
+        xvfb.xvfb_cmd = ["Xvfb"]
+        calls = Mock()
+        calls.start_Xvfb.return_value = start_Xvfb_result
+        calls.start_Xvfb.side_effect = start_Xvfb_error
+        with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                patch("xpra.x11.vfb_util.start_Xvfb", calls.start_Xvfb), \
+                patch("xpra.x11.vfb_util.xauth_add", calls.xauth_add), \
+                patch("xpra.x11.vfb_util.xauth_remove", calls.xauth_remove), \
+                patch("xpra.server.subsystem.xvfb.get_child_reaper"), \
+                patch.dict(os.environ):
+            try:
+                xvfb.start_server_vfb("S123", "S123", "/xauthority", {}, None,
+                                      False, False, False, False, "seamless", lambda *_args: None)
+            except InitException:
+                pass
+        return calls
+
+    def test_start_server_vfb_adds_cookie_before_starting(self):
+        # until it finds a cookie in its auth file, the X server lets any local client connect
+        calls = self.start_server_vfb_calls(start_Xvfb_result=(Mock(pid=1234), ":42"))
+        assert [name for name, _args, _kwargs in calls.mock_calls] == ["xauth_add", "start_Xvfb", "xauth_add"]
+        uid, gid = os.getuid(), os.getgid()
+        cookie = "0123456789abcdef0123456789abcdef"
+        placeholder = calls.xauth_add.call_args_list[0].args[1]
+        assert placeholder != ":42"
+        assert calls.xauth_add.call_args_list == [
+            call("/xauthority", placeholder, cookie, uid, gid),
+            # the real entry replaces the placeholder:
+            call("/xauthority", ":42", cookie, uid, gid, remove=placeholder),
+        ]
+
+    def test_start_server_vfb_removes_placeholder_on_failure(self):
+        calls = self.start_server_vfb_calls(start_Xvfb_error=InitException("Xvfb startup failed"))
+        assert [name for name, _args, _kwargs in calls.mock_calls] == ["xauth_add", "start_Xvfb", "xauth_remove"]
+        placeholder = calls.xauth_add.call_args.args[1]
+        calls.xauth_remove.assert_called_once_with("/xauthority", placeholder, os.getuid(), os.getgid())
 
     def test_xvfb_setup_vfb_emits_display_name(self):
         from xpra.server.subsystem.xvfb import XvfbManager
