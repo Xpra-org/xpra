@@ -144,7 +144,7 @@ class SeamlessWindowServer(WindowServer):
     """
     __slots__ = (
         "_exit_with_windows", "_focus_history", "_has_focus", "_has_grab", "_wm",
-        "configure_damage_timers", "last_raised", "snc_timer", "wm_name", "window_movers",
+        "configure_damage_timers", "last_raised", "snc_timers", "wm_name", "window_movers",
     )
 
     def __init__(self, server=None):
@@ -159,7 +159,7 @@ class SeamlessWindowServer(WindowServer):
         self.configure_damage_timers: dict[int, int] = {}
         # the client that last moved or resized each window, and when:
         self.window_movers: dict[int, tuple[str, float]] = {}
-        self.snc_timer = 0
+        self.snc_timers: dict[int, int] = {}
 
     def init(self, opts) -> None:
         super().init(opts)
@@ -361,33 +361,33 @@ class SeamlessWindowServer(WindowServer):
                 self.schedule_configure_damage(wid, 0)
 
     def _window_resized_signaled(self, window, *args) -> None:
+        wid = self.get_wid(window)
+        if wid <= 0:
+            return
         x, y, nw, nh = window.get_property("geometry")[:4]
         geom = window.get_property("client-geometry")
         geomlog("XpraServer._window_resized_signaled(%s,%s) geometry=%s, desktop manager geometry=%s",
                 window, args, (x, y, nw, nh), geom)
         window.set_property("client-geometry", (x, y, nw, nh))
+        if timer := self.snc_timers.pop(wid, 0):
+            self.source_remove(timer)
         if not window.get_property("shown"):
             self.size_notify_clients(window)
             return
-        if self.snc_timer > 0:
-            self.source_remove(self.snc_timer)
-        # TODO: find a better way to choose the timer delay
-        lcce = self.get_window_configure_time_time()
-        delay = max(100, min(250, 250 + round(1000 * (lcce - monotonic()))))
-        self.snc_timer = self.timeout_add(int(delay), self.size_notify_clients, window, lcce)
+        configure_time = self.window_movers.get(wid, ("", 0.0))[1]
+        delay = max(100, min(250, 250 + round(1000 * (configure_time - monotonic()))))
+        self.snc_timers[wid] = self.timeout_add(delay, self.size_notify_clients, window, configure_time)
 
-    def get_window_configure_time_time(self) -> float:
-        lcce = 0.0
-        for source in self.get_sources_by_type(WindowsConnection):
-            lcce = max(lcce, source.window_configure_time)
-        return lcce
-
-    def size_notify_clients(self, window, last_lcce=-1) -> None:
-        geomlog("size_notify_clients(%s, %s)", window, last_lcce)
-        self.snc_timer = 0
+    def size_notify_clients(self, window, last_configure_time=-1.0) -> None:
+        geomlog("size_notify_clients(%s, %s)", window, last_configure_time)
         wid = self.get_wid(window)
-        if wid < 0:
+        if wid <= 0:
             geomlog("size_notify_clients: window is gone")
+            return
+        self.snc_timers.pop(wid, None)
+        mover, configure_time = self.window_movers.get(wid, ("", 0.0))
+        if 0 < last_configure_time < configure_time:
+            geomlog("size_notify_clients: client %r has configured the window since", mover)
             return
         x, y, nw, nh = window.get_property("client-geometry")
         resize_counter = window.get_property("resize-counter")
@@ -395,14 +395,9 @@ class SeamlessWindowServer(WindowServer):
         # the position must only be sent to the client that caused it,
         # and to the clients that have asked to follow the window positions (`sharing=sync`).
         # (if the application moved its own window, all the clients should follow)
-        client_driven = last_lcce > 0 and (monotonic() - last_lcce) < CLIENT_CONFIGURE_TIMEOUT
+        client_driven = last_configure_time >= 0 and bool(mover) and monotonic() - configure_time < CLIENT_CONFIGURE_TIMEOUT
         for ss in self.window_sources():
-            lcce = getattr(ss, "window_configure_time", 0.0)
-            if 0 < last_lcce < lcce:
-                geomlog("size_notify_clients: we have received a new client resize since")
-                geomlog(" last-configure-events: system=%s, %s=%s", last_lcce, ss, lcce)
-                return
-            sync_position = not client_driven or lcce == last_lcce or ss.follows_window_positions()
+            sync_position = not client_driven or ss.uuid == mover or ss.follows_window_positions()
             geomlog("size_notify_clients: sending to %s, sync-position=%s", ss, sync_position)
             if sync_position:
                 ss.move_resize_window(wid, window, x, y, nw, nh, resize_counter)
@@ -603,6 +598,8 @@ class SeamlessWindowServer(WindowServer):
             self.restore_active_window(window)
         wid = self._remove_window(window)
         self.cancel_configure_damage(wid)
+        if timer := self.snc_timers.pop(wid, 0):
+            self.source_remove(timer)
         self.window_movers.pop(wid, None)
         if self._exit_with_windows and not self.models():
             log.info("no more windows to manage, exiting")
@@ -1001,8 +998,7 @@ class SeamlessWindowServer(WindowServer):
             self.client_configure_window(window, geometry, resize_counter)
             ncg = window.get_property("client-geometry") or ()
             if ocg != ncg:
-                ss.window_configure_time = monotonic()
-                self.window_movers[wid] = ss.uuid, ss.window_configure_time
+                self.window_movers[wid] = ss.uuid, monotonic()
                 self.repaint_root_overlay()
                 damage = True
                 if len(ncg) == 4:

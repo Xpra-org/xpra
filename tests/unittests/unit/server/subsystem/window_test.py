@@ -10,8 +10,9 @@ from unittest.mock import Mock, patch
 
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
 from xpra.util.objects import AdHocStruct, typedict
-from unit.test_util import stubbable
 from unit.server.subsystem.servermixintest_util import ServerMixinTest
+from unit.server.window.refresh_test_util import FakeClock, FakeScheduler
+from unit.test_util import stubbable
 
 
 class WebcamMixinTest(ServerMixinTest):
@@ -373,6 +374,120 @@ class WebcamMixinTest(ServerMixinTest):
             window_server.cleanup()
             remove_handler.assert_any_call("suspend", window_server.suspend_event)
             remove_handler.assert_any_call("resume", window_server.resume_event)
+
+
+class SeamlessGeometryTest(unittest.TestCase):
+
+    def setUp(self):
+        from xpra.x11.subsystem.window import SeamlessWindowServer
+
+        self.clock = FakeClock()
+        self.scheduler = FakeScheduler()
+        self.sources = (self.make_source("first"), self.make_source("second"), self.make_source("follower", follows=True))
+        server = AdHocStruct()
+        server.ui_driver = "first"
+        server.subsystems = {}
+        server.get_server_source = {source.uuid: source for source in self.sources}.get
+        self.manager = stubbable(SeamlessWindowServer)(server)
+        self.manager.window_sources = lambda: self.sources
+        self.manager.timeout_add = self.scheduler.timeout_add
+        self.manager.source_remove = self.scheduler.source_remove
+        self.manager._window_mapped_at = Mock()
+        self.manager.schedule_configure_damage = Mock()
+        self.manager.repaint_root_overlay = Mock()
+        self.enterContext(patch("xpra.x11.subsystem.window.monotonic", self.clock))
+        self.enterContext(patch("xpra.x11.subsystem.window.CLAMP_WINDOW_TO_ROOT", False))
+
+    @staticmethod
+    def make_source(uuid, follows=False):
+        source = Mock(uuid=uuid)
+        source.follows_window_positions.return_value = follows
+        source.effective_readonly.return_value = False
+        source.is_window_hidden.return_value = False
+        return source
+
+    def make_window(self, wid):
+        properties = {"geometry": (0, 0, 100, 100), "client-geometry": (0, 0, 100, 100), "resize-counter": 3, "shown": True}
+        window = Mock(get_property=properties.get, set_property=properties.__setitem__)
+        window.is_tray.return_value = False
+        window.is_OR.return_value = False
+        self.manager._id_to_window[wid] = window
+        self.manager._window_to_id[window] = wid
+        window._update_client_geometry = lambda: self.move(window, *properties["client-geometry"][:2])
+        return window
+
+    def fire_timers(self):
+        for timer in tuple(self.scheduler.tasks):
+            self.scheduler.fire(timer)
+        self.assertFalse(self.manager.snc_timers)
+
+    def move(self, window, x, y):
+        window.set_property("geometry", (x, y, 100, 100))
+        self.manager._window_resized_signaled(window)
+
+    def configure(self, wid):
+        self.manager.do_process_window_configure("second", wid, typedict({"geometry": (8, 8, 100, 100), "resize-counter": 3}))
+
+    def test_two_windows_coalesce_independently(self):
+        first, second = self.make_window(1), self.make_window(2)
+        self.move(first, 10, 10)
+        self.move(second, 20, 20)
+        self.move(first, 30, 30)
+        self.fire_timers()
+        for source in self.sources:
+            source.move_resize_window.assert_any_call(1, first, 30, 30, 100, 100, 3)
+            source.move_resize_window.assert_any_call(2, second, 20, 20, 100, 100, 3)
+            self.assertEqual(source.move_resize_window.call_count, 2)
+
+    def test_unrelated_configure_before_application_move(self):
+        first = self.make_window(1)
+        self.make_window(2)
+        self.configure(2)
+        self.fire_timers()
+        self.move(first, 10, 10)
+        self.fire_timers()
+        for source in self.sources:
+            source.move_resize_window.assert_any_call(1, first, 10, 10, 100, 100, 3)
+
+    def test_unrelated_configure_after_application_move(self):
+        first = self.make_window(1)
+        self.make_window(2)
+        self.move(first, 10, 10)
+        self.configure(2)
+        self.fire_timers()
+        for source in self.sources:
+            source.move_resize_window.assert_any_call(1, first, 10, 10, 100, 100, 3)
+
+    def test_client_move_routing(self):
+        window = self.make_window(1)
+        self.configure(1)
+        self.fire_timers()
+        first, second, follower = self.sources
+        first.move_resize_window.assert_not_called()
+        first.resize_window.assert_called_once_with(1, window, 100, 100, 3)
+        for source in (second, follower):
+            source.move_resize_window.assert_any_call(1, window, 8, 8, 100, 100, 3)
+
+    def test_remove_cancels_only_that_window(self):
+        first, second = self.make_window(1), self.make_window(2)
+        self.move(first, 10, 10)
+        self.move(second, 20, 20)
+        timer = self.manager.snc_timers[2]
+        self.manager._lost_window(second, wm_exiting=True)
+        self.assertNotIn(timer, self.scheduler.tasks)
+        self.fire_timers()
+        for source in self.sources:
+            source.move_resize_window.assert_called_once_with(1, first, 10, 10, 100, 100, 3)
+
+    def test_hidden_window_cancels_prior_notification(self):
+        window = self.make_window(1)
+        self.manager.window_movers[1] = "second", self.clock()
+        self.move(window, 10, 10)
+        window.set_property("shown", False)
+        self.move(window, 20, 20)
+        self.fire_timers()
+        for source in self.sources:
+            source.move_resize_window.assert_called_once_with(1, window, 20, 20, 100, 100, 3)
 
 
 def main():

@@ -108,8 +108,6 @@ class WindowsConnection(StubClientConnection):
         self.window_metadata_supported: Sequence[str] = ()
         self.window_grabs = False
         self.system_tray = False
-        # for handling resize synchronization between client and server (this is not xsync!):
-        self.window_configure_time = 0.0
         self.window_record = False
         # `sharing=combine`: the windows that fall outside this client's display area,
         # which are sent to it but not shown (see `HIDDEN_METADATA`)

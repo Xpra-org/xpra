@@ -27,6 +27,7 @@ class FocusStub:
         self._wm = wm
         self.windows = windows or {}
         self.window_movers = {}
+        self.snc_timers = {}
 
     def get_window(self, wid: int):
         return self.windows.get(wid)
