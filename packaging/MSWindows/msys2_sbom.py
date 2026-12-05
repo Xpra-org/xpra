@@ -34,6 +34,8 @@ MSYS2_PKGBASE = {
     "boost-libs": "boost",
     "gettext-runtime": "gettext",
     "gobject-introspection-runtime": "gobject-introspection",
+    "gst-plugins-base": "gstreamer",
+    "gst-plugins-good": "gstreamer",
     "libgcc": "gcc",
     "libstdc++": "gcc",
     "libwinpthread": "winpthreads",
