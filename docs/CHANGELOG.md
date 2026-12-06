@@ -1,5 +1,37 @@
 # Changelog
 
+## [7.0.2] 2026-12-06
+* 🔧 Platforms, build and packaging:
+  * [fix YUYV conversion builds with older libyuv](https://github.com/Xpra-org/xpra/commit/ce009034b92c0a2b4f56a289ab4b36c96bce901a)
+  * [Ubuntu Jammy build failures due to dangling symlink](https://github.com/Xpra-org/xpra/commit/9af9151e04db1887016f2b2a039fd92363894c26)
+  * [RPM python-packaging 26.4](https://github.com/Xpra-org/xpra/commit/2c2ae579cea94d78424274826d70c58c62f2b69a)
+  * [RPM python-aioquic 1.9.2](https://github.com/Xpra-org/xpra/commit/d4c11b257dc4dc497cbfda5a2c65bfab69fe10d9)
+* MS Windows client:
+  * [don't map windows while applying the tool-window style](https://github.com/Xpra-org/xpra/commit/49bc30fb4dd41b4add5f95b50aa892918a1298ba)
+  * [only make owned dialogs tool windows](https://github.com/Xpra-org/xpra/commit/a7c30ebd1e77cd2b24cf3272a7863e010d6020c9)
+  * [clear `WS_EX_APPWINDOW` for tool windows](https://github.com/Xpra-org/xpra/commit/c4222f4d26f982dbdddb0f3d132a2b814fb87cf6)
+  * [capture the mouse while a button is held](https://github.com/Xpra-org/xpra/commit/de59cbaba39e82f6a814a0c6766afb95f27d6d9d)
+  * [ensure we initialize the platform code](https://github.com/Xpra-org/xpra/commit/23a34c2adc61601febccdc2712badbc632f36bb0)
+  * [group the taskbar buttons by application](https://github.com/Xpra-org/xpra/commit/2e5c5dac710e101acb6a9a4c310f0f784ee2f3cc)
+* xauth:
+  * [pass the cookie on stdin](https://github.com/Xpra-org/xpra/commit/8fa90f3980174048937373178bbf48d672f25570)
+  * [don't log the cookie](https://github.com/Xpra-org/xpra/commit/c66cd5467976ec651f66fe215fd778cab8567955)
+  * [always require a cookie](https://github.com/Xpra-org/xpra/commit/bc55935a63b5d51b184b7e44930fdd7c4eb94b5a)
+  * [use a cookie with `xvfb` subcommand](https://github.com/Xpra-org/xpra/commit/134ccec045a60d90df9886c47ac2835ef5a93e01)
+* Major:
+  * [remote start failures when specifying some backends](https://github.com/Xpra-org/xpra/commit/73d8d389eb4e597889436b92bed95469c87fab9e)
+  * [avoid synthetic drags on stationary clicks](https://github.com/Xpra-org/xpra/commit/591b42fc77dffded02d04195e51e9761c9a6b60d)
+  * [avoid losing packet formatter wakeups](https://github.com/Xpra-org/xpra/commit/d2dead926a768045217c74f17cac983129d44ce0)
+* Minor:
+  * [avoid `None` values in window properties](https://github.com/Xpra-org/xpra/commit/db2e7cc30f39a1d400b3c921103ecdbca53b1f43)
+  * [allow pointer input on the root window](https://github.com/Xpra-org/xpra/commit/b7074256fa16ceb1748c6d88599981b30afc0c3a)
+  * [keep the geometry notifications of each window separate](https://github.com/Xpra-org/xpra/commit/9a62f9cce1fdb4a9c76f5c1eceafe70102c43524)
+  * [don't error out on empty bind values](https://github.com/Xpra-org/xpra/commit/f75a1ca5ddb404ceceac0a3de65f8ea08544fdff)
+* Cosmetic:
+  * [kill test files that hang, so CI reports them](https://github.com/Xpra-org/xpra/commit/1ba4b6b4f692968763dd77c1ec303ca9d0c4ae6b)
+  * [build the CI tests without pytorch](https://github.com/Xpra-org/xpra/commit/6452548b59d5272e75291c0fbcf1eb827083ad4e)
+  * [don't add window grouping refs twice](https://github.com/Xpra-org/xpra/commit/98f85bf5b722acc0e1e17f0e68447124af442171)
+
 ## [7.0.1] 2026-11-30
 * 🔧 Platforms, build and packaging:
   * [the codec package depended on unavailable OpenJPH library versions on Debian Forky and Sid](https://github.com/Xpra-org/xpra/commit/5cf7aeb44a6d948391fa2dc3c95f3e3ce70fa9a8) [and Ubuntu Noble](https://github.com/Xpra-org/xpra/commit/d1683afb6f8c129674fa29202fbff4ded95bc768)

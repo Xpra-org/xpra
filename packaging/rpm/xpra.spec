@@ -88,7 +88,7 @@ autoprov: no
 %endif
 
 Name:				%{package_prefix}
-Version:			7.0.1
+Version:			7.0.2
 # this problematic flag is forced upon us by Fedora:
 # https://github.com/Xpra-org/xpra/issues/4706
 Epoch:				1
@@ -1193,6 +1193,37 @@ fi
 
 
 %changelog
+* Sun Dec 06 2026 Antoine Martin <antoine@xpra.org> 7.0.2-10
+- 🔧 Platforms, build and packaging:
+   fix YUYV conversion builds with older libyuv
+   Ubuntu Jammy build failures due to dangling symlink
+   RPM python-packaging 26.4
+   RPM python-aioquic 1.9.2
+- MS Windows client:
+   don't map windows while applying the tool-window style
+   only make owned dialogs tool windows
+   clear `WS_EX_APPWINDOW` for tool windows
+   capture the mouse while a button is held
+   ensure we initialize the platform code
+   group the taskbar buttons by application
+- xauth:
+   pass the cookie on stdin
+   don't log the cookie
+   always require a cookie
+   use a cookie with `xvfb` subcommand
+- Major:
+   remote start failures when specifying some backends
+   avoid synthetic drags on stationary clicks
+   avoid losing packet formatter wakeups
+- Minor:
+   avoid `None` values in window properties
+   allow pointer input on the root window
+   keep the geometry notifications of each window separate
+   don't error out on empty bind values
+- Cosmetic:
+   kill test files that hang, so CI reports them
+   build the CI tests without pytorch
+   don't add window grouping refs twice
 * Mon Nov 30 2026 Antoine Martin <antoine@xpra.org> 7.0.1-10
 - 🔧 Platforms, build and packaging:
    the codec package depended on unavailable OpenJPH library versions on Debian Forky and Sid and Ubuntu Noble
