@@ -294,12 +294,25 @@ class PointerPipelineTest(unittest.TestCase):
 
     def test_client_exit_signal_unpresses_buttons(self):
         m = self.make_manager()
+        idle_calls = []
+
+        def idle_add(callback, *args):
+            idle_calls.append((callback, args))
+            return 0
+
+        m.idle_add = idle_add
         m.setup()
         m.button_action(1, 1, 1, True, {})
         m.calls.clear()
 
         m.server.signal_callbacks["client-exited"](m.server, object())
 
+        # the signal fires from the network thread,
+        # the pointer device must only be accessed from the main thread:
+        self.assertEqual(m.calls, [])
+        self.assertEqual(idle_calls, [(m.unpress_all_buttons, ())])
+        callback, args = idle_calls[0]
+        callback(*args)
         self.assertEqual(m.calls, [("click", 1, False, {})])
         self.assertEqual(m.buttons_pressed, {})
 
