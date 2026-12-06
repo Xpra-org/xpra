@@ -11,7 +11,7 @@ import os
 import sys
 from typing import Any
 from time import monotonic
-from threading import RLock
+from threading import Lock, RLock
 from collections.abc import Sequence
 
 from xpra.codecs.constants import TransientCodecException
@@ -556,7 +556,7 @@ def free_default_device_context() -> None:
 
 
 class cuda_device_context:
-    __slots__ = ("device_id", "device", "context", "lock", "opengl")
+    __slots__ = ("device_id", "device", "context", "lock", "opengl", "users_lock", "users", "freeing")
 
     def __init__(self, device_id: int, device, opengl=False):
         assert device, "no cuda device"
@@ -565,6 +565,12 @@ class cuda_device_context:
         self.opengl = opengl
         self.context = None
         self.lock = RLock()
+        # Encoders which use this context from their own threads (ie: nvenc's `threaded-init-device`
+        # and `threaded-clean`) register as users, so that `free()` can wait for them.
+        # This lock is separate from `self.lock` so that registering never waits behind an encoder.
+        self.users_lock = Lock()
+        self.users = 0
+        self.freeing = False
         log("%r", self)
 
     def __bool__(self):
@@ -574,6 +580,9 @@ class cuda_device_context:
         if not self.lock.acquire(False):
             raise TransientCodecException("failed to acquire cuda device lock")
         try:
+            if self.freeing:
+                # don't start new work: the users we are waiting for are cleaning up
+                raise TransientCodecException("the cuda device context is being freed")
             if not self.context:
                 self.make_context()
             return self.push_context()
@@ -630,10 +639,44 @@ class cuda_device_context:
             info["api_version"] = self.context.get_api_version()
         return info
 
+    def add_user(self) -> bool:
+        """
+            Register a user which may access this context from another thread,
+            the context will not be freed until `remove_user` is called.
+            Returns False if the context is already being freed.
+        """
+        with self.users_lock:
+            if self.freeing:
+                return False
+            self.users += 1
+            return True
+
+    def remove_user(self) -> None:
+        with self.users_lock:
+            self.users -= 1
+            free_now = self.freeing and self.users <= 0
+        if free_now:
+            log("remove_user() last user gone, freeing %s", self)
+            self.do_free()
+
     def __del__(self):
-        self.free()
+        # users hold a reference to this object, so there can't be any left:
+        self.do_free()
 
     def free(self) -> None:
+        """
+            Free the context now if it has no users,
+            otherwise the last user's `remove_user` will.
+        """
+        with self.users_lock:
+            self.freeing = True
+            users = self.users
+        if users > 0:
+            log("free() deferred until %i users are done with %s", users, self)
+            return
+        self.do_free()
+
+    def do_free(self) -> None:
         # the lock must be acquired before clearing the context:
         # another thread may be using it, ie: nvenc's `threaded-clean`,
         # and it must still be able to pop the context it has pushed

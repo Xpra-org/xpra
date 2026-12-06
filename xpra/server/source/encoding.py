@@ -121,7 +121,9 @@ class EncodingsConnection(StubClientConnection):
         # so this can only be freed at the very end.
         # this is queued unconditionally because a context can still be allocated
         # after this point (ie: `reinit_encodings` when the codecs finish loading),
-        # `free_cuda_device_context` is the one checking if there is anything to free:
+        # `free_cuda_device_context` is the one checking if there is anything to free.
+        # The encoders which clean up from their own threads (nvenc) may still be using it,
+        # in which case the context is only freed once the last one is done with it:
         self.call_in_encode_thread_at_end(self.free_cuda_device_context)
 
     def free_cuda_device_context(self) -> None:

@@ -130,6 +130,81 @@ class TestCUDAContext(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assert_lock_available(cdc)
 
+    def test_free_without_users(self):
+        cdc, _, cuda_context = self.make_context(initialized=True)
+        cdc.free()
+        cuda_context.detach.assert_called_once_with()
+        self.assertIsNone(cdc.context)
+        self.assertFalse(cdc)
+        self.assertFalse(cdc.add_user())
+
+    def test_free_waits_for_users(self):
+        cdc, _, cuda_context = self.make_context(initialized=True)
+        self.assertTrue(cdc.add_user())
+        self.assertTrue(cdc.add_user())
+        cdc.free()
+        cuda_context.detach.assert_not_called()
+        # the users can still use the context to clean up:
+        self.assertIs(cdc.context, cuda_context)
+        self.assertTrue(cdc)
+        # but nothing new can start using it:
+        self.assertFalse(cdc.add_user())
+        with self.assertRaises(TransientCodecException):
+            with cdc:
+                self.fail("entered a context which is being freed")
+        self.assert_lock_available(cdc)
+        cdc.remove_user()
+        cuda_context.detach.assert_not_called()
+        cdc.remove_user()
+        cuda_context.detach.assert_called_once_with()
+        self.assertIsNone(cdc.context)
+        # freeing again is harmless:
+        cdc.free()
+        cdc.do_free()
+        cuda_context.detach.assert_called_once_with()
+
+    def test_users_without_free(self):
+        cdc, _, cuda_context = self.make_context(initialized=True)
+        self.assertTrue(cdc.add_user())
+        cdc.remove_user()
+        cuda_context.detach.assert_not_called()
+        with cdc as current:
+            self.assertIs(current, cuda_context)
+
+    def test_free_during_threaded_cleanup(self):
+        # mimics nvenc's `threaded-clean`, which pushes the context while it releases its resources
+        # and must still be able to pop it when `free()` is called in the meantime:
+        cdc, _, cuda_context = self.make_context(initialized=True)
+        calls = []
+        cuda_context.push.side_effect = lambda: calls.append("push")
+        cuda_context.pop.side_effect = lambda: calls.append("pop")
+        cuda_context.detach.side_effect = lambda: calls.append("detach")
+        self.assertTrue(cdc.add_user())
+        pushed = Event()
+        freed = Event()
+
+        def threaded_clean():
+            with cdc.lock:
+                context = cdc.context
+                context.push()
+                pushed.set()
+                freed.wait(5)
+                calls.append("release resources")
+                context.pop()
+            cdc.remove_user()
+
+        thread = Thread(target=threaded_clean, daemon=True)
+        thread.start()
+        self.assertTrue(pushed.wait(5))
+        # this must not block, even though the cleanup thread holds the device lock:
+        cdc.free()
+        self.assertEqual(calls, ["push"])
+        freed.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(calls, ["push", "release resources", "pop", "detach"])
+        self.assertIsNone(cdc.context)
+
 
 if __name__ == "__main__":
     unittest.main()
