@@ -344,6 +344,8 @@ class ClientWindow(GObject.GObject):
         self._above = False
         self._below = False
         self._releasing_capture = False
+        # the buttons we have sent a press for, and not the release yet:
+        self._pressed_buttons: set[int] = set()
         self._skip_taskbar = False
         self._window_types: set[str] = set()
         self._owned = False
@@ -699,6 +701,8 @@ class ClientWindow(GObject.GObject):
                 self.start_modal_loop()
             if msg in (win32con.WM_EXITSIZEMOVE, win32con.WM_EXITMENULOOP):
                 self.stop_modal_loop()
+                # the modal loop consumes the button release that ends it:
+                self.release_pressed_buttons()
             if msg == win32con.WM_WINDOWPOSCHANGING and self._below and lparam:
                 # re-assert "always on bottom" on every pending z-order change
                 # (there is no persistent/"sticky" HWND_BOTTOM, unlike HWND_TOPMOST):
@@ -762,6 +766,10 @@ class ClientWindow(GObject.GObject):
                 x, y = get_xy_lparam(lparam)
                 vkeys = get_vk_mask(wparam)
                 buttons = get_vk_buttons(wparam)
+                if pressed:
+                    self._pressed_buttons.add(button)
+                else:
+                    self._pressed_buttons.discard(button)
                 self.emit("mouse-click", button, pressed, x, y, vkeys, buttons)
                 self.update_drag_capture(hwnd, pressed, buttons)
             if msg in (
@@ -1267,6 +1275,24 @@ class ClientWindow(GObject.GObject):
             finally:
                 self._releasing_capture = False
             log("ReleaseCapture() for %#x", hwnd)
+
+    def release_pressed_buttons(self) -> None:
+        """
+        The native move / resize loop started by `initiate_moveresize`
+        (and the menu loops) swallow the `WM_?BUTTONUP` message that ends them,
+        so we never see the release of the button which started the drag.
+        Send it now, otherwise both the pointer subsystem and the server
+        would consider the button still pressed, and the next press would be dropped.
+        """
+        if not self._pressed_buttons or not self.hwnd:
+            return
+        pos = POINT()
+        GetCursorPos(byref(pos))
+        ScreenToClient(self.hwnd, byref(pos))
+        for button in sorted(self._pressed_buttons):
+            self._pressed_buttons.discard(button)
+            log("releasing button %i swallowed by the modal loop", button)
+            self.emit("mouse-click", button, False, pos.x, pos.y, (), tuple(sorted(self._pressed_buttons)))
 
     def initiate_moveresize(self, x_root: int, y_root: int, direction: int, button: int,
                             source_indication: int) -> None:
