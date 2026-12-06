@@ -1508,7 +1508,7 @@ cdef class Encoder:
                     r = self.functionList.nvEncDestroyEncoder(self.context)
                 raiseNVENC(r, "destroying context")
             finally:
-                self.functionList = NULL
+                self.free_function_list()
                 self.context = NULL
                 global context_counter
                 context_counter.decrease()
@@ -2272,19 +2272,30 @@ cdef class Encoder:
         log("codecs=%s", csv(codecs.keys()))
         return codecs
 
-    cdef void open_encode_session(self):
-        global context_counter, context_gen_counter, last_context_failure
-        cdef NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params
+    cdef void free_function_list(self):
+        if self.functionList != NULL:
+            free(self.functionList)
+            self.functionList = NULL
 
+    cdef void open_encode_session(self):
         assert self.functionList is NULL, "session already active"
         assert self.context is NULL, "context already set"
         assert self.cuda_context_ptr!=NULL, "cuda context is not set"
-        #params = <NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS*> malloc(sizeof(NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS))
         log("open_encode_session() cuda_context=%s, cuda_context_ptr=%#x", self.cuda_device_context, <uintptr_t> self.cuda_context_ptr)
 
         self.functionList = <NV_ENCODE_API_FUNCTION_LIST*> cmalloc(sizeof(NV_ENCODE_API_FUNCTION_LIST), "function list")
-        assert memset(self.functionList, 0, sizeof(NV_ENCODE_API_FUNCTION_LIST))!=NULL
         log("open_encode_session() functionList=%#x", <uintptr_t> self.functionList)
+        try:
+            self.do_open_encode_session()
+        except BaseException:
+            if self.context == NULL:
+                # there is no session for `cuda_clean` to destroy, so it won't free the function list:
+                self.free_function_list()
+            raise
+
+    cdef void do_open_encode_session(self):
+        global context_counter, context_gen_counter, last_context_failure
+        cdef NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params
 
         #get NVENC function pointers:
         memset(self.functionList, 0, sizeof(NV_ENCODE_API_FUNCTION_LIST))
