@@ -451,6 +451,7 @@ cdef class Encoder:
     cdef uint16_t datagram
     cdef uint8_t threaded_init
     cdef object init_complete  # threading.Event, set when threaded_init_device returns
+    cdef uint8_t device_context_user  # registered with `cuda_device_context.add_user`
 
     cdef object file
 
@@ -589,6 +590,11 @@ cdef class Encoder:
         log("using %s %s compression at %s%% quality with pixel format %s",
             ["lossy","lossless"][self.lossless], encoding, self.quality, self.pixel_format)
 
+        # Our init and cleanup may run in their own threads, after the encode thread is done with us,
+        # so the device context must not be freed until `do_clean` has released everything:
+        if not self.cuda_device_context.add_user():
+            raise TransientCodecException(f"{self.cuda_device_context} is being freed")
+        self.device_context_user = 1
         self.threaded_init = options.boolget("threaded-init", THREADED_INIT)
         if self.threaded_init:
             # `init_complete` lets threaded_clean serialize against
@@ -685,8 +691,10 @@ cdef class Encoder:
                 self.clean()
             except Exception as e:
                 log("threaded_init_device(%s)", options, exc_info=True)
-                log.warn("Warning: failed to initialize device:")
-                log.warn(" %s", e)
+                if not self.cuda_device_context.freeing:
+                    # (otherwise the client is going away, so this is expected)
+                    log.warn("Warning: failed to initialize device:")
+                    log.warn(" %s", e)
                 self.clean()
 
     def init_device(self, options: typedict, lock_timeout: float = 0) -> None:
@@ -1317,6 +1325,8 @@ cdef class Encoder:
                     log.warn("!" * 78)
                 except Exception:
                     pass
+                # We also keep our `add_user` registration (`device_context_user`),
+                # so that the device context is never freed under these leaked resources.
                 for resource in (
                     self.cuda_device_context,
                     self.inputBuffer,
@@ -1363,6 +1373,17 @@ cdef class Encoder:
 
     def do_clean(self):
         cdc = self.cuda_device_context
+        try:
+            self.clean_cuda_resources(cdc)
+        finally:
+            if self.device_context_user:
+                self.device_context_user = 0
+                # we no longer use the device context,
+                # so this frees it if `free()` was waiting for us:
+                cdc.remove_user()
+        self.reset_state()
+
+    cdef void clean_cuda_resources(self, cdc):
         log("clean() cuda_context=%s, encoder context=%#x", cdc, <uintptr_t> self.context)
         if cdc and not self.has_cuda_resources():
             # nothing to free (ie: the init failed or was skipped),
@@ -1399,6 +1420,8 @@ cdef class Encoder:
                 self.cuda_device_context = None
             finally:
                 cdc.lock.release()
+
+    cdef void reset_state(self):
         self.width = 0
         self.height = 0
         self.input_width = 0
