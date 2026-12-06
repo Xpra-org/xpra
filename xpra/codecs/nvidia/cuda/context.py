@@ -688,7 +688,16 @@ class cuda_device_context:
                 self.device_id = 0
                 self.device = None
                 self.context = None
-                c.detach()
+                # pycuda only destroys a context which is current, or from the thread which created it
+                # (an nvenc init thread which is long gone), otherwise the context is leaked.
+                # So make it current: detaching pops it.
+                try:
+                    c.push()
+                except Exception:
+                    if log:
+                        log("failed to push %s before detaching it", c, exc_info=True)
+                finally:
+                    c.detach()
 
 
 # cache kernel fatbin files:
