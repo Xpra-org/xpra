@@ -2342,6 +2342,8 @@ def init_module(options: dict) -> None:
                     })
                 try:
                     test_encoder = Encoder()
+                    # without `init_context`, so `clean()` needs to be told which context to destroy the session with:
+                    test_encoder.cuda_device_context = cdc
                     test_encoder.init_cuda(device_context)
                     log("test encoder=%s", test_encoder)
                     test_encoder.open_encode_session()
