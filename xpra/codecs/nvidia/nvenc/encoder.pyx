@@ -15,7 +15,7 @@ from xpra.os_util import WIN32, LINUX
 from xpra.util.thread import start_thread
 from xpra.util.objects import AtomicInteger, typedict
 from xpra.util.str_fn import csv
-from xpra.util.env import envint, envbool, first_time
+from xpra.util.env import envint, envbool, envfloat, first_time
 from xpra.codecs.nvidia.cuda.context import (
     init_all_devices, free_default_device_context,
     get_devices, get_device_name,
@@ -123,6 +123,8 @@ cdef int GPU_MEMCOPY = envbool("XPRA_NVENC_GPU_MEMCOPY", True)
 cdef int CONTEXT_LIMIT = envint("XPRA_NVENC_CONTEXT_LIMIT", 32)
 cdef int THREADED_INIT = envbool("XPRA_NVENC_THREADED_INIT", True)
 cdef int SLOW_DOWN_INIT = envint("XPRA_NVENC_SLOW_DOWN_INIT", 0)
+# how long the threaded init waits for the cuda device lock (in seconds):
+cdef double INIT_LOCK_TIMEOUT = envfloat("XPRA_NVENC_INIT_LOCK_TIMEOUT", 2)
 cdef int INTRA_REFRESH = envbool("XPRA_NVENC_INTRA_REFRESH", True)
 cdef int SUPPORT_ROI = envbool("XPRA_NVENC_ROI", False)
 # QP delta applied to macroblocks inside a damage region (more bits = higher quality)
@@ -663,11 +665,16 @@ cdef class Encoder:
     def do_threaded_init_device(self, options: typedict) -> None:
         global device_lock
         with device_lock:
+            if self.closed:
+                # closed before we got a chance to run (ie: the window was resized again),
+                # don't allocate anything that `threaded_clean` would then have to free:
+                log("threaded_init_device(%s) encoder already closed, skipped", options)
+                return
             if SLOW_DOWN_INIT:
                 import time
                 time.sleep(SLOW_DOWN_INIT)
             try:
-                self.init_device(options)
+                self.init_device(options, INIT_LOCK_TIMEOUT)
             except NVENCException as e:
                 log("threaded_init_device(%s)", options, exc_info=True)
                 log.warn("Warning: failed to initialize NVENC device")
@@ -683,14 +690,30 @@ cdef class Encoder:
                 log.warn(" %s", e)
                 self.clean()
 
-    def init_device(self, options: typedict) -> None:
+    def init_device(self, options: typedict, lock_timeout: float = 0) -> None:
         global bad_presets
         cdef double start = monotonic()
-        with self.cuda_device_context as cuda_context:
-            self.init_cuda(cuda_context)
-            self.init_cuda_kernel(cuda_context)
+        cdc = self.cuda_device_context
+        # The device context is shared by all the encoders of a client,
+        # and `cuda_device_context.__enter__` gives up immediately if another thread holds it.
+        # That's the right thing to do from the encode thread, but the threaded init should wait:
+        # failing closes this encoder, which makes the window create another one,
+        # whose init then races against this encoder's `threaded_clean`, and so on.
+        if lock_timeout > 0 and not cdc.lock.acquire(timeout=lock_timeout):
+            raise TransientCodecException(f"timed out after {lock_timeout}s waiting for the {cdc} lock")
+        try:
+            with cdc as cuda_context:
+                self.init_cuda(cuda_context)
+                self.init_cuda_kernel(cuda_context)
+        finally:
+            if lock_timeout > 0:
+                cdc.lock.release()
+        if self.closed:
+            # closed while we were waiting, don't bother opening an encode session:
+            log("init_device(%s) encoder closed, skipping nvenc initialization", options)
+            return
 
-        device_id = self.cuda_device_context.device_id
+        device_id = cdc.device_id
         try:
             #the example code accesses the cuda context after a context.pop()
             #(which is weird)
@@ -1342,7 +1365,12 @@ cdef class Encoder:
     def do_clean(self):
         cdc = self.cuda_device_context
         log("clean() cuda_context=%s, encoder context=%#x", cdc, <uintptr_t> self.context)
-        if cdc:
+        if cdc and not self.has_cuda_resources():
+            # nothing to free (ie: the init failed or was skipped),
+            # so don't contend for the device lock shared with all the other encoders:
+            self.cuda_device_context = None
+            self.cuda_context_ptr = <void *> 0
+        elif cdc:
             # Block indefinitely on cdc.lock. Earlier revisions used a 5s
             # timeout with an `_force_context_release` fallback, but the
             # fallback left `self.inputBuffer` / `self.cudaInputBuffer` /
@@ -1412,6 +1440,17 @@ cdef class Encoder:
         self.bytes_in = 0
         self.bytes_out = 0
         log("clean() done")
+
+    cdef bint has_cuda_resources(self):
+        # everything that `cuda_clean` must release with the cuda context pushed:
+        return (
+            self.context != NULL
+            or self.inputBuffer is not None
+            or self.cudaInputBuffer is not None
+            or self.cudaOutputBuffer is not None
+            or self.kernel is not None
+            or bool(self.d3d11_interop)
+        )
 
     cdef void cuda_clean(self):
         log("cuda_clean()")
