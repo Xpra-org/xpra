@@ -114,6 +114,11 @@ class NVENCContextFreeTest(unittest.TestCase):
         encoder.clean()
         self.assert_freed()
 
+    def test_init_module_closes_its_sessions(self):
+        # the module init probes each device with a test encoder:
+        nvenc.init_module({})
+        self.assertEqual(nvenc.context_counter.get(), self.contexts, "the probe leaked an nvenc session")
+
     def test_no_new_encoder_once_freeing(self):
         self.assertTrue(self.cdc.add_user())
         self.cdc.free()
