@@ -116,10 +116,15 @@ class PointerManager(StubSubsystem):
             from xpra.pointer.nopointer import NoPointerDevice
             self.pointer_device = NoPointerDevice()
         log("pointer_device=%s", self.pointer_device)
-        self.server.connect("client-exited", self.unpress_all_buttons)
+        self.server.connect("client-exited", self.client_exited)
 
     def cleanup(self) -> None:
         self.unpress_all_buttons()
+
+    def client_exited(self, _server, _source) -> None:
+        # this signal fires from the network thread,
+        # but the pointer device may use X11 / XTest, which must only be accessed from the main thread:
+        self.idle_add(self.unpress_all_buttons)
 
     def make_pointer_device(self):
         from xpra.platform.pointer import get_pointer_device
