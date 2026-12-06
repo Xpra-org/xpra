@@ -23,15 +23,21 @@ class SSHExecClientTest(unittest.TestCase):
     def connect(self, exit_ssh=True, ignore_sigterm=False):
         release_read, release_write = os.pipe()
         self.addCleanup(os.close, release_write)
-        command = (
-            "import os, signal\n"
-            "def exit_on_term(*args):\n"
-            f"    os.read({release_read}, 1)\n"
-            "    raise SystemExit(7)\n"
-            f"signal.signal(signal.SIGTERM, {'signal.SIG_IGN' if ignore_sigterm else 'exit_on_term'})\n"
-            "print('ready', flush=True)\n"
-            + (f"os.read({release_read}, 1)\nraise SystemExit(7)\n" if ignore_sigterm else "signal.pause()\n")
-        )
+        if ignore_sigterm:
+            setup, wait = "signal.signal(signal.SIGTERM, signal.SIG_IGN)", ""
+        else:
+            # block SIGTERM and collect it with `sigwait`:
+            # with a handler and `signal.pause()`, the child would hang forever
+            # if the signal arrived just before `pause()` was called
+            setup, wait = "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})", "signal.sigwait({signal.SIGTERM})"
+        command = "\n".join((
+            "import os, signal",
+            setup,
+            "print('ready', flush=True)",
+            wait,
+            f"os.read({release_read}, 1)",
+            "raise SystemExit(7)",
+        ))
         try:
             with patch.object(exec_client, "get_ssh_kwargs", return_value={"stderr": DEVNULL, "pass_fds": (release_read,)}):
                 conn = exec_client.connect_to({
