@@ -26,7 +26,13 @@ class TestCUDAContext(unittest.TestCase):
         cdc = context.cuda_device_context(0, device)
         if initialized:
             cdc.context = cuda_context
-        self.addCleanup(cdc.free)
+
+        def free():
+            # `free()` pushes the context, so don't let the failures injected by the tests get in the way:
+            cuda_context.push.side_effect = None
+            cuda_context.pop.side_effect = None
+            cdc.free()
+        self.addCleanup(free)
         return cdc, device, cuda_context
 
     def assert_lock_available(self, cdc, expected=True):
@@ -133,6 +139,7 @@ class TestCUDAContext(unittest.TestCase):
     def test_free_without_users(self):
         cdc, _, cuda_context = self.make_context(initialized=True)
         cdc.free()
+        cuda_context.push.assert_called_once_with()
         cuda_context.detach.assert_called_once_with()
         self.assertIsNone(cdc.context)
         self.assertFalse(cdc)
@@ -202,7 +209,8 @@ class TestCUDAContext(unittest.TestCase):
         freed.set()
         thread.join(5)
         self.assertFalse(thread.is_alive())
-        self.assertEqual(calls, ["push", "release resources", "pop", "detach"])
+        # the context is made current before detaching it, so that pycuda destroys it from any thread:
+        self.assertEqual(calls, ["push", "release resources", "pop", "push", "detach"])
         self.assertIsNone(cdc.context)
 
 
