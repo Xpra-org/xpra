@@ -706,6 +706,11 @@ def selftest(full=False):
     maxw, maxh = MAX_WIDTH, MAX_HEIGHT
     testcsc(colorspace_converter, full)
     if full:
-        mw, mh = get_csc_max_size(colorspace_converter, limit_w=32768, limit_h=32768)
-        MAX_WIDTH = min(maxw, mw)
-        MAX_HEIGHT = min(maxh, mh)
+        # Cap the probe to keep peak memory within the CI runners' budget.
+        limit = 16384
+        mw, mh = get_csc_max_size(colorspace_converter, limit_w=limit, limit_h=limit)
+        # A dimension that reaches the probe cap keeps its existing limit.
+        if mw < limit:
+            MAX_WIDTH = min(maxw, mw)
+        if mh < limit:
+            MAX_HEIGHT = min(maxh, mh)

@@ -284,15 +284,10 @@ def make_test_image(pixel_format:str, w:int, h:int, plane_values=(0x20, 0x80, 0x
                     log.warn(f"Warning: unable to convert test image to {pixel_format}")
                     return
             return image
-        rgb_data = makebuf(stride*h)
-        for y in range(h):
-            x = 0
-            while x<stride:
-                for i in range(len(plane_values)):
-                    while x+i<stride:
-                        rgb_data[y*stride+x+i] = plane_values[i]
-                        x += Bpp
-        return makeimage(bytes(rgb_data), bytesperpixel=Bpp, rowstride=stride)
+        # Preserve the 5.1 pixel pattern with a single image-sized allocation.
+        first_byte = plane_values[0] if plane_values else 0x20
+        pixel = bytes((first_byte,)) + b"\x20" * (Bpp-1)
+        return makeimage(pixel * (w*h), bytesperpixel=Bpp, rowstride=stride)
     raise ValueError(f"don't know how to create a {pixel_format} image")
 
 
@@ -596,3 +591,5 @@ def do_testcsc(csc_module, iw:int, ih:int, ow:int, oh:int,
                             raise RuntimeError(f"converting an image of a smaller size with {cstype} should have failed, got {out} instead")
             finally:
                 e.clean()
+                # Release both images before allocating inputs for the next conversion.
+                image = out = None
