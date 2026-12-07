@@ -1228,6 +1228,7 @@ fi
    allow pointer input on the root window
    keep the geometry notifications of each window separate
    don't error out on empty bind values
+   fix xpra info with desktop and monitor servers
 - Cosmetic:
    kill test files that hang, so CI reports them
    build the CI tests without pytorch

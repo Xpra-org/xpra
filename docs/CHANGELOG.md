@@ -35,6 +35,7 @@
   * [allow pointer input on the root window](https://github.com/Xpra-org/xpra/commit/b7074256fa16ceb1748c6d88599981b30afc0c3a)
   * [keep the geometry notifications of each window separate](https://github.com/Xpra-org/xpra/commit/9a62f9cce1fdb4a9c76f5c1eceafe70102c43524)
   * [don't error out on empty bind values](https://github.com/Xpra-org/xpra/commit/f75a1ca5ddb404ceceac0a3de65f8ea08544fdff)
+  * [fix xpra info with desktop and monitor servers](https://github.com/Xpra-org/xpra/commit/b940e2c7c698255b4252ddf196a8f0e6e6215911)
 * Cosmetic:
   * [kill test files that hang, so CI reports them](https://github.com/Xpra-org/xpra/commit/1ba4b6b4f692968763dd77c1ec303ca9d0c4ae6b)
   * [build the CI tests without pytorch](https://github.com/Xpra-org/xpra/commit/6452548b59d5272e75291c0fbcf1eb827083ad4e)
