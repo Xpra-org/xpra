@@ -187,6 +187,9 @@ class DesktopModelBase(WindowModelStub, WindowDamageHandler):
             return ("desktop", )
         if prop == "set-initial-position":
             return False
+        if prop == "geometry":
+            # not a gobject property here, but both desktop models implement `get_geometry()`:
+            return self.get_geometry()
         return GObject.GObject.get_property(self, prop)
 
     def do_x11_damage_event(self, event: X11Event) -> None:
