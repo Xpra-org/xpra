@@ -178,6 +178,15 @@ class ClientSessionTest(unittest.TestCase):
         self.assertEqual(self.server.accepted, [(proto, caps)])
         self.assertEqual(self.server.idle_calls, [(self.session.process_hello_ui, source, caps, {})])
 
+    def test_source_type_filter(self) -> None:
+        proto = object()
+        source = FakeSource("one")
+        self.session.sources[proto] = source
+
+        self.assertIs(self.session.get_server_source(proto, FakeSource), source)
+        self.assertIsNone(self.session.get_server_source(proto, subsystem_type=FakeConnection))
+        self.assertIsNone(self.session.get_server_source(object(), FakeSource))
+
     def test_source_state(self) -> None:
         proto1 = object()
         proto2 = object()

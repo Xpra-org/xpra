@@ -54,6 +54,9 @@ class StubSubsystem(SubsystemPacketHandlers, SignalEmitter):
     def get_main_loop(self):
         return getattr(self.server, "main_loop", None)
 
+    def _lookup_server_source(self, proto):
+        return self.server.get_server_source(proto)
+
     def get_server_source(self, proto, subsystem_type: type | None = None):
         """
         The per-protocol client source, or `None`.
@@ -65,7 +68,7 @@ class StubSubsystem(SubsystemPacketHandlers, SignalEmitter):
         was not enabled for this particular connection: dispatching to a method of the
         absent mixin would raise `AttributeError`, so warn once and drop the packet instead.
         """
-        ss = self.server.get_server_source(proto)
+        ss = self._lookup_server_source(proto)
         if ss is not None and subsystem_type is not None and not isinstance(ss, subsystem_type):
             if first_time(f"{self.PREFIX}-source-missing"):
                 from xpra.log import Logger

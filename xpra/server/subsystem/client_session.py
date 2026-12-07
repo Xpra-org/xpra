@@ -31,7 +31,7 @@ class ClientSessionServer(StubSubsystem):
         self.sources: dict = {}
         self.ui_driver = None
 
-    def get_server_source(self, proto):
+    def _lookup_server_source(self, proto):
         return self.sources.get(proto)
 
     def get_sources_by_type(self, atype=object, exclude=None) -> Sequence:
