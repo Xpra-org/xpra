@@ -1193,7 +1193,7 @@ fi
 
 
 %changelog
-* Sun Dec 06 2026 Antoine Martin <antoine@xpra.org> 7.0.2-10
+* Mon Dec 07 2026 Antoine Martin <antoine@xpra.org> 7.0.2-10
 - 🔧 Platforms, build and packaging:
    fix YUYV conversion builds with older libyuv
    Ubuntu Jammy build failures due to dangling symlink
@@ -1206,15 +1206,23 @@ fi
    capture the mouse while a button is held
    ensure we initialize the platform code
    group the taskbar buttons by application
+   stuck buttons
 - xauth:
    pass the cookie on stdin
    don't log the cookie
    always require a cookie
    use a cookie with `xvfb` subcommand
+- NVENC:
+   stop init failures from piling up cleanup threads
+   context cleanup race condition
+   context leak with client connections
+   small memory leak
+   module init leaked a session
 - Major:
    remote start failures when specifying some backends
    avoid synthetic drags on stationary clicks
    avoid losing packet formatter wakeups
+   error releasing buttons on client disconnection
 - Minor:
    avoid `None` values in window properties
    allow pointer input on the root window
@@ -1224,6 +1232,7 @@ fi
    kill test files that hang, so CI reports them
    build the CI tests without pytorch
    don't add window grouping refs twice
+   flaky unit test
 * Mon Nov 30 2026 Antoine Martin <antoine@xpra.org> 7.0.1-10
 - 🔧 Platforms, build and packaging:
    the codec package depended on unavailable OpenJPH library versions on Debian Forky and Sid and Ubuntu Noble

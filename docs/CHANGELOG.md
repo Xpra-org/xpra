@@ -13,15 +13,23 @@
   * [capture the mouse while a button is held](https://github.com/Xpra-org/xpra/commit/de59cbaba39e82f6a814a0c6766afb95f27d6d9d)
   * [ensure we initialize the platform code](https://github.com/Xpra-org/xpra/commit/23a34c2adc61601febccdc2712badbc632f36bb0)
   * [group the taskbar buttons by application](https://github.com/Xpra-org/xpra/commit/2e5c5dac710e101acb6a9a4c310f0f784ee2f3cc)
+  * [stuck buttons](https://github.com/Xpra-org/xpra/commit/ff235b7858f8372e9713dc60f1b6d79ccdac5772)
 * xauth:
   * [pass the cookie on stdin](https://github.com/Xpra-org/xpra/commit/8fa90f3980174048937373178bbf48d672f25570)
   * [don't log the cookie](https://github.com/Xpra-org/xpra/commit/c66cd5467976ec651f66fe215fd778cab8567955)
   * [always require a cookie](https://github.com/Xpra-org/xpra/commit/bc55935a63b5d51b184b7e44930fdd7c4eb94b5a)
   * [use a cookie with `xvfb` subcommand](https://github.com/Xpra-org/xpra/commit/134ccec045a60d90df9886c47ac2835ef5a93e01)
+* NVENC:
+  * [stop init failures from piling up cleanup threads](https://github.com/Xpra-org/xpra/commit/a201314053085ce0bbf9aeea667fd173500acd9d)
+  * [context cleanup race condition](https://github.com/Xpra-org/xpra/commit/62b19fe0f7258a5efe9b70cf843b20c06fb44358)
+  * [context leak with client connections](https://github.com/Xpra-org/xpra/commit/b4855934fd3e7633115cdcde1cca67d476fb4db4)
+  * [small memory leak](https://github.com/Xpra-org/xpra/commit/25cd78f57d43f50e49dd9cd8c6c8b32be81a22f8)
+  * [module init leaked a session](https://github.com/Xpra-org/xpra/commit/73d8e9289cf69d62d61a31f4a3a91bcdee8971fe)
 * Major:
   * [remote start failures when specifying some backends](https://github.com/Xpra-org/xpra/commit/73d8d389eb4e597889436b92bed95469c87fab9e)
   * [avoid synthetic drags on stationary clicks](https://github.com/Xpra-org/xpra/commit/591b42fc77dffded02d04195e51e9761c9a6b60d)
   * [avoid losing packet formatter wakeups](https://github.com/Xpra-org/xpra/commit/d2dead926a768045217c74f17cac983129d44ce0)
+  * [error releasing buttons on client disconnection](https://github.com/Xpra-org/xpra/commit/355cb707811b954e8f411877ace839c1f84fb5d5)
 * Minor:
   * [avoid `None` values in window properties](https://github.com/Xpra-org/xpra/commit/db2e7cc30f39a1d400b3c921103ecdbca53b1f43)
   * [allow pointer input on the root window](https://github.com/Xpra-org/xpra/commit/b7074256fa16ceb1748c6d88599981b30afc0c3a)
@@ -31,6 +39,7 @@
   * [kill test files that hang, so CI reports them](https://github.com/Xpra-org/xpra/commit/1ba4b6b4f692968763dd77c1ec303ca9d0c4ae6b)
   * [build the CI tests without pytorch](https://github.com/Xpra-org/xpra/commit/6452548b59d5272e75291c0fbcf1eb827083ad4e)
   * [don't add window grouping refs twice](https://github.com/Xpra-org/xpra/commit/98f85bf5b722acc0e1e17f0e68447124af442171)
+  * [flaky unit test](https://github.com/Xpra-org/xpra/commit/a2a34cea57099164c5ad17c0b1109d7d9b99d841)
 
 ## [7.0.1] 2026-11-30
 * 🔧 Platforms, build and packaging:
