@@ -1778,6 +1778,12 @@ def selftest(full = False) -> None:
     maxw, maxh = MAX_WIDTH, MAX_HEIGHT
     testcsc(converter, full)
     if full:
-        mw, mh = get_csc_max_size(converter, limit_w=32768, limit_h=32768)
-        MAX_WIDTH = min(maxw, mw)
-        MAX_HEIGHT = min(maxh, mh)
+        # probing all the way up to 32768x32768 needs up to 11GB of RAM per conversion,
+        # which starves the 16GB CI runners, so stop at 16384:
+        limit = 16384
+        mw, mh = get_csc_max_size(converter, limit_w=limit, limit_h=limit)
+        # only lower the limits if the probe hit one below the size it stopped at:
+        if mw < limit:
+            MAX_WIDTH = min(maxw, mw)
+        if mh < limit:
+            MAX_HEIGHT = min(maxh, mh)

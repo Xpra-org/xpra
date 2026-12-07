@@ -461,7 +461,8 @@ def make_test_image(pixel_format: str, w: int, h: int, plane_values: Sequence[in
         if isinstance(plane_values, str):
             rgb_data = h2b(plane_values) * w * h
         else:
-            rgb_data = bytes(makebuf(stride*h))
+            # a single allocation: `bytes(makebuf(n))` briefly holds three copies of the pixels
+            rgb_data = b"\x20" * (stride*h)
         if pixel_format == "YUYV":
             stride = w * 2
         return makeimage((rgb_data,), bytesperpixel=Bpp, rowstride=stride)
@@ -819,3 +820,5 @@ def do_testcsc(csc_module, iw: int, ih: int, ow: int, oh: int,
                             raise RuntimeError(f"converting an image of a smaller size with {cstype} should have failed, got {out} instead")
             finally:
                 e.clean()
+                # don't keep these alive while the next (maybe 32768x32768) test image is allocated:
+                image = out = None
