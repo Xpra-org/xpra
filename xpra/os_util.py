@@ -79,6 +79,16 @@ def gi_import(mod="Gtk", version="") -> ModuleType:
         return module
 
 
+def get_gio() -> ModuleType | None:
+    """ `Gio` or None if it cannot be imported """
+    try:
+        return gi_import("Gio")
+    except (ImportError, ValueError) as e:
+        from xpra.log import Logger
+        Logger("util").debug("no Gio: %s", e)
+        return None
+
+
 def is_container() -> bool:
     if os.getpid() == 1:
         return True

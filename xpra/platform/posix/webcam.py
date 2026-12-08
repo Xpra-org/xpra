@@ -10,7 +10,7 @@ import glob
 from typing import Any
 from collections.abc import Callable
 
-from xpra.os_util import gi_import
+from xpra.os_util import get_gio
 from xpra.util.env import envbool
 from xpra.util.system import is_DEB
 from xpra.log import Logger
@@ -135,7 +135,7 @@ def update_device_timestamps() -> None:
 
 def add_video_device_change_callback(callback: Callable) -> None:
     # pylint: disable=import-outside-toplevel
-    Gio = gi_import("Gio")
+    Gio = get_gio()
     from xpra.platform.webcam import _video_device_change_callbacks, _fire_video_device_change
     log(f"add_video_device_change_callback({callback})")
     global device_monitor
@@ -151,7 +151,9 @@ def add_video_device_change_callback(callback: Callable) -> None:
                 _fire_video_device_change()
                 return
 
-    if not device_monitor:
+    if not Gio:
+        log.warn("Warning: cannot watch for video device changes without Gio")
+    elif not device_monitor:
         update_device_timestamps()
         try:
             gfile = Gio.File.new_for_path("/dev")

@@ -14,7 +14,7 @@ import os
 import struct
 from functools import lru_cache
 
-from xpra.os_util import gi_import, POSIX, OSX
+from xpra.os_util import get_gio, POSIX, OSX
 from xpra.util.env import envint
 from xpra.common import SizedBuffer
 from xpra.log import Logger
@@ -25,14 +25,6 @@ FILE_ICON_SIZE = envint("XPRA_FILE_ICON_SIZE", 48)
 # `Gio.content_type_guess` only needs the start of the file to sniff its type:
 GUESS_DATA_SIZE = 4096
 PNG_HEADER = b"\x89PNG\r\n\x1a\n"
-
-
-def get_gio():
-    try:
-        return gi_import("Gio")
-    except (ImportError, ValueError) as e:
-        log("no Gio: %s", e)
-        return None
 
 
 def guess_content_type(filename: str = "", mimetype: str = "", data: SizedBuffer = b"") -> str:

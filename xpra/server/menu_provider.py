@@ -10,14 +10,13 @@ from threading import Lock
 from typing import Any
 from collections.abc import Callable
 
-from xpra.os_util import POSIX, OSX, LINUX, gi_import
+from xpra.os_util import POSIX, OSX, LINUX, gi_import, get_gio
 from xpra.util.env import envint, envbool
 from xpra.util.thread import start_thread
 from xpra.util.background_worker import add_work_item
 from xpra.log import Logger
 
 GLib = gi_import("GLib")
-Gio = gi_import("Gio")
 
 log = Logger("menu")
 
@@ -133,6 +132,11 @@ class MenuProvider:
             watcher = "watchdog library"
         except ImportError as e:
             log(f"watchdog library not found: {e}, using Gio instead")
+            Gio = get_gio()
+            if not Gio:
+                log.warn("Warning: neither watchdog nor Gio are available")
+                log.warn(" menu changes will not be detected")
+                return
             for menu_dir in get_system_menu_dirs():
                 if menu_dir not in self.dir_watchers:
                     try:

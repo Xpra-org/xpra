@@ -5,7 +5,7 @@
 
 from typing import Any
 
-from xpra.os_util import gi_import, OSX, WIN32
+from xpra.os_util import get_gio, OSX, WIN32
 from xpra.util.str_fn import bytestostr
 from xpra.net.common import Packet, packet_handler
 from xpra.util.gsettings import (
@@ -15,8 +15,6 @@ from xpra.util.gsettings import (
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.net.packet_type import GSETTINGS_UPDATE
 from xpra.log import Logger
-
-Gio = gi_import("Gio")
 
 log = Logger("server", "gsettings")
 
@@ -53,6 +51,9 @@ class GSettingsServer(StubSubsystem):
         # server-side baseline:
         self.allowlist, self.defaults = parse_gsettings_option(opts.gsettings_sync, not (OSX or WIN32))
         self.sync_enabled = bool(self.allowlist or self.defaults)
+        if self.sync_enabled and not get_gio():
+            log.warn("Warning: GSettings synchronization requires Gio")
+            self.sync_enabled = False
         log("gsettings_sync(%s)=%s, allowlist=%s, defaults=%s",
             opts.gsettings_sync, self.sync_enabled, self.allowlist, self.defaults)
 
@@ -165,7 +166,12 @@ class GSettingsServer(StubSubsystem):
     def _get_settings(schema_id: str, key: str):
         # return a `Gio.Settings` only if the schema exists and contains the key
         # (calling `get_value` on a missing key would abort the process):
+        Gio = get_gio()
+        if not Gio:
+            return None
         source = Gio.SettingsSchemaSource.get_default()
+        if source is None:
+            return None
         schema = source.lookup(schema_id, True)
         if not schema or not schema.has_key(key):
             return None

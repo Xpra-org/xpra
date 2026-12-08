@@ -13,10 +13,8 @@ from xpra.util.thread import start_thread
 from xpra.util.str_fn import Ellipsizer
 from xpra.server.source.menu import MenuConnection
 from xpra.server.subsystem.stub import StubSubsystem
-from xpra.os_util import gi_import
+from xpra.os_util import get_gio
 from xpra.log import Logger
-
-Gio = gi_import("Gio")
 
 log = Logger("menu")
 
@@ -63,8 +61,10 @@ class MenuServer(StubSubsystem):
 
     def setup(self) -> None:
         if self.provider:
-            # Initialize GVfs before menu-setup can race with GSettings.
-            Gio.Vfs.get_default()
+            # initialize GVfs before the menu-setup thread can race with the GSettings backend:
+            # https://gitlab.gnome.org/GNOME/glib/-/issues/3892
+            if Gio := get_gio():
+                Gio.Vfs.get_default()
             start_thread(self._threaded_menu_setup, "menu-setup", daemon=True)
 
     def get_landlock_paths(self) -> dict[str, Sequence[str]]:

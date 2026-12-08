@@ -84,8 +84,11 @@ class GSettingsClient(StubClientSubsystem):
         # match the allowlist patterns against every key of every schema
         # installed on this system - relocatable schemas are skipped
         # since they have no fixed path:
-        from xpra.os_util import gi_import
-        Gio = gi_import("Gio")
+        from xpra.os_util import get_gio
+        Gio = get_gio()
+        if not Gio:
+            log.warn("Warning: cannot synchronize GSettings without Gio")
+            return ()
         source = Gio.SettingsSchemaSource.get_default()
         if source is None:
             return ()
@@ -104,8 +107,9 @@ class GSettingsClient(StubClientSubsystem):
         values = {gsettings_key(schema, key): value for (schema, key), value in self.values.items()}
         # `get_keys` only returns keys which do exist, so they are safe to read:
         if keys := self.get_keys():
-            from xpra.os_util import gi_import
-            Gio = gi_import("Gio")
+            # `get_keys` only returns keys if `Gio` is available:
+            from xpra.os_util import get_gio
+            Gio = get_gio()
         for schema_id, key in keys:
             try:
                 s = self.settings.get(schema_id)

@@ -9,7 +9,7 @@ from io import BytesIO
 from typing import TypeAlias
 from collections.abc import Sequence
 
-from xpra.os_util import gi_import, POSIX, OSX
+from xpra.os_util import gi_import, get_gio, POSIX, OSX
 from xpra.util.env import first_time, envint
 from xpra.util.str_fn import single_line, truncate
 from xpra.util.io import load_binary_file
@@ -308,8 +308,10 @@ def get_notification_service_name(timeout=1000) -> str:
     or an empty string if we cannot find out.
     This is used to detect notification loops: see `PROXY_NAME`.
     """
+    Gio = get_gio()
+    if not Gio:
+        return ""
     try:
-        Gio = gi_import("Gio")
         GLib = gi_import("GLib")
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         # `NO_AUTO_START`: if there is no notification service, we don't want to start one
