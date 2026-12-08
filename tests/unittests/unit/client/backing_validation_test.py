@@ -6,6 +6,8 @@
 
 import unittest
 from threading import Lock
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from xpra.util.objects import typedict
 from xpra.codecs.image import ImageWrapper
@@ -190,6 +192,36 @@ class BackingValidationTest(unittest.TestCase):
             # the decoder is discarded:
             self.assertIsNone(backing._video_decoder)
             self.assertTrue(img.freed)
+
+    def test_video_decoder_lost(self):
+        from xpra.client.gui.window import backing as backing_module
+        from xpra.codecs.constants import EncodingNotSupported, VideoSpec
+
+        class LostDecoder:
+            def init_context(self, *_args):
+                raise EncodingNotSupported("lost")
+
+            def clean(self):
+                pass
+
+        spec = VideoSpec(codec_class=LostDecoder, codec_type="lost", encoding="h264",
+                         input_colorspace="YUV420P", output_colorspaces=("BGRX", ))
+        helper = SimpleNamespace(get_server_full_csc_modes_for_rgb=lambda *_args: {"h264": ["YUV420P"]})
+        backing = make_backing()
+        changed = []
+        backing.on_video_decoders_changed = lambda: changed.append(True)
+
+        def h264_modes():
+            return backing.get_encoding_properties()["encoding.full_csc_modes"]["h264"]
+        with (
+            patch.object(backing_module, "getVideoHelper", return_value=helper),
+            patch.dict(backing_module.VIDEO_DECODERS, {"h264": {"YUV420P": [spec]}}, clear=True),
+        ):
+            self.assertEqual(h264_modes(), ["YUV420P"])
+            backing.paint_with_video_decoder("h264", b"frame", 0, 0, 10, 10, typedict(), Callbacks())
+            self.assertEqual(changed, [True])
+            # the server must not be offered this mode again:
+            self.assertEqual(h264_modes(), [])
 
 
 def main():

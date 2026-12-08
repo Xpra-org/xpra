@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from xpra.os_util import WIN32, OSX
 from xpra.net.common import Packet
-from xpra.net.packet_type import WINDOW_STACKING
+from xpra.net.packet_type import WINDOW_REFRESH, WINDOW_STACKING
 from xpra.util.objects import AdHocStruct, typedict
 from unit.process_test_util import DisplayContext
 from unit.client.subsystem.clientmixintest_util import ClientMixinTest
@@ -341,6 +341,22 @@ class WindowManagerTest(ClientMixinTest):
         self.assertEqual(pause_windows(SimpleNamespace(paused=True)), 1)
         self.assertEqual(pause_windows(SimpleNamespace(paused=False)), 0, "unpaused already")
         self.assertEqual(pause_windows(None), 1, "no power subsystem to check with")
+
+    def test_video_decoders_changed(self):
+        from xpra.client.subsystem.window import WindowClient
+
+        client = Mock(subsystems={})
+        client.idle_add = lambda fn, *args: fn(*args)
+        manager = WindowClient(client)
+        csc_modes = {"h264": [], "webp": ("BGRX", )}
+        backing = Mock()
+        backing.get_encoding_properties.return_value = {"encoding.full_csc_modes": csc_modes}
+        # only the window which has a backing can be updated:
+        manager._id_to_window = {1: Mock(_backing=backing), 2: Mock(_backing=None)}
+        manager.video_decoders_changed()
+        client.send.assert_called_once_with(
+            WINDOW_REFRESH, 1, 0, 100, {"refresh-now": True}, {"encoding.full_csc_modes": csc_modes},
+        )
 
     def test_restack_above_presents_the_window(self):
         from xpra.client.subsystem.window import manager as manager_module
