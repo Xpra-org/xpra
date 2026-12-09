@@ -228,6 +228,7 @@ class ClientWindowBase(ClientWidgetBase):
         self._backing.gravity = self.window_gravity
         # this is only used by cairo to request a repaint for the fps counter:
         self._backing.repaint = self.repaint
+        self._backing.on_video_decoders_changed = self.get_subsystem("window").video_decoders_changed
         return self._backing._backing
 
     def destroy(self) -> None:

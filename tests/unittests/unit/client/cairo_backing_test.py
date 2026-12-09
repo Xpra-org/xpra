@@ -137,6 +137,43 @@ def _make_backing(wid=1, alpha=True, w=100, h=100):
     return b
 
 
+class TestVideoDecoderLoss(unittest.TestCase):
+
+    def test_video_decoder_lost(self):
+        from unittest.mock import Mock, patch
+        from xpra.client.gui.window import backing as backing_module
+        from xpra.codecs.constants import EncodingNotSupported, VideoSpec
+        from xpra.util.objects import typedict
+
+        class LostDecoder:
+            def init_context(self, *_args):
+                raise EncodingNotSupported("lost")
+
+            def clean(self):
+                pass
+
+        spec = VideoSpec(codec_class=LostDecoder, codec_type="lost", encoding="h264",
+                         input_colorspace="YUV420P", output_colorspaces=("BGRX", ))
+        backing = _make_backing()
+        backing.on_video_decoders_changed = Mock()
+        callback = Mock()
+        video_helper = Mock()
+        video_helper.get_server_full_csc_modes_for_rgb.return_value = {"h264": ["YUV420P"]}
+
+        def h264_modes():
+            return backing.get_encoding_properties()["encoding.full_csc_modes"]["h264"]
+
+        with (
+            patch.object(backing_module, "getVideoHelper", return_value=video_helper),
+            patch.dict(backing_module.VIDEO_DECODERS, {"h264": {"YUV420P": [spec]}}, clear=True),
+        ):
+            self.assertEqual(h264_modes(), ["YUV420P"])
+            backing.paint_with_video_decoder("h264", b"frame", 0, 0, 10, 10, typedict(), [callback])
+            backing.on_video_decoders_changed.assert_called_once_with()
+            callback.assert_called_once_with(-1, "no decoders for 'h264' and 'YUV420P'")
+            self.assertEqual(h264_modes(), [])
+
+
 # ---------------------------------------------------------------------------
 # cairo_paint_pointer_overlay
 # ---------------------------------------------------------------------------

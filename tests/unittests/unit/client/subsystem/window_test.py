@@ -10,13 +10,32 @@ from unittest.mock import Mock, patch
 
 from xpra.os_util import WIN32, OSX
 from xpra.net.common import Packet
-from xpra.net.packet_type import WINDOW_CONFIGURE, WINDOW_STACKING
+from xpra.net.packet_type import WINDOW_CONFIGURE, WINDOW_REFRESH, WINDOW_STACKING
 from xpra.util.objects import AdHocStruct, typedict
 from unit.process_test_util import DisplayContext
 from unit.client.subsystem.clientmixintest_util import ClientMixinTest
 
 
 class WindowManagerTest(ClientMixinTest):
+
+    def test_video_decoders_changed(self):
+        from xpra.client.subsystem.window import WindowClient
+
+        client = Mock(subsystems={})
+        manager = WindowClient(client)
+        csc_modes = {"h264": [], "webp": ("BGRX", )}
+        backing = Mock()
+        backing.get_encoding_properties.return_value = {"encoding.full_csc_modes": csc_modes}
+        tray_backing = Mock()
+        tray_backing.get_encoding_properties.return_value = {"encodings.rgb_formats": ("RGBA", )}
+        manager._id_to_window = {1: Mock(_backing=backing), 2: Mock(_backing=None), 3: Mock(_backing=tray_backing)}
+        manager.video_decoders_changed()
+        client.idle_add.assert_called_once_with(manager.send_video_csc_modes)
+        client.send.assert_not_called()
+        manager.send_video_csc_modes()
+        client.send.assert_called_once_with(
+            WINDOW_REFRESH, 1, 0, 100, {"refresh-now": True}, {"encoding.full_csc_modes": csc_modes},
+        )
 
     def test_wayland_orphan_popups_use_a_mapped_parent(self):
         from xpra.client.subsystem.window import WindowClient

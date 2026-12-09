@@ -783,6 +783,17 @@ class WindowManagerClient(StubClientSubsystem):
         log("unpause_windows%s", args)
         self.send_refresh_all()
 
+    def video_decoders_changed(self) -> None:
+        # Called from the decode thread.
+        self.idle_add(self.send_video_csc_modes)
+
+    def send_video_csc_modes(self) -> None:
+        for wid, window in self._id_to_window.items():
+            if backing := window._backing:
+                csc_modes = backing.get_encoding_properties().get("encoding.full_csc_modes")
+                if csc_modes is not None:
+                    self.control_refresh(wid, None, True, client_properties={"encoding.full_csc_modes": csc_modes})
+
     def control_refresh(self, wid: int, suspend_resume, refresh, quality=100,
                         options: dict | None=None, client_properties: dict | None=None) -> None:
         packet: Sequence[PacketElement] = [WINDOW_REFRESH, wid, 0, quality]
