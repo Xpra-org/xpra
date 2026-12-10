@@ -221,7 +221,7 @@ class DBUSNotifier(NotifierBase):
 
                 log.info("trying to re-connect to the notification service")
                 # try to connect to the notification again (just once):
-                self.setup_dbusnotify()
+                self.dbusnotify = self.setup_dbusnotify()
                 # and retry - which will call us again if it fails:
                 self.dbus_notify(*self.last_notification)
                 return False
