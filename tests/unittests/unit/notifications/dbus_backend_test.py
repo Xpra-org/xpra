@@ -74,6 +74,17 @@ class DBUSBackendTest(unittest.TestCase):
         self.assertEqual(notifier.dbus_notify.call_count, 2)
         self.assertEqual([c[:2] for c in closed], [(1, 4)])
 
+    def test_notify_error_retries_on_new_connection(self):
+        # the notification service restarted: the retry must use the new connection
+        notifier, closed = self.make_notifier()
+        notifier.dbus_notify = Mock()
+        reconnected = Mock()
+        notifier.setup_dbusnotify = Mock(return_value=reconnected)
+        self.show(notifier)
+        notifier.NotifyError(1, DBusException("gone", name="org.freedesktop.DBus.Error.ServiceUnknown"))
+        self.assertIs(notifier.dbusnotify, reconnected)
+        self.assertEqual(closed, [])
+
     def test_notify_error_other_notification(self):
         # we can only retry the last notification:
         notifier, closed = self.make_notifier()
