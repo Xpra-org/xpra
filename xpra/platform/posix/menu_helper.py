@@ -581,7 +581,7 @@ def remove_icons(menu_data: dict) -> dict:
 menu_cache: dict[str, dict[str, Any]] = {}
 
 
-def load_menu(force_reload=False) -> dict[str, dict[str, Any]]:
+def load_menu(force_reload=False, quiet=False) -> dict[str, dict[str, Any]]:
     global menu_cache
     if not check_xdg():
         return menu_cache
@@ -597,8 +597,9 @@ def load_menu(force_reload=False) -> dict[str, dict[str, Any]]:
             count = sum(len(x) for x in menu_cache.values())
             submenus = len(menu_cache)
             elapsed = end - start
-            log.info(f"loaded {count} start menu entries from {submenus} sub-menus in {elapsed:.1f} seconds")
-        if n_large := len(icon_util.large_icons):
+            log_fn = log.debug if quiet else log.info
+            log_fn(f"loaded {count} start menu entries from {submenus} sub-menus in {elapsed:.1f} seconds")
+        if (n_large := len(icon_util.large_icons)) and not quiet:
             log.warn(f"Warning: found {n_large} large icons:")
             for filename, size in icon_util.large_icons:
                 log.warn(f" {filename!r} ({size // 1024} KB)")
@@ -941,7 +942,8 @@ def cache_menu_icons() -> int:
     if not cache_dir:
         log.info("menu icon cache directory %r is not writable", get_menu_icon_cache_dir())
         return 0
-    menu_data = load_menu(True)
+    # the server process loads and logs the menu data itself:
+    menu_data = load_menu(True, quiet=True)
     session_data = load_desktop_sessions()
     menu_filenames = _menu_icon_files(menu_data)
     menu_filenames.update(_menu_icon_files(session_data))
