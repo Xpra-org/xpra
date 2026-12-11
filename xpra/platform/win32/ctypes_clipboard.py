@@ -695,7 +695,16 @@ class Win32ClipboardProxy(ClipboardProxyCore):
                 log("colorspace=%s", COLOR_PROFILES.get(header.bV5CSType, header.bV5CSType))
                 # if header.bV5Compression in (BI_JPEG, BI_PNG):
                 #    pass
-                if header.bV5Compression != BI_RGB:
+                has_alpha = True
+                masks = (header.bV5RedMask, header.bV5GreenMask, header.bV5BlueMask)
+                if header.bV5Compression == BI_BITFIELDS and bits == 32 and masks == (0xff0000, 0xff00, 0xff):
+                    # plain BGRA / BGRX pixels, as found in the clipboard history
+                    # only BITMAPV3INFOHEADER (56 bytes) and later headers have an alpha mask field:
+                    has_alpha = header.bV5Size >= 56 and header.bV5AlphaMask == 0xff000000
+                    # a plain BITMAPINFOHEADER is followed by the three masks, before the pixels:
+                    if header.bV5Size == 40:
+                        offset += 12
+                elif header.bV5Compression != BI_RGB:
                     errback("cannot handle %r compression yet" % BI_FORMATS.get(header.bV5Compression, "unknown"))
                     return True
                 if bits == 24:
@@ -703,8 +712,8 @@ class Win32ClipboardProxy(ClipboardProxyCore):
                     rgb_format = "BGR"
                     stride = roundup(w * 3, 4)
                 elif bits == 32:
-                    save_format = "RGBA"
-                    rgb_format = "BGRA"
+                    save_format = "RGBA" if has_alpha else "RGB"
+                    rgb_format = "BGRA" if has_alpha else "BGRX"
                     stride = w * 4
                 else:
                     errback("cannot handle image data with %i bits per pixel yet" % bits)
