@@ -143,7 +143,7 @@ def main(argv: list[str]) -> int:
         enable_color()
         # This command only takes synchronous snapshots or submits a job.
         # Printer-change monitoring belongs to the long-lived client, not this
-        # one-shot CLI: the CUPS fallback starts a non-daemon polling timer.
+        # one-shot CLI: the CUPS fallback starts a polling timer.
         if len(argv) <= 1:
             dump_printers(get_printers())
             print("")
