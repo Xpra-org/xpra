@@ -41,9 +41,8 @@ def enable_composition_alpha(hwnd: HWND) -> bool:
     the whole window: an *empty* region (`CreateRectRgn(0, 0, -1, -1)`) enables
     the per-pixel alpha path without blurring anything behind the window.
 
-    This is the OpenGL counterpart to the layered-window path the GDI backing
-    needs. The pixel format half of it is already in place: `create_wgl_context`
-    asks for `PFD_SUPPORT_COMPOSITION` and 8 alpha bits when alpha is enabled.
+    `create_wgl_context` asks for `PFD_SUPPORT_COMPOSITION` and 8 alpha bits
+    when alpha is enabled.
 
     DWM interprets the framebuffer as *premultiplied* alpha, and no conversion is
     needed for that: the pixels are premultiplied all the way from the X11 window
@@ -191,18 +190,6 @@ class GLClientWindow(ClientWindow):
         # a private device context keeps the pixel format / GL binding stable:
         wc.style |= win32con.CS_OWNDC
         return wc
-
-    def get_alpha_exstyle(self) -> int:
-        """
-        An OpenGL window must never be layered.
-
-        A `WS_EX_LAYERED` window is not presented from its swap chain, so
-        `SwapBuffers` would have nothing to present to, and the per-pixel alpha
-        API for layered windows (`UpdateLayeredWindow`) takes its pixels from a
-        source DC - which WGL rendering never goes through.
-        Per-pixel alpha comes from DWM composition instead, see `wnd_proc_cb`.
-        """
-        return 0
 
     def wnd_proc_cb(self, hwnd: int, msg: int, wparam: int, lparam) -> int:
         if msg == win32con.WM_CREATE and self.alpha:
