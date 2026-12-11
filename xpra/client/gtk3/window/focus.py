@@ -132,7 +132,7 @@ class FocusWindow(GtkStubWindow):
         if window and window.pointer_grabbed == self.wid:
             # we lost focus, assume we also lost the grab:
             window.pointer_grabbed = None
-        changed = super()._unfocus()
+        changed = bool(window and window.update_focus(self.wid, False))
         if changed and AUTOGRAB_WITH_FOCUS:
             # soft dependency on GrabWindow:
             ungrab = getattr(self, "keyboard_ungrab", noop)
