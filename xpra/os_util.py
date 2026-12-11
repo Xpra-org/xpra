@@ -234,14 +234,26 @@ def get_machine_id() -> str:
     v = ""
     if POSIX:
         from xpra.util.io import load_binary_file
-        for filename in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        MACHINE_ID_FILES = ("/etc/machine-id", "/var/lib/dbus/machine-id")
+        for filename in MACHINE_ID_FILES:
+            if not os.path.exists(filename):
+                continue
             if b := load_binary_file(filename):
-                v = b.decode("latin1")
-                break
+                v = b.decode("latin1").strip("\n\r")
+                if v:
+                    break
+        if not v and not OSX:
+            from xpra.util.env import first_time
+            if first_time("machine-id"):
+                from xpra.util.str_fn import csv
+                from xpra.util.io import get_util_logger
+                log = get_util_logger()
+                log.warn("Warning: no machine-id data found")
+                log.warn(" tried: %s", csv(MACHINE_ID_FILES))
     elif WIN32:
         import uuid
         v = str(uuid.getnode())
-    return v.strip("\n\r")
+    return v
 
 
 def get_user_uuid() -> str:
