@@ -1393,7 +1393,8 @@ static LibVAEncodeStatus h264_encoder_encode(LibVAEncoder *enc,
     slice.macroblock_address = 0;
     slice.num_macroblocks = (uint32_t)(enc->width_mbs * enc->height_mbs);
     slice.macroblock_info = VA_INVALID_ID;
-    slice.slice_type = is_idr ? 7 : 5;
+    /* i965 requires the base I and P slice types in this buffer. */
+    slice.slice_type = is_idr ? 2 : 0;
     slice.pic_parameter_set_id = 0;
     slice.idr_pic_id = 0;
     slice.pic_order_cnt_lsb = LIBVA_H264_POC_TYPE == 0 ? (uint16_t)poc_lsb : 0;
