@@ -788,7 +788,8 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
             # handle iconification as map events:
             if iconified:
                 # usually means it is unmapped
-                self._unfocus()
+                # provided by `FocusWindow`:
+                getattr(self, "_unfocus", noop)()
                 if not self._override_redirect and not self.send_iconify_timer:
                     # tell server, but wait a bit to try to prevent races:
                     self.schedule_send_iconify()
@@ -1874,7 +1875,8 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
     def do_unmap_event(self, event) -> None:
         self.cancel_follow_handler()
         eventslog("do_unmap_event(%s)", event)
-        self._unfocus()
+        # provided by `FocusWindow`:
+        getattr(self, "_unfocus", noop)()
         if self._remapping:
             eventslog("unmap caused by re-mapping the window, not telling the server")
             return

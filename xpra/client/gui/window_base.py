@@ -14,7 +14,7 @@ from xpra.client.gui.widget_base import ClientWidgetBase
 from xpra.client.gui.window.backing import fire_paint_callbacks, get_backing_client_properties
 from xpra.client.gui.window_border import WindowBorder
 from xpra.net.common import PacketElement, BACKWARDS_COMPATIBLE
-from xpra.common import gravity_str, force_size_constraint, is_covered_by_opaque_region, is_x11_property_denied
+from xpra.common import noop, gravity_str, force_size_constraint, is_covered_by_opaque_region, is_x11_property_denied
 from xpra.util.colourspace import Colourspace, SRGB
 from xpra.util.parsing import scaleup_value, scaledown_value
 from xpra.util.system import is_Wayland
@@ -420,7 +420,8 @@ class ClientWindowBase(ClientWidgetBase):
             if prop in metadata:
                 getter = getters[ptype]
                 value = getter(metadata, prop)
-                setter = getattr(self, "set_" + prop.replace("-", "_"))
+                # some setters are only provided by optional mixins (ie: `WorkspaceWindow`, `ShapeWindow`):
+                setter = getattr(self, "set_" + prop.replace("-", "_"), noop)
                 setter(value)
 
     def set_actions(self, actions: tuple[str, ...]) -> None:
@@ -520,9 +521,6 @@ class ClientWindowBase(ClientWidgetBase):
         """ see gtk3 window for implementation """
 
     def set_class_instance(self, wmclass_name, wmclass_class) -> None:
-        """ see gtk3 window for implementation """
-
-    def set_shape(self, shape) -> None:
         """ see gtk3 window for implementation """
 
     def set_bypass_compositor(self, v) -> None:
@@ -656,9 +654,6 @@ class ClientWindowBase(ClientWidgetBase):
         pass  # see gtk client window base
 
     def set_window_type(self, window_types) -> None:
-        pass  # see gtk client window base
-
-    def set_workspace(self, workspace) -> None:
         pass  # see gtk client window base
 
     def set_xid(self, xid) -> None:
@@ -863,10 +858,6 @@ class ClientWindowBase(ClientWidgetBase):
         # queue a repaint request
         w, h = self.get_size()
         self.repaint(0, 0, w, h)
-
-    def _unfocus(self) -> bool:
-        # overriden in FocusWindow
-        return self.get_subsystem("window").update_focus(self.wid, False)
 
     @staticmethod
     def log(message="") -> None:

@@ -151,8 +151,3 @@ class ShapeWindow(GtkStubWindow):
         rectangles = bit_to_rectangles(monodata, ww, wh)
         log("back to rectangles")
         return rectangles
-
-    def set_bypass_compositor(self, v) -> None:
-        if v not in (0, 1, 2):
-            v = 0
-        self.set_x11_property("_NET_WM_BYPASS_COMPOSITOR", "u32", v)

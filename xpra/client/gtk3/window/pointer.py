@@ -403,9 +403,3 @@ class PointerWindow(GtkStubWindow):
                     sprops = {}
                     pointer.send_button(device_id, wid, server_button, False, pointer_data, modifiers, buttons, sprops)
                     self.button_pressed.pop(button, None)
-
-    def do_button_press_event(self, event) -> None:
-        self._button_action(event.button, event, True)
-
-    def do_button_release_event(self, event) -> None:
-        self._button_action(event.button, event, False)
