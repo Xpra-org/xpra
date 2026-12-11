@@ -86,6 +86,7 @@ from xpra.scripts.common import bypass_no_gtk, no_gtk
 assert callable(error), "used by modules importing this function from here"
 
 NO_ROOT_WARNING: bool = envbool("XPRA_NO_ROOT_WARNING", False)
+HARDENING = envbool("XPRA_HARDENING", True)
 WAIT_SERVER_TIMEOUT: int = envint("WAIT_SERVER_TIMEOUT", 90)
 # how long `xpra control` may take to start a command on an existing server:
 CONTROL_TIMEOUT = envint("XPRA_PROXY_CONTROL_TIMEOUT", 30)
@@ -1907,7 +1908,7 @@ def harden_client_process() -> None:
     # the launcher can create more than one client in the same process,
     # the process only needs to be hardened once:
     global client_hardened
-    if client_hardened:
+    if not HARDENING or client_hardened:
         return
     if WIN32:
         client_hardened = True

@@ -200,14 +200,19 @@ class TestMain(unittest.TestCase):
         security_module = ModuleType("xpra.platform.win32.security")
         security_module.harden_process = harden_process
         with patch.dict(sys.modules, {"xpra.platform.win32.security": security_module}), \
+             patch("xpra.scripts.main.OSX", False), \
              patch("xpra.scripts.main.client_hardened", False):
-            with patch("xpra.scripts.main.WIN32", False):
+            with patch("xpra.scripts.main.WIN32", False), patch("xpra.scripts.main.HARDENING", True):
                 main.harden_client_process()
             harden_process.assert_not_called()
             with patch("xpra.scripts.main.WIN32", True):
-                main.harden_client_process()
-                # only once per process:
-                main.harden_client_process()
+                with patch("xpra.scripts.main.HARDENING", False):
+                    main.harden_client_process()
+                harden_process.assert_not_called()
+                with patch("xpra.scripts.main.HARDENING", True):
+                    main.harden_client_process()
+                    # only once per process:
+                    main.harden_client_process()
             harden_process.assert_called_once_with()
 
     def test_make_client_hardens_before_backend(self):

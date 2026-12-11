@@ -38,6 +38,7 @@ from xpra.util.child_reaper import get_child_reaper
 from xpra.platform.dotxpra import DotXpra
 
 DESKTOP_GREETER = envbool("XPRA_DESKTOP_GREETER", True)
+HARDENING = envbool("XPRA_HARDENING", True)
 SYSTEM_DBUS_SOCKET = "/run/dbus/system_bus_socket"
 # how long to retry a system socket which refuses connections before treating it as stale,
 # long enough for a daemon that is starting to call `listen()` after `bind()`:
@@ -538,6 +539,8 @@ def init_virtual_devices(app, devices: dict) -> None:
 
 
 def harden_server_process() -> None:
+    if not HARDENING:
+        return
     if WIN32:
         # best effort: the mitigation policies log their own warnings and never raise
         from xpra.platform.win32.security import harden_process as win32_harden_process
