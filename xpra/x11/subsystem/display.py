@@ -106,6 +106,20 @@ def monitor_geometries(monitors: dict[int, Any]) -> dict[int, Any]:
     return {index: mdef.get("geometry") for index, mdef in monitors.items()}
 
 
+def apply_crtc_config(mdef: dict[int, Any]) -> bool:
+    """ configure the RandR monitors, True only if they were actually applied:
+        `set_crtc_config` reports failures by returning False or by raising """
+    from xpra.x11.bindings.randr import RandRBindings
+    try:
+        with xsync:
+            return bool(RandRBindings().set_crtc_config(mdef))
+    except Exception as e:
+        log("apply_crtc_config(%s)", mdef, exc_info=True)
+        log.warn("Warning: failed to configure the monitors")
+        log.warn(" %s", e)
+        return False
+
+
 class X11DisplayManager(DisplayManager):
     __slots__ = (
         "default_resolution", "display_pid", "initial_resolutions", "mirror_client_layout", "randr",
@@ -749,11 +763,10 @@ class X11DisplayManager(DisplayManager):
             self.clear_display_areas()
             return {}
         mdef = adjust_monitor_refresh_rate(self.refresh_rate, mdef)
-        with xlog:
-            if not randr.set_crtc_config(mdef):
-                sharinglog.warn("Warning: failed to configure the combined display")
-                self.clear_display_areas()
-                return {}
+        if not apply_crtc_config(mdef):
+            sharinglog.warn("Warning: failed to configure the combined display")
+            self.clear_display_areas()
+            return {}
         self.assign_display_areas(sources, areas)
         return mdef
 
@@ -831,8 +844,9 @@ class X11DisplayManager(DisplayManager):
         log(f"monitor definition from client {ss}: {mdef}")
         mdef = adjust_monitor_refresh_rate(self.refresh_rate, mdef)
         log("refresh-rate adjusted using %s: %s", self.refresh_rate, mdef)
-        with xlog:
-            RandRBindings().set_crtc_config(mdef)
+        if not apply_crtc_config(mdef):
+            log.warn("Warning: failed to mirror the client's monitor layout")
+            return {}
         return mdef
 
     def notify_dpi_warning(self, body: str) -> None:
