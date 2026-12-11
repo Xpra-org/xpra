@@ -5,12 +5,7 @@
 # later version. See the file COPYING for details.
 
 """
-Tests for the two per-pixel alpha paths of the win32 client.
-
-The GDI backing needs a layered window (`UpdateLayeredWindow`), the OpenGL
-backing must *not* have one: it is composited by DWM straight from its
-framebuffer, which a layered window is not presented from.
-These tests are skipped on non-Windows platforms.
+Win32 window alpha tests for the opaque GDI fallback and OpenGL composition.
 """
 
 import sys
@@ -33,23 +28,23 @@ def import_opengl_window():
 
 
 @unittest.skipUnless(WIN32, "the win32 client is only available on MS Windows")
-class AlphaExStyleTest(unittest.TestCase):
-    """
-    Which extended window style each backing asks for.
-    `get_alpha_exstyle` does not touch any instance state, so it can be called
-    unbound - no window has to be created for these.
-    """
+class GDIWindowAlphaTest(unittest.TestCase):
 
-    def test_gdi_window_is_layered(self):
+    def test_alpha_metadata_creates_opaque_window(self):
         import win32con
         from xpra.client.win32.window import ClientWindow
-        self.assertEqual(ClientWindow.get_alpha_exstyle(None), win32con.WS_EX_LAYERED)
-
-    def test_opengl_window_is_not_layered(self):
-        GLClientWindow = import_opengl_window().GLClientWindow
-        # a layered window is not presented from its swap chain:
-        # `SwapBuffers` would have nothing to present to
-        self.assertEqual(GLClientWindow.get_alpha_exstyle(None), 0)
+        from xpra.platform.win32.common import GetWindowLongW
+        from xpra.util.objects import typedict
+        window = ClientWindow(None, None, 1, (0, 0, 64, 64), (64, 64),
+                              typedict({"has-alpha": True}), False, {}, None, (0, 0), 32)
+        self.addCleanup(window.cleanup_class)
+        self.addCleanup(window.destroy)
+        window.create()
+        exstyle = GetWindowLongW(window.hwnd, win32con.GWL_EXSTYLE)
+        self.assertFalse(exstyle & win32con.WS_EX_LAYERED)
+        properties = window.pop_client_properties()
+        self.assertIs(properties["encoding.transparency"], False)
+        self.assertEqual(properties["encodings.rgb_formats"], ("BGRX", "RGBX"))
 
 
 @unittest.skipUnless(WIN32, "DWM is only available on MS Windows")
