@@ -823,9 +823,9 @@ class X11DisplayManager(DisplayManager):
         if len(display_clients) != 1:
             return {}
         ss = display_clients[0]
-        mdef = ss.get_monitor_definitions()
-        if not BACKWARDS_COMPATIBLE:
-            mdef = ss.get_normalized_monitor_definitions()
+        # RandR cannot place a CRTC at negative coordinates,
+        # so monitors left of / above the client's primary must be rebased:
+        mdef = ss.get_normalized_monitor_definitions()
         if not mdef:
             return {}
         log(f"monitor definition from client {ss}: {mdef}")
