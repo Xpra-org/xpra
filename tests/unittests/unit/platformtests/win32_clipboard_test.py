@@ -10,6 +10,7 @@ which is enabled with `--clipboard=all` (the default on Windows).
 All tests are skipped on non-Windows platforms.
 """
 
+import struct
 import sys
 import unittest
 
@@ -289,6 +290,49 @@ class Win32ClipboardTest(unittest.TestCase):
         # no need to request anything, we already have the data:
         self.assertFalse(primary.request_timer)
         self.assertEqual(texts, ["hello"])
+
+    def read_dibv5(self, alpha_mask: int, repeat_masks: bool, img_format="png"):
+        from ctypes import addressof, create_string_buffer, sizeof
+        from io import BytesIO
+
+        from PIL import Image
+
+        from xpra.platform.win32 import ctypes_clipboard, win32con
+        from xpra.platform.win32.common import BITMAPV5HEADER
+        masks = (0xff0000, 0xff00, 0xff)
+        header = BITMAPV5HEADER(
+            bV5Size=sizeof(BITMAPV5HEADER), bV5Width=2, bV5Height=-2, bV5Planes=1, bV5BitCount=32,
+            bV5Compression=ctypes_clipboard.BI_BITFIELDS,
+            bV5RedMask=masks[0], bV5GreenMask=masks[1], bV5BlueMask=masks[2], bV5AlphaMask=alpha_mask,
+        )
+        # one red pixel followed by three blue ones, in BGRA byte order:
+        pixels = bytes((0, 0, 255, 255)) + bytes((255, 0, 0, 255)) * 3
+        extra = struct.pack("<3I", *masks) if repeat_masks else b""
+        buf = create_string_buffer(bytes(header) + extra + pixels)
+        for name, replacement in {
+            "GetClipboardData": lambda fmt: 1 if fmt == win32con.CF_DIBV5 else 0,
+            "GlobalLock": lambda _handle: addressof(buf),
+            "GlobalUnlock": lambda _handle: True,
+        }.items():
+            self.addCleanup(setattr, ctypes_clipboard, name, getattr(ctypes_clipboard, name))
+            setattr(ctypes_clipboard, name, replacement)
+        helper, _ = self.make_helper()
+        proxy = helper._clipboard_proxies["CLIPBOARD"]
+        proxy.with_clipboard_lock = lambda success, _failure, **_kwargs: success()
+        images, errors = [], []
+        proxy.get_clipboard_image(img_format, lambda data, _converted: images.append(data), errors.append)
+        self.assertEqual(errors, [])
+        img = Image.open(BytesIO(bytes(images[0]))).convert("RGB")
+        return img.getpixel((0, 0)), img.getpixel((1, 1))
+
+    def test_bitfields_image(self):
+        for alpha_mask in (0, 0xff000000):
+            for repeat_masks in (False, True):
+                with self.subTest(alpha_mask=alpha_mask, repeat_masks=repeat_masks):
+                    self.assertEqual(self.read_dibv5(alpha_mask, repeat_masks), ((255, 0, 0), (0, 0, 255)))
+
+    def test_bitfields_image_as_jpeg(self):
+        self.read_dibv5(0xff000000, False, "jpeg")
 
 
 def main():
