@@ -374,6 +374,8 @@ def schedule_polling_timer() -> None:
     from threading import Timer
     global _polling_timer
     _polling_timer = Timer(POLLING_DELAY, check_printers)
+    # must not prevent the interpreter from exiting:
+    _polling_timer.daemon = True
     _polling_timer.start()
     log("schedule_polling_timer() timer=%s", _polling_timer)
 

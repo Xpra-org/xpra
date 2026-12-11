@@ -94,9 +94,12 @@ class Printer(StubClientSubsystem):
 
     def cleanup_printing(self) -> None:
         printlog("cleanup_printing() printing=%s", self.file.printing)
-        if not self.file.printing:
-            return
         self.cancel_send_printers_timer()
+        # Always call the platform cleanup, even if printing appears disabled:
+        # the file-transfer cleanup may already have reset `self.file.printing`,
+        # and the platform code may still be running a polling timer
+        # (ie: the pycups fallback), which would prevent the process from exiting.
+        # The platform cleanup functions are safe to call when nothing was started.
         try:
             from xpra.platform.printing import cleanup_printing  # pylint: disable=import-outside-toplevel
             printlog("cleanup_printing=%s", cleanup_printing)
