@@ -47,7 +47,6 @@ class FilePrintMixin(StubClientMixin, FileTransferHandler):
         return self.get_file_transfer_features()
 
     def cleanup(self) -> None:
-        #we must clean printing before FileTransferHandler, which turns the printing flag off!
         self.cleanup_printing()
         FileTransferHandler.cleanup(self)
 
@@ -83,9 +82,9 @@ class FilePrintMixin(StubClientMixin, FileTransferHandler):
 
     def cleanup_printing(self) -> None:
         printlog("cleanup_printing() printing=%s", self.printing)
-        if not self.printing:
-            return
         self.cancel_send_printers_timer()
+        # A failed initialization or file-transfer cleanup can clear the printing
+        # flag while a platform polling timer is still active.
         try:
             from xpra.platform.printing import cleanup_printing  # pylint: disable=import-outside-toplevel
             printlog("cleanup_printing=%s", cleanup_printing)
