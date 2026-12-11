@@ -122,8 +122,8 @@ def apply_crtc_config(mdef: dict[int, Any]) -> bool:
 
 class X11DisplayManager(DisplayManager):
     __slots__ = (
-        "default_resolution", "display_pid", "initial_resolutions", "mirror_client_layout", "randr",
-        "randr_exact_size", "randr_sizes_added", "xvfb", "xvfb_cmd",
+        "applied_monitors", "default_resolution", "display_pid", "initial_resolutions", "mirror_client_layout",
+        "randr", "randr_exact_size", "randr_sizes_added", "xvfb", "xvfb_cmd",
     )
     toggle_features = ("randr",)
     SHARING_LAYOUT_SUPPORTED = True
@@ -140,6 +140,8 @@ class X11DisplayManager(DisplayManager):
         self.initial_resolutions: Sequence[tuple[int, int, int]] = ()
         self.randr = False
         self.randr_exact_size = False
+        # the monitor layout we have applied to match the client(s), empty if the monitors do not match:
+        self.applied_monitors: dict[int, Any] = {}
         self.antialias: dict[str, Any] = {}
         self.original_desktop_display = None
         # Default screen resolution for `get_default_initial_res`. The empty
@@ -504,6 +506,8 @@ class X11DisplayManager(DisplayManager):
 
     def set_screen_size(self, desired_w: int, desired_h: int):
         log("set_screen_size%s", (desired_w, desired_h))
+        # only set again if we manage to mirror the client's monitors:
+        self.applied_monitors = {}
         # clamp any pre-existing windows to the new screen bounds:
         # (not when combining displays: the clients come and go, and moving
         #  their windows around every time would be more disruptive than helpful)
@@ -820,6 +824,15 @@ class X11DisplayManager(DisplayManager):
         return size
 
     def mirror_client_monitor_layout(self) -> dict[int, Any]:
+        """ configure the monitors to match the client(s), returns the layout applied """
+        mdef: dict[int, Any] = {}
+        try:
+            mdef = self.do_mirror_client_monitor_layout()
+            return mdef
+        finally:
+            self.applied_monitors = mdef
+
+    def do_mirror_client_monitor_layout(self) -> dict[int, Any]:
         if not self.randr:
             return {}
         from xpra.x11.bindings.randr import RandRBindings
@@ -848,6 +861,14 @@ class X11DisplayManager(DisplayManager):
             log.warn("Warning: failed to mirror the client's monitor layout")
             return {}
         return mdef
+
+    def calculate_workareas(self, maxw: int, maxh: int, display_sources) -> list[tuple[int, int, int, int]]:
+        """ GTK matches the per-monitor workareas against the X11 monitors,
+            so they are only valid if the X11 monitors match the client's """
+        if not self.applied_monitors:
+            log("calculate_workareas(%s, %s) the monitors do not match the client's", maxw, maxh)
+            return []
+        return super().calculate_workareas(maxw, maxh, display_sources)
 
     def notify_dpi_warning(self, body: str) -> None:
         display_sources = self.get_sources_by_type(DisplayConnection)
