@@ -1536,8 +1536,10 @@ static LibVAEncodeStatus vp8_encoder_encode(LibVAEncoder *enc,
     memset(&pic, 0, sizeof(pic));
     pic.reconstructed_frame = recon_surface;
     pic.ref_last_frame = is_key ? VA_INVALID_SURFACE : enc->recon_surfaces[enc->ref_surface_index];
-    pic.ref_gf_frame = VA_INVALID_SURFACE;
-    pic.ref_arf_frame = VA_INVALID_SURFACE;
+    /* iHD's motion estimation uses golden and altref even with no_ref_gf / no_ref_arf set,
+     * so they must be valid surfaces on P-frames: */
+    pic.ref_gf_frame = pic.ref_last_frame;
+    pic.ref_arf_frame = pic.ref_last_frame;
     pic.coded_buf = coded_buf;
     pic.ref_flags.bits.force_kf = is_key;
     pic.ref_flags.bits.no_ref_last = is_key;
