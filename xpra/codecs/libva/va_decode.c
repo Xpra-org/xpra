@@ -1124,11 +1124,13 @@ static int parse_h264_slice_header(const uint8_t *slice, int size, int nal_type,
     }
     if (params->redundant_pic_cnt_present_flag)
         br_ue(&br);                   /* redundant_pic_cnt */
-    si->num_ref_idx_l0_active_minus1 = params->num_ref_idx_l0_active_minus1;
-    si->num_ref_idx_l1_active_minus1 = params->num_ref_idx_l1_active_minus1;
-    if (slice_type_mod == 1)
+    /* Apply PPS defaults only to reference lists used by this slice type. */
+    if (slice_type_mod == 1) {
+        si->num_ref_idx_l1_active_minus1 = params->num_ref_idx_l1_active_minus1;
         si->direct_spatial_mv_pred_flag = (int)br_bits(&br, 1);
+    }
     if (slice_type_mod == 0 || slice_type_mod == 1 || slice_type_mod == 3) {
+        si->num_ref_idx_l0_active_minus1 = params->num_ref_idx_l0_active_minus1;
         int num_ref_idx_active_override_flag = (int)br_bits(&br, 1);
         if (num_ref_idx_active_override_flag) {
             si->num_ref_idx_l0_active_minus1 = (int)br_ue(&br);
