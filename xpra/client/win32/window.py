@@ -21,6 +21,7 @@ from xpra.client.gui.window.info import geom_str, hsc, get_backing_info
 from xpra.client.win32.gdi_backing import GDIBacking
 from xpra.os_util import gi_import
 from xpra.platform.win32.wndproc_events import WNDPROC_EVENT_NAMES
+from xpra.util.env import envbool
 from xpra.util.gobject import n_arg_signal, no_arg_signal
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
@@ -308,7 +309,7 @@ class ClientWindow(GObject.GObject):
         # the properties to send to the server with the `map-window` packet,
         # the backing adds its encoding properties to them in `update_client_properties`:
         self._client_properties: dict[str, Any] = dict(client_properties or {})
-        self.alpha = metadata.boolget("has-alpha", False)
+        self.alpha = envbool("XPRA_ALPHA", True) and metadata.boolget("has-alpha", False)
         if override_redirect:
             metadata["override-redirect"] = override_redirect
         self.metadata = metadata
