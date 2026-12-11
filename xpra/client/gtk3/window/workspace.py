@@ -107,7 +107,7 @@ class WorkspaceWindow(GtkStubWindow):
     def init_workspace(self, metadata: typedict, client_props: typedict) -> None:
         workspace = typedict(client_props).intget("workspace", WORKSPACE_UNSET)
         log("init_window(..) workspace from client properties %s: %s", client_props, wn(workspace))
-        if workspace >= 0:
+        if 0 <= workspace != WORKSPACE_UNSET:
             # client properties override application specified workspace value on init only:
             metadata["workspace"] = workspace
         self._window_workspace = WORKSPACE_UNSET  # will get set in set_metadata if present
@@ -210,6 +210,9 @@ class WorkspaceWindow(GtkStubWindow):
             # which will look at the window metadata again
             log("workspace=%s will be set when the window is mapped", wn(workspace))
             return
+        self.do_set_workspace(workspace)
+
+    def do_set_workspace(self, workspace) -> None:
         if workspace is not None:
             workspace = workspace & 0xffffffff
         desktop = self.get_desktop_workspace()
@@ -314,7 +317,10 @@ class WorkspaceWindow(GtkStubWindow):
             workspace = self._metadata.intget("workspace", WORKSPACE_UNSET)
             if workspace != WORKSPACE_UNSET:
                 log("map event set workspace %s", wn(workspace))
-                self.set_workspace(workspace)
+                # `_been_mapped` is only set once we have the map client properties,
+                # so we have to bypass the check in `set_workspace`:
+                if self._can_set_workspace:
+                    self.do_set_workspace(workspace)
         if self._window_workspace != workspace and workspace is not None:
             log("map event: been_mapped=%s, changed workspace from %s to %s",
                 self._been_mapped, wn(self._window_workspace), wn(workspace))
