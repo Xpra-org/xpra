@@ -35,6 +35,7 @@ from xpra.util.child_reaper import get_child_reaper
 from xpra.platform.dotxpra import DotXpra
 
 DESKTOP_GREETER = envbool("XPRA_DESKTOP_GREETER", True)
+HARDENING = envbool("XPRA_HARDENING", True)
 SYSTEM_DBUS_SOCKET = "/run/dbus/system_bus_socket"
 # how long to retry a system socket which refuses connections before treating it as stale,
 # long enough for a daemon that is starting to call `listen()` after `bind()`:
@@ -788,11 +789,12 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         process.setup()
     # setuid makes a process dumpable again, so harden only after privileges
     # have reached their final state and before accepting client traffic.
-    from xpra.platform.security import harden_process
-    try:
-        harden_process()
-    except OSError as e:
-        raise InitException(f"failed to harden the server process: {e}") from None
+    if HARDENING:
+        from xpra.platform.security import harden_process
+        try:
+            harden_process()
+        except OSError as e:
+            raise InitException(f"failed to harden the server process: {e}") from None
     display_name = vfb_result.display_name
     app.init_subsystems()
 

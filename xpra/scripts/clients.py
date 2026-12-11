@@ -18,6 +18,7 @@ from xpra.util.str_fn import csv, bytestostr
 from xpra.exit_codes import ExitCode, ExitValue, RETRY_EXIT_CODES, exit_str
 from xpra.os_util import getuid, gi_import, WIN32, OSX, LINUX
 from xpra.util.io import load_binary_file, warn, stderr_print
+from xpra.util.env import envbool
 from xpra.util.system import set_proc_title
 from xpra.scripts.parsing import validate_encryption
 from xpra.config import InitException, InitInfo, InitExit
@@ -33,6 +34,7 @@ from xpra.scripts.common import no_gi_gtk_modules
 # pylint: disable=import-outside-toplevel
 
 CLIENT_ONLY_BACKENDS = ("qt", "pyglet", "tk", "terminal", "win32")
+HARDENING = envbool("XPRA_HARDENING", True)
 
 
 def werr(*msg) -> None:
@@ -596,11 +598,12 @@ def make_client(opts):
     if LINUX and backend in ("qt", "pyglet", "tk") and (opts.landlock or "no") != "no":
         raise InitExit(ExitCode.UNSUPPORTED, f"the {backend} client does not support Landlock; use --landlock=no")
     # before importing the toolkits, so that their DLLs are loaded with the restricted search order:
-    from xpra.platform.security import harden_process
-    try:
-        harden_process()
-    except OSError as e:
-        warn(f"Warning: failed to harden the client process: {e}")
+    if HARDENING:
+        from xpra.platform.security import harden_process
+        try:
+            harden_process()
+        except OSError as e:
+            warn(f"Warning: failed to harden the client process: {e}")
     if backend == "qt":
         no_gi_gtk_modules()
         try:
