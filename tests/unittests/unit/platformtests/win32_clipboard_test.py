@@ -291,7 +291,11 @@ class Win32ClipboardTest(unittest.TestCase):
         self.assertFalse(primary.request_timer)
         self.assertEqual(texts, ["hello"])
 
-    def read_dibv5(self, alpha_mask: int, repeat_masks: bool, img_format="png"):
+    def read_dibv5(self, pixels: bytes, header_size=124, alpha_mask=0xff000000, img_format="png"):
+        """
+        Decode a 2x2 32-bit `BI_BITFIELDS` image from a fake `CF_DIBV5` clipboard entry.
+        With a `header_size` of 40, the header is a plain `BITMAPINFOHEADER`, followed by the three masks.
+        """
         from ctypes import addressof, create_string_buffer, sizeof
         from io import BytesIO
 
@@ -301,14 +305,16 @@ class Win32ClipboardTest(unittest.TestCase):
         from xpra.platform.win32.common import BITMAPV5HEADER
         masks = (0xff0000, 0xff00, 0xff)
         header = BITMAPV5HEADER(
-            bV5Size=sizeof(BITMAPV5HEADER), bV5Width=2, bV5Height=-2, bV5Planes=1, bV5BitCount=32,
+            bV5Size=header_size, bV5Width=2, bV5Height=-2, bV5Planes=1, bV5BitCount=32,
             bV5Compression=ctypes_clipboard.BI_BITFIELDS,
             bV5RedMask=masks[0], bV5GreenMask=masks[1], bV5BlueMask=masks[2], bV5AlphaMask=alpha_mask,
         )
-        # one red pixel followed by three blue ones, in BGRA byte order:
-        pixels = bytes((0, 0, 255, 255)) + bytes((255, 0, 0, 255)) * 3
-        extra = struct.pack("<3I", *masks) if repeat_masks else b""
-        buf = create_string_buffer(bytes(header) + extra + pixels)
+        data = bytes(header)[:header_size]
+        if header_size == 40:
+            data += struct.pack("<3I", *masks)
+        data += pixels
+        # the code reads a full `BITMAPV5HEADER`, even when the real header is shorter:
+        buf = create_string_buffer(data, max(len(data), sizeof(BITMAPV5HEADER)))
         for name, replacement in {
             "GetClipboardData": lambda fmt: 1 if fmt == win32con.CF_DIBV5 else 0,
             "GlobalLock": lambda _handle: addressof(buf),
@@ -322,17 +328,50 @@ class Win32ClipboardTest(unittest.TestCase):
         images, errors = [], []
         proxy.get_clipboard_image(img_format, lambda data, _converted: images.append(data), errors.append)
         self.assertEqual(errors, [])
-        img = Image.open(BytesIO(bytes(images[0]))).convert("RGB")
-        return img.getpixel((0, 0)), img.getpixel((1, 1))
+        return Image.open(BytesIO(bytes(images[0])))
+
+    # pixels in BGRA byte order:
+    RED = bytes((0, 0, 255, 255))
+    BLUE = bytes((255, 0, 0, 255))
+    BLACK = bytes((0, 0, 0, 255))
+    TRANSPARENT = bytes((0, 0, 0, 0))
 
     def test_bitfields_image(self):
-        for alpha_mask in (0, 0xff000000):
-            for repeat_masks in (False, True):
-                with self.subTest(alpha_mask=alpha_mask, repeat_masks=repeat_masks):
-                    self.assertEqual(self.read_dibv5(alpha_mask, repeat_masks), ((255, 0, 0), (0, 0, 255)))
+        for header_size in (124, 40):
+            for alpha_mask in (0, 0xff000000):
+                with self.subTest(header_size=header_size, alpha_mask=alpha_mask):
+                    img = self.read_dibv5(self.RED + self.BLUE * 3, header_size, alpha_mask).convert("RGB")
+                    self.assertEqual((img.getpixel((0, 0)), img.getpixel((1, 1))), ((255, 0, 0), (0, 0, 255)))
+
+    def test_bitfields_alpha(self):
+        img = self.read_dibv5(self.TRANSPARENT + self.RED * 3)
+        self.assertEqual(img.mode, "RGBA")
+        self.assertEqual((img.getpixel((0, 0)), img.getpixel((1, 1))), ((0, 0, 0, 0), (255, 0, 0, 255)))
+        # without an alpha mask, the alpha channel is ignored:
+        img = self.read_dibv5(self.TRANSPARENT + self.RED * 3, alpha_mask=0)
+        self.assertEqual(img.mode, "RGB")
+
+    def test_bitfields_pixels_matching_masks(self):
+        # transparent red, green and blue pixels have the same bytes as the masks,
+        # they must not be skipped when the header is not followed by the masks:
+        pixels = struct.pack("<3I", 0xff0000, 0xff00, 0xff) + self.RED
+        img = self.read_dibv5(pixels)
+        self.assertEqual([img.getpixel(xy) for xy in ((0, 0), (1, 0), (0, 1), (1, 1))],
+                         [(255, 0, 0, 0), (0, 255, 0, 0), (0, 0, 255, 0), (255, 0, 0, 255)])
+
+    def test_bitfields_info_header_has_no_alpha(self):
+        # with a `BITMAPINFOHEADER`, the `bV5AlphaMask` field overlaps the first pixel:
+        # an opaque black pixel there must not enable the alpha channel
+        img = self.read_dibv5(self.BLACK + self.TRANSPARENT * 3, header_size=40)
+        self.assertEqual(img.mode, "RGB")
 
     def test_bitfields_image_as_jpeg(self):
-        self.read_dibv5(0xff000000, False, "jpeg")
+        img = self.read_dibv5(self.TRANSPARENT * 4, img_format="jpeg")
+        self.assertEqual(img.format, "JPEG")
+        # transparent pixels are composited onto white, not black:
+        for xy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            for value in img.getpixel(xy):
+                self.assertGreater(value, 240)
 
 
 def main():

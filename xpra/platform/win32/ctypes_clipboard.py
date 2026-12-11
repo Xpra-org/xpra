@@ -694,9 +694,10 @@ class Win32ClipboardProxy(ClipboardProxyCore):
                 masks = (header.bV5RedMask, header.bV5GreenMask, header.bV5BlueMask)
                 if header.bV5Compression == BI_BITFIELDS and bits == 32 and masks == (0xff0000, 0xff00, 0xff):
                     # plain BGRA / BGRX pixels, as found in the clipboard history
-                    has_alpha = header.bV5AlphaMask == 0xff000000
-                    # Windows may repeat the three masks between the header and the pixels:
-                    if w * h >= 3 and bytes((c_char * 12).from_address(data + offset)) == struct.pack("<3I", *masks):
+                    # only BITMAPV3INFOHEADER (56 bytes) and later headers have an alpha mask field:
+                    has_alpha = header.bV5Size >= 56 and header.bV5AlphaMask == 0xff000000
+                    # a plain BITMAPINFOHEADER is followed by the three masks, before the pixels:
+                    if header.bV5Size == 40:
                         offset += 12
                 elif header.bV5Compression != BI_RGB:
                     errback("cannot handle %r compression yet" % BI_FORMATS.get(header.bV5Compression, "unknown"))
@@ -719,8 +720,6 @@ class Win32ClipboardProxy(ClipboardProxyCore):
                 img = Image.frombytes(save_format, (w, h), rgb_data, "raw", rgb_format, stride, 1)
                 if header.bV5Height > 0:
                     img = ImageOps.flip(img)
-                if img_format.lower() == "jpeg":
-                    img = img.convert("RGB")  # JPEG has no alpha channel
                 from xpra.codecs.image import to_bytesbuffer
                 got_image(to_bytesbuffer(img, img_format.lower()), True)
                 return True
