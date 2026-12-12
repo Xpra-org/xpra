@@ -918,7 +918,10 @@ class WindowSource(WindowIconSource):
         if not opr:
             return False
         for coords in opr:
-            r = rectangle(*coords)
+            # "opaque-region", aka "_NET_WM_OPAQUE_REGION" is meant to use unsigned values
+            # but some applications use 0xffffffff, so we have to validate it:
+            rvalues = tuple((int(v) if v < (2**32-1) else -1) for v in coords)
+            r = rectangle(*rvalues)
             if r.contains(x, y, w, h):
                 return True
         return False
