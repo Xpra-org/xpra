@@ -357,16 +357,16 @@ def guess_packet_type(data:ByteString) -> str:
 
 
 def create_sockets(opts, error_cb:Callable, retry:int=0):
-    bind_tcp = parse_bind_ip(opts.bind_tcp)
-    bind_ssl = parse_bind_ip(opts.bind_ssl, 443)
-    bind_ssh = parse_bind_ip(opts.bind_ssh, 22)
-    bind_ws  = parse_bind_ip(opts.bind_ws, 80)
-    bind_wss = parse_bind_ip(opts.bind_wss, 443)
-    bind_rfb = parse_bind_ip(opts.bind_rfb, 5900)
-    bind_quic = parse_bind_ip(opts.bind_quic, 20000)
+    min_port = int(opts.min_port)
+    bind_tcp = parse_bind_ip(opts.bind_tcp, min_port=min_port)
+    bind_ssl = parse_bind_ip(opts.bind_ssl, 443, min_port)
+    bind_ssh = parse_bind_ip(opts.bind_ssh, 22, min_port)
+    bind_ws  = parse_bind_ip(opts.bind_ws, 80, min_port)
+    bind_wss = parse_bind_ip(opts.bind_wss, 443, min_port)
+    bind_rfb = parse_bind_ip(opts.bind_rfb, 5900, min_port)
+    bind_quic = parse_bind_ip(opts.bind_quic, 20000, min_port)
     bind_vsock = parse_bind_vsock(opts.bind_vsock)
 
-    min_port = int(opts.min_port)
     # Initialize the TCP sockets before the display,
     # That way, errors won't make us kill the Xvfb
     # (which may not be ours to kill at that point)
@@ -548,7 +548,7 @@ def setup_udp_socket(host:str, iport:int, socktype:str):
     log.info(f"created {socktype} socket {host}:{iport}")
     return socktype, udp_socket, (host, iport), cleanup_udp_socket
 
-def parse_bind_ip(bind_ip:str, default_port:int=DEFAULT_PORT):
+def parse_bind_ip(bind_ip:str, default_port:int=DEFAULT_PORT, min_port:int=0):
     ip_sockets = {}
     if bind_ip:
         for spec in bind_ip:
@@ -561,6 +561,9 @@ def parse_bind_ip(bind_ip:str, default_port:int=DEFAULT_PORT):
                 host = "127.0.0.1"
             if not port:
                 iport = default_port
+                # The default port must meet the minimum. Port 0 lets the OS allocate a port.
+                if iport and iport < min_port:
+                    raise InitException(f"the default port {iport} for {spec!r} is below the minimum port {min_port}")
             elif port=="0":
                 iport = 0
             else:
