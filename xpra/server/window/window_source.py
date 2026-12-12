@@ -16,7 +16,10 @@ from typing import Callable, Dict, List, Tuple, Iterable, ContextManager, Any, O
 
 from xpra.os_util import bytestostr, POSIX, OSX, DummyContextManager
 from xpra.util import envint, envbool, csv, typedict, first_time, decode_str, repr_ellipsized
-from xpra.common import MAX_WINDOW_SIZE, WINDOW_DECODE_SKIPPED, WINDOW_DECODE_ERROR, WINDOW_NOT_FOUND, noop
+from xpra.common import (
+    MAX_WINDOW_SIZE, WINDOW_DECODE_SKIPPED, WINDOW_DECODE_ERROR, WINDOW_NOT_FOUND,
+    is_covered_by_opaque_region, noop,
+)
 from xpra.server.window.windowicon_source import WindowIconSource
 from xpra.server.window.window_stats import WindowPerformanceStatistics
 from xpra.server.window.batch_delay_calculator import calculate_batch_delay, get_target_speed, get_target_quality
@@ -931,13 +934,8 @@ class WindowSource(WindowIconSource):
         cv = self.global_statistics.congestion_value
         self._want_alpha = self.is_tray or (self.has_alpha and self.supports_transparency)
         ww, wh = self.window_dimensions
-        opr = self._opaque_region
-        for coords in opr:
-            r = rectangle(*coords)
-            if r.contains(0, 0, ww, wh):
-                #window is fully opaque
-                self._want_alpha = False
-                break
+        if self._want_alpha and is_covered_by_opaque_region(self._opaque_region, ww, wh):
+            self._want_alpha = False
         self._lossless_threshold_base = max(0, min(90, 60+self._current_speed//5 + int(cv*100) - int(self.is_shadow)*20))
         self._lossless_threshold_pixel_boost = max(5, 20-self._current_speed//5)
         #calculate the threshold for using rgb
@@ -2113,12 +2111,8 @@ class WindowSource(WindowIconSource):
         if image_depth==32 and pixel_format.find("A")>=0:
             alpha = self.has_alpha
             opr = self._opaque_region
-            if alpha and opr:
-                for coords in opr:
-                    r = rectangle(*coords)
-                    if r.contains(x, y, w, h):
-                        alpha = False
-                        break
+            if alpha and is_covered_by_opaque_region(opr, w, h, x=x, y=y):
+                alpha = False
             if not alpha:
                 pixel_format = pixel_format.replace("A", "X")   #ie: BGRA -> BGRX
                 image.set_pixel_format(pixel_format)

@@ -52,6 +52,13 @@ class WindowAlphaTest(unittest.TestCase):
         self.assertTrue(window._has_alpha)
 
     @patch.object(window_base, "OSX", True)
+    def test_opaque_region_unsigned_minus_one(self):
+        window = self.make_window({"opaque-region": ((0xffffffff, 0, 65, 32), )})
+        self.assertFalse(window.initial_alpha)
+        window = self.make_window({"opaque-region": ((0, 0, 0xffffffff, 32), )})
+        self.assertTrue(window.initial_alpha)
+
+    @patch.object(window_base, "OSX", True)
     def test_missing_opaque_region_keeps_alpha(self):
         window = self.make_window()
         self.assertTrue(window.initial_alpha)

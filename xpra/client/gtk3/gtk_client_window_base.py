@@ -32,7 +32,7 @@ from xpra.gtk_common.gtk_util import (
     WINDOW_EVENT_MASK,
     )
 from xpra.gtk_common.keymap import KEY_TRANSLATIONS
-from xpra.common import KeyEvent, noop
+from xpra.common import KeyEvent, noop, normalize_opaque_region_rect
 from xpra.client.gui.client_window_base import ClientWindowBase
 from xpra.platform.gui import (
     set_fullscreen_monitors, set_shaded,
@@ -1348,8 +1348,7 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         #gtk can only set a single region!
         r = Region()
         for rect in rectangles:
-            rvalues = tuple((int(v) if v < 2**32 else -1) for v in rect)
-            rectint = RectangleInt(*self.srect(*rvalues))
+            rectint = RectangleInt(*self.srect(*normalize_opaque_region_rect(rect)))
             r.union(Region(rectint))
         def do_set_region():
             log("set_opaque_region(%s)", r)
