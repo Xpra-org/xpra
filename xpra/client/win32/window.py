@@ -61,7 +61,9 @@ from xpra.platform.win32.dpi import (
 from xpra.client.win32.altgr import KeyMessage, is_altgr_fake_control, add_altgr_layout, get_alt_r_keyname
 from xpra.client.win32.common import WM_MESSAGES, to_signed_coordinate, get_xy_lparam, img_to_hicon
 from xpra.client.win32.glib import start_modal_message_pump, stop_modal_message_pump
-from xpra.client.gui.size_constraints import get_track_sizes, to_server_size
+from xpra.client.gui.size_constraints import (
+    get_track_sizes, get_min_track_size, undo_system_min_size, to_server_size,
+)
 from xpra.client.win32.system_menu import add_system_menu_items, get_command_action, update_checks
 from xpra.client.win32.window_state import handle_move, handle_size
 from xpra.log import Logger
@@ -130,6 +132,19 @@ WM_MOUSEHWHEEL = 0x020E
 LOCAL_SYSKEYS = (win32con.VK_F4, win32con.VK_SPACE)
 
 DECORATION_STYLE = win32con.WS_CAPTION | win32con.WS_THICKFRAME | win32con.WS_SYSMENU | win32con.WS_MINIMIZEBOX | win32con.WS_MAXIMIZEBOX
+# `WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE`, `WS_EX_CLIENTEDGE` draws a sunken edge around the window contents:
+DECORATION_EXSTYLE = win32con.WS_EX_OVERLAPPEDWINDOW
+
+
+def get_decoration_styles(style: int, exstyle: int, decorated: bool) -> tuple[int, int]:
+    """
+    The window style and extended window style, with or without the native decorations.
+    Undecorated windows (ie: client-side decorations) must not have the edges either.
+    """
+    if decorated:
+        return style | DECORATION_STYLE, exstyle | DECORATION_EXSTYLE
+    return style & ~DECORATION_STYLE, exstyle & ~DECORATION_EXSTYLE
+
 # window-type values (see xpra/client/gtk3/window/common.py) that should be
 # treated like "skip-taskbar" on win32 (no clean equivalent to X11 dialog/utility
 # window-manager hints, so we just hide them from the taskbar/alt-tab list):
@@ -343,6 +358,8 @@ class ClientWindow(GObject.GObject):
         self._requested_size: tuple[int, int] | None = None
         # the same size in server pixels, only set while `move_resize` resizes the window:
         self._requested_server_size: tuple[int, int] | None = None
+        # the minimum window size, frame included, set from `WM_GETMINMAXINFO`:
+        self._min_track_size: tuple[int, int] = (0, 0)
         self._above = False
         self._below = False
         self._releasing_capture = False
@@ -522,6 +539,10 @@ class ClientWindow(GObject.GObject):
                                0, 0, self.module_handle, None)
         if hwnd:
             self.fit_frame_to_dpi(hwnd, dwexstyle, client_geometry, x == win32con.CW_USEDEFAULT)
+            if not self.is_OR() and not self.metadata.boolget("decorations", True):
+                # `CreateWindowExW` adds `WS_CAPTION` to top-level windows that don't have it,
+                # so the frame can only be removed once the window exists:
+                self.apply_decorations(hwnd, False)
             self.set_app_id(hwnd)
         try:
             _apply_title_bar_theme(hwnd or 0)
@@ -690,12 +711,20 @@ class ClientWindow(GObject.GObject):
                 self.stop_modal_loop()
                 # the modal loop consumes the button release that ends it:
                 self.release_pressed_buttons()
-            if msg == win32con.WM_WINDOWPOSCHANGING and self._below and lparam:
-                # re-assert "always on bottom" on every pending z-order change
-                # (there is no persistent/"sticky" HWND_BOTTOM, unlike HWND_TOPMOST):
+            if msg == win32con.WM_WINDOWPOSCHANGING and lparam:
                 wp = cast(lparam, POINTER(WINDOWPOS)).contents
-                wp.hwndInsertAfter = win32con.HWND_BOTTOM
-                # falls through to DefWindowProcW, do not return here
+                if self._below:
+                    # re-assert "always on bottom" on every pending z-order change
+                    # (there is no persistent/"sticky" HWND_BOTTOM, unlike HWND_TOPMOST):
+                    wp.hwndInsertAfter = win32con.HWND_BOTTOM
+                if not wp.flags & win32con.SWP_NOSIZE:
+                    # `DefWindowProcW` ignores a minimum track size smaller than `SM_CXMIN`,
+                    # (only `CreateWindowExW` honours it) so a window mapped at 1x1 would be enlarged:
+                    requested = wp.cx, wp.cy
+                    result = DefWindowProcW(hwnd, msg, wparam, lparam)
+                    wp.cx, wp.cy = undo_system_min_size(requested, (wp.cx, wp.cy), self._min_track_size)
+                    return result
+                # otherwise, falls through to DefWindowProcW
             if msg == win32con.WM_CLOSE:
                 self.emit("closed")
                 return 0
@@ -851,10 +880,14 @@ class ClientWindow(GObject.GObject):
         if "decorations" in metadata:
             self.set_decorations(metadata.boolget("decorations", True))
 
+        # a z-order change must not move the focus:
+        # the server also sends `above` for override-redirect windows,
+        # and activating a popup takes the focus away from its parent, which closes the popup
+        zorder_flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
         if "above" in metadata:
             self._above = metadata.boolget("above")
             change = win32con.HWND_TOPMOST if self._above else win32con.HWND_NOTOPMOST
-            SetWindowPos(self.hwnd, change, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            SetWindowPos(self.hwnd, change, 0, 0, 0, 0, zorder_flags)
 
         if "below" in metadata:
             self._below = metadata.boolget("below")
@@ -862,7 +895,7 @@ class ClientWindow(GObject.GObject):
                 # the `WM_WINDOWPOSCHANGING` handler in `wnd_proc_cb` re-asserts this
                 # on every subsequent z-order change, since there is no persistent
                 # "always on bottom" flag equivalent to `HWND_TOPMOST`:
-                SetWindowPos(self.hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+                SetWindowPos(self.hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, zorder_flags)
             # clearing `_below` needs no HWND action: the next natural z-order
             # change simply stops being overridden
 
@@ -995,16 +1028,35 @@ class ClientWindow(GObject.GObject):
     def set_decorations(self, decorated: bool) -> None:
         if not self.hwnd or self.is_OR():
             return
-        style = self.style
-        if decorated:
-            style |= DECORATION_STYLE
-        else:
-            style &= ~DECORATION_STYLE
-        if style != self.style:
-            self.style = style
-            SetWindowLongA(self.hwnd, win32con.GWL_STYLE, style)
-            flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE | win32con.SWP_FRAMECHANGED
-            SetWindowPos(self.hwnd, 0, 0, 0, 0, 0, flags)
+        self.apply_decorations(self.hwnd, decorated)
+
+    def apply_decorations(self, hwnd: int, decorated: bool) -> None:
+        """
+        Add or remove the native frame, and the edges.
+        The window contents stay where they are, with the same size:
+        only the window frame around them changes.
+        """
+        exstyle = GetWindowLongW(hwnd, win32con.GWL_EXSTYLE)
+        style, new_exstyle = get_decoration_styles(self.style, exstyle, decorated)
+        if style == self.style and new_exstyle == exstyle:
+            return
+        flags = win32con.SWP_NOZORDER | win32con.SWP_NOOWNERZORDER | win32con.SWP_NOACTIVATE | win32con.SWP_FRAMECHANGED
+        rect = RECT()
+        origin = POINT(0, 0)
+        keep_size = not (self.minimized or self.maximized or self.fullscreen)
+        keep_size = keep_size and GetClientRect(hwnd, byref(rect)) and ClientToScreen(hwnd, byref(origin))
+        geomlog("apply_decorations(%#x, %s) style=%#x, exstyle=%#x, client=%s",
+                hwnd, decorated, style, new_exstyle, (origin.x, origin.y, rect.right, rect.bottom))
+        self.style = style
+        SetWindowLongA(hwnd, win32con.GWL_STYLE, style)
+        SetWindowLongA(hwnd, win32con.GWL_EXSTYLE, new_exstyle)
+        if not keep_size:
+            # the system sets the size and position:
+            SetWindowPos(hwnd, 0, 0, 0, 0, 0, flags | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            return
+        x, y, w, h = system_geometry(origin.x, origin.y, rect.right, rect.bottom, style, new_exstyle,
+                                     dpi=get_frame_dpi(hwnd))
+        SetWindowPos(hwnd, 0, x, y, w, h, flags)
 
     def _apply_toolwindow(self) -> None:
         if not self.hwnd:
@@ -1318,11 +1370,11 @@ class ClientWindow(GObject.GObject):
             fixed_size = self._requested_size or (self.width, self.height)
         (minw, minh), (maxw, maxh) = get_track_sizes(self.size_constraints, self.max_window_size, frame, to_local,
                                                      fixed_size)
+        minw, minh = self._min_track_size = get_min_track_size((minw, minh), frame)
         geomlog("apply_size_constraints: frame=%s, fixed size=%s, min=%s, max=%s",
                 frame, fixed_size, (minw, minh), (maxw, maxh))
-        if minw > 0 and minh > 0:
-            info.ptMinTrackSize.x = minw
-            info.ptMinTrackSize.y = minh
+        info.ptMinTrackSize.x = minw
+        info.ptMinTrackSize.y = minh
         if maxw > 0 and maxh > 0:
             info.ptMaxTrackSize.x = maxw
             info.ptMaxTrackSize.y = maxh
@@ -1385,7 +1437,9 @@ class ClientWindow(GObject.GObject):
         # above the top of the screen, leaving the window impossible to move.
         # Nudge it back so the title bar stays reachable:
         self.ensure_titlebar_onscreen()
-        ShowWindow(self.hwnd, win32con.SW_SHOW)
+        # `WS_EX_NOACTIVATE` only stops mouse clicks from activating the window,
+        # `SW_SHOW` would still activate override-redirect windows:
+        ShowWindow(self.hwnd, win32con.SW_SHOWNA if self.is_OR() else win32con.SW_SHOW)
         UpdateWindow(self.hwnd)
         # InvalidateRect(self.hwnd, None, True)
 
@@ -1444,6 +1498,10 @@ class ClientWindow(GObject.GObject):
 
     def present(self) -> None:
         if not self.hwnd:
+            return
+        if self.is_OR():
+            # override-redirect windows never take the focus:
+            ShowWindow(self.hwnd, win32con.SW_SHOWNA)
             return
         if self.minimized:
             ShowWindow(self.hwnd, win32con.SW_RESTORE)

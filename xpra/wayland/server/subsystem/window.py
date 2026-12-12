@@ -513,7 +513,7 @@ class WaylandWindowServer(WindowServer):
         surface = self.get_surface(wid)
         if not (window and surface):
             return
-        if properties := config.dictget("properties"):
+        if properties := self.get_configure_client_properties(proto, wid, config):
             log("window client properties updates: %s", properties)
             self._set_client_properties(proto, wid, window, properties)
         if geometry := config.inttupleget("geometry"):

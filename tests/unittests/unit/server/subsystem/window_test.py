@@ -218,6 +218,47 @@ class WebcamMixinTest(ServerMixinTest):
         manager.window_movers[1] = "mover", monotonic() - CLIENT_CONFIGURE_TIMEOUT - 1
         self.assertFalse(manager.is_moved_by_another_client(follower, 1))
 
+    def test_stale_render_size(self):
+        # the render size of a configure packet sent before the client received the latest window size
+        # is for the previous size, ie: 1x1 for a window that is now 360x380
+        from xpra.server.source.window import WindowsConnection
+        from xpra.server.subsystem.window import WindowServer
+        source = WindowsConnection()
+        WindowsConnection.__init__(source)
+        source.init_state()
+        server = AdHocStruct()
+        server.get_server_source = lambda _proto: source
+        server.subsystems = {}
+        manager = WindowServer(server)
+
+        def get_properties(counter: int) -> dict:
+            config = typedict({
+                "resize-counter": counter,
+                "properties": {"encoding.render-size": (1, 1), "encoding.full_frames_only": True},
+            })
+            return manager.get_configure_client_properties("proto", 1, config)
+
+        # the window is mapped at 1x1, then resized to 360x380 with counter 3:
+        self.assertEqual(source.next_resize_counter(1, (1, 1)), 2)
+        self.assertEqual(source.next_resize_counter(1, (360, 380)), 3)
+        # then only moved, with counter 4:
+        self.assertEqual(source.next_resize_counter(1, (360, 380)), 4)
+        for counter, stale in (
+            (2, True),
+            (1, True),
+            (3, False),
+            # a move does not make the render size stale:
+            (4, False),
+            # the client does not use the counters:
+            (0, False),
+        ):
+            with self.subTest(counter=counter):
+                properties = get_properties(counter)
+                self.assertTrue(properties["encoding.full_frames_only"])
+                self.assertEqual("encoding.render-size" not in properties, stale)
+        # no properties:
+        self.assertEqual(manager.get_configure_client_properties("proto", 1, typedict({"resize-counter": 1})), {})
+
     def test_x11_stale_configure_geometry(self):
         # a configure packet sent before the client received the latest geometry would undo it,
         # and forwarding a geometry to another client must not stop it from configuring the window
