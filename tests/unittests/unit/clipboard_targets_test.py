@@ -46,6 +46,25 @@ class TestClipboardTargets(unittest.TestCase):
         assert must_discard("NeXTstep")
         assert not must_discard("UTF8_STRING")
 
+    def test_must_discard_serialized(self):
+        for target in (
+            "application/x-java-serialized-object; class=java.lang.String",
+            "application/x-java-jvm-local-objectref; class=javax.swing.JComponent",
+            "application/x-java-remote-object",
+            "JAVA_DATAFLAVOR:application/x-java-jvm-local-objectref; class=java.lang.Object",
+            "WindowsForms10PersistentObject",
+            "System.Drawing.Bitmap",
+            "Embed Source",
+            "Object Descriptor",
+            "application/x-qabstractitemmodeldatalist",
+            "application/x-python-pickle",
+            "application/vnd.php.serialized",
+            "application/x-ruby-marshal",
+        ):
+            assert must_discard(target), f"{target!r} should be discarded"
+        for target in ("text/plain", "text/html", "image/png", "text/uri-list", "Native Text"):
+            assert not must_discard(target), f"{target!r} should not be discarded"
+
     def test_must_discard_extra(self):
         assert must_discard_extra("SAVE_TARGETS")
         assert not must_discard_extra("UTF8_STRING")

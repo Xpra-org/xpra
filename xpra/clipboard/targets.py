@@ -56,6 +56,21 @@ DISCARD_TARGETS = tuple(re.compile(dt) for dt in get_discard_targets(
         r"^resource-transfer-format",  # eclipse
         r"^x-special/",  # ie: gnome file copy
         r"^application/vnd.portal.",  # portal uses dbus, which is not forwarded
+        # serialized objects, which the receiving application may deserialize:
+        # (instantiating arbitrary classes - a well known code execution vector)
+        r"(?i)^JAVA_DATAFLAVOR:",  # Java AWT native names, ie: "JAVA_DATAFLAVOR:application/x-java-..."
+        r"(?i)^application/x-java-",  # serialized-object, jvm-local-objectref, remote-object, etc
+        r"(?i)^WindowsForms10PersistentObject",  # .NET BinaryFormatter
+        r"(?i)^(CF_)?System\.",  # .NET type names, ie: "System.String", "System.Drawing.Bitmap"
+        r"(?i)^(Embed Source|Embedded Object|Link Source|Link Source Descriptor|Object Descriptor"
+        r"|ObjectLink|OwnerLink|Ole Private Data|Native)$",  # OLE objects
+        r"(?i)^application/x-qabstractitemmodeldatalist",  # Qt QDataStream serialized QVariants
+        r"(?i)^application/x-qstandarditemmodeldatalist",
+        r"(?i)^application/(x-)?(python-)?pickle",  # Python pickle
+        r"(?i)^application/x-python-serialize",
+        r"(?i)^application/(vnd\.php\.|x-php-)serialized",  # PHP serialize()
+        r"(?i)^application/x-ruby-marshal",  # Ruby Marshal
+        r"(?i)^application/x-(perl-)?storable",  # Perl Storable
     )
 ))
 UTF8_TEXT_FALLBACK_TARGETS: Sequence[str] = tuple(
