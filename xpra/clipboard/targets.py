@@ -24,8 +24,12 @@ def must_discard_extra(target: str) -> bool:
     return any(x for x in DISCARD_EXTRA_TARGETS if x.match(target))
 
 
+def is_allowed(target: str) -> bool:
+    return target in ALLOW_TARGET_NAMES or any(x for x in ALLOW_TARGETS if x.match(target))
+
+
 def must_discard(target: str) -> bool:
-    return any(x for x in DISCARD_TARGETS if x.match(target))
+    return not is_allowed(target) or any(x for x in DISCARD_TARGETS if x.match(target))
 
 
 TRANSLATED_TARGETS: dict[str, str] = {
@@ -140,6 +144,18 @@ EAGER_TARGETS: Sequence[str] = tuple(
         DEFAULT_EAGER_TARGETS,
     ).split(",")
 )
+
+# only the targets we know how to handle safely are exchanged,
+# set `XPRA_CLIPBOARD_ALLOW_TARGETS=.*` to forward all targets (minus `DISCARD_TARGETS`)
+ALLOW_TARGETS = tuple(re.compile(at) for at in os.environ.get(
+    "XPRA_CLIPBOARD_ALLOW_TARGETS",
+    r"(?i)^text/,(?i)^image/",
+).split(","))
+ALLOW_TARGET_NAMES = frozenset((
+    "TARGETS", "TIMESTAMP", "CF_UNICODETEXT",
+    *TEXT_TARGETS, *URI_TARGETS, *RTF_TARGETS, *PDF_TARGETS, *IMAGE_TARGETS,
+    *TRANSLATED_TARGETS,
+))
 
 
 def is_utf8_target(target: str) -> bool:
