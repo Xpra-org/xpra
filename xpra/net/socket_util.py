@@ -648,6 +648,11 @@ def parse_bind_ip(bind_ip: list[str], default_port=DEFAULT_PORT, min_port=0) -> 
                 host = "127.0.0.1"
             if not port:
                 iport = default_port
+                # the default port is subject to the same `min-port` restriction,
+                # ie: `--bind-ws=0.0.0.0:` would use port 80
+                # (`0` lets the OS allocate an unprivileged port)
+                if iport and iport < min_port:
+                    raise InitException(f"the default port {iport} for {spec!r} is below the minimum port {min_port}")
             else:
                 try:
                     iport = int(port)
