@@ -12,6 +12,7 @@ This encoder requires a [supported NVIDIA graphics card](https://developer.nvidi
 ## Software Requirements
 
 </div>
+
 You must have [PyCUDA](http://mathema.tician.de/software/pycuda/) installed (it is included in the official [xpra repositories](https://xpra-org.github.io/xpra/Download/Linux.html)), and a recent enough version of the nvidia drivers. It is not compatible with the `nouveau` driver.
 
 How you install those drivers is entirely up to you, here are some options for Fedora / RHEL:
@@ -28,6 +29,7 @@ If your CUDA (`libcuda.so`) or NVENC (`libnvidia-encode.so`) libraries are insta
 ## Using NVENC
 
 </div>
+
 If the codec loads properly, it will be used ahead of the other software encoders automatically.
 
 You can verify the video encoder currently in use with:
@@ -42,6 +44,7 @@ Important: the video encoder is only used when needed, usually when there is a s
 ## Debugging
 
 </div>
+
 To force xpra to use nvenc exclusively as video encoder, you can use the `--video-encoders=` command line option:
 ```shell
 xpra seamless :10 --video-encoders=nvenc
@@ -65,6 +68,7 @@ xpra seamless -d nvenc ...
 ## License Keys
 
 </div>
+
 You can store the license keys in `nvenc.keys`, either globally in `/etc/xpra/` or per-user in `~/.xpra/`.
 
 Or you can also use the environment variable:
@@ -80,6 +84,7 @@ Newer SDK versions may not support keys, or just not the same set of keys, in wh
 ## Building
 
 </div>
+
 * download and install the [CUDA SDK](https://developer.nvidia.com/cuda-downloads)
 * install [PyCuda](http://wiki.tiker.net/PyCuda/Installation/Linux) - it is included in the [official repositories](https://xpra-org.github.io/xpra/Download/Linux.html) for Fedora and RHEL
 * download the [NVENC SDK](https://developer.nvidia.com/nvidia-video-codec-sdk), aka "NVIDIA VIDEO CODEC SDK" and install it somewhere (ie: just unzip into `/opt/`)
@@ -95,6 +100,7 @@ Newer SDK versions may not support keys, or just not the same set of keys, in wh
 ## Caveats
 
 </div>
+
 * you may need to adjust some paths
 * if CUDA refuses to build and complains about `Installation Failed. Using unsupported Compiler` run the CUDA installer with `--override`
 * there are undocumented incompatibilities between kernel versions, nvidia driver versions and nvenc SDK versions. If possible, install the driver version bundled with the nvenc SDK - these may manifest itself as undecipherable errors at runtime (`incompatible structure version errors`, etc)

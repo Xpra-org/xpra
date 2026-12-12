@@ -51,6 +51,7 @@ In the Xpra Keyboard Shortcuts window, the `#` placeholder is named as "Prefix:"
 ## Common Issues
 
 </div>
+
 * When connecting over high latency links, use the `--no-keyboard-sync` option to prevent keys from repeating.
   This toggle is also accessible from the system tray menu. (this switch may cause other problems though)
 * US layout and most common layouts should work OK
@@ -169,6 +170,7 @@ the keymap installed in the session, or Xpra's event translation.
 ## Reporting Bugs
 
 </div>
+
 First, please check for existing issues that may match your problem.
 Failing that, make sure to read the [reporting bugs](https://github.com/Xpra-org/xpra/wiki/Reporting-Bugs) guidelines,
 and generally you will need to include (only those that apply):

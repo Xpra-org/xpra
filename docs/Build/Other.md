@@ -8,6 +8,7 @@
 ## OpenBSD
 
 </div>
+
 Xpra builds and runs on OpenBSD 7.9 with the X11 server and tools from the base system.
 
 Install the build and runtime dependencies:
@@ -35,6 +36,7 @@ Install `xdg-utils` for `xpra open` support.
 ## [FreeBSD Ports](https://www.freebsd.org/ports/)
 
 </div>
+
 To install xpra using ports, just run:
 ```shell
 cd /usr/ports/x11/xpra
@@ -46,6 +48,7 @@ make install clean
 ## Compiling on FreeBSD
 
 </div>
+
 _These instructions are incomplete and outdated - feel free to update them!_
 
 The Xvfb tool can be found in the package: `xorg-vfbserver` (not obvious!)
@@ -73,6 +76,7 @@ Follow https://github.com/Xpra-org/xpra/issues/3288#issuecomment-931851564
 ## displayfd workaround
 
 </div>
+
 Because of the Raspberry Pi's limited power, getting an answer from `displayfd` might take more than the ten seconds specified as the standard timeout. In order to change this, you can start xpra like this:
 ```shell
 xpra seamless --env=XPRA_DISPLAY_FD_TIMEOUT=30 ...

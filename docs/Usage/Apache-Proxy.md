@@ -10,6 +10,7 @@ This works well with both the [html5 client](https://github.com/Xpra-org/xpra-ht
 ## Example Configuration
 
 </div>
+
 ```shell
 cat > /etc/httpd/conf.modules.d/20-proxy.conf << EOF
 <Location "/xpra1">
@@ -37,6 +38,7 @@ EOF
 ## Usage
 
 </div>
+
 Start the xpra servers defined in the apache configuration above:
 ```shell
 xpra seamless --bind-tcp=0.0.0.0:20001 --start=xterm

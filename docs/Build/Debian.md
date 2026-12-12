@@ -11,6 +11,7 @@ For general information, see [building](README.md).
 ## Build requirements
 
 </div>
+
 The easiest way to install the build dependencies
 is using the `dev-env` build subcommand which will honour setup arguments. ie:
 ```shell
@@ -167,6 +168,7 @@ You may also need to `export SETUPTOOLS_USE_DISTUTILS=stdlib`
 ## DEB Packaging
 
 </div>
+
 Install the packaging tools
 ```shell
 apt-get install devscripts build-essential lintian debhelper pandoc

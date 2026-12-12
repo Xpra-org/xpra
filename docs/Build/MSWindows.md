@@ -26,6 +26,7 @@
 ## Build
 
 </div>
+
 From the source directory, just run the build script [BUILD.py](https://github.com/Xpra-org/xpra/tree/master/packaging/MSWindows/BUILD.py)
 
 

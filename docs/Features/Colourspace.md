@@ -96,5 +96,6 @@ XPRA_SYNC_ICC=1
 ## See also
 
 </div>
+
 * [Image Depth](Image-Depth.md) - a wider gamut needs more than 8 bits per channel
 * [Encodings](../Usage/Encodings.md)

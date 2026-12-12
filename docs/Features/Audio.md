@@ -13,6 +13,7 @@ If you want to turn off speaker forwarding, use the option `speaker=off` in your
 ## Screenshots
 
 </div>
+
 * Audio information displayed on session info (with speaker enabled and running and microphone disabled): \
 ![session-info-audio screenshot](../images/session-info-sound.png)
 

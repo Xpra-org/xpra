@@ -48,6 +48,7 @@ For trusting your own certificates and testing with localhost, see [certificates
 ## Socket upgrades
 
 </div>
+
 Once a server is configured for `SSL` - usually by adding the `--ssl-cert` option, its TCP sockets (`bind-tcp` option) can automatically be upgraded to:
 * `ssl`, obviously
 * `http` and `ws` (`websockets`) connections can be upgraded to `https` and `wss` (`secure websockets`)
@@ -103,6 +104,7 @@ handshake is verified against the exact accepted certificate.
 ## SSL options
 
 </div>
+
 There are many options to configure and certificates to deal with.
 See https://docs.python.org/3/library/ssl.html, on which this is based.
 
@@ -113,6 +115,7 @@ For more details see [#1252](https://github.com/Xpra-org/xpra/issues/1252).
 ## Default certificate
 
 </div>
+
 When using the binary packages from https://xpra.org, a self-signed SSL certificate will be generated during the first installation.\
 It is placed in:
 * `/etc/xpra/ssl/` on Posix platforms
@@ -133,6 +136,7 @@ certificate is needed.
 ## Warnings
 
 </div>
+
 SSL options are not applicable to unix domain sockets, named pipes or vsock. \
 Do not assume that you can just enable SSL to make your connection secure.
 

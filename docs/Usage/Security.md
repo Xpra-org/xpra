@@ -15,6 +15,7 @@ Be aware that these defenses all count for nothing when using [downstream out of
 ## Architecture
 
 </div>
+
 The way xpra is structured into independent python submodules allows it to partition off each subsystem. \
 When features are disabled, they are not just unused, they are [not even loaded into memory](https://github.com/Xpra-org/xpra/issues/1861#issuecomment-76549942500) in the first place. Those subsystem interfaces cannot be abused since they don't even exist in that process space - very much like when features are not installed on the system at all. \
 When combined with fine-grained [sub-packages](../Build/Packaging.md), you can also do exactly that: install only what is strictly needed. \
@@ -28,6 +29,7 @@ Moreover, the use of pure Python code for the vast majority of the data handling
 ## Subsystems
 
 </div>
+
 Most of the features below have explicit command line switches which can be used to completely disable the subsystem, to start with the feature turned off or to restrict the feature in its scope or impact. \
 If a client or server turns off a subsystem then the remote end cannot enable the feature. Some switches only affect the on / off state of the feature instead, which does allow for the feature to be enabled through a user action once the connection is established. \
 These toggles may also be accessible through the server's control channel and dbus interface. \
@@ -218,6 +220,7 @@ the X11 display is the only resource it shares with the X server and the xpra se
 ## Vulnerabilities
 
 </div>
+
 It is difficult to keep track of all the security related issues that have affected the project over the years. \
 Some have been assigned CVEs, most have not. \
 Likewise, it is quite hard to keep track of all the bugs affecting the libraries xpra is built on. But here are some examples:

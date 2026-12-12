@@ -18,6 +18,7 @@ When using [SSH](../Network/SSH.md) to connect to a server, [encryption](../Netw
 ## Server Syntax
 
 </div>
+
 Starting with version 6.5, options for individual authentication modules are specified using brackets:
 `auth=MODULE(option=value,...)`. \
 ie for starting a [seamless](Seamless.md) server with a `TCP` socket protected by a password stored in a `file`:

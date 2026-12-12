@@ -9,6 +9,7 @@ This functionality shares most of the code with the [file transfers](File-Transf
 ## Installation and platform support
 
 </div>
+
 * MS Windows and MacOS clients should work out of the box
 * [CentOS](https://www.centos.org/) requires manual setup to support MacOS clients as the [cups-pdf](http://www.cups-pdf.de/) package is not available in the default repositories
 * Debian and Ubuntu: the dependencies are listed as "suggestions" only, so you may need to run `apt-get install cups-filters cups-common cups-pdf python3-cups` to install the missing pieces

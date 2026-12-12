@@ -196,6 +196,7 @@ evolution report. Regenerate comparable values with the commands above.
 ## Sonarqube:
 
 </div>
+
 ![Sonarqube](./sonarqube-overview.png)
 Updated 2025-08-13
 

@@ -19,6 +19,7 @@ The way xpra maps its records and datagrams onto HTTP/3 is specified in
 ## Packaging
 
 </div>
+
 The [xpra.org RPM repositories](https://xpra-org.github.io/xpra/Download/Linux.html) include the dependencies required
 for running QUIC servers and clients for most distributions, namely `aioquic` and its dependencies.
 
@@ -39,6 +40,7 @@ pip3.XX install certifi pyOpenSSL cryptography
 ## SSL Options
 
 </div>
+
 SSL encryption is built into the QUIC protocol, so you need to provide the same
 configuration options as [SSL](SSL.md).
 
@@ -47,6 +49,7 @@ configuration options as [SSL](SSL.md).
 ## Datagrams
 
 </div>
+
 QUIC can also carry unreliable datagrams, which are never retransmitted:
 a lost datagram does not delay the packets that follow it.
 Xpra uses them for packets that are self-contained and tolerate loss, by default only `audio-data`,
@@ -89,6 +92,7 @@ add `window-draw-fragment` to send video frames as datagrams
 ## Notes
 
 </div>
+
 * QUIC is UDP based, you need to open the UDP port of your choosing on your firewall.
 * [some tuning](https://github.com/Xpra-org/xpra/issues/3376#issuecomment-1311271256) may be needed
 * xpra version 5.0 or later is required

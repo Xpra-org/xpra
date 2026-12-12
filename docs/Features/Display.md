@@ -5,6 +5,7 @@
 ## Display Characteristics
 
 </div>
+
 * [Image Depth](Image-Depth.md)
 * [Colourspace](Colourspace.md)
 * [DPI](DPI.md)
@@ -18,6 +19,7 @@
 ## See also
 
 </div>
+
 * [Keyboard](Keyboard.md)
 * [System tray](System-Tray.md)
 * [Notifications](Notifications.md)

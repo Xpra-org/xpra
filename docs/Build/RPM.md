@@ -6,6 +6,7 @@
 ## Repositories
 
 </div>
+
 You must enable the following repositories to be able to install all the build dependencies:
 
 | Distributions     | Dependency                                         | Installation                                         | Notes                                                  |
@@ -20,6 +21,7 @@ You must enable the following repositories to be able to install all the build d
 ## Install Build Requirements
 
 </div>
+
 The spec file can be found here:
 https://github.com/Xpra-org/xpra/tree/master/packaging/rpm/xpra.spec
 
@@ -41,6 +43,7 @@ _(available in xpra v6.1 onwards)_
 ## Build
 
 </div>
+
 ```shell
 python3 ./setup.py install
 ```
@@ -50,6 +53,7 @@ python3 ./setup.py install
 ## ![RPM](../images/icons/rpm.png)
 
 </div>
+
 The quick and easy way:
 ```shell
 mkdir -p ~/rpmbuild/SOURCES/ >& /dev/null

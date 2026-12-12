@@ -10,6 +10,7 @@ The webcam is not forwarded by default unless the webcam command line option ena
 ## Installation
 
 </div>
+
 Clients use a platform capture backend: DirectShow on MS Windows, AVFoundation on MacOS,
 and [libcamera](https://libcamera.org/) on Linux.
 
@@ -27,6 +28,7 @@ The user running the xpra session must be able to access the video devices (ie: 
 ## Usage
 
 </div>
+
 The server should work out of the box provided that the kernel module is loaded.
 
 You can enable the webcam from the client's system tray menu, or using the command line option `webcam=on`, you can also specify which video device to forward on the command line `--webcam=/dev/video2`.
@@ -37,6 +39,7 @@ You can enable the webcam from the client's system tray menu, or using the comma
 ## Limitations
 
 </div>
+
 * only supported with Linux servers
 * work in progress, see [#1030](https://github.com/Xpra-org/xpra/issues/1030)
 * framerate is low

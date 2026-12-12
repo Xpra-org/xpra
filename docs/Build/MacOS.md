@@ -5,6 +5,7 @@
 ## Setup
 
 </div>
+
 Install [XCode](https://developer.apple.com/xcode/) and its command line tools.
 
 If [homebrew](https://brew.sh/) or [macports](https://www.macports.org/) are installed, either remove them completely or at least move them out of the way. \
@@ -73,6 +74,7 @@ jhbuild build
 ## Build and Package Xpra
 
 </div>
+
 ```shell
 git clone https://github.com/Xpra-org/xpra
 cd xpra/packaging/MacOS/

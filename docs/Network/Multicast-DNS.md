@@ -9,6 +9,7 @@ To turn off this feature, use the `mdns=no` option.
 ## Usage
 
 </div>
+
 To view the list of sessions, run:\
    `xpra list-mdns`
 
@@ -26,6 +27,7 @@ And you should be able to connect to those sessions simply by pressing the "conn
 ## Limitations
 
 </div>
+
 * some features are only available in newer versions
 * some platforms may not have the required libraries
 * IPv6 addresses are published since version 5.0, with the exception of the IPv6 loopback address
@@ -37,6 +39,7 @@ It can be enabled at your own risk with `XPRA_ZEROCONF_IPV6_LOOPBACK=1`
 ## Links:
 
 </div>
+
 * [mdns service type](https://github.com/Xpra-org/xpra/issues/731)
 * [mdns gui](https://github.com/Xpra-org/xpra/issues/1334)
 * [mdns discovery](https://github.com/Xpra-org/xpra/issues/1332)

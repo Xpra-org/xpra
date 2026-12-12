@@ -9,6 +9,7 @@ For various reasons, this doesn't always work quite as well as expected - see be
 ## Platform specific issues:
 
 </div>
+
 * Mac OSX and MS Windows clients only have a single clipboard selection whereas X11 has three: `CLIPBOARD`, `PRIMARY` and `SECONDARY`; therefore we need to choose which one to exchange with: see `local-clipboard` and `remote-clipboard` switches
 * Mac OSX and MS Windows clients synchronize the remote `PRIMARY` selection by default: see [selections](#selections) below
 * on MS Windows, the OS requests the clipboard data as soon as we claim ownership
@@ -21,6 +22,7 @@ For various reasons, this doesn't always work quite as well as expected - see be
 ## Configuration Options
 
 </div>
+
 * `clipboard`: `auto`, `yes`, `no`, `all`, or the name of a clipboard implementation
 * `clipboard-direction`: can be used to restrict the direction of the clipboard data transfers. This setting is also available from the system tray menu.
 * `clipboard-filter-file`: can be used to filter out clipboard contents using a file containing regular expressions
@@ -46,6 +48,7 @@ This is implemented by `PrimaryProxyMixin` in [xpra/clipboard/primary.py](../../
 ## Technical Constraints
 
 </div>
+
 Clipboard support is an ongoing struggle.
 
 You must ensure that there are no other clipboard synchronization tools already running as those are very likely to interfere and cause synchronization loops, wasted bandwidth, trigger application bugs, etc
@@ -66,7 +69,7 @@ The easiest way to test the clipboard on X11 platforms is to use `xclip` tool to
   ```
 * To print the contents of the "primary" clipboard:
   ```shell
-  xclip -o -selection primary`
+  xclip -o -selection primary
   ```
 
 Note: on win32, you will need to change the clipboard currently in use to match the one you modify, this must be done before changing the value to ensure it is propagated.
@@ -81,6 +84,7 @@ just add `-d clipboard` to your xpra command line.
 ## Useful Pointers
 
 </div>
+
 For low level implementation details, see [clipboard subsystem](../Subsystems/Clipboard.md).
 
 * [How does X11 clipboard handle multiple data formats?](http://stackoverflow.com/questions/3571179/how-does-x11-clipboard-handle-multiple-data-formats)
