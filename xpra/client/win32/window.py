@@ -53,7 +53,7 @@ from xpra.platform.win32.dpi import get_window_dpi, adjust_window_rect_for_dpi
 from xpra.client.win32.altgr import KeyMessage, is_altgr_fake_control, add_altgr_layout, get_alt_r_keyname
 from xpra.client.win32.common import WM_MESSAGES, to_signed_coordinate, get_xy_lparam, img_to_hicon
 from xpra.client.win32.glib import start_modal_message_pump, stop_modal_message_pump
-from xpra.client.gui.size_constraints import get_track_sizes
+from xpra.client.gui.size_constraints import get_track_sizes, get_min_track_size, undo_system_min_size
 from xpra.client.win32.system_menu import add_system_menu_items, get_command_action, update_checks
 from xpra.client.win32.window_state import handle_move, handle_size
 from xpra.log import Logger
@@ -270,6 +270,8 @@ class ClientWindow(GObject.GObject):
         self.size_constraints = typedict()
         # the size the server has asked for, until we get it (see `move_resize`):
         self._requested_size: tuple[int, int] | None = None
+        # the minimum window size, frame included, set from `WM_GETMINMAXINFO`:
+        self._min_track_size: tuple[int, int] = (0, 0)
         self._above = False
         self._below = False
         self._releasing_capture = False
@@ -548,12 +550,20 @@ class ClientWindow(GObject.GObject):
                 self.stop_modal_loop()
                 # the modal loop consumes the button release that ends it:
                 self.release_pressed_buttons()
-            if msg == win32con.WM_WINDOWPOSCHANGING and self._below and lparam:
-                # re-assert "always on bottom" on every pending z-order change
-                # (there is no persistent/"sticky" HWND_BOTTOM, unlike HWND_TOPMOST):
+            if msg == win32con.WM_WINDOWPOSCHANGING and lparam:
                 wp = cast(lparam, POINTER(WINDOWPOS)).contents
-                wp.hwndInsertAfter = win32con.HWND_BOTTOM
-                # falls through to DefWindowProcW, do not return here
+                if self._below:
+                    # re-assert "always on bottom" on every pending z-order change
+                    # (there is no persistent/"sticky" HWND_BOTTOM, unlike HWND_TOPMOST):
+                    wp.hwndInsertAfter = win32con.HWND_BOTTOM
+                if not wp.flags & win32con.SWP_NOSIZE:
+                    # `DefWindowProcW` ignores a minimum track size smaller than `SM_CXMIN`,
+                    # (only `CreateWindowExW` honours it) so a window mapped at 1x1 would be enlarged:
+                    requested = wp.cx, wp.cy
+                    result = DefWindowProcW(hwnd, msg, wparam, lparam)
+                    wp.cx, wp.cy = undo_system_min_size(requested, (wp.cx, wp.cy), self._min_track_size)
+                    return result
+                # otherwise, falls through to DefWindowProcW
             if msg == win32con.WM_CREATE:
                 create = cast(lparam, POINTER(CREATESTRUCT)).contents
                 self.x = create.x
@@ -1185,11 +1195,11 @@ class ClientWindow(GObject.GObject):
             fixed_size = self._requested_size or (self.width, self.height)
         (minw, minh), (maxw, maxh) = get_track_sizes(self.size_constraints, self.max_window_size, frame, to_local,
                                                      fixed_size)
+        minw, minh = self._min_track_size = get_min_track_size((minw, minh), frame)
         geomlog("apply_size_constraints: frame=%s, fixed size=%s, min=%s, max=%s",
                 frame, fixed_size, (minw, minh), (maxw, maxh))
-        if minw > 0 and minh > 0:
-            info.ptMinTrackSize.x = minw
-            info.ptMinTrackSize.y = minh
+        info.ptMinTrackSize.x = minw
+        info.ptMinTrackSize.y = minh
         if maxw > 0 and maxh > 0:
             info.ptMaxTrackSize.x = maxw
             info.ptMaxTrackSize.y = maxh

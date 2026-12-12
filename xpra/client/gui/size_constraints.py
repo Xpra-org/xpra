@@ -45,6 +45,31 @@ def get_track_sizes(size_constraints: typedict, max_window_size: Size, frame: Si
     return add_frame((minw, minh), frame), add_frame((maxw, maxh), frame)
 
 
+def get_min_track_size(min_size: Size, frame: Size) -> Size:
+    """
+    The minimum track size to use, given the one from `get_track_sizes`.
+    Where the application sets no minimum, the native window must not use the OS default:
+    it is much larger than some X11 windows (ie: mapped at 1x1 before their size hints are set),
+    the window would be enlarged and its new size sent back to the server.
+    Allow window contents of a single pixel instead.
+    """
+    w, h = min_size
+    fw, fh = frame
+    return (w if w > 0 else fw + 1), (h if h > 0 else fh + 1)
+
+
+def undo_system_min_size(requested: Size, size: Size, min_track_size: Size) -> Size:
+    """
+    On MS Windows, `DefWindowProc` enlarges the windows that have a title bar to `SM_CXMIN` x `SM_CYMIN`
+    whenever their size changes (`WM_WINDOWPOSCHANGING`), even if the minimum track size is smaller.
+    Where `size` was enlarged from the `requested` size, use the requested size again,
+    but not below our own `min_track_size`.
+    """
+    def undo(req: int, value: int, minimum: int) -> int:
+        return max(req, minimum) if value > req else value
+    return undo(requested[0], size[0], min_track_size[0]), undo(requested[1], size[1], min_track_size[1])
+
+
 def add_frame(size: Size, frame: Size) -> Size:
     w, h = size
     fw, fh = frame
