@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Sequence
 
 from xpra.util.str_fn import bytestostr, csv, repr_ellipsized
+from xpra.config import InitException
 from xpra.log import Logger
 
 log = Logger("clipboard")
@@ -256,8 +257,18 @@ def parse_allowed_targets(value: str) -> tuple[frozenset[str], tuple[re.Pattern,
         prefix = r"(?!(?:%s)\Z)" % excluded.pattern
         patterns = [f"{prefix}(?:{pattern})" for pattern in patterns]
     names.update(REQUIRED_TARGETS)
-    compiled = tuple(re.compile(pattern, re.IGNORECASE) for pattern in dict.fromkeys(patterns))
-    return frozenset(names), compiled
+    compiled: list[re.Pattern] = []
+    for pattern in dict.fromkeys(patterns):
+        try:
+            compiled.append(re.compile(pattern, re.IGNORECASE))
+        except re.error as e:
+            # each pattern compiled on its own above, so this comes from the `no-GROUP` exclusion prefix,
+            # ie: inline global flags like `(?i)` are only valid at the very start of an expression
+            raise InitException(f"invalid clipboard targets {value!r}: {e}"
+                                f" in the pattern {pattern!r} generated for the 'no-GROUP' exclusions,"
+                                " remove any inline global flags like '(?i)' from your patterns:"
+                                " matching is already case-insensitive") from None
+    return frozenset(names), tuple(compiled)
 
 
 def set_allowed_targets(value: str) -> None:
@@ -287,7 +298,8 @@ def is_utf8_target(target: str) -> bool:
 
 
 def choose_eager_targets(targets: Iterable[str], preferred_targets: Iterable[str] = ()) -> Sequence[str]:
-    available = tuple(dict.fromkeys(bytestostr(target) for target in targets))
+    # never pre-emptively send the data for targets the allowlist excludes:
+    available = tuple(dict.fromkeys(target for target in (bytestostr(t) for t in targets) if not must_discard(target)))
     preferred = tuple(dict.fromkeys(bytestostr(target) for target in preferred_targets))
     supported = set(preferred or available)
     if eager := tuple(target for target in EAGER_TARGETS if target in available and target in supported):

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from xpra.clipboard import targets as targets_module
+from xpra.config import InitException
 from xpra.clipboard.core import PREFERRED_TARGETS
 from xpra.clipboard.targets import (
     EAGER_TARGETS,
@@ -141,6 +142,9 @@ class TestClipboardTargets(unittest.TestCase):
         assert parse_allowed_targets("safe") == parse_allowed_targets("text,uri,rtf,pdf,image")
         with self.assertRaises(ValueError):
             parse_allowed_targets("safe,no-foo")
+        # inline global flags are rejected once wrapped by the exclusion prefix:
+        with self.assertRaises(InitException):
+            parse_allowed_targets("safe,no-image,(?i)application/x-foo")
 
     def test_set_allowed_targets(self):
         try:
@@ -247,10 +251,20 @@ class TestClipboardTargets(unittest.TestCase):
         targets = ("custom", "text/html", "UTF8_STRING", "text/uri-list", "UTF8_STRING")
         assert choose_eager_targets(targets) == ("UTF8_STRING", "text/html", "text/uri-list")
         assert choose_eager_targets(targets, ("text/html", "custom")) == ("text/html",)
-        assert choose_eager_targets(("custom",), ("custom",)) == ("custom",)
+        # an allowed target which is not in EAGER_TARGETS:
+        assert choose_eager_targets(("text/x-moz-url",), ("text/x-moz-url",)) == ("text/x-moz-url",)
+        # but not one the allowlist excludes:
+        assert choose_eager_targets(("custom",), ("custom",)) == ()
         aliases = ("text/plain;charset=UTF-8", "text/html; charset=utf-8")
         assert choose_eager_targets(aliases) == aliases
         assert choose_eager_targets(UTF8_TEXT_FALLBACK_TARGETS) == UTF8_TEXT_FALLBACK_TARGETS
+        # targets excluded by the allowlist are never chosen:
+        try:
+            set_allowed_targets("text")
+            assert choose_eager_targets(("image/png", "UTF8_STRING")) == ("UTF8_STRING",)
+            assert choose_eager_targets(("image/png", "application/pdf")) == ()
+        finally:
+            set_allowed_targets("safe")
 
     def test_rtf_negotiation(self):
         assert "text/rtf" in RTF_TARGETS
