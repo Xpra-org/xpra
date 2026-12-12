@@ -421,6 +421,16 @@ class TestParseResolution(unittest.TestCase):
         self.assertEqual((w, h), (3840, 2160))
         self.assertEqual(hz, 30)
 
+    def test_default_refresh_rate(self):
+        # without an explicit "@hz", the default refresh rate (in Hz) is used:
+        self.assertEqual(parse_resolution("1920x1080"), (1920, 1080, 50))
+        self.assertEqual(parse_resolution("1920x1080", "auto"), (1920, 1080, 50))
+        self.assertEqual(parse_resolution("1920x1080", 60), (1920, 1080, 60))
+        self.assertEqual(parse_resolution("1920x1080", "60"), (1920, 1080, 60))
+        self.assertEqual(parse_resolution("1920x1080", "80%"), (1920, 1080, 40))
+        self.assertEqual(parse_resolution("1920x1080", "30-40"), (1920, 1080, 40))
+        self.assertEqual(parse_resolution("1920x1080", "60-120"), (1920, 1080, 60))
+
     def test_empty_returns_none(self):
         self.assertIsNone(parse_resolution(""))
         self.assertIsNone(parse_resolution(None))
@@ -431,6 +441,10 @@ class TestParseResolution(unittest.TestCase):
 
 
 class TestParseResolutions(unittest.TestCase):
+
+    def test_default_refresh_rate(self):
+        self.assertEqual(parse_resolutions("1920x1080,1280x720@30", "60"),
+                         ((1920, 1080, 60), (1280, 720, 30)))
 
     def test_false_options_return_none(self):
         self.assertIsNone(parse_resolutions("no"))
