@@ -225,6 +225,14 @@ class CompressTest(unittest.TestCase):
         self.assertEqual(source.assign_sq_options({})["quality"], 100)
 
     @patch.object(compress, "monotonic", return_value=100)
+    def test_stale_render_size_is_not_downscaled(self, _monotonic) -> None:
+        # the render size of the window before it was resized, ie: from 1x1:
+        source = self.make_source(("desktop",))
+        source.client_render_size = 1, 1
+        self.assertFalse(source.is_downscaled())
+        self.assertEqual(source.assign_sq_options({})["quality"], 100)
+
+    @patch.object(compress, "monotonic", return_value=100)
     def test_downscaled_explicit_quality_is_honoured(self, _monotonic) -> None:
         source = self.make_source(("desktop",))
         source.client_render_size = 768, 432

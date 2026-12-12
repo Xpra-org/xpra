@@ -30,6 +30,7 @@ from xpra.server.window.compress import (
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
 from xpra.net.packet_type import WINDOW_EOS
 from xpra.util.rectangle import rectangle, merge_all
+from xpra.server.window.scaling import DEFAULT_SCALING_OPTIONS, is_stale_render_size
 from xpra.server.window.video_subregion import VideoSubregion, VIDEO_SUBREGION
 from xpra.server.window.video_scoring import LOSSY_CSC, get_pipeline_score
 from xpra.codecs.constants import PREFERRED_ENCODING_ORDER, EDGE_ENCODING_ORDER, preforder, CSCSpec
@@ -78,7 +79,6 @@ SCALING = envbool("XPRA_SCALING", True)
 SCALING_HARDCODED = parse_scaling_value(os.environ.get("XPRA_SCALING_HARDCODED", ""))
 SCALING_PPS_TARGET = envint("XPRA_SCALING_PPS_TARGET", 25*1920*1080)
 SCALING_MIN_PPS = envint("XPRA_SCALING_MIN_PPS", 25*320*240)
-DEFAULT_SCALING_OPTIONS = (1, 10), (1, 5), (1, 4), (1, 3), (1, 2), (2, 3), (1, 1)
 
 ALWAYS_FREEZE = envbool("XPRA_IMAGE_ALWAYS_FREEZE", False)
 
@@ -1562,8 +1562,9 @@ class WindowVideoSource(WindowSource):
             return 1, 1
         now = monotonic()
         crs = (0, 0)
-        if DOWNSCALE:
-            crs = self.client_render_size
+        if DOWNSCALE and self.client_render_size != (0, 0):
+            if not is_stale_render_size((width, height), self.client_render_size, SCALING_OPTIONS):
+                crs = self.client_render_size
 
         def get_min_required_scaling(default_value=(1, 1)) -> tuple[int, int]:
             mw = max_w
@@ -1589,7 +1590,12 @@ class WindowVideoSource(WindowSource):
                     continue
                 if width*num/den <= mw and height*num/den <= mh:
                     return num, den
-            raise ValueError(f"BUG: failed to find a scaling value for window size {width}x{height}")
+            # Even the smallest option exceeds the encoder limits.
+            smallest = min(SCALING_OPTIONS, key=lambda option: option[0] / option[1])
+            if first_time(f"scaling-{width}x{height}-{max_w}x{max_h}"):
+                scalinglog.warn("Warning: no scaling option fits a window of size %ix%i", width, height)
+                scalinglog.warn(" within the encoder limits of %ix%i, using %s", max_w, max_h, smallest)
+            return smallest
 
         def mrs(v=(1, 1), info="using minimum required scaling") -> tuple[int, int]:
             sv = get_min_required_scaling(v)
