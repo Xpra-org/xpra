@@ -656,6 +656,16 @@ class WindowsConnection(StubClientConnection):
             return True
         return 0 < resize_counter < self.window_resize_counters.get(wid, 0)
 
+    def is_stale_size(self, wid: int, resize_counter: int) -> bool:
+        """
+        Whether a `window-configure` packet was sent before the client received
+        the latest window size we sent it, ie: its render size is for the previous size.
+        Unlike `is_stale_configure`, moves do not count.
+        A counter of zero means that the client does not use the counters.
+        """
+        counter = self.window_size_revisions.get(wid, (0, ()))[0]
+        return 0 < resize_counter < counter
+
     def has_unsent_move(self, wid: int) -> bool:
         """ the application has moved the window and we have not told the client yet """
         return any(not move.counter for move in self.window_pending_moves.get(wid, ()))

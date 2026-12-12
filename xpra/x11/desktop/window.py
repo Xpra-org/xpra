@@ -159,7 +159,7 @@ class DesktopWindowServer(WindowServer):
                 if oww != w or owh != h:
                     window.resize(w, h)
 
-        if properties := config.dictget("properties"):
+        if properties := self.get_configure_client_properties(proto, wid, config):
             metadatalog("window client properties updates: %s", properties)
             self._set_client_properties(proto, wid, window, properties)
 

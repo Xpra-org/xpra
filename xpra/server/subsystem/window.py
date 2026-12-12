@@ -26,6 +26,8 @@ geomlog = Logger("geometry")
 eventslog = Logger("events")
 sharinglog = Logger("sharing")
 
+RENDER_SIZE = "encoding.render-size"
+
 
 def control_error(*args, **kwargs) -> NoReturn:
     from xpra.net.control.common import ControlError
@@ -225,6 +227,22 @@ class WindowServer(StubSubsystem):
         if minh > 0 and minh > maxh:
             maxh = minh
         self.update_size_constraints(minw, minh, maxw, maxh)
+
+    def get_configure_client_properties(self, proto, wid: int, config: typedict) -> dict:
+        """
+        The client properties of a `window-configure` packet.
+        If the client sent it before it received the latest window size,
+        its render size is for the previous size (ie: 1x1 for a window that is now 360x380):
+        drop it, the client sends a new one once it has resized the window.
+        """
+        properties = dict(config.dictget("properties") or {})
+        if RENDER_SIZE in properties:
+            ss = self.get_server_source(proto)
+            counter = config.intget("resize-counter", 0)
+            if isinstance(ss, WindowsConnection) and ss.is_stale_size(wid, counter):
+                geomlog("ignoring stale render size %s for window %#x at revision %i",
+                        properties.pop(RENDER_SIZE), wid, counter)
+        return properties
 
     def _set_client_properties(self, proto, wid: int, window, new_client_properties: dict) -> None:
         """
