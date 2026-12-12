@@ -1074,7 +1074,7 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         for rect in rectangles:
             # "opaque-region", aka "_NET_WM_OPAQUE_REGION" is meant to use unsigned values
             # but some applications use 0xffffffff, so we have to validate it:
-            rvalues = tuple((int(v) if v < 2**32 else -1) for v in rect)
+            rvalues = tuple((int(v) if v < (2**32-1) else -1) for v in rect)
             rectint = RectangleInt(*self.srect(*rvalues))
             r.union(Region(rectint))
 
