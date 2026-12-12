@@ -7,7 +7,7 @@ import os
 import re
 from collections.abc import Iterable, Sequence
 
-from xpra.util.str_fn import bytestostr, csv
+from xpra.util.str_fn import bytestostr, csv, repr_ellipsized
 from xpra.log import Logger
 
 log = Logger("clipboard")
@@ -17,7 +17,38 @@ def _filter_targets(targets: Iterable[str]) -> Sequence[str]:
     targets_strs = tuple(bytestostr(x) for x in targets)
     f = tuple(target for target in targets_strs if not (must_discard(target) or must_discard_extra(target)))
     log("_filter_targets(%s)=%s", csv(targets_strs), f)
+    warn_not_allowed(targets_strs)
     return f
+
+
+# the ICCCM targets which trigger side effects instead of returning data:
+# they are never exchanged, so there is no point in reporting them
+SILENT_TARGETS = frozenset(("MULTIPLE", "DELETE", "INSERT_SELECTION", "INSERT_PROPERTY", "SAVE_TARGETS"))
+# don't let a peer use up memory or flood the log with an endless stream of target names:
+MAX_WARNED_TARGETS = 256
+warned_targets: set[str] = set()
+
+
+def warn_not_allowed(targets: Iterable[str]) -> None:
+    """
+    warn about the targets dropped only because they are not in the `clipboard-targets` allowlist,
+    (once per target) so that users can decide to enable them
+    """
+    dropped: list[str] = []
+    for target in targets:
+        if target in warned_targets or target in SILENT_TARGETS or is_allowed(target):
+            continue
+        if must_discard_extra(target) or is_denied(target):
+            # dropped regardless of the allowlist
+            continue
+        if len(warned_targets) >= MAX_WARNED_TARGETS:
+            break
+        warned_targets.add(target)
+        dropped.append(target)
+    if dropped:
+        log.warn("Warning: dropping clipboard targets not allowed by the 'clipboard-targets' option:")
+        log.warn(" %s", csv(repr_ellipsized(target, 64) for target in dropped))
+        log.warn(" use '--clipboard-targets=safe,REGEX' to enable the ones you trust")
 
 
 def must_discard_extra(target: str) -> bool:
@@ -28,8 +59,12 @@ def is_allowed(target: str) -> bool:
     return target in ALLOW_TARGET_NAMES or any(x for x in ALLOW_TARGETS if x.fullmatch(target))
 
 
+def is_denied(target: str) -> bool:
+    return any(x for x in DISCARD_TARGETS if x.match(target))
+
+
 def must_discard(target: str) -> bool:
-    return not is_allowed(target) or any(x for x in DISCARD_TARGETS if x.match(target))
+    return not is_allowed(target) or is_denied(target)
 
 
 TRANSLATED_TARGETS: dict[str, str] = {

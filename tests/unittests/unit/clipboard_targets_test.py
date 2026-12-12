@@ -5,7 +5,9 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from unittest.mock import patch
 
+from xpra.clipboard import targets as targets_module
 from xpra.clipboard.core import PREFERRED_TARGETS
 from xpra.clipboard.targets import (
     EAGER_TARGETS,
@@ -123,6 +125,34 @@ class TestClipboardTargets(unittest.TestCase):
             assert not must_discard("UTF8_STRING")
         finally:
             set_allowed_targets("safe")
+
+    def test_warn_not_allowed(self):
+        targets_module.warned_targets.clear()
+        try:
+            with patch.object(targets_module, "log") as log:
+                warn = log.warn
+                _filter_targets([
+                    "UTF8_STRING", "TARGETS", "MULTIPLE", "SAVE_TARGETS", "COMPOUND_TEXT",
+                    "application/x-java-serialized-object", "chromium/x-web-custom-data", "Native Text",
+                ])
+                # only the targets which the option could enable are reported:
+                messages = " ".join(str(call.args) for call in warn.call_args_list)
+                assert "chromium/x-web-custom-data" in messages
+                assert "Native Text" in messages
+                for target in ("UTF8_STRING", "MULTIPLE", "SAVE_TARGETS", "COMPOUND_TEXT", "java"):
+                    assert target not in messages, f"{target!r} should not be reported"
+                # only once:
+                warn.reset_mock()
+                _filter_targets(["chromium/x-web-custom-data", "Native Text"])
+                warn.assert_not_called()
+                # bounded:
+                _filter_targets(f"application/x-custom-{i}" for i in range(1000))
+                assert len(targets_module.warned_targets) == targets_module.MAX_WARNED_TARGETS
+                warn.reset_mock()
+                _filter_targets(["application/x-one-more"])
+                warn.assert_not_called()
+        finally:
+            targets_module.warned_targets.clear()
 
     def test_must_discard_extra(self):
         assert must_discard_extra("SAVE_TARGETS")
