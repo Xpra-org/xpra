@@ -249,6 +249,15 @@ class TestParseBindIp(unittest.TestCase):
         else:
             raise AssertionError("expected InitException for port below minimum")
 
+    def test_default_port_below_minimum(self):
+        # ie: `--bind-ws=0.0.0.0:` would use port 80
+        with self.assertRaises(InitException):
+            parse_bind_ip(["0.0.0.0:"], default_port=80, min_port=1024)
+        assert ("0.0.0.0", 80) in parse_bind_ip(["0.0.0.0:"], default_port=80, min_port=0)
+        assert ("0.0.0.0", 14500) in parse_bind_ip(["0.0.0.0:"], default_port=14500, min_port=1024)
+        # port 0 lets the OS allocate an unprivileged port:
+        assert ("0.0.0.0", 0) in parse_bind_ip(["0.0.0.0:"], default_port=0, min_port=1024)
+
     def test_multiple(self):
         result = parse_bind_ip(["127.0.0.1:10000", "0.0.0.0:10001"])
         assert len(result) == 2
