@@ -85,7 +85,7 @@ class program_context:
         init(self.prgname, self.appname)
         return self
 
-    def __exit__(self, *_args):
+    def __exit__(self, *_args) -> None:
         clean()
 
     def __repr__(self):
@@ -154,7 +154,6 @@ def set_prgname(name="") -> None:
 
 
 def get_prgname() -> str:
-    global _prgname
     return _prgname
 
 
@@ -172,7 +171,6 @@ def set_application_name(name="") -> None:
 
 
 def get_application_name() -> str:
-    global _appname
     return _appname
 
 

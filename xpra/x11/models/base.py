@@ -32,7 +32,7 @@ GObject = gi_import("GObject")
 X11Window = X11WindowBindings()
 
 
-def get_pyatom(value: int):
+def get_pyatom(value: int) -> str:
     with xsync:
         return X11Window.get_atom_name(value)
 

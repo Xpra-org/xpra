@@ -476,7 +476,7 @@ class SilenceWarningsContext(AbstractContextManager):
         for category in self.categories:
             warnings.filterwarnings("ignore", category=category)
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         # restore the filters saved on entry, so the warnings ignored by default stay ignored:
         self.context.__exit__(exc_type, exc_val, exc_tb)
 

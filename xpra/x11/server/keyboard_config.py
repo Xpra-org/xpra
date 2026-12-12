@@ -588,6 +588,7 @@ class KeyboardConfig(KeyboardConfigBase):
         if keycode < 0 and canonical != keyname:
             kmlog(keyname, "do_get_keycode: trying the client's keysym name %r", keyname)
             keycode, rgroup = self.find_matching_keycode(client_keycode, keyname, pressed, modifiers, keyval, keystr, group)
+        # noinspection chained-comparisons
         if keycode < 0 and pressed and self.allocate_keycode(canonical) >= 0:
             keycode, rgroup = self.find_matching_keycode(client_keycode, canonical, pressed, modifiers, keyval, keystr, group)
         if keycode in self.dynamic_keycodes:
