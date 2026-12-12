@@ -188,6 +188,10 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
             if getuid() == 0 and (uid != 0 or gid != 0):
                 cmd.append(f"--uid={uid}")
                 cmd.append(f"--gid={gid}")
+                # TCP / UDP sockets are bound before the server drops privileges,
+                # so don't let the user bind to privileged ports:
+                # (this overrides any earlier `--min-port` argument)
+                cmd.append(f"--min-port={max(1024, int(opts.min_port))}")
             if not OSX and mode in ("seamless", "desktop", "monitor"):
                 # the "--displayfd" switch tells us which display was chosen, once the server is ready,
                 # and we get EOF if it fails - even when we chose the display:
