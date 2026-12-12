@@ -132,6 +132,19 @@ WM_MOUSEHWHEEL = 0x020E
 LOCAL_SYSKEYS = (win32con.VK_F4, win32con.VK_SPACE)
 
 DECORATION_STYLE = win32con.WS_CAPTION | win32con.WS_THICKFRAME | win32con.WS_SYSMENU | win32con.WS_MINIMIZEBOX | win32con.WS_MAXIMIZEBOX
+# `WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE`, `WS_EX_CLIENTEDGE` draws a sunken edge around the window contents:
+DECORATION_EXSTYLE = win32con.WS_EX_OVERLAPPEDWINDOW
+
+
+def get_decoration_styles(style: int, exstyle: int, decorated: bool) -> tuple[int, int]:
+    """
+    The window style and extended window style, with or without the native decorations.
+    Undecorated windows (ie: client-side decorations) must not have the edges either.
+    """
+    if decorated:
+        return style | DECORATION_STYLE, exstyle | DECORATION_EXSTYLE
+    return style & ~DECORATION_STYLE, exstyle & ~DECORATION_EXSTYLE
+
 # window-type values (see xpra/client/gtk3/window/common.py) that should be
 # treated like "skip-taskbar" on win32 (no clean equivalent to X11 dialog/utility
 # window-manager hints, so we just hide them from the taskbar/alt-tab list):
@@ -526,6 +539,10 @@ class ClientWindow(GObject.GObject):
                                0, 0, self.module_handle, None)
         if hwnd:
             self.fit_frame_to_dpi(hwnd, dwexstyle, client_geometry, x == win32con.CW_USEDEFAULT)
+            if not self.is_OR() and not self.metadata.boolget("decorations", True):
+                # `CreateWindowExW` adds `WS_CAPTION` to top-level windows that don't have it,
+                # so the frame can only be removed once the window exists:
+                self.apply_decorations(hwnd, False)
             self.set_app_id(hwnd)
         try:
             _apply_title_bar_theme(hwnd or 0)
@@ -1011,16 +1028,35 @@ class ClientWindow(GObject.GObject):
     def set_decorations(self, decorated: bool) -> None:
         if not self.hwnd or self.is_OR():
             return
-        style = self.style
-        if decorated:
-            style |= DECORATION_STYLE
-        else:
-            style &= ~DECORATION_STYLE
-        if style != self.style:
-            self.style = style
-            SetWindowLongA(self.hwnd, win32con.GWL_STYLE, style)
-            flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE | win32con.SWP_FRAMECHANGED
-            SetWindowPos(self.hwnd, 0, 0, 0, 0, 0, flags)
+        self.apply_decorations(self.hwnd, decorated)
+
+    def apply_decorations(self, hwnd: int, decorated: bool) -> None:
+        """
+        Add or remove the native frame, and the edges.
+        The window contents stay where they are, with the same size:
+        only the window frame around them changes.
+        """
+        exstyle = GetWindowLongW(hwnd, win32con.GWL_EXSTYLE)
+        style, new_exstyle = get_decoration_styles(self.style, exstyle, decorated)
+        if style == self.style and new_exstyle == exstyle:
+            return
+        flags = win32con.SWP_NOZORDER | win32con.SWP_NOOWNERZORDER | win32con.SWP_NOACTIVATE | win32con.SWP_FRAMECHANGED
+        rect = RECT()
+        origin = POINT(0, 0)
+        keep_size = not (self.minimized or self.maximized or self.fullscreen)
+        keep_size = keep_size and GetClientRect(hwnd, byref(rect)) and ClientToScreen(hwnd, byref(origin))
+        geomlog("apply_decorations(%#x, %s) style=%#x, exstyle=%#x, client=%s",
+                hwnd, decorated, style, new_exstyle, (origin.x, origin.y, rect.right, rect.bottom))
+        self.style = style
+        SetWindowLongA(hwnd, win32con.GWL_STYLE, style)
+        SetWindowLongA(hwnd, win32con.GWL_EXSTYLE, new_exstyle)
+        if not keep_size:
+            # the system sets the size and position:
+            SetWindowPos(hwnd, 0, 0, 0, 0, 0, flags | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            return
+        x, y, w, h = system_geometry(origin.x, origin.y, rect.right, rect.bottom, style, new_exstyle,
+                                     dpi=get_frame_dpi(hwnd))
+        SetWindowPos(hwnd, 0, x, y, w, h, flags)
 
     def _apply_toolwindow(self) -> None:
         if not self.hwnd:
