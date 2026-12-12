@@ -390,7 +390,6 @@ class SeamlessWindowServer(WindowServer):
             geomlog("size_notify_clients: client %r has configured the window since", mover)
             return
         x, y, nw, nh = window.get_property("client-geometry")
-        resize_counter = window.get_property("resize-counter")
         # if this geometry change was caused by a client configure event,
         # the position must only be sent to the client that caused it,
         # and to the clients that have asked to follow the window positions (`sharing=sync`).
@@ -400,9 +399,9 @@ class SeamlessWindowServer(WindowServer):
             sync_position = not client_driven or ss.uuid == mover or ss.follows_window_positions()
             geomlog("size_notify_clients: sending to %s, sync-position=%s", ss, sync_position)
             if sync_position:
-                ss.move_resize_window(wid, window, x, y, nw, nh, resize_counter)
+                ss.move_resize_window(wid, window, x, y, nw, nh)
             else:
-                ss.resize_window(wid, window, nw, nh, resize_counter)
+                ss.resize_window(wid, window, nw, nh)
             ss.damage(wid, window, 0, 0, nw, nh)
 
     def _add_new_or_window(self, xid: int) -> None:
@@ -789,17 +788,12 @@ class SeamlessWindowServer(WindowServer):
         self._wm.update_window_stacking(stacking)
 
     @staticmethod
-    def client_configure_window(win, geometry, resize_counter: int = 0) -> None:
-        log("client_configure_window(%s, %s, %s)", win, geometry, resize_counter)
+    def client_configure_window(win, geometry) -> None:
+        log("client_configure_window(%s, %s)", win, geometry)
         old_geom = win.get_property("client-geometry")
         update_geometry = geometry != old_geom
         if update_geometry:
-            counter = win.get_property("resize-counter")
-            if 0 < resize_counter < counter:
-                log("resize ignored: counter %s vs %s", resize_counter, counter)
-                update_geometry = False
-            else:
-                win.set_property("client-geometry", geometry)
+            win.set_property("client-geometry", geometry)
         if not win.get_property("shown"):
             win.show()
             return
@@ -872,6 +866,8 @@ class SeamlessWindowServer(WindowServer):
                 self._set_window_state(wid, window, state)
             geometry = self.client_clamp_window(proto, wid, window, x, y, w, h)
             self.client_configure_window(window, geometry)
+            if isinstance(ss, WindowsConnection) and self.get_window_geometry(window)[2:4] == (w, h):
+                ss.record_client_size(wid, (w, h))
         self.refresh_window_area(window, 0, 0, w, h)
 
     def _process_unmap(self, proto, packet: Packet) -> None:
@@ -906,7 +902,7 @@ class SeamlessWindowServer(WindowServer):
             window.hide()
             self.repaint_root_overlay()
 
-    def client_clamp_window(self, proto, wid: int, window, x: int, y: int, w: int, h: int, resize_counter: int = 0):
+    def client_clamp_window(self, proto, wid: int, window, x: int, y: int, w: int, h: int):
         if not CLAMP_WINDOW_TO_ROOT:
             return x, y, w, h
         ss = self.get_server_source(proto)
@@ -916,9 +912,8 @@ class SeamlessWindowServer(WindowServer):
             return x, y, w, h
         mod, geom = clamp_window(x, y, w, h)
         if mod and ss:
-            resize_counter = max(resize_counter, window.get_property("resize-counter"))
             x, y, w, h = geom
-            ss.move_resize_window(wid, window, x, y, w, h, resize_counter)
+            ss.move_resize_window(wid, window, x, y, w, h)
         return geom
 
     def do_process_window_configure(self, proto, wid, config: typedict) -> None:
@@ -936,8 +931,7 @@ class SeamlessWindowServer(WindowServer):
             self.server.set_ui_driver(ss)
         is_ui_driver = self.server.ui_driver == ss.uuid
 
-        properties = config.dictget("properties")
-        if properties:
+        if properties := self.get_configure_client_properties(proto, wid, config):
             metadatalog("window client properties updates: %s", properties)
             self._set_client_properties(proto, wid, window, properties)
 
@@ -993,16 +987,20 @@ class SeamlessWindowServer(WindowServer):
             x, y, w, h = geometry
             ocg = window.get_property("client-geometry") or ()
             resize_counter = config.intget("resize-counter", 0)
+            if isinstance(ss, WindowsConnection) and ss.is_stale_size(wid, resize_counter):
+                geomlog("ignoring stale geometry %s for window %#x at revision %i", geometry, wid, resize_counter)
+                return
             geomlog("new geometry: %s", geometry)
-            geometry = self.client_clamp_window(proto, wid, window, x, y, w, h, resize_counter)
-            self.client_configure_window(window, geometry, resize_counter)
+            geometry = self.client_clamp_window(proto, wid, window, x, y, w, h)
+            self.client_configure_window(window, geometry)
             ncg = window.get_property("client-geometry") or ()
+            if isinstance(ss, WindowsConnection) and tuple(ncg[2:4]) == (w, h):
+                ss.record_client_size(wid, (w, h))
             if ocg != ncg:
                 self.window_movers[wid] = ss.uuid, monotonic()
                 self.repaint_root_overlay()
                 damage = True
                 if len(ncg) == 4:
-                    counter = max(0, resize_counter - 1)
                     nx, ny, nw, nh = ncg
                     resized = ocg[2:4] != ncg[2:4]
                     for s in self.window_sources():
@@ -1010,9 +1008,9 @@ class SeamlessWindowServer(WindowServer):
                             continue
                         if s.follows_window_positions():
                             # this client also wants to follow the window position:
-                            s.move_resize_window(wid, window, nx, ny, nw, nh, resize_counter=counter)
+                            s.move_resize_window(wid, window, nx, ny, nw, nh)
                         elif resized and SHARING_SYNC_SIZE:
-                            s.resize_window(wid, window, nw, nh, resize_counter=counter)
+                            s.resize_window(wid, window, nw, nh)
             if damage:
                 self.schedule_configure_damage(wid)
 

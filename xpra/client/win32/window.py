@@ -272,7 +272,8 @@ class ClientWindow(GObject.GObject):
         # the cursor to show over the window contents, owned by the client:
         self.hcursor = 0
         self.style = 0
-        self.resize_counter = 0
+        # Revision 1 is the geometry sent with the new window.
+        self.resize_counter = 1
         # state:
         self.minimized = False
         self.maximized = False

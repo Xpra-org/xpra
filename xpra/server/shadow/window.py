@@ -93,8 +93,7 @@ class ShadowWindowServer(WindowServer):
             w, h = geometry[2:4]
             self.refresh_window_area(window, 0, 0, w, h)
 
-        properties = config.dictget("properties")
-        if properties:
+        if properties := self.get_configure_client_properties(proto, wid, config):
             self._set_client_properties(proto, wid, window, properties)
 
     def _process_close(self, proto, packet: Packet) -> None:

@@ -252,6 +252,54 @@ class WebcamMixinTest(ServerMixinTest):
         manager.window_movers[1] = "mover", monotonic() - CLIENT_CONFIGURE_TIMEOUT - 1
         self.assertFalse(manager.is_moved_by_another_client(follower, 1))
 
+    def test_stale_render_size(self):
+        # the render size of a configure packet sent before the client received the latest window size
+        # is for the previous size, ie: 1x1 for a window that is now 360x380
+        from xpra.server.source.window import WindowsConnection
+        from xpra.server.subsystem.window import WindowServer
+        source = WindowsConnection()
+        source.init_state()
+        server = AdHocStruct()
+        server.get_server_source = lambda _proto: source
+        server.subsystems = {}
+        manager = WindowServer(server)
+
+        def get_properties(counter: int) -> dict:
+            config = typedict({
+                "resize-counter": counter,
+                "properties": {"encoding.render-size": (1, 1), "encoding.full_frames_only": True},
+            })
+            return manager.get_configure_client_properties("proto", 1, config)
+
+        window = Mock()
+        source.can_send_window = lambda _window: True
+        source.update_window_visibility = Mock()
+        source.to_client_position = lambda x, y: (x, y)
+        source.send = Mock()
+        # the window is mapped at 1x1, then resized to 360x380 with counter 3:
+        source.resize_window(1, window, 1, 1)
+        self.assertEqual(source.send.call_args.args[-1], 2)
+        source.resize_window(1, window, 360, 380)
+        self.assertEqual(source.send.call_args.args[-1], 3)
+        # then only moved, with counter 4:
+        source.move_resize_window(1, window, 10, 20, 360, 380)
+        self.assertEqual(source.send.call_args.args[-1], 4)
+        for counter, stale in (
+            (2, True),
+            (1, True),
+            (3, False),
+            # a move does not make the render size stale:
+            (4, False),
+            # the client does not use the counters:
+            (0, False),
+        ):
+            with self.subTest(counter=counter):
+                properties = get_properties(counter)
+                self.assertTrue(properties["encoding.full_frames_only"])
+                self.assertEqual("encoding.render-size" not in properties, stale)
+        # no properties:
+        self.assertEqual(manager.get_configure_client_properties("proto", 1, typedict({"resize-counter": 1})), {})
+
     def test_hidden_window_guard(self):
         # `sharing=combine`: the inbound packet handlers ignore the windows
         # that a client cannot see, this is the weak dependency they use
@@ -407,7 +455,7 @@ class SeamlessGeometryTest(unittest.TestCase):
         return source
 
     def make_window(self, wid):
-        properties = {"geometry": (0, 0, 100, 100), "client-geometry": (0, 0, 100, 100), "resize-counter": 3, "shown": True}
+        properties = {"geometry": (0, 0, 100, 100), "client-geometry": (0, 0, 100, 100), "shown": True}
         window = Mock(get_property=properties.get, set_property=properties.__setitem__)
         window.is_tray.return_value = False
         window.is_OR.return_value = False
@@ -435,8 +483,8 @@ class SeamlessGeometryTest(unittest.TestCase):
         self.move(first, 30, 30)
         self.fire_timers()
         for source in self.sources:
-            source.move_resize_window.assert_any_call(1, first, 30, 30, 100, 100, 3)
-            source.move_resize_window.assert_any_call(2, second, 20, 20, 100, 100, 3)
+            source.move_resize_window.assert_any_call(1, first, 30, 30, 100, 100)
+            source.move_resize_window.assert_any_call(2, second, 20, 20, 100, 100)
             self.assertEqual(source.move_resize_window.call_count, 2)
 
     def test_unrelated_configure_before_application_move(self):
@@ -447,7 +495,7 @@ class SeamlessGeometryTest(unittest.TestCase):
         self.move(first, 10, 10)
         self.fire_timers()
         for source in self.sources:
-            source.move_resize_window.assert_any_call(1, first, 10, 10, 100, 100, 3)
+            source.move_resize_window.assert_any_call(1, first, 10, 10, 100, 100)
 
     def test_unrelated_configure_after_application_move(self):
         first = self.make_window(1)
@@ -456,7 +504,7 @@ class SeamlessGeometryTest(unittest.TestCase):
         self.configure(2)
         self.fire_timers()
         for source in self.sources:
-            source.move_resize_window.assert_any_call(1, first, 10, 10, 100, 100, 3)
+            source.move_resize_window.assert_any_call(1, first, 10, 10, 100, 100)
 
     def test_client_move_routing(self):
         window = self.make_window(1)
@@ -464,9 +512,9 @@ class SeamlessGeometryTest(unittest.TestCase):
         self.fire_timers()
         first, second, follower = self.sources
         first.move_resize_window.assert_not_called()
-        first.resize_window.assert_called_once_with(1, window, 100, 100, 3)
+        first.resize_window.assert_called_once_with(1, window, 100, 100)
         for source in (second, follower):
-            source.move_resize_window.assert_any_call(1, window, 8, 8, 100, 100, 3)
+            source.move_resize_window.assert_any_call(1, window, 8, 8, 100, 100)
 
     def test_remove_cancels_only_that_window(self):
         first, second = self.make_window(1), self.make_window(2)
@@ -477,7 +525,7 @@ class SeamlessGeometryTest(unittest.TestCase):
         self.assertNotIn(timer, self.scheduler.tasks)
         self.fire_timers()
         for source in self.sources:
-            source.move_resize_window.assert_called_once_with(1, first, 10, 10, 100, 100, 3)
+            source.move_resize_window.assert_called_once_with(1, first, 10, 10, 100, 100)
 
     def test_hidden_window_cancels_prior_notification(self):
         window = self.make_window(1)
@@ -487,7 +535,7 @@ class SeamlessGeometryTest(unittest.TestCase):
         self.move(window, 20, 20)
         self.fire_timers()
         for source in self.sources:
-            source.move_resize_window.assert_called_once_with(1, window, 20, 20, 100, 100, 3)
+            source.move_resize_window.assert_called_once_with(1, window, 20, 20, 100, 100)
 
 
 def main():
