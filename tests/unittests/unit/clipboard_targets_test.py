@@ -110,6 +110,38 @@ class TestClipboardTargets(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_allowed_targets("safe,(invalid")
 
+    def test_allowed_target_groups(self):
+        def allowed(value: str, target: str) -> bool:
+            names, patterns = parse_allowed_targets(value)
+            return target in names or any(x.fullmatch(target) for x in patterns)
+        # a single group:
+        for target in ("TARGETS", "UTF8_STRING", "text/plain", "text/html", "text/x-moz-url", "CF_UNICODETEXT"):
+            assert allowed("text", target), f"{target!r} should be allowed by 'text'"
+        for target in ("text/uri-list", "text/rtf", "image/png", "application/pdf", "image/x-xcf"):
+            assert not allowed("text", target), f"{target!r} should not be allowed by 'text'"
+        assert allowed("text,image", "image/x-xcf")
+        assert allowed("uri", "text/uri-list") and not allowed("uri", "UTF8_STRING")
+        # removing a group, in any order, with or without `safe`:
+        for value in ("safe,no-image", "no-image,safe", "no-image", "NO-IMAGE"):
+            for target in ("UTF8_STRING", "text/plain", "text/uri-list", "text/rtf", "application/pdf", "TARGETS"):
+                assert allowed(value, target), f"{target!r} should be allowed by {value!r}"
+            for target in ("image/png", "image/x-xcf", "IMAGE/PNG"):
+                assert not allowed(value, target), f"{target!r} should not be allowed by {value!r}"
+        # exclusions also apply to `all` and to regular expressions:
+        assert not allowed("all,no-image", "image/png")
+        assert allowed("all,no-image", "application/x-anything")
+        assert not allowed("image/.*,no-image", "image/png")
+        assert not allowed("safe,no-uri,no-rtf", "text/uri-list")
+        assert not allowed("safe,no-uri,no-rtf", "text/rtf")
+        assert allowed("safe,no-uri,no-rtf", "text/plain")
+        # the required targets cannot be removed:
+        assert allowed("no-text,no-uri,no-rtf,no-pdf,no-image", "TARGETS")
+        assert not allowed("no-text,no-uri,no-rtf,no-pdf,no-image", "UTF8_STRING")
+        # `safe` is the same as all the groups:
+        assert parse_allowed_targets("safe") == parse_allowed_targets("text,uri,rtf,pdf,image")
+        with self.assertRaises(ValueError):
+            parse_allowed_targets("safe,no-foo")
+
     def test_set_allowed_targets(self):
         try:
             set_allowed_targets("safe,chromium/.*")

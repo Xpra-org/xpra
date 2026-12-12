@@ -18,11 +18,14 @@ clipboard = auto
 #clipboard-direction = to-client
 clipboard-direction = both
 
-# Clipboard targets (data formats) which can be exchanged,
-# as regular expressions matching the whole target name:
-# `safe` is the default list of targets and `all` allows every target
+# Clipboard targets (data formats) which can be exchanged:
+# `safe` is the default list of targets, made of the groups `text`, `uri`, `rtf`, `pdf` and `image`,
+# `no-GROUP` removes a group, `all` allows every target,
+# any other value is a regular expression matching the whole target name
 # (the formats carrying serialized objects are always discarded)
 #clipboard-targets = all
+#clipboard-targets = text
+#clipboard-targets = safe,no-image
 #clipboard-targets = safe,chromium/x-web-custom-data,application/x-openoffice-.*
 clipboard-targets = safe
 

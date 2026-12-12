@@ -182,44 +182,82 @@ EAGER_TARGETS: Sequence[str] = tuple(
 
 # the clipboard protocol cannot work without these:
 REQUIRED_TARGETS: Sequence[str] = ("TARGETS", "TIMESTAMP")
-# the targets we know how to handle safely, used by the `safe` keyword of the `clipboard-targets` option:
-SAFE_TARGET_NAMES = frozenset((
-    "CF_UNICODETEXT",
-    *TEXT_TARGETS, *URI_TARGETS, *RTF_TARGETS, *PDF_TARGETS, *IMAGE_TARGETS,
-    *TRANSLATED_TARGETS,
-))
-SAFE_TARGET_PATTERNS: Sequence[str] = ("text/.*", "image/.*")
+# the groups of targets we know how to handle safely,
+# which can be selected or removed (ie: `no-image`) using the `clipboard-targets` option:
+TARGET_GROUPS: dict[str, tuple[frozenset[str], Sequence[str]]] = {
+    "text": (
+        frozenset(("CF_UNICODETEXT", *TEXT_TARGETS, *TRANSLATED_TARGETS)),
+        # any other `text/` target, except the ones from the `uri` and `rtf` groups:
+        (r"(?!(?:%s)\Z)text/.*" % "|".join(re.escape(x) for x in (*URI_TARGETS, *RTF_TARGETS)), ),
+    ),
+    "uri": (frozenset(URI_TARGETS), ()),
+    "rtf": (frozenset(RTF_TARGETS), ()),
+    "pdf": (frozenset(PDF_TARGETS), ()),
+    "image": (frozenset(IMAGE_TARGETS), ("image/.*", )),
+}
+# the `safe` keyword stands for all the groups:
+SAFE_TARGET_NAMES = frozenset().union(*(names for names, _ in TARGET_GROUPS.values()))
+SAFE_TARGET_PATTERNS: Sequence[str] = tuple(p for _, patterns in TARGET_GROUPS.values() for p in patterns)
 
 
 def parse_allowed_targets(value: str) -> tuple[frozenset[str], tuple[re.Pattern, ...]]:
     """
-    parse the value of the `clipboard-targets` option:
-    a comma separated list of regular expressions which must match the whole target name (ignoring case),
-    `safe` stands for the default list of targets and `all` allows every target,
+    parse the value of the `clipboard-targets` option, a comma separated list of:
+    * `safe`: all the groups of targets we know how to handle, this is the default
+    * a group name: `text`, `uri`, `rtf`, `pdf` or `image`
+    * `no-` followed by a group name, to remove this group, ie: `safe,no-image`
+      (when the value only removes groups, they are removed from `safe`, so `no-image` is the same as `safe,no-image`)
+    * `all`: every target
+    * a regular expression which must match the whole target name (ignoring case)
     ie: `safe,chromium/x-web-custom-data,application/x-openoffice-.*`
-    raises `ValueError` if a regular expression is invalid
+    raises `ValueError` if a regular expression or a group name is invalid
     """
-    names: set[str] = set(REQUIRED_TARGETS)
+    names: set[str] = set()
     patterns: list[str] = []
-    for entry in (value or "safe").split(","):
-        entry = entry.strip()
-        if not entry:
-            continue
+    excluded_names: set[str] = set()
+    excluded_patterns: list[str] = []
+
+    def add_group(group: str) -> None:
+        group_names, group_patterns = TARGET_GROUPS[group]
+        names.update(group_names)
+        patterns.extend(group_patterns)
+
+    entries = [entry.strip() for entry in (value or "safe").split(",") if entry.strip()]
+    for entry in entries:
         keyword = entry.lower()
         if keyword == "safe":
-            names |= SAFE_TARGET_NAMES
-            patterns += SAFE_TARGET_PATTERNS
+            for group in TARGET_GROUPS:
+                add_group(group)
+        elif keyword in TARGET_GROUPS:
+            add_group(keyword)
+        elif keyword.startswith("no-"):
+            group = keyword[3:]
+            if group not in TARGET_GROUPS:
+                raise ValueError(f"unknown clipboard target group {group!r} in {entry!r},"
+                                 f" use one of: {csv(TARGET_GROUPS)}")
+            excluded_names.update(TARGET_GROUPS[group][0])
+            excluded_patterns.extend(TARGET_GROUPS[group][1])
         elif keyword == "all":
             patterns.append(".*")
         else:
+            try:
+                re.compile(entry)
+            except re.error as e:
+                raise ValueError(f"invalid clipboard target pattern {entry!r}: {e}") from None
             patterns.append(entry)
-    compiled: list[re.Pattern] = []
-    for pattern in dict.fromkeys(patterns):
-        try:
-            compiled.append(re.compile(pattern, re.IGNORECASE))
-        except re.error as e:
-            raise ValueError(f"invalid clipboard target pattern {pattern!r}: {e}") from None
-    return frozenset(names), tuple(compiled)
+    if not names and not patterns:
+        # only exclusions, ie: `no-image`, apply them to the default list:
+        for group in TARGET_GROUPS:
+            add_group(group)
+    if excluded_names or excluded_patterns:
+        excluded = re.compile("|".join([re.escape(x) for x in excluded_names] + excluded_patterns), re.IGNORECASE)
+        names = {name for name in names if not excluded.fullmatch(name)}
+        # prevent the patterns from matching the excluded targets:
+        prefix = r"(?!(?:%s)\Z)" % excluded.pattern
+        patterns = [f"{prefix}(?:{pattern})" for pattern in patterns]
+    names.update(REQUIRED_TARGETS)
+    compiled = tuple(re.compile(pattern, re.IGNORECASE) for pattern in dict.fromkeys(patterns))
+    return frozenset(names), compiled
 
 
 def set_allowed_targets(value: str) -> None:
