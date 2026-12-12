@@ -158,7 +158,7 @@ def main(argv: list[str]) -> int:
         try:
             gui_ready()
             app.show()
-            return app.run()
+            return int(app.run())
         except KeyboardInterrupt:
             return 128 + int(signal.SIGINT)
 

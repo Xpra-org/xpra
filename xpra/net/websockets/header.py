@@ -24,7 +24,7 @@ def close_packet(code: int = 1000, reason: str = "") -> bytes:
 def encode_hybi_header(opcode: OPCODE, payload_len: int, has_mask: bool = False, fin: bool = True) -> bytes:
     """ Encode a HyBi style WebSocket frame """
     if (opcode & 0x0f) != opcode:
-        raise ValueError(f"invalid opcode {opcode:x}")
+        raise ValueError(f"invalid opcode {int(opcode):x}")
     mask_bit = 0x80 * has_mask
     b1 = opcode | (0x80 * fin)
     if payload_len <= 125:
