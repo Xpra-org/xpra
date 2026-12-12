@@ -788,10 +788,14 @@ class ClientWindow(GObject.GObject):
         if "decorations" in metadata:
             self.set_decorations(metadata.boolget("decorations", True))
 
+        # a z-order change must not move the focus:
+        # the server also sends `above` for override-redirect windows,
+        # and activating a popup takes the focus away from its parent, which closes the popup
+        zorder_flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
         if "above" in metadata:
             self._above = metadata.boolget("above")
             change = win32con.HWND_TOPMOST if self._above else win32con.HWND_NOTOPMOST
-            SetWindowPos(self.hwnd, change, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            SetWindowPos(self.hwnd, change, 0, 0, 0, 0, zorder_flags)
 
         if "below" in metadata:
             self._below = metadata.boolget("below")
@@ -799,7 +803,7 @@ class ClientWindow(GObject.GObject):
                 # the `WM_WINDOWPOSCHANGING` handler in `wnd_proc_cb` re-asserts this
                 # on every subsequent z-order change, since there is no persistent
                 # "always on bottom" flag equivalent to `HWND_TOPMOST`:
-                SetWindowPos(self.hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+                SetWindowPos(self.hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, zorder_flags)
             # clearing `_below` needs no HWND action: the next natural z-order
             # change simply stops being overridden
 
@@ -1229,7 +1233,9 @@ class ClientWindow(GObject.GObject):
         # above the top of the screen, leaving the window impossible to move.
         # Nudge it back so the title bar stays reachable:
         self.ensure_titlebar_onscreen()
-        ShowWindow(self.hwnd, win32con.SW_SHOW)
+        # `WS_EX_NOACTIVATE` only stops mouse clicks from activating the window,
+        # `SW_SHOW` would still activate override-redirect windows:
+        ShowWindow(self.hwnd, win32con.SW_SHOWNA if self.is_OR() else win32con.SW_SHOW)
         UpdateWindow(self.hwnd)
         # InvalidateRect(self.hwnd, None, True)
 
@@ -1288,6 +1294,10 @@ class ClientWindow(GObject.GObject):
 
     def present(self) -> None:
         if not self.hwnd:
+            return
+        if self.is_OR():
+            # override-redirect windows never take the focus:
+            ShowWindow(self.hwnd, win32con.SW_SHOWNA)
             return
         if self.minimized:
             ShowWindow(self.hwnd, win32con.SW_RESTORE)
