@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from importlib import import_module
 
 from xpra.clipboard.common import get_local_selections
+from xpra.clipboard.targets import set_allowed_targets
 from xpra.net.constants import ConnectionMessage
 from xpra.server.source.clipboard import ClipboardConnection
 from xpra.util.objects import typedict
@@ -47,6 +48,7 @@ class ClipboardManager(StubSubsystem):
         self.enabled = (opts.clipboard or "").lower() not in FALSE_OPTIONS
         self.direction = opts.clipboard_direction
         self.filter_file = opts.clipboard_filter_file
+        set_allowed_targets(getattr(opts, "clipboard_targets", "safe"))
         log("init(..) clipboard=%s, direction=%r, filter-file=%r",
             self.enabled, self.direction, self.filter_file)
 

@@ -24,6 +24,7 @@ For various reasons, this doesn't always work quite as well as expected - see be
 * `clipboard`: `auto`, `yes`, `no`, `all`, or the name of a clipboard implementation
 * `clipboard-direction`: can be used to restrict the direction of the clipboard data transfers. This setting is also available from the system tray menu.
 * `clipboard-filter-file`: can be used to filter out clipboard contents using a file containing regular expressions
+* `clipboard-targets`: the clipboard targets (data formats) which can be exchanged, as a comma separated list of regular expressions matching the whole target name. The default value `safe` only allows the text, URI, RTF, PDF and image targets, `all` allows every target. To enable extra formats for trusted applications, add them to the default list, ie: `--clipboard-targets=safe,chromium/x-web-custom-data`. Formats which carry serialized objects are always discarded, see [#5212](https://github.com/Xpra-org/xpra/issues/5212)
 * `local-clipboard` / `remote-clipboard`: can be used to select which clipboard selection to synchronize with
 
 ### Selections

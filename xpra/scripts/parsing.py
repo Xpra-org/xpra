@@ -1188,6 +1188,12 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
     group.add_option("--clipboard-direction", action="store", metavar="to-server|to-client|both",
                      dest="clipboard_direction", default=defaults.clipboard_direction,
                      help="Direction of clipboard synchronization. Default: %s." % defaults.clipboard_direction)
+    group.add_option("--clipboard-targets", action="store", metavar="safe|all|REGEX,..",
+                     dest="clipboard_targets", default=defaults.clipboard_targets,
+                     help="Comma separated list of the clipboard targets which can be exchanged,"
+                          " as regular expressions matching the whole target name,"
+                          " use 'safe' for the default list and 'all' to allow every target."
+                          " Default: '%default'.")
     legacy_bool_parse("notifications")
     group.add_option("--notifications", action="store", metavar="yes|no",
                      dest="notifications", default=defaults.notifications,

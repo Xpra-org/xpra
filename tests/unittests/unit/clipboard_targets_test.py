@@ -19,6 +19,8 @@ from xpra.clipboard.targets import (
     _filter_targets,
     choose_eager_targets,
     is_allowed,
+    parse_allowed_targets,
+    set_allowed_targets,
     is_utf8_target,
     must_discard,
     must_discard_extra,
@@ -82,6 +84,45 @@ class TestClipboardTargets(unittest.TestCase):
             assert not is_allowed(target), f"{target!r} should not be allowed"
             assert must_discard(target), f"{target!r} should be discarded"
         assert _filter_targets(["UTF8_STRING", "chromium/x-web-custom-data", "image/png"]) == ("UTF8_STRING", "image/png")
+
+    def test_parse_allowed_targets(self):
+        def allowed(value: str, target: str) -> bool:
+            names, patterns = parse_allowed_targets(value)
+            return target in names or any(x.fullmatch(target) for x in patterns)
+        for value in ("", "safe", " SAFE ", "text/plain"):
+            assert allowed(value, "TARGETS")
+            assert not allowed(value, "chromium/x-web-custom-data")
+        assert allowed("safe", "UTF8_STRING")
+        assert allowed("safe", "image/x-xcf")
+        # patterns must match the whole name, ignoring case:
+        assert allowed("text/plain", "TEXT/PLAIN")
+        assert not allowed("text/plain", "text/plainx")
+        assert not allowed("text/plain", "UTF8_STRING")
+        # extending the default list:
+        extended = "safe,chromium/x-web-custom-data,application/x-openoffice-.*"
+        assert allowed(extended, "UTF8_STRING")
+        assert allowed(extended, "chromium/x-web-custom-data")
+        assert allowed(extended, "application/x-openoffice-embed-source-xml")
+        assert not allowed(extended, "application/x-qt-image")
+        assert allowed("all", "application/x-anything")
+        with self.assertRaises(ValueError):
+            parse_allowed_targets("safe,(invalid")
+
+    def test_set_allowed_targets(self):
+        try:
+            set_allowed_targets("safe,chromium/.*")
+            assert not must_discard("chromium/x-web-custom-data")
+            assert not must_discard("UTF8_STRING")
+            # the denylist still applies:
+            set_allowed_targets("all")
+            assert not must_discard("application/x-anything")
+            assert must_discard("application/x-java-serialized-object")
+            # invalid values fallback to the default:
+            set_allowed_targets("all,(invalid")
+            assert must_discard("application/x-anything")
+            assert not must_discard("UTF8_STRING")
+        finally:
+            set_allowed_targets("safe")
 
     def test_must_discard_extra(self):
         assert must_discard_extra("SAVE_TARGETS")

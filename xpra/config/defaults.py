@@ -260,6 +260,7 @@ def build_defaults(context: DefaultsContext) -> dict[str, Any]:
         "clipboard"         : "auto",
         "clipboard-direction" : "both",
         "clipboard-filter-file" : "",
+        "clipboard-targets" : "safe",
         "remote-clipboard"  : "CLIPBOARD",
         "local-clipboard"   : "CLIPBOARD",
         "pulseaudio-command": "auto",

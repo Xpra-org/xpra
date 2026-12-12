@@ -25,7 +25,7 @@ def must_discard_extra(target: str) -> bool:
 
 
 def is_allowed(target: str) -> bool:
-    return target in ALLOW_TARGET_NAMES or any(x for x in ALLOW_TARGETS if x.match(target))
+    return target in ALLOW_TARGET_NAMES or any(x for x in ALLOW_TARGETS if x.fullmatch(target))
 
 
 def must_discard(target: str) -> bool:
@@ -145,17 +145,60 @@ EAGER_TARGETS: Sequence[str] = tuple(
     ).split(",")
 )
 
-# only the targets we know how to handle safely are exchanged,
-# set `XPRA_CLIPBOARD_ALLOW_TARGETS=.*` to forward all targets (minus `DISCARD_TARGETS`)
-ALLOW_TARGETS = tuple(re.compile(at) for at in os.environ.get(
-    "XPRA_CLIPBOARD_ALLOW_TARGETS",
-    r"(?i)^text/,(?i)^image/",
-).split(","))
-ALLOW_TARGET_NAMES = frozenset((
-    "TARGETS", "TIMESTAMP", "CF_UNICODETEXT",
+# the clipboard protocol cannot work without these:
+REQUIRED_TARGETS: Sequence[str] = ("TARGETS", "TIMESTAMP")
+# the targets we know how to handle safely, used by the `safe` keyword of the `clipboard-targets` option:
+SAFE_TARGET_NAMES = frozenset((
+    "CF_UNICODETEXT",
     *TEXT_TARGETS, *URI_TARGETS, *RTF_TARGETS, *PDF_TARGETS, *IMAGE_TARGETS,
     *TRANSLATED_TARGETS,
 ))
+SAFE_TARGET_PATTERNS: Sequence[str] = ("text/.*", "image/.*")
+
+
+def parse_allowed_targets(value: str) -> tuple[frozenset[str], tuple[re.Pattern, ...]]:
+    """
+    parse the value of the `clipboard-targets` option:
+    a comma separated list of regular expressions which must match the whole target name (ignoring case),
+    `safe` stands for the default list of targets and `all` allows every target,
+    ie: `safe,chromium/x-web-custom-data,application/x-openoffice-.*`
+    raises `ValueError` if a regular expression is invalid
+    """
+    names: set[str] = set(REQUIRED_TARGETS)
+    patterns: list[str] = []
+    for entry in (value or "safe").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        keyword = entry.lower()
+        if keyword == "safe":
+            names |= SAFE_TARGET_NAMES
+            patterns += SAFE_TARGET_PATTERNS
+        elif keyword == "all":
+            patterns.append(".*")
+        else:
+            patterns.append(entry)
+    compiled: list[re.Pattern] = []
+    for pattern in dict.fromkeys(patterns):
+        try:
+            compiled.append(re.compile(pattern, re.IGNORECASE))
+        except re.error as e:
+            raise ValueError(f"invalid clipboard target pattern {pattern!r}: {e}") from None
+    return frozenset(names), tuple(compiled)
+
+
+def set_allowed_targets(value: str) -> None:
+    global ALLOW_TARGET_NAMES, ALLOW_TARGETS
+    try:
+        ALLOW_TARGET_NAMES, ALLOW_TARGETS = parse_allowed_targets(value)
+    except ValueError as e:
+        log.error("Error: %s", e)
+        log.error(" using the default 'safe' clipboard targets")
+        ALLOW_TARGET_NAMES, ALLOW_TARGETS = parse_allowed_targets("safe")
+    log("allowed clipboard targets: %s", csv(sorted(ALLOW_TARGET_NAMES) + [x.pattern for x in ALLOW_TARGETS]))
+
+
+ALLOW_TARGET_NAMES, ALLOW_TARGETS = parse_allowed_targets("safe")
 
 
 def is_utf8_target(target: str) -> bool:

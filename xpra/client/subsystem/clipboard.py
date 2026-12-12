@@ -11,6 +11,7 @@ from importlib import import_module
 from collections.abc import Sequence
 
 from xpra.clipboard.common import ALL_CLIPBOARDS, parse_greedy, parse_want_targets
+from xpra.clipboard.targets import set_allowed_targets
 from xpra.client.base.stub import StubClientSubsystem
 from xpra.platform.clipboard import get_backend_module
 from xpra.net.common import Packet, PacketElement, packet_handler
@@ -115,6 +116,7 @@ class ClipboardClient(StubClientSubsystem):
     def init(self, opts) -> None:
         self.client_clipboard_type = opts.clipboard
         self.client_clipboard_direction = opts.clipboard_direction
+        set_allowed_targets(getattr(opts, "clipboard_targets", "safe"))
         self.client_supports_clipboard = (opts.clipboard or "").lower() not in FALSE_OPTIONS
         self.remote_clipboard = opts.remote_clipboard
         self.local_clipboard = opts.local_clipboard

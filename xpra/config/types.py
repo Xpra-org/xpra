@@ -39,6 +39,7 @@ OPTION_TYPES: dict[str, Any] = {
     "clipboard"         : str,
     "clipboard-direction" : str,
     "clipboard-filter-file" : str,
+    "clipboard-targets" : str,
     "remote-clipboard"  : str,
     "local-clipboard"   : str,
     "pulseaudio-command": str,
@@ -279,6 +280,7 @@ OPTIONS_ADDED_SINCE_V5: list[str] = [
     "keyboard-backend", "keyboard-model",
     "bind-rdp", "rdp-auth", "rdp-upgrade",
     "audio-sink",
+    "clipboard-targets",
 ]
 OPTIONS_COMPAT_NAMES: dict[str, str] = {
     "--compression_level=": "-z"
@@ -287,7 +289,7 @@ OPTIONS_COMPAT_NAMES: dict[str, str] = {
 CLIENT_OPTIONS: list[str] = [
     "title", "username", "password", "session-name",
     "dock-icon", "tray-icon", "window-icon",
-    "clipboard", "clipboard-direction", "clipboard-filter-file",
+    "clipboard", "clipboard-direction", "clipboard-filter-file", "clipboard-targets",
     "remote-clipboard", "local-clipboard",
     "tcp-encryption", "tcp-encryption-keyfile", "encryption", "encryption-keyfile",
     "systemd-run", "systemd-run-args",
@@ -344,7 +346,7 @@ PROXY_START_OVERRIDABLE_OPTIONS: list[str] = [
     # "wm-name", "download-path",
     "compression_level", "video-scaling",
     "title", "session-name",
-    "clipboard", "clipboard-direction", "clipboard-filter-file",
+    "clipboard", "clipboard-direction", "clipboard-filter-file", "clipboard-targets",
     "input-method",
     "video",
     "audio", "microphone", "speaker", "audio-source", "pulseaudio",
