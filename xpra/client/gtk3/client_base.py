@@ -16,7 +16,7 @@ from xpra.util.env import envint, envbool, ignorewarnings
 from xpra.os_util import gi_import, WIN32, POSIX
 from xpra.util.system import is_Wayland
 from xpra.net.common import Packet, FULL_INFO
-from xpra.common import is_covered_by_opaque_region
+from xpra.common import is_covered_by_opaque_region, normalize_opaque_region
 from xpra.client.gui.window.backing import VIDEO_MAX_SIZE
 from xpra.client.gui.window.grouping import get_group_ref
 from xpra.constants import DEFAULT_METADATA_SUPPORTED
@@ -372,10 +372,7 @@ class GTKXpraClient(GObjectClientAdapter, UIXpraClient):
                 # opaque-region is in server coordinates, w/h are client-scaled,
                 # so scale opaque-region up rather than scaling w/h back down
                 # to avoid rounding errors from the round-trip conversion
-                opr = tuple(
-                    (display.sx(ox), display.sy(oy), display.sx(ow), display.sy(oh))
-                    for ox, oy, ow, oh in metadata.tupleget("opaque-region")
-                )
+                opr = normalize_opaque_region(metadata.tupleget("opaque-region"), display.srect)
                 if not is_covered_by_opaque_region(opr, w, h):
                     return False
             if not metadata.boolget("decorations", True):

@@ -27,7 +27,7 @@ from xpra.gtk.window import set_visual
 from xpra.gtk.cursors import new_cursor, make_cursor, get_default_cursor
 from xpra.gtk.pixbuf import get_pixbuf_from_data
 from xpra.common import (
-    force_size_constraint, noop, is_covered_by_opaque_region,
+    force_size_constraint, noop, is_covered_by_opaque_region, normalize_opaque_region,
 )
 from xpra.constants import MoveResize, MOVERESIZE_DIRECTION_STRING, SOURCE_INDICATION_STRING
 from xpra.net.common import PacketElement
@@ -1116,13 +1116,8 @@ class GTKClientWindowBase(ClientWindowBase, Gtk.Window):
         # gtk can only set a single region!
         # noinspection PyArgumentList
         r = Region()
-        scaled = []
-        for rect in rectangles:
-            # "opaque-region", aka "_NET_WM_OPAQUE_REGION" is meant to use unsigned values
-            # but some applications use 0xffffffff, so we have to validate it:
-            rvalues = tuple((int(v) if v < 2**32 else -1) for v in rect)
-            srect = self.srect(*rvalues)
-            scaled.append(srect)
+        scaled = normalize_opaque_region(rectangles, self.srect)
+        for srect in scaled:
             r.union(Region(RectangleInt(*srect)))
 
         def do_set_region() -> None:
