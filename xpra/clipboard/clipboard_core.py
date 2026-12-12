@@ -51,6 +51,20 @@ DISCARD_TARGETS = tuple(re.compile(dt) for dt in get_discard_targets("DISCARD", 
     r"^dyn\.",
     r"^resource-transfer-format",           #eclipse
     r"^x-special/",                         #ie: gnome file copy
+    # Serialized objects may cause the receiving application to instantiate arbitrary classes.
+    r"(?i)^JAVA_DATAFLAVOR:",  # Java AWT native names
+    r"(?i)^application/x-java-",
+    r"(?i)^WindowsForms10PersistentObject",  # .NET BinaryFormatter
+    r"(?i)^(CF_)?System\.",  # .NET type names
+    r"(?i)^(Embed Source|Embedded Object|Link Source|Link Source Descriptor|Object Descriptor"
+    r"|ObjectLink|OwnerLink|Ole Private Data|Native)$",  # OLE objects
+    r"(?i)^application/x-qabstractitemmodeldatalist",  # Qt QDataStream serialized QVariants
+    r"(?i)^application/x-qstandarditemmodeldatalist",
+    r"(?i)^application/(x-)?(python-)?pickle",
+    r"(?i)^application/x-python-serialize",
+    r"(?i)^application/(vnd\.php\.|x-php-)serialized",
+    r"(?i)^application/x-ruby-marshal",
+    r"(?i)^application/x-(perl-)?storable",
     )))
 #targets some applications are known to request,
 #even when the peer did not expose them as valid targets,
