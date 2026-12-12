@@ -7,6 +7,12 @@
 
 from dataclasses import dataclass
 from math import sqrt
+from collections.abc import Sequence
+
+from xpra.util.env import first_time
+from xpra.log import Logger
+
+log = Logger("scaling")
 
 Scaling = tuple[int, int | float]
 DEFAULT_SCALING_OPTIONS = (1, 10), (1, 5), (1, 4), (1, 3), (1, 2), (2, 3), (1, 1)
@@ -52,24 +58,50 @@ class ScalingState:
     hardware: bool = False
 
 
+def is_stale_render_size(window_size: tuple[int, int], render_size: tuple[int, int],
+                         options: Sequence[Scaling] = DEFAULT_SCALING_OPTIONS) -> bool:
+    """
+    No scaling option can bring the window size down to a render size this small,
+    so it must be for a previous window size, ie: 1x1 for a window that is now 360x380.
+    """
+    min_ratio = min(num / den for num, den in options)
+    (ww, wh), (rw, rh) = window_size, render_size
+    return rw < ww * min_ratio or rh < wh * min_ratio
+
+
+def find_scaling(width: int, height: int, max_width: int, max_height: int,
+                 options: Sequence[Scaling], default: Scaling = (1, 1)) -> Scaling | None:
+    """ the default if the size fits, or the largest scaling option that fits, if there is one """
+    if width <= max_width and height <= max_height:
+        return default
+    # Preserve option ordering for equivalent ratios, and choose the largest fit.
+    ratios = {num/den: (num, den) for num, den in options}
+    for ratio in reversed(sorted(ratios)):
+        num, den = ratios[ratio]
+        if num == 1 and den == 1:
+            continue
+        if width*num/den <= max_width and height*num/den <= max_height:
+            return num, den
+    return None
+
+
 def get_min_required_scaling(state: ScalingState, settings: ScalingSettings, default: Scaling = (1, 1)) -> Scaling:
     mw, mh = state.max_width, state.max_height
     if settings.downscale and state.client_render_size != (0, 0):
         # There is no need to send more pixels than the client will render.
+        # But the render size can be for a previous window size (ie: 1x1 for a window that is now 360x380),
+        # if no scaling option fits it, it is only a hint: use the encoder limits.
         crsw, crsh = state.client_render_size
-        mw = min(mw, crsw)
-        mh = min(mh, crsh)
-    if state.width <= mw and state.height <= mh:
-        return default
-    # Preserve option ordering for equivalent ratios, and choose the largest fit.
-    options = {num/den: (num, den) for num, den in settings.options}
-    for ratio in reversed(sorted(options)):
-        num, den = options[ratio]
-        if num == 1 and den == 1:
-            continue
-        if state.width*num/den <= mw and state.height*num/den <= mh:
-            return num, den
-    raise ValueError(f"BUG: failed to find a scaling value for window size {state.width}x{state.height}")
+        if scaling := find_scaling(state.width, state.height, min(mw, crsw), min(mh, crsh), settings.options, default):
+            return scaling
+    if scaling := find_scaling(state.width, state.height, mw, mh, settings.options, default):
+        return scaling
+    # too large for the encoder, even with the smallest scaling option:
+    smallest = min(settings.options, key=lambda option: option[0] / option[1])
+    if first_time(f"scaling-{state.width}x{state.height}-{mw}x{mh}"):
+        log.warn("Warning: no scaling option fits a window of size %ix%i", state.width, state.height)
+        log.warn(" within the encoder limits of %ix%i, using %s", mw, mh, smallest)
+    return smallest
 
 
 def get_scaling_override(state: ScalingState, settings: ScalingSettings) -> Scaling | None:

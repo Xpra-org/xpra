@@ -9,6 +9,7 @@ from dataclasses import replace
 
 from xpra.server.window.scaling import (
     ScalingSettings, ScalingState, calculate_scaling, get_min_required_scaling, get_scaling_override,
+    is_stale_render_size,
 )
 
 
@@ -48,9 +49,40 @@ class ScalingPolicyTest(unittest.TestCase):
         self.assertEqual(get_min_required_scaling(state, settings), (2, 4))
 
     def test_no_ratio_fits(self):
+        # too large for the encoder even at 1/10: use the smallest option rather than fail
         state = replace(self.state, width=100000)
-        with self.assertRaisesRegex(ValueError, "failed to find a scaling value for window size 100000x1080"):
-            get_min_required_scaling(state, self.settings)
+        self.assertEqual(get_min_required_scaling(state, self.settings), (1, 10))
+        settings = replace(self.settings, options=((1, 2), (1, 1)))
+        self.assertEqual(get_min_required_scaling(state, settings), (1, 2))
+
+    def test_stale_render_size(self):
+        # the render size of the window before it was resized from 1x1 to 360x380:
+        state = replace(self.state, width=360, height=380, client_render_size=(1, 1))
+        self.assertEqual(get_min_required_scaling(state, self.settings), (1, 1))
+        self.assertEqual(get_min_required_scaling(state, self.settings, (1, 2)), (1, 2))
+        # only one dimension is too small:
+        state = replace(self.state, client_render_size=(1280, 10))
+        self.assertEqual(get_min_required_scaling(state, self.settings), (1, 1))
+        # the encoder limits still apply:
+        state = replace(self.state, width=8192, height=4096, client_render_size=(1, 1))
+        self.assertEqual(get_min_required_scaling(state, self.settings), (1, 2))
+        # a render size that some scaling option can reach is used:
+        state = replace(self.state, width=1920, height=1080, client_render_size=(192, 108))
+        self.assertEqual(get_min_required_scaling(state, self.settings), (1, 10))
+
+    def test_is_stale_render_size(self):
+        for window_size, render_size, stale in (
+            ((360, 380), (1, 1), True),
+            ((360, 380), (36, 38), False),
+            ((360, 380), (35, 380), True),
+            ((360, 380), (360, 37), True),
+            ((360, 380), (360, 380), False),
+            # larger than the window: (ie: HiDPI)
+            ((360, 380), (720, 760), False),
+        ):
+            with self.subTest(window_size=window_size, render_size=render_size):
+                self.assertEqual(is_stale_render_size(window_size, render_size), stale)
+        self.assertTrue(is_stale_render_size((100, 100), (40, 40), options=((1, 2), (1, 1))))
 
     def test_zero_dimensions_and_disabled_scaling(self):
         settings = replace(self.settings, forced_scaling=(1, 2))

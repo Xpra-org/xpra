@@ -35,6 +35,7 @@ from xpra.server.window.encoding_policy import (
 )
 from xpra.server.window.refresh import RefreshController, RefreshSettings, classify_refresh
 from xpra.server.window.perfstats import WindowPerformanceStatistics
+from xpra.server.window.scaling import is_stale_render_size
 from xpra.server.window.batch_delay_calculator import calculate_batch_delay, get_target_speed, get_target_quality
 from xpra.server.cystats import time_weighted_average, logp
 from xpra.server.source.source_stats import GlobalPerformanceStatistics
@@ -1089,7 +1090,7 @@ class WindowSource(WindowIconSource):
         weight = 1 + int(self.is_OR or self.is_tray or self.is_shadow)*2
         v = int(MAX_PIXELS_PREFER_RGB * pcmult * smult * qmult * weight)
         crs = self.client_render_size
-        if crs != (0, 0) and DOWNSCALE and (crs[0] < ww or crs[1] < wh):
+        if crs != (0, 0) and DOWNSCALE and (crs[0] < ww or crs[1] < wh) and not is_stale_render_size((ww, wh), crs):
             # client will downscale, best to avoid sending rgb,
             # so we can more easily downscale at this end:
             max_rgb_threshold = 1024
@@ -2250,6 +2251,9 @@ class WindowSource(WindowIconSource):
         if crs == (0, 0) or not DOWNSCALE:
             return False
         ww, wh = self.window_dimensions
+        if is_stale_render_size((ww, wh), crs):
+            # don't send tiny frames until the client tells us its new render size:
+            return False
         crsw, crsh = crs
         return ww-crsw > DOWNSCALE_THRESHOLD and wh-crsh > DOWNSCALE_THRESHOLD
 
