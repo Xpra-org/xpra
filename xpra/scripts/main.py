@@ -2700,6 +2700,10 @@ def start_server_subprocess(script_file, args, mode, opts,
             if getuid()==0 and (uid!=0 or gid!=0):
                 cmd.append(f"--uid={uid}")
                 cmd.append(f"--gid={gid}")
+                # TCP / UDP sockets are bound before the server drops privileges,
+                # so don't let the user bind to privileged ports:
+                # (this overrides any earlier `--min-port` argument)
+                cmd.append(f"--min-port={max(1024, int(opts.min_port))}")
             if not OSX and not matching_display:
                 #use "--displayfd" switch to tell us which display was chosen:
                 r_pipe, w_pipe = os.pipe()
