@@ -950,12 +950,10 @@ PROXY_START_OVERRIDABLE_OPTIONS: list[str] = [
     "rfb-upgrade", "rdp-upgrade", "bandwidth-limit",
     "start", "start-child",
     "start-late", "start-child-late",
-    "source", "source-start",
     "start-after-connect", "start-child-after-connect",
     "start-on-connect", "start-child-on-connect",
     "start-on-disconnect", "start-child-on-disconnect",
     "start-on-last-client-exit", "start-child-on-last-client-exit",
-    "sessions-dir",
 ]
 tmp: str = os.environ.get("XPRA_PROXY_START_OVERRIDABLE_OPTIONS", "")
 if tmp:
