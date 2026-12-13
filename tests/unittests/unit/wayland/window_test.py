@@ -472,6 +472,10 @@ class WaylandWindowServerConfigureTest(unittest.TestCase):
         server = Mock()
         server.get_window.return_value = window
         server.get_surface.return_value = surface
+
+        def get_configure_client_properties(proto, wid, config):
+            return WaylandWindowServer.get_configure_client_properties(server, proto, wid, config)
+        server.get_configure_client_properties.side_effect = get_configure_client_properties
         return server
 
     def test_property_only_configure_updates_client_properties(self):
