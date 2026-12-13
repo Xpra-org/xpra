@@ -1,5 +1,39 @@
 # Changelog
 
+## [7.0.3] 2026-12-13
+* 🔧 Platforms, build and packaging:
+* 🌈 Encodings:
+  * [`libva h264` decoder crash with some specific versions / hardware](https://github.com/Xpra-org/xpra/commit/37f0df9a3e61e837fcbf7adf91eecf06a6cafca9)
+  * [`libva h264` encoder errors with i965 driver](https://github.com/Xpra-org/xpra/commit/ef23e33bd2e8057ed5b4b9edb140ee2c49486e83)
+  * [`libva vp8` encoder crash on iHD](https://github.com/Xpra-org/xpra/commit/2378fa52fd289bbc34f2db3636e0c9b87bda08fb)
+  * [stop advertizing dead decoders](https://github.com/Xpra-org/xpra/commit/19a76dc5cac55c79e13b179f8a3b20793a55527f)
+  * [CI OOM failures](https://github.com/Xpra-org/xpra/commit/cdd09ac045f7fe979bf81db935b0d8055f8d17a0)
+* MS Windows client:
+  * [empty images on clipboard](https://github.com/Xpra-org/xpra/commit/0a4ce2c4074810e95f79bb184eac2377f0266e2b)
+  * [`GDI` renderer does not paint transparent windows at all](https://github.com/Xpra-org/xpra/commit/893602a68b19019d87fedf2e01bc100807662463)
+  * [don't enlarge windows to the system minimum size](https://github.com/Xpra-org/xpra/commit/b22ccf1e50b239d153e32786daa0db906f3058bb)
+  * [remove the edges of undecorated windows](https://github.com/Xpra-org/xpra/commit/5282f197cbb39f5579d54f5312b5bdb8befdd926)
+* Security:
+  * [prevent users from binding to privileged ports via proxy starts](https://github.com/Xpra-org/xpra/commit/267fcc066c7c1f01137b2454596f279a3f22c4d6)
+  * [also validate automatic ports against minimum port contraints](https://github.com/Xpra-org/xpra/commit/9e8f7006d330ffce9249028ba7486172163c153f)
+  * [prevent clients from abusing `source`, `source-start` or `sessions-dir` via proxy starts](https://github.com/Xpra-org/xpra/commit/5eb9f428c2e87560ffb627a8e7170c9523686a3c)
+  * [discard clipboard targets carrying serialized objects](https://github.com/Xpra-org/xpra/commit/65cb9a5c8e5749b6a1b91f341643d05b02c7b6be)
+  * [make it possible to disable hardening](https://github.com/Xpra-org/xpra/commit/9b1994df5cc47dc12808b90e267b37533ce482c7)
+* Major:
+  * [virtual monitors misconfigured for negative coordinates](https://github.com/Xpra-org/xpra/commit/81c25153f315b549b0ad1ec236773839b102b998)
+  * [only export per-monitor workareas if the monitors match the client's](https://github.com/Xpra-org/xpra/commit/6229c15f762007071ed6818deb368b23d63619ce)
+  * [pycups clients fail to exit due to printer polling](https://github.com/Xpra-org/xpra/commit/433a221fc57b6ead6f663b2ed8f6915b023a3f69)
+  * [desktop servers fail to start due to GSettings deadlock](https://github.com/Xpra-org/xpra/commit/37284cfb3d7097ebd1a06e23d25f20780cd67e10)
+  * [focus / shape / workspace not applied or cleared](https://github.com/Xpra-org/xpra/commit/128781cc812a88a3e93a199e2defee959bf6ab89)
+  * [restore workspace when re-connecting](https://github.com/Xpra-org/xpra/commit/29f97bf5b64d5f7f357b7557f255514a5baa1724)
+  * [off-by-one sign checks for opaque regions](https://github.com/Xpra-org/xpra/commit/eb03ba680bbb0b2af6d649f008e041ee39c38f27)
+* Minor:
+  * [refresh rate parsing always returned 0](https://github.com/Xpra-org/xpra/commit/d19ee57f0581303821d74720bdd4362c33055f94) [+ improve tests](https://github.com/Xpra-org/xpra/commit/39d1de47bb20f510f6c82c76c3284640d99a19d8) [+ fixup](https://github.com/Xpra-org/xpra/commit/7c0aba7fe95f23f4eeca8effb6bdeb4a305e5ecf)
+  * [try harder to find a valid render size or scaling value](https://github.com/Xpra-org/xpra/commit/a2b1936d0dc4dc680696546b3525f01723b87fd5)
+  * [ignore the render size of stale configure packets](https://github.com/Xpra-org/xpra/commit/81a41d33ef42e9a7404afd4f39502062e4c5d0a9)
+  * [reconnect to a restarted dbus notification service](https://github.com/Xpra-org/xpra/commit/141cdc0647853829b82e8c090b060739a89bb12e)
+  * [don't report a failed monitor layout as applied](https://github.com/Xpra-org/xpra/commit/adcd2f1e81fd5081b072135bf06e99c172403af5)
+
 ## [7.0.2] 2026-12-06
 * 🔧 Platforms, build and packaging:
   * [fix YUYV conversion builds with older libyuv](https://github.com/Xpra-org/xpra/commit/ce009034b92c0a2b4f56a289ab4b36c96bce901a)

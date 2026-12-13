@@ -88,7 +88,7 @@ autoprov: no
 %endif
 
 Name:				%{package_prefix}
-Version:			7.0.2
+Version:			7.0.3
 # this problematic flag is forced upon us by Fedora:
 # https://github.com/Xpra-org/xpra/issues/4706
 Epoch:				1
@@ -1193,6 +1193,39 @@ fi
 
 
 %changelog
+* Sun Dec 13 2026 Antoine Martin <antoine@xpra.org> 7.0.3-10
+- 🔧 Platforms, build and packaging:
+- 🌈 Encodings:
+   `libva h264` decoder crash with some specific versions / hardware
+   `libva h264` encoder errors with i965 driver
+   `libva vp8` encoder crash on iHD
+   stop advertizing dead decoders
+   CI OOM failures
+- MS Windows client:
+   empty images on clipboard
+   `GDI` renderer does not paint transparent windows at all
+   don't enlarge windows to the system minimum size
+   remove the edges of undecorated windows
+- Security:
+   prevent users from binding to privileged ports via proxy starts
+   also validate automatic ports against minimum port contraints
+   prevent clients from abusing `source`, `source-start` or `sessions-dir` via proxy starts
+   discard clipboard targets carrying serialized objects
+   make it possible to disable hardening
+- Major:
+   virtual monitors misconfigured for negative coordinates
+   only export per-monitor workareas if the monitors match the client's
+   pycups clients fail to exit due to printer polling
+   desktop servers fail to start due to GSettings deadlock
+   focus / shape / workspace not applied or cleared
+   restore workspace when re-connecting
+   off-by-one sign checks for opaque regions
+- Minor:
+   refresh rate parsing always returned 0 + improve tests + fixup
+   try harder to find a valid render size or scaling value
+   ignore the render size of stale configure packets
+   reconnect to a restarted dbus notification service
+   don't report a failed monitor layout as applied
 * Mon Dec 07 2026 Antoine Martin <antoine@xpra.org> 7.0.2-10
 - 🔧 Platforms, build and packaging:
    fix YUYV conversion builds with older libyuv
