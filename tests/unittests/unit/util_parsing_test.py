@@ -28,6 +28,9 @@ from xpra.util.parsing import (
     adjust_monitor_refresh_rate,
     get_default_video_max_size,
     validated_monitor_data,
+    DEFAULT_REFRESH_RATE,
+    MIN_VREFRESH,
+    MAX_VREFRESH,
     MAX_MONITORS,
     MAX_MONITOR_STRING,
     TRUE_OPTIONS,
@@ -406,9 +409,13 @@ class TestParseResolution(unittest.TestCase):
         self.assertEqual(hz, 30)
 
     def test_default_refresh_rate(self):
-        # without an explicit "@hz", the default refresh rate (in Hz) is used:
-        self.assertEqual(parse_resolution("1920x1080"), (1920, 1080, 50))
-        self.assertEqual(parse_resolution("1920x1080", "auto"), (1920, 1080, 50))
+        default_hz = DEFAULT_REFRESH_RATE // 1000
+        clamped_hz = min(MAX_VREFRESH, max(MIN_VREFRESH, default_hz))
+        self.assertEqual(parse_resolution("1920x1080"), (1920, 1080, clamped_hz))
+        self.assertEqual(parse_resolution("1920x1080", "auto"), (1920, 1080, default_hz))
+
+    @patch.multiple("xpra.util.parsing", DEFAULT_REFRESH_RATE=50_000, MIN_VREFRESH=5, MAX_VREFRESH=144)
+    def test_default_refresh_rate_policy(self):
         self.assertEqual(parse_resolution("1920x1080", 60), (1920, 1080, 60))
         self.assertEqual(parse_resolution("1920x1080", "60"), (1920, 1080, 60))
         self.assertEqual(parse_resolution("1920x1080", "80%"), (1920, 1080, 40))
@@ -426,6 +433,7 @@ class TestParseResolution(unittest.TestCase):
 
 class TestParseResolutions(unittest.TestCase):
 
+    @patch.multiple("xpra.util.parsing", MIN_VREFRESH=5, MAX_VREFRESH=144)
     def test_default_refresh_rate(self):
         self.assertEqual(parse_resolutions("1920x1080,1280x720@30", "60"),
                          ((1920, 1080, 60), (1280, 720, 30)))
