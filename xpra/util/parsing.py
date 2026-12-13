@@ -493,7 +493,7 @@ def parse_resolution(res_str, default_refresh_rate=DEFAULT_REFRESH_RATE//1000) -
         return None
     s = res_str.upper()       # ie: 4K60
     res_part = s
-    hz = get_refresh_rate_for_value(str(default_refresh_rate), DEFAULT_REFRESH_RATE)//1000
+    hz = get_refresh_rate_for_value(str(default_refresh_rate), DEFAULT_REFRESH_RATE, 1000)//1000
     for sep in ("@", "K", "P"):
         pos = s.find(sep)
         if 0 < pos < len(s)-1:
