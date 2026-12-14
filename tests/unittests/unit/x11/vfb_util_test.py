@@ -414,15 +414,58 @@ class TestVfbUtil(unittest.TestCase):
         from xpra.x11.vfb_util import start_Xvfb
         for root, uid in ((False, os.getuid()), (True, 1100)):
             with self.subTest(root=root):
-                events = []
                 with patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
                         patch("xpra.x11.vfb_util.getuid", return_value=0 if root else os.getuid()), \
-                        patch("xpra.x11.vfb_util.Popen", return_value=Mock(pid=1234)) as popen, \
-                        patch("xpra.x11.vfb_util.os.setsid", side_effect=lambda: events.append("setsid")), \
-                        patch("xpra.x11.vfb_util.setuidgid", side_effect=lambda *_args: events.append("setuidgid")):
+                        patch("pwd.getpwuid", return_value=Mock(pw_name="someuser")), \
+                        patch("os.getgrouplist", return_value=[1000, 27]), \
+                        patch("xpra.x11.vfb_util.Popen", return_value=Mock(pid=1234)) as popen:
                     start_Xvfb(["Xvfb"], (), 0, 0, ":42", "/tmp", uid, 1000, "")
-                    popen.call_args.kwargs["preexec_fn"]()
-                self.assertEqual(events, ["setsid", "setuidgid"] if root else ["setsid"])
+                kwargs = popen.call_args.kwargs
+                assert "preexec_fn" not in kwargs
+                self.assertTrue(kwargs.get("start_new_session"))
+                self.assertEqual({k: kwargs.get(k) for k in ("user", "group", "extra_groups")},
+                                 {"user": 1100, "group": 1000, "extra_groups": [1000, 27]} if root else
+                                 {"user": None, "group": None, "extra_groups": None})
+
+    def test_start_xvfb_displayfd_process_group(self):
+        from xpra.x11.vfb_util import start_Xvfb
+        with patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
+                patch("xpra.x11.vfb_util.x11_socket_dir_writable", return_value=True), \
+                patch("xpra.x11.vfb_util.getuid", return_value=0), \
+                patch("pwd.getpwuid", return_value=Mock(pw_name="someuser")), \
+                patch("os.getgrouplist", return_value=[1000]), \
+                patch("xpra.x11.vfb_util.read_displayfd", return_value=b"42\n"), \
+                patch("xpra.x11.vfb_util.Popen", return_value=Mock(pid=1234, poll=Mock(return_value=None))) as popen:
+            _xvfb, display_name = start_Xvfb(["Xvfb"], (), 0, 0, "S123", "/tmp", 1100, 1000, "")
+        self.assertEqual(display_name, ":42")
+        kwargs = popen.call_args.kwargs
+        assert "preexec_fn" not in kwargs
+        self.assertEqual(kwargs.get("process_group"), 0)
+        self.assertEqual((kwargs.get("user"), kwargs.get("group"), kwargs.get("extra_groups")), (1100, 1000, [1000]))
+
+    def test_run_xauth_switches_user(self):
+        from xpra.x11.vfb_util import run_xauth
+        for root in (False, True):
+            with self.subTest(root=root):
+                with patch("xpra.x11.vfb_util.getuid", return_value=0 if root else os.getuid()), \
+                        patch("pwd.getpwuid", return_value=Mock(pw_name="someuser")), \
+                        patch("os.getgrouplist", return_value=[1000, 27]), \
+                        patch("xpra.x11.vfb_util.run", return_value=Mock(returncode=0)) as run:
+                    run_xauth("/tmp/xauthority", ["list"], 1100, 1000)
+                kwargs = run.call_args.kwargs
+                assert "preexec_fn" not in kwargs
+                self.assertTrue(kwargs.get("start_new_session"))
+                self.assertEqual(kwargs.get("user"), 1100 if root else None)
+
+    def test_get_user_popen_args(self):
+        from xpra.x11.vfb_util import get_user_popen_args
+        with patch("xpra.x11.vfb_util.getuid", return_value=1000):
+            self.assertEqual(get_user_popen_args(1100, 1100), {})
+        with patch("xpra.x11.vfb_util.getuid", return_value=0):
+            self.assertEqual(get_user_popen_args(0, 0), {})
+            with patch("pwd.getpwuid", side_effect=KeyError(1100)):
+                with self.assertRaises(ValueError):
+                    get_user_popen_args(1100, 1100)
 
     # patch_pixel_depth
     def test_patch_depth_update_existing(self):

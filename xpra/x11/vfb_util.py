@@ -13,7 +13,7 @@ import glob
 import shlex
 import signal
 from time import monotonic
-from typing import NoReturn
+from typing import Any, NoReturn
 from collections.abc import Callable, Sequence
 from subprocess import Popen, PIPE, run
 import os.path
@@ -24,7 +24,6 @@ from xpra.config.vfb import get_Xdummy_confdir
 from xpra.util.str_fn import csv, obsc
 from xpra.util.env import envint, envbool, shellsub, osexpand, get_exec_env, get_saved_env_var
 from xpra.os_util import getuid, getgid, get_hex_uuid, POSIX, OSX, LINUX
-from xpra.util.daemon import setuidgid
 from xpra.util.system import is_own_child
 from xpra.util.io import is_writable, pollwait, osclose, get_status_output
 from xpra.platform.displayfd import read_displayfd, parse_displayfd
@@ -279,6 +278,28 @@ def mklogdir(xorg_log_file: str, uid: int, gid: int) -> None:
         raise InitException(f"failed to create the Xorg log directory {xorg_log_dir!r}: {e}") from None
 
 
+def get_user_popen_args(uid: int, gid: int) -> dict[str, Any]:
+    """
+    The `Popen` arguments for running a command as the user `uid` and `gid` when we're running as root.
+    `Popen` switches uid, gid and groups after forking, in C, which is safe even when we have other threads,
+    unlike calling `setuidgid()` from a `preexec_fn`: running python code in the child of a multithreaded
+    process can deadlock, ie: if another thread was holding a lock used by `os.initgroups()`.
+    The groups are looked up here, in the parent process.
+    """
+    if not POSIX or getuid() != 0 or (uid == 0 and gid == 0):
+        return {}
+    from pwd import getpwuid
+    try:
+        username = getpwuid(uid).pw_name
+    except KeyError:
+        raise ValueError(f"uid {uid} not found") from None
+    return {
+        "user": uid,
+        "group": gid,
+        "extra_groups": os.getgrouplist(username, gid),
+    }
+
+
 def x11_socket_dir_writable(uid: int, gid: int) -> bool:
     if os.path.exists(X11_SOCKET_DIR):
         return is_writable(X11_SOCKET_DIR, uid, gid)
@@ -399,14 +420,10 @@ def start_Xvfb(xvfb_cmd: Sequence[str], vfb_geom, pixel_depth: int, fps: int, di
                 xvfb_cmd += ["-displayfd", str(w_pipe)]
                 xvfb_cmd[0] = f"{xvfb_executable}-for-Xpra-" + display_name.lstrip(":")
 
-                def preexec() -> None:
-                    os.setpgrp()
-                    if getuid() == 0 and uid:
-                        setuidgid(uid, gid)
                 # pylint: disable=consider-using-with
-                # pylint: disable=subprocess-popen-preexec-fn
                 xvfb = Popen(xvfb_cmd, executable=xvfb_executable,
-                             preexec_fn=preexec, cwd=cwd, env=env, pass_fds=(w_pipe,))
+                             process_group=0, **get_user_popen_args(uid, gid),
+                             cwd=cwd, env=env, pass_fds=(w_pipe,))
                 if xvfb.poll() is not None:
                     raise InitException(f"xvfb command has terminated: {xvfb_cmd}")
                 # Read the display number from the pipe we gave to Xvfb
@@ -442,17 +459,13 @@ def start_Xvfb(xvfb_cmd: Sequence[str], vfb_geom, pixel_depth: int, fps: int, di
             xvfb_cmd[0] = f"{xvfb_executable}-for-Xpra-"+display_name.lstrip(":")
             xvfb_cmd.append(display_name)
 
-            def preexec() -> None:
-                # lead our own process group, so `kill_xvfb` can stop the wrapper script's children too
-                # (ie: weston and Xwayland started by `xpra_weston_xvfb`)
-                os.setsid()
-                if getuid() == 0 and (uid != 0 or gid != 0):
-                    setuidgid(uid, gid)
             log("xvfb_cmd=%s", xvfb_cmd)
+            # lead our own process group (new session), so `kill_xvfb` can stop the wrapper script's children too
+            # (ie: weston and Xwayland started by `xpra_weston_xvfb`)
             # pylint: disable=consider-using-with
-            # pylint: disable=subprocess-popen-preexec-fn
             xvfb = Popen(xvfb_cmd, executable=xvfb_executable,
-                         stdin=PIPE, preexec_fn=preexec, env=env)
+                         start_new_session=True, **get_user_popen_args(uid, gid),
+                         stdin=PIPE, env=env)
     except OSError as e:
         log("Popen%s", (xvfb_cmd, xvfb_executable, cwd), exc_info=True)
         raise InitException(f"failed to execute xvfb command {xvfb_cmd}: {e}") from None
@@ -625,14 +638,11 @@ def run_xauth(filename: str, commands: Sequence[str], uid: int, gid: int) -> Non
     xauth_input = "".join(f"{command}\n" for command in commands).encode()
     xauth_cmd = ["xauth"] + xauth_args
 
-    def preexec() -> None:
-        os.setsid()
-        if getuid() == 0 and uid:
-            setuidgid(uid, gid)
+    popen_args = get_user_popen_args(uid, gid)
     start = monotonic()
     log = get_vfb_logger()
     log("xauth command: %s", xauth_cmd)
-    code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
+    code = run(xauth_cmd, input=xauth_input, start_new_session=True, **popen_args).returncode
     end = monotonic()
     elapsed = round(end-start)
     if code != 0 and elapsed >= 10:
@@ -642,7 +652,7 @@ def run_xauth(filename: str, commands: Sequence[str], uid: int, gid: int) -> Non
             log.warn("Warning: trying to clean some stale xauth locks")
             xauth_cmd = ["xauth", "-b"]+xauth_args
             log(f"xauth command: {xauth_cmd}")
-            code = run(xauth_cmd, input=xauth_input, preexec_fn=preexec).returncode
+            code = run(xauth_cmd, input=xauth_input, start_new_session=True, **popen_args).returncode
     if code != 0:
         raise OSError(f"command \"{' '.join(xauth_cmd)}\" returned non-zero exit code: {code}")
 
