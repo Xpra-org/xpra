@@ -591,6 +591,22 @@ def load_server_host_keys(host_keyfile: str) -> dict[Any, str]:
     return host_keys
 
 
+def wait_for_transport(t: paramiko.Transport, wait: Callable):
+    """
+    Wait up to `SERVER_WAIT` seconds, or until the transport is closed.
+    paramiko only wakes up `accept()` if the transport closes while it is waiting,
+    and nothing wakes up our own event, so wait in short steps.
+    """
+    deadline = monotonic() + SERVER_WAIT
+    while t.is_active():
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        if r := wait(min(1, remaining)):
+            return r
+    return None
+
+
 def make_ssh_server_connection(conn, socket_options: dict,
                                none_auth: bool = False,
                                password_auth: Callable[[str, str], bool] | None = None,
@@ -641,12 +657,16 @@ def make_ssh_server_connection(conn, socket_options: dict,
         log.estr(e)
         close()
         return None
+    accepted = 0
     while t.is_active():
         try:
-            chan = t.accept(SERVER_WAIT)
+            chan = wait_for_transport(t, t.accept)
             if chan is None:
-                log.warn("Warning: SSH channel setup failed")
-                log.warn(" closing connection %s", conn)
+                if accepted and not t.is_active():
+                    log("SSH client %s disconnected", pretty_socket(conn.target))
+                else:
+                    log.warn("Warning: SSH channel setup failed")
+                    log.warn(" closing connection %s", conn)
                 # prevent errors trying to access this connection, now likely dead:
                 conn.set_active(False)
                 close()
@@ -658,8 +678,13 @@ def make_ssh_server_connection(conn, socket_options: dict,
             close()
             return None
         log(f"client authenticated, accepted channel={chan}")
-        timedout = not ssh_server.event.wait(SERVER_WAIT)
+        accepted += 1
+        timedout = not wait_for_transport(t, ssh_server.event.wait)
         if timedout:
+            if not t.is_active():
+                log("SSH client %s disconnected without sending a command", pretty_socket(conn.target))
+                close()
+                return None
             log.warn("Warning: timeout waiting for xpra SSH subcommand,")
             log.warn(" closing connection from " + pretty_socket(conn.target))
             close()

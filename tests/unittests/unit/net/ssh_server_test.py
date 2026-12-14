@@ -1053,8 +1053,7 @@ class TestMakeSSHServerConnection(unittest.TestCase):
 
     def test_authenticated_client_has_no_deadline(self):
         from xpra.server import ssh
-        # `SERVER_WAIT`: the server may miss the client disconnecting while it waits for another channel
-        with patch.object(ssh, "AUTH_TIMEOUT", 1), patch.object(ssh, "SERVER_WAIT", 5):
+        with patch.object(ssh, "AUTH_TIMEOUT", 1):
             s1, s2 = socket.socketpair()
             self.addCleanup(s1.close)
             self.addCleanup(s2.close)
@@ -1102,7 +1101,7 @@ class TestMakeSSHServerConnection(unittest.TestCase):
 
     def test_authenticated_client_has_no_size_limit(self):
         from xpra.server import ssh
-        with patch.object(ssh, "MAX_PREAUTH_SIZE", 100 * 1024), patch.object(ssh, "SERVER_WAIT", 5):
+        with patch.object(ssh, "MAX_PREAUTH_SIZE", 100 * 1024):
             s1, s2 = socket.socketpair()
             self.addCleanup(s1.close)
             self.addCleanup(s2.close)
@@ -1118,6 +1117,54 @@ class TestMakeSSHServerConnection(unittest.TestCase):
             self.assertEqual(exit_status, 0)
             transport.close()
             self.assertTrue(ready.wait(10), "SSH server did not finish")
+
+    def _check_client_disconnects(self, client):
+        # the server must notice that the client has gone well before `SERVER_WAIT` (20 seconds),
+        # and that is not an error:
+        from xpra.server import ssh
+        s1, s2 = socket.socketpair()
+        self.addCleanup(s1.close)
+        self.addCleanup(s2.close)
+        with patch.object(ssh, "log") as log:
+            results, ready = self._run_make_ssh_server_connection(s1)
+            transport = _test_transport(s2)
+            self.addCleanup(transport.close)
+            transport.start_client(timeout=SSH_TIMEOUT)
+            transport.auth_none("testuser")
+            client(transport)
+            transport.close()
+            self.assertTrue(ready.wait(5), "SSH server did not notice that the client disconnected")
+        self.assertEqual(results, [None])
+        log.warn.assert_not_called()
+
+    def test_client_disconnects_without_a_command(self):
+        def open_channel(transport):
+            transport.open_session(timeout=SSH_TIMEOUT)
+        self._check_client_disconnects(open_channel)
+
+    def test_client_disconnects_after_a_command(self):
+        import paramiko
+        server_accept = paramiko.Transport.accept
+        calls = []
+
+        def accept(t, timeout=None):
+            calls.append(timeout)
+            if len(calls) == 2:
+                # the client disconnects after `t.is_active()` and before `t.accept()`,
+                # so the transport closes when nothing is waiting to be notified:
+                deadline = monotonic() + 5
+                while t.is_active() and monotonic() < deadline:
+                    sleep(0.01)
+            return server_accept(t, timeout)
+
+        def run_command(transport):
+            stdout, _stderr, exit_status = _exec_cmd(transport, "command -v xpra")
+            self.assertIn(b"xpra", stdout)
+            self.assertEqual(exit_status, 0)
+
+        with patch.object(paramiko.Transport, "accept", accept):
+            self._check_client_disconnects(run_command)
+        self.assertGreaterEqual(len(calls), 2)
 
 
 @unittest.skipUnless(_can_run_integration(), "paramiko not available")
