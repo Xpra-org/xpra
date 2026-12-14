@@ -111,6 +111,18 @@ class TestRFBClient(unittest.TestCase):
         self.assertEqual(draw[9], 2 * 4)               # rowstride
         self.assertEqual(draw[10], {"rgb_format": "BGRX"})
 
+    def test_handed_off_data_is_bytes(self):
+        # the receive buffer is a `bytearray`, the data we pass on must be `bytes`:
+        proto = self._proto()
+        proto.rectangles = 1
+        pixels = bytes(range(2 * 2 * 4))
+        proto._parse_rectangle(bytearray(rect_header(0, 0, 2, 2, RFBEncoding.RAW) + pixels))
+        self.assertIs(type(proto.emitted[0][7]), bytes)
+        self.assertEqual(proto.emitted[0][7], pixels)
+        proto.emitted.clear()
+        proto._parse_vnc_security_challenge(bytearray(range(16)))
+        self.assertIs(type(proto.emitted[0][1]), bytes)
+
     def test_raw_partial_waits(self):
         proto = self._proto()
         consumed = self._feed_rect(proto, bytes([1, 2, 3]), RFBEncoding.RAW, 2, 1)

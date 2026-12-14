@@ -48,7 +48,8 @@ class RFBProtocol:
         self._conn = conn
         self._process_packet_cb = process_packet_cb
         self._write_queue = Queue()
-        self._buffer = data
+        # the data we have not parsed yet:
+        self._buffer = bytearray(data)
         self._challenge = None
         self.share = False
         # counters:
@@ -154,7 +155,7 @@ class RFBProtocol:
             size += count
             if len(rfbdata) < size:
                 return 0
-            text = rfbdata[s.size:size]
+            text = bytes(rfbdata[s.size:size])
             values.append(text)
         self.input_packetcount += 1
         log(f"RFB packet: {packet_type}: {values[1:]}")
@@ -306,7 +307,8 @@ class RFBProtocol:
             consumed = self._packet_parser(self._buffer)
             if consumed == 0:
                 break
-            self._buffer = self._buffer[consumed:]
+            # deleting from the start of a `bytearray` does not copy the rest of it:
+            del self._buffer[:consumed]
         return True
 
     def _internal_error(self, message="", exc=None, exc_info=False) -> None:
@@ -329,7 +331,8 @@ class RFBProtocol:
     def invalid(self, msg, data) -> None:
         log("invalid(%s, %r)", msg, data)
         self._packet_parser = self._parse_invalid
-        self.idle_add(self._process_packet_cb, self, Packet(INVALID, msg, data))
+        # `data` may be our receive buffer, which is about to be modified:
+        self.idle_add(self._process_packet_cb, self, Packet(INVALID, msg, bytes(data)))
         # Then hang up:
         self.timeout_add(1000, self._connection_lost, msg)
 

@@ -462,7 +462,7 @@ class RFBClientProtocol(RFBProtocol):
     def _parse_vnc_security_challenge(self, packet) -> int:
         if len(packet) < 16:
             return 0
-        challenge = packet[:16]
+        challenge = bytes(packet[:16])
         log("parse_vnc_security_challenge(%s)", packet)
         auth_caps = {}
         # this will end up calling send_challenge_reply() with the response,
@@ -706,7 +706,7 @@ class RFBClientProtocol(RFBProtocol):
         if len(body) < size:
             return -1
         log("raw screen update: %s", (x, y, w, h))
-        pixels = body[:size]
+        pixels = bytes(body[:size])
         draw = Packet("window-draw", WID, x, y, w, h, "rgb32", pixels, 0, w * 4, {"rgb_format": RGB_FORMAT})
         self._process_packet_cb(self, draw)
         return size

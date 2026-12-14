@@ -167,8 +167,11 @@ class TestRFB(unittest.TestCase):
             scheduler = Scheduler()
             p = RFBProtocol(Conn(*chunks), lambda _proto, packet: packets.append(packet), scheduler=scheduler)
             p._packet_parser = p._parse_rfb
+            buffer = p._buffer
             for _ in chunks:
                 p._read()
+                # the data is appended to the same buffer, it is not copied on every read:
+                self.assertIs(p._buffer, buffer)
             return p, packets, scheduler.idle_calls
 
         def cut_text(length: int, text=b"") -> bytes:
@@ -178,14 +181,23 @@ class TestRFB(unittest.TestCase):
         p, packets, idle_calls = parse(cut_text(5, b"hello") + pointer)
         self.assertEqual([packet[0] for packet in packets], ["ClientCutText", "PointerEvent"])
         self.assertEqual(packets[0][-1], b"hello")
+        self.assertIsInstance(packets[0][-1], bytes)
         self.assertEqual(p._buffer, b"")
         self.assertEqual(idle_calls, [])
+        # received in several reads:
+        message = cut_text(1000, b"x" * 1000) + pointer
+        p, packets, idle_calls = parse(*(message[i:i + 100] for i in range(0, len(message), 100)))
+        self.assertEqual([packet[0] for packet in packets], ["ClientCutText", "PointerEvent"])
+        self.assertEqual(packets[0][-1], b"x" * 1000)
+        self.assertEqual(p._buffer, b"")
 
         for length in (-1, -8, -9, -2 ** 31, MAX_CUT_TEXT_SIZE + 1, 2 ** 31 - 1):
             p, packets, idle_calls = parse(cut_text(length) + pointer, pointer * 100)
             self.assertEqual(packets, [], f"length {length} should not be processed")
             self.assertEqual(len(idle_calls), 1)
             self.assertEqual(idle_calls[0][1][0], INVALID)
+            # a copy of the data, not the receive buffer which is emptied by the next read:
+            self.assertEqual(idle_calls[0][1][2], cut_text(length) + pointer)
             # the connection is closing, the data that follows is discarded:
             self.assertEqual(p._packet_parser, p._parse_invalid)
             self.assertEqual(p._buffer, b"")
