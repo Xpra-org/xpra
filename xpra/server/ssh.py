@@ -38,6 +38,13 @@ SERVER_WAIT = envint("XPRA_SSH_SERVER_WAIT", 20)
 # (paramiko allows 15 seconds for the banner and for the key exchange,
 # then we wait `SERVER_WAIT` seconds for an authenticated channel)
 AUTH_TIMEOUT = envint("XPRA_SSH_AUTH_TIMEOUT", 60)
+# how much data clients can send before they authenticate:
+# (OpenSSH sends 11.5KB when offering 8 RSA-4096 keys before an RSA-8192 key is accepted,
+# and paramiko disconnects clients after 10 failed authentication attempts)
+MAX_PREAUTH_SIZE = envint("XPRA_SSH_MAX_PREAUTH_SIZE", 256 * 1024)
+# paramiko reads whole packets in a single call, whatever their size,
+# and the client can declare packets of up to 4GB:
+PREAUTH_READ_SIZE = 64 * 1024
 AUTHORIZED_KEYS = "~/.ssh/authorized_keys"
 AUTHORIZED_KEYS_HASHES = os.environ.get("XPRA_AUTHORIZED_KEYS_HASHES",
                                         "md5,sha1,sha224,sha256,sha384,sha512").split(",")
@@ -495,18 +502,22 @@ def load_host_key(ff: str):
 
 class PreAuthSocket:
     """
-    The socket we give to paramiko, which does not limit how long unauthenticated clients can take:
-    it waits up to 15 seconds for each read of the protocol banner,
-    so a client sending it one byte at a time keeps the connection open forever.
-    Once the deadline has passed, reads fail until the client has authenticated.
-    paramiko polls the socket every 0.1 seconds, so this also applies to clients that don't send anything.
+    The socket we give to paramiko, which does not bound what unauthenticated clients can do:
+    * it waits up to 15 seconds for each read of the protocol banner,
+      so a client sending it one byte at a time keeps the connection open forever
+    * there is no limit on the size of the banner or of the packets
+    Until the client has authenticated, reads fail once the deadline has passed
+    (paramiko polls the socket every 0.1 seconds, so this also applies to clients that don't send anything)
+    or once the client has sent more than `max_size` bytes.
     """
 
-    def __init__(self, sock, timeout: int, target=""):
+    def __init__(self, sock, timeout: int, max_size: int, target=""):
         self.sock = sock
         self.timeout = timeout
         self.deadline = monotonic() + timeout
-        self.timed_out = False
+        self.max_size = max_size
+        self.received = 0
+        self.failed = False
         self.target = target
         self.transport: paramiko.Transport | None = None
 
@@ -519,13 +530,22 @@ class PreAuthSocket:
     def is_authenticated(self) -> bool:
         return bool(self.transport and self.transport.is_authenticated())
 
+    def fail(self, message: str):
+        if not self.failed:
+            self.failed = True
+            log.warn("Warning: SSH client %s %s", self.target, message)
+        raise EOFError(message)
+
     def recv(self, n: int) -> bytes:
-        if not self.is_authenticated() and monotonic() > self.deadline:
-            if not self.timed_out:
-                self.timed_out = True
-                log.warn("Warning: SSH client %s did not authenticate within %i seconds", self.target, self.timeout)
-            raise EOFError("authentication timeout")
-        return self.sock.recv(n)
+        if self.is_authenticated():
+            return self.sock.recv(n)
+        if monotonic() > self.deadline:
+            self.fail(f"did not authenticate within {self.timeout} seconds")
+        data = self.sock.recv(min(n, PREAUTH_READ_SIZE))
+        self.received += len(data)
+        if self.received > self.max_size:
+            self.fail(f"sent more than {self.max_size} bytes without authenticating")
+        return data
 
 
 def close_all(transport, conn) -> None:
@@ -585,7 +605,7 @@ def make_ssh_server_connection(conn, socket_options: dict,
         close_all(t, conn)
 
     try:
-        psock = PreAuthSocket(sock, AUTH_TIMEOUT, pretty_socket(conn.target))
+        psock = PreAuthSocket(sock, AUTH_TIMEOUT, MAX_PREAUTH_SIZE, pretty_socket(conn.target))
         if hasattr(paramiko.Transport, "set_gss_host"):
             t = paramiko.Transport(psock, gss_kex=DoGSSAPIKeyExchange)
             gss_host = socket_options.get("ssh-gss-host", socket.getfqdn(""))

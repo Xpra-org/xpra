@@ -23,6 +23,7 @@ Covers:
 import os
 import faulthandler
 import socket
+import struct
 import tempfile
 import threading
 import shutil
@@ -1052,7 +1053,8 @@ class TestMakeSSHServerConnection(unittest.TestCase):
 
     def test_authenticated_client_has_no_deadline(self):
         from xpra.server import ssh
-        with patch.object(ssh, "AUTH_TIMEOUT", 1):
+        # `SERVER_WAIT`: the server may miss the client disconnecting while it waits for another channel
+        with patch.object(ssh, "AUTH_TIMEOUT", 1), patch.object(ssh, "SERVER_WAIT", 5):
             s1, s2 = socket.socketpair()
             self.addCleanup(s1.close)
             self.addCleanup(s2.close)
@@ -1063,6 +1065,54 @@ class TestMakeSSHServerConnection(unittest.TestCase):
             transport.auth_none("testuser")
             # well past the deadline:
             sleep(2)
+            stdout, _stderr, exit_status = _exec_cmd(transport, "command -v xpra")
+            self.assertIn(b"xpra", stdout)
+            self.assertEqual(exit_status, 0)
+            transport.close()
+            self.assertTrue(ready.wait(10), "SSH server did not finish")
+
+    def test_preauth_size_limit(self):
+        from xpra.server import ssh
+        chunk = b"x" * 16384
+        for name, prefix in {
+            # paramiko does not limit the size of the protocol banner:
+            "banner": b"SSH-2.0-",
+            # nor the size of packets, a 2GB packet before the key exchange:
+            # (the length must be a multiple of the block size, minus the 4 bytes of the length field)
+            "packet": b"SSH-2.0-client\r\n" + struct.pack(">I", 2**31 - 4),
+        }.items():
+            with self.subTest(name), patch.object(ssh, "MAX_PREAUTH_SIZE", 100 * 1024), \
+                    silence_warn(ssh), silence_error(ssh), self.assertLogs("paramiko.transport"):
+                s1, s2 = socket.socketpair()
+                self.addCleanup(s1.close)
+                self.addCleanup(s2.close)
+                results, ready = self._run_make_ssh_server_connection(s1)
+                s2.settimeout(5)
+                sent = 0
+                try:
+                    s2.sendall(prefix)
+                    while sent < 2 * 1024 * 1024 and not ready.is_set():
+                        sent += s2.send(chunk)
+                except OSError:
+                    pass
+                self.assertTrue(ready.wait(5), "SSH server did not close the connection")
+                self.assertEqual(results, [None])
+                # the server stopped reading long before that:
+                self.assertLess(sent, 1024 * 1024)
+
+    def test_authenticated_client_has_no_size_limit(self):
+        from xpra.server import ssh
+        with patch.object(ssh, "MAX_PREAUTH_SIZE", 100 * 1024), patch.object(ssh, "SERVER_WAIT", 5):
+            s1, s2 = socket.socketpair()
+            self.addCleanup(s1.close)
+            self.addCleanup(s2.close)
+            results, ready = self._run_make_ssh_server_connection(s1)
+            transport = _test_transport(s2)
+            self.addCleanup(transport.close)
+            transport.start_client(timeout=SSH_TIMEOUT)
+            transport.auth_none("testuser")
+            for _ in range(10):
+                transport.send_ignore(32 * 1024)
             stdout, _stderr, exit_status = _exec_cmd(transport, "command -v xpra")
             self.assertIn(b"xpra", stdout)
             self.assertEqual(exit_status, 0)
