@@ -153,14 +153,15 @@ class WebSocketProtocol(SocketProtocol):
                     continue
             if opcode == OPCODE.BINARY:
                 if not full_payload:
-                    log.warn("Warning: empty websocket binary payload")
+                    # valid, but useless: don't log a warning for each one
+                    log("ignoring empty websocket binary payload")
                     continue
                 self.ws_xpra_data.append(full_payload)
             elif opcode == OPCODE.TEXT:
                 if first_time(f"ws-text-frame-from-{self._conn}"):
                     log.warn("Warning: handling text websocket frame as binary")
                 if not full_payload:
-                    log.warn("Warning: empty websocket text payload")
+                    log("ignoring empty websocket text payload")
                     continue
                 self.ws_xpra_data.append(full_payload)
             elif opcode == OPCODE.CLOSE:

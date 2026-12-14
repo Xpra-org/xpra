@@ -108,6 +108,14 @@ class WebSocketProtocolTest(unittest.TestCase):
         p.parse_ws_frame(frame(OPCODE.CLOSE, struct.pack("!H", 1002) + b"\xff"))
         self.assertIn("code 1002:", p.losses[0])
 
+    def test_empty_frames_are_not_logged(self):
+        # a peer must not be able to make us log a warning for every 2 bytes it sends:
+        p = protocol()
+        with patch("xpra.net.websockets.protocol.log") as log:
+            p.parse_ws_frame(frame(OPCODE.BINARY) * 1000)
+        log.warn.assert_not_called()
+        self.assertEqual(p.ws_xpra_data, [])
+
     def test_frame_size_limit(self):
         p = protocol()
         p.parse_ws_frame(frame(OPCODE.BINARY, b"x" * 1024))
