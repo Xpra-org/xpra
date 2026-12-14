@@ -218,6 +218,31 @@ class TestUserContext(unittest.TestCase):
 
 
 @unittest.skipUnless(POSIX, "posix only")
+class TestWarnOtherThreads(unittest.TestCase):
+
+    def run_thread(self, name: str) -> list:
+        from threading import Event
+        from unittest.mock import patch
+        from xpra.util.daemon import warn_other_threads
+        from xpra.util.thread import start_thread
+        stop = Event()
+        start_thread(stop.wait, name, daemon=True)
+        try:
+            with patch("xpra.util.daemon.get_util_logger") as get_logger:
+                warn_other_threads()
+        finally:
+            stop.set()
+        return [str(c) for c in get_logger.return_value.warn.call_args_list]
+
+    def test_warns(self):
+        warnings = self.run_thread("some-thread")
+        self.assertTrue(any("some-thread" in w for w in warnings), warnings)
+
+    def test_ignores_splash(self):
+        warnings = self.run_thread("splash-keepalive")
+        self.assertFalse(any("splash-keepalive" in w for w in warnings), warnings)
+
+
 class TestUserFileContext(unittest.TestCase):
 
     def test_is_user_location(self):

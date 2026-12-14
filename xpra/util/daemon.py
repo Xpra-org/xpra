@@ -139,6 +139,24 @@ def setuidgid(uid: int, gid: int) -> None:
 # so `user_context()` must not be used by more than one thread at a time:
 user_context_lock = RLock()
 
+# threads which can safely run with the user's credentials while `user_context()` is active:
+# the splash keepalive thread only writes to a pipe it already holds
+USER_CONTEXT_SAFE_THREADS = ("splash-keepalive", )
+
+
+def warn_other_threads() -> None:
+    """
+    Any other thread would also run with the user's permissions while `user_context()` is active.
+    Only threads created by Python are visible here, not those started by native libraries.
+    """
+    from threading import enumerate as enumerate_threads, current_thread
+    current = current_thread()
+    others = [t.name for t in enumerate_threads() if t is not current and t.name not in USER_CONTEXT_SAFE_THREADS]
+    if others:
+        log = get_util_logger()
+        log.warn("Warning: changing the effective uid and gid with other threads running:")
+        log.warn(" %s", ", ".join(others))
+
 
 @contextmanager
 def user_context(uid: int, gid: int) -> Iterator[None]:
@@ -175,6 +193,7 @@ def user_context(uid: int, gid: int) -> Iterator[None]:
             username = getpwuid(uid).pw_name
         except KeyError:
             raise ValueError(f"uid {uid} not found") from None
+        warn_other_threads()
         groups = os.getgroups()
         egid = os.getegid()
         log = get_util_logger()
