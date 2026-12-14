@@ -5,10 +5,13 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock
 
+from xpra.common import noop
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
+from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE
 from xpra.server.subsystem.network import NetworkServer
 
 
@@ -44,6 +47,22 @@ class NetworkServerTest(unittest.TestCase):
         server = FakeNetworkServer()
         NetworkServer._process_connection_close(server, None, Packet("connection-close"))
         self.assertEqual(server.logged, ["client has requested disconnection: "])
+
+    def test_new_protocols_use_the_initial_decompression_limit(self):
+        class FakeProtocol:
+            def __init__(self, conn, process_packet_cb):
+                self.conn = conn
+                self.process_packet_cb = process_packet_cb
+                self.large_packets = []
+                self.max_decompressed_size = 256 * 1024 * 1024
+
+        server = SimpleNamespace(
+            server=SimpleNamespace(process_packet=noop),
+            do_make_protocol=lambda _socktype, conn, _options, protocol_class, _pre_read: protocol_class(conn),
+        )
+        proto = NetworkServer.make_protocol(server, "tcp", "conn", {}, protocol_class=FakeProtocol)
+        self.assertIsInstance(proto, FakeProtocol)
+        self.assertEqual(proto.max_decompressed_size, INITIAL_DECOMPRESSED_SIZE)
 
 
 def main():

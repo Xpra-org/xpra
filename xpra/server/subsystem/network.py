@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from xpra.net.tls.connection import SSLSocketConnection
 from xpra.net.net_util import get_all_ips
 from xpra.net.protocol.factory import get_server_protocol_class
-from xpra.net.protocol.socket_handler import SocketProtocol
+from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
 from xpra.server import network_util
 from xpra.server.network_util import (
     force_close_connection, parse_html_option, find_www_dir, get_vsock_endpoint, new_conn_err,
@@ -541,6 +541,8 @@ class NetworkServer(StubSubsystem):
             """ adds xpra protocol tweaks after creating the instance """
             protocol = protocol_class(conn, self.server.process_packet)
             protocol.large_packets.append(INFO_RESPONSE)
+            # raised once the `hello` has been accepted, see `ServerCore.call_hello_oked`:
+            protocol.max_decompressed_size = INITIAL_DECOMPRESSED_SIZE
             return protocol
 
         return self.do_make_protocol(socktype, conn, socket_options, xpra_protocol_class, pre_read)

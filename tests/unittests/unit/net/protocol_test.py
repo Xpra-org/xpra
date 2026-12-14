@@ -478,6 +478,26 @@ class ProtocolTest(unittest.TestCase):
         proto.parse_remote_caps(typedict())
         self.assertEqual(proto.max_packet_size, MAX_PACKET_SIZE)
 
+    def test_decompressed_size_limit(self) -> None:
+        from xpra.net.packet_encoding import get_encoder
+
+        proto = self.make_memory_protocol()
+        self.assertEqual(proto.max_decompressed_size, compression.MAX_DECOMPRESSED_SIZE)
+        limit = proto.max_decompressed_size = 64 * 1024
+        encoder = get_encoder("rencodeplus")
+        algos = [algo for algo in ("lz4", "zstd", "brotli") if algo in compression.COMPRESSION]
+        self.assertTrue(algos, "no compressors available")
+        for algo in algos:
+            for size, valid in ((limit // 2, True), (limit * 2, False)):
+                with self.subTest(algo=algo, size=size):
+                    data, flags = encoder(("test", b"\0" * size))
+                    level, cdata = compression.COMPRESSION[algo].compress(data, 1)
+                    self.assertLess(len(cdata), limit // 2)
+                    info = socket_handler.PacketReadInfo(flags, level, 0, len(cdata), 0, len(cdata))
+                    with patch.object(proto, "gibberish") as gibberish:
+                        self.assertEqual(proto.process_payload(socket_handler.ReceiveState(), info, cdata), valid)
+                    self.assertEqual(gibberish.called, not valid)
+
     def test_info_response_is_a_large_packet(self) -> None:
         self.assertIn(INFO_RESPONSE, self.make_memory_protocol().large_packets)
 

@@ -45,7 +45,7 @@ from xpra.net.constants import MAX_PACKET_SIZE, SOCKET_TYPES
 from xpra.net.bytestreams import ABORT
 from xpra.net import compression
 from xpra.net.compression import (
-    decompress, compressors_from_header_flags, MIN_COMPRESS_SIZE,
+    decompress, compressors_from_header_flags, MIN_COMPRESS_SIZE, MAX_DECOMPRESSED_SIZE,
     InvalidCompressionException, Compressed, LevelCompressed, Compressible, LargeStructure,
 )
 from xpra.net import packet_encoding
@@ -66,6 +66,9 @@ PACKET_JOIN_SIZE = envint("XPRA_PACKET_JOIN_SIZE", READ_BUFFER_SIZE)
 LARGE_PACKET_SIZE = envint("XPRA_LARGE_PACKET_SIZE", 16384)
 LOG_RAW_PACKET_SIZE = envbool("XPRA_LOG_RAW_PACKET_SIZE", False)
 MODERN_INITIAL_PACKET_SIZE = 16 * 1024
+# the server uses this limit until it has accepted the peer's `hello`,
+# so that a small compressed packet cannot make it allocate up to `MAX_DECOMPRESSED_SIZE`:
+INITIAL_DECOMPRESSED_SIZE = envint("XPRA_INITIAL_DECOMPRESSED_SIZE", 64 * 1024)
 # Infrequent packets containing text or nested dictionaries benefit from Brotli.
 # These are preferences: both ends must support the compressor, and level zero still disables compression.
 PACKET_COMPRESSORS: dict[str, str] = {
@@ -225,6 +228,7 @@ class SocketProtocol:
         # v7 clients running in backwards compatible mode send a bigger `hello` (we don't know who we are talking to yet):
         self.max_packet_size = MAX_PACKET_SIZE if BACKWARDS_COMPATIBLE else min(MAX_PACKET_SIZE, MODERN_INITIAL_PACKET_SIZE)
         self.abs_max_packet_size = 256 * 1024 * 1024
+        self.max_decompressed_size = MAX_DECOMPRESSED_SIZE
         # the socket timeout to use once the connection is accepted:
         # a read already in progress keeps the timeout it started with,
         # so this must stay short when `set_active(False)` has to be noticed promptly (ie: proxy handover)
@@ -1207,7 +1211,7 @@ class SocketProtocol:
             raise ValueError(f"datagram size mismatch: header says {data_size} bytes, found {len(record) - HEADER_SIZE}")
         data = memoryview(record)[HEADER_SIZE:]
         if compression_level:
-            data = decompress(data, compression_level)
+            data = decompress(data, compression_level, self.max_decompressed_size)
         return Packet(*decode(data, protocol_flags))
 
     def parse_packet_header(self, header: bytes) -> PacketReadInfo | None:
@@ -1273,7 +1277,7 @@ class SocketProtocol:
         # uncompress if needed:
         if info.compression_level > 0:
             try:
-                data = decompress(data, info.compression_level)
+                data = decompress(data, info.compression_level, self.max_decompressed_size)
             except InvalidCompressionException as e:
                 self.invalid(f"invalid compression: {e}", data)
                 return False

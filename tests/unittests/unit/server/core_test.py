@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from xpra.net.common import Packet
+from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.net.constants import ConnectionMessage
 from xpra.net.socket_util import SocketListener
 from xpra.os_util import OSX, POSIX
@@ -117,6 +118,14 @@ class TestServerCore(unittest.TestCase):
             ServerCore._process_hello(server, proto, packet)
             server.do_handle_hello_request.assert_called_once()
             timeout_add.assert_called_once()
+
+    def test_hello_oked_lifts_the_initial_decompression_limit(self):
+        server = ServerCore.__new__(ServerCore)
+        server.hello_oked = Mock()
+        proto = SimpleNamespace(max_decompressed_size=1024)
+        ServerCore.call_hello_oked(server, proto, {}, {})
+        server.hello_oked.assert_called_once_with(proto, {}, {})
+        self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)
 
     @unittest.skipUnless(POSIX and not OSX, "X11 server classes require a POSIX X11 build")
     def test_display_mode_hello(self):

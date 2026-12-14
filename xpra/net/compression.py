@@ -34,7 +34,7 @@ class Compression:
     name: str
     version: str
     compress: Callable[[SizedBuffer, int], tuple[int, SizedBuffer]]
-    decompress: Callable[[SizedBuffer], SizedBuffer]
+    decompress: Callable[[SizedBuffer, int], SizedBuffer]
 
 
 COMPRESSION: dict[str, Compression] = {}
@@ -50,8 +50,8 @@ def init_lz4() -> Compression:
         flag = min(15, level) | LZ4_FLAG
         return flag, compress(data, acceleration=max(0, 5 - level // 3))
 
-    def lz4_decompress(data: SizedBuffer) -> memoryview:
-        return decompress(data, max_size=MAX_DECOMPRESSED_SIZE)
+    def lz4_decompress(data: SizedBuffer, max_size: int = MAX_DECOMPRESSED_SIZE) -> memoryview:
+        return decompress(data, max_size=max_size)
 
     return Compression("lz4", get_version(), lz4_compress, lz4_decompress)
 
@@ -102,7 +102,7 @@ def init_none() -> Compression:
             return 0, data
         return 0, memoryview_to_bytes(data)
 
-    def nodecompress(v: SizedBuffer) -> SizedBuffer:
+    def nodecompress(v: SizedBuffer, _max_size: int = MAX_DECOMPRESSED_SIZE) -> SizedBuffer:
         return v
 
     return Compression("none", "0", nocompress, nodecompress)
@@ -282,7 +282,7 @@ def compressors_from_header_flags(level: int) -> tuple[str, ...]:
     return tuple(name for name, flag in flags.items() if level & flag)
 
 
-def decompress(data: SizedBuffer, level: int) -> SizedBuffer:
+def decompress(data: SizedBuffer, level: int, max_size: int = MAX_DECOMPRESSED_SIZE) -> SizedBuffer:
     from xpra.net.protocol.header import LZ4_FLAG, BROTLI_FLAG, ZSTD_FLAG
     if level & LZ4_FLAG:
         algo = "lz4"
@@ -292,14 +292,14 @@ def decompress(data: SizedBuffer, level: int) -> SizedBuffer:
         algo = "brotli"
     else:
         algo = "zlib"
-    return decompress_by_name(data, algo)
+    return decompress_by_name(data, algo, max_size)
 
 
-def decompress_by_name(data: SizedBuffer, algo: str) -> SizedBuffer:
+def decompress_by_name(data: SizedBuffer, algo: str, max_size: int = MAX_DECOMPRESSED_SIZE) -> SizedBuffer:
     c = COMPRESSION.get(algo)
     if c is None:
         raise InvalidCompressionException(f"{algo} is not available")
-    return c.decompress(data)
+    return c.decompress(data, max_size)
 
 
 def main() -> int:  # pragma: no cover

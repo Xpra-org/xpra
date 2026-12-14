@@ -29,6 +29,7 @@ from xpra.net.constants import ConnectionMessage
 from xpra.net.digest import get_caps as get_digest_caps
 from xpra.net.net_util import get_network_caps
 from xpra.net.protocol.socket_handler import SocketProtocol
+from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.platform import set_name, threaded_server_init
 from xpra.os_util import force_quit, OSX, gi_import
 from xpra.util.system import register_SIGUSR_signals, get_run_info, deadly_signal
@@ -517,6 +518,8 @@ class ServerCore(GLibServer):
 
     def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
         check_main_thread()
+        # the `hello` has been accepted, lift the limit used until now:
+        proto.max_decompressed_size = MAX_DECOMPRESSED_SIZE
         try:
             if SIMULATE_SERVER_HELLO_ERROR:
                 raise RuntimeError("Simulating a server error")
