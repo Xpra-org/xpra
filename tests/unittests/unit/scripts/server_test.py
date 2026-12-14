@@ -567,6 +567,7 @@ class TestMain(unittest.TestCase):
         create_devices.assert_called_once_with("saved0uuid42", xvfb.uid)
         session_files.write_session_file.assert_not_called()
 
+    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
     def test_prepare_input_devices_invalid_saved_uuid(self):
         # the session file belongs to the user, and the value is used as root:
         for saved in (b"saved-uuid", b"short", b"../../../etc", b"saved0uuid42\n", b"x" * 13):
