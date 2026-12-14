@@ -217,6 +217,8 @@ The server's `input-devices` capability names the device it uses to inject point
 events: `xtest` (the X11 default), `uinput` (a virtual kernel device, which supports
 precise wheel motion) or `xi`. With `touchpad-device`, the server also has a virtual
 touchpad, used for absolute pointer devices such as pens and touchscreens.
+The `uinput` devices may also be used by other sessions running on the same host,
+see [security](../Usage/Security.md).
 
 X11 clients using XInput2 can describe their own input devices, so that the server can
 map them, when the server's `input-devices` is `xi` or `uinput`:

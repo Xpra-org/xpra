@@ -156,7 +156,7 @@ Some specific options have a direct impact on the security of the system:
 * `sharing` and `lock` control if and when sessions are transferred between clients
 * `border`, `min-size`, `max-size`, `modal-windows`: to distinguish and constrain remote windows
 * `challenge-handlers` to restrict the type of authentication mechanisms the client will use (ie: prevent password prompts)
-* `uinput` virtual devices should be avoided as they can be used to inject input events into a system at a lower level
+* `uinput` virtual devices should be avoided as they can be used to inject input events into a system at a lower level. They may also interfere with existing sessions: these kernel devices are visible to the whole host, so the local desktop's Wayland compositor and the X11 servers of other `uinput` sessions able to open their device node (the same user, or other members of the `xpra` group) will also use them, and receive this session's pointer events
 </details>
 
 
