@@ -14,6 +14,27 @@ from xpra.util.io import pollwait
 from unit.server_test_util import ServerTestUtil, log
 
 
+@unittest.skipUnless(POSIX, "uses POSIX socket directories")
+class ProxySystemDirectoryTest(unittest.TestCase):
+
+    def test_socket_must_be_inside_shared_directory(self):
+        from xpra.server.proxy import server
+        info = SimpleNamespace(st_mode=server.SOCKET_DIR_MODE)
+        with (
+            patch.object(server, "OSX", False),
+            patch.object(server, "get_group_id", return_value=-1),
+            patch.object(server.os.path, "exists", return_value=True),
+            patch.object(server.os, "stat", return_value=info) as stat,
+        ):
+            for base in ("/run/xpra", "/var/run/xpra"):
+                server.create_system_dir(f"{base}-other/socket")
+                server.create_system_dir(base)
+                stat.assert_not_called()
+                server.create_system_dir(f"{base}/proxy/socket")
+                stat.assert_called_with(base)
+                stat.reset_mock()
+
+
 class ProxyControlTest(unittest.TestCase):
 
     def test_proxy_stop_control_command(self):

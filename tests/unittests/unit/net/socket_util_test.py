@@ -10,6 +10,8 @@ import tempfile
 import os
 import importlib.util
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from xpra.os_util import POSIX, WIN32
 from xpra.net.socket_util import (
@@ -33,6 +35,44 @@ from xpra.net.socket_util import (
 )
 from xpra.config import InitException
 from xpra.net.protocol.header import FLAGS_RENCODEPLUS
+
+
+@unittest.skipUnless(POSIX, "uses POSIX socket directories")
+class TestSocketDirectoryChecks(unittest.TestCase):
+
+    def test_socket_creation_error_is_only_optional_inside_runtime_directories(self):
+        from xpra.config import InitExit
+        from xpra.exit_codes import ExitCode
+        from xpra.net import socket_util
+        error = OSError("socket creation failed")
+        with patch.object(socket_util, "get_network_logger"), patch.object(os.path, "exists", return_value=False) as exists:
+            for base in ("/run/xpra", "/var/run/xpra", "/run/user", "/var/run/user"):
+                with self.assertRaises(InitExit) as exc:
+                    socket_util.handle_socket_error(f"{base}-other/socket", 0, error)
+                self.assertEqual(exc.exception.status, ExitCode.SOCKET_CREATION_ERROR)
+                socket_util.handle_socket_error(f"{base}/nested/socket", 0, error)
+                exists.assert_called_with(base)
+
+    def test_socket_directory_permission_exceptions_respect_boundaries(self):
+        from xpra.platform import dotxpra
+        dx = dotxpra.DotXpra()
+        runtime_dir = "/run/user/1000"
+
+        def stat(path):
+            return SimpleNamespace(st_mode=0o700 if path == runtime_dir + "/" else 0o750)
+
+        with (
+            patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime_dir + "/"}),
+            patch.object(os.path, "exists", return_value=True),
+            patch.object(os, "stat", side_effect=stat),
+            patch.object(dotxpra, "get_util_logger") as logger,
+        ):
+            for path in ("/run/xpra", "/run/xpra/proxy", runtime_dir + "/xpra", "/tmp/"):
+                dx.mksockdir(path)
+                logger.assert_not_called()
+            for path in ("/run/xpra-other", runtime_dir + "1/xpra"):
+                dx.mksockdir(path)
+                logger.return_value.warn.assert_any_call(f"Warning: socket directory {path!r}")
 
 
 class TestValidateAbstractSocketpath(unittest.TestCase):

@@ -43,7 +43,8 @@ def get_session_dir(mode: str, sessions_dir: str, display_name: str, uid: int) -
     if not os.path.exists(session_dir):
         ROOT = POSIX and getuid() == 0
         ROOT_FALLBACK = ("/run/xpra", "/var/run/xpra", "/tmp")
-        if ROOT and uid == 0 and not any(session_dir.startswith(x) for x in ROOT_FALLBACK):
+        path = os.path.normpath(session_dir)
+        if ROOT and uid == 0 and not any(path == d or path.startswith(d + "/") for d in ROOT_FALLBACK):
             # there is usually no $XDG_RUNTIME_DIR when running as root
             # and even if there was, that's probably not a good path to use,
             # so try to find a more suitable directory we can use:

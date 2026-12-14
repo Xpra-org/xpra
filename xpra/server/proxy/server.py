@@ -26,7 +26,7 @@ from xpra.os_util import (
 )
 from xpra.util.io import umask_context
 from xpra.net.common import Packet, is_request_allowed, packet_handler
-from xpra.net.socket_util import SOCKET_DIR_MODE
+from xpra.net.socket_util import SOCKET_DIR_MODE, get_group_socket_dir
 from xpra.server import features
 from xpra.server.core import ServerCore
 from xpra.net.control.common import ArgsControlCommand, ControlError
@@ -86,13 +86,12 @@ def get_socktype(proto) -> str:
 def create_system_dir(sps: str) -> None:
     if not POSIX or OSX or not sps:
         return
-    socket_dir_group = os.environ.get("XPRA_SOCKET_DIR_GROUP", get_xpra_group())
-    xpra_group_id = get_group_id(socket_dir_group)
-    if sps.startswith("/run/xpra") or sps.startswith("/var/run/xpra"):
+    if d := get_group_socket_dir(sps):
+        socket_dir_group = os.environ.get("XPRA_SOCKET_DIR_GROUP", get_xpra_group())
+        xpra_group_id = get_group_id(socket_dir_group)
         # create the directory and verify its permissions
         # which should have been set correctly by tmpfiles.d,
         # but may have been set wrong if created by systemd's socket activation instead
-        d = sps.split("/xpra")[0] + "/xpra"
         try:
             if os.path.exists(d):
                 stat = os.stat(d)
