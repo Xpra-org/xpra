@@ -429,6 +429,8 @@ Requires:			gtk3
 # the Gtk typelibs need the cairo typelib, which nothing else pulls in since glib 2.80:
 Requires:			gobject-introspection
 Requires:           %{py3rpmname}-cairo
+# the size of the png and jpeg icons we receive is checked with Pillow before loading them:
+Requires:			%{py3rpmname}-pillow
 Requires(post):     coreutils
 Requires(postun):   gtk-update-icon-cache
 Requires(posttrans): gtk-update-icon-cache
@@ -1059,7 +1061,7 @@ do
 done
 semanage port -a -t xpra_port_t -p tcp 14500 2>&1 | grep -v "already defined" || :
 restorecon -R /etc/xpra /usr/lib/systemd/system/xpra* /usr/bin/xpra* || :
-restorecon -R /run/xpra* /run/user/*/xpra 2> /dev/null || :
+restorecon -R /run/xpra /run/user/*/xpra 2> /dev/null || :
 %endif
 
 %post -n %{package_prefix}-server
