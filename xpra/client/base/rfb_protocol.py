@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from xpra.net.common import no_packet, Packet
 from xpra.clipboard.targets import TEXT_TARGETS
-from xpra.net.rfb.protocol import RFBProtocol, PROTOCOL_VERSION
+from xpra.net.rfb.protocol import RFBProtocol, PROTOCOL_VERSION, MAX_CUT_TEXT_SIZE
 from xpra.net.rfb.const import (
     RFBEncoding, RFBClientMessage, RFBServerMessage, RFBAuth, RFBVeNCrypt,
     CLIENT_INIT, PIXEL_FORMAT, AUTH_STR, VENCRYPT_STR, SERVER_PACKET_TYPE_STR, ENCODING_STR, RFB_KEYS,
@@ -630,6 +630,9 @@ class RFBClientProtocol(RFBProtocol):
         if len(packet) < header_size:
             return 0
         length = struct.unpack(b"!I", packet[4:8])[0]
+        if length > MAX_CUT_TEXT_SIZE:
+            self.invalid(f"ServerCutText of {length} bytes exceeds the {MAX_CUT_TEXT_SIZE} bytes limit", packet)
+            return 0
         if len(packet) < header_size + length:
             return 0
         text = packet[header_size:header_size + length].decode("latin1")

@@ -12,6 +12,7 @@ from xpra.net.common import Packet
 from xpra.net.compression import Compressible
 from xpra.net.rfb.const import RFBEncoding, RFBClientMessage, RFBServerMessage, PACKET_STRUCT
 from xpra.clipboard.targets import TEXT_TARGETS
+from xpra.net.rfb.protocol import MAX_CUT_TEXT_SIZE
 from xpra.client.base.rfb_protocol import RFBClientProtocol
 
 
@@ -318,6 +319,13 @@ class TestRFBClient(unittest.TestCase):
         self.assertEqual(proto._parse_server_cut_text(b"\x03\x00\x00"), 0)
         self.assertEqual(proto._parse_server_cut_text(struct.pack(b"!BBBBI", 3, 0, 0, 0, 10) + b"abc"), 0)
         self.assertEqual(proto.emitted, [])
+
+    def test_server_cut_text_size_limit(self):
+        for length in (MAX_CUT_TEXT_SIZE + 1, 2 ** 32 - 1):
+            proto = self._proto()
+            self.assertEqual(proto._parse_server_cut_text(struct.pack(b"!BBBBI", 3, 0, 0, 0, length) + b"abc"), 0)
+            self.assertEqual(proto._packet_parser, proto._parse_invalid)
+            self.assertEqual(proto.emitted, [])
 
     # -- cursor -------------------------------------------------------------
 

@@ -13,7 +13,7 @@ from xpra.codecs.image import ImageWrapper
 from xpra.common import noop
 from xpra.net.packet_type import INVALID
 from xpra.net.rfb.const import RFBAuth, RFBClientMessage, RFBEncoding, RFBVeNCrypt
-from xpra.net.rfb.protocol import RFBProtocol, READ_BUFFER_SIZE
+from xpra.net.rfb.protocol import RFBProtocol, READ_BUFFER_SIZE, MAX_CUT_TEXT_SIZE
 from xpra.server.rfb.protocol import RFBServerProtocol
 from xpra.server.rfb.source import RFB_WRITE_QUEUE_MAX_BYTES, RFBSource
 
@@ -181,7 +181,7 @@ class TestRFB(unittest.TestCase):
         self.assertEqual(p._buffer, b"")
         self.assertEqual(idle_calls, [])
 
-        for length in (-1, -8, -9, -2 ** 31):
+        for length in (-1, -8, -9, -2 ** 31, MAX_CUT_TEXT_SIZE + 1, 2 ** 31 - 1):
             p, packets, idle_calls = parse(cut_text(length) + pointer, pointer * 100)
             self.assertEqual(packets, [], f"length {length} should not be processed")
             self.assertEqual(len(idle_calls), 1)

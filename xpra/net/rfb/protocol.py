@@ -27,6 +27,8 @@ log = Logger("network", "protocol", "rfb")
 
 RFB_LOG = os.environ.get("XPRA_RFB_LOG", "")
 READ_BUFFER_SIZE = envint("XPRA_READ_BUFFER_SIZE", 65536)
+# the largest clipboard text we buffer, the same as the clipboard's `MAX_CLIPBOARD_PACKET_SIZE`:
+MAX_CUT_TEXT_SIZE = envint("XPRA_RFB_MAX_CUT_TEXT_SIZE", 16 * 1024 * 1024)
 
 PROTOCOL_VERSION = (3, 8)
 
@@ -145,6 +147,9 @@ class RFBProtocol:
             if count < 0:
                 # only the "Extended Clipboard" pseudo-encoding uses negative values, and we don't support it:
                 self.invalid(f"invalid ClientCutText length {count}", rfbdata)
+                return 0
+            if count > MAX_CUT_TEXT_SIZE:
+                self.invalid(f"ClientCutText of {count} bytes exceeds the {MAX_CUT_TEXT_SIZE} bytes limit", rfbdata)
                 return 0
             size += count
             if len(rfbdata) < size:
