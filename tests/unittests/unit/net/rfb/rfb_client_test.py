@@ -159,6 +159,15 @@ class TestRFBClient(unittest.TestCase):
         self.assertEqual(consumed, 12 + len(body))
         self.assertEqual(bytes(proto.emitted[0][7]), rgb)
 
+    def test_tight_zlib_size_limit(self):
+        # a 4x4 rectangle needs 48 bytes, this stream decompresses to 16MB:
+        proto = self._proto()
+        z = zlib_stream(bytes(16 * 1024 * 1024))
+        body = bytes([0x00]) + compact_len(len(z)) + z
+        self.assertEqual(self._feed_rect(proto, body, RFBEncoding.TIGHT, 4, 4), 0)
+        self.assertEqual(proto._packet_parser, proto._parse_invalid)
+        self.assertEqual(proto.emitted, [])
+
     def test_tight_copy_raw_small(self):
         proto = self._proto()
         small = bytes(range(1, 10))  # 3x1 -> 9 bytes < TIGHT_MIN_TO_COMPRESS

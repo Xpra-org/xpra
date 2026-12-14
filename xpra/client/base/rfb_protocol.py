@@ -896,7 +896,11 @@ class RFBClientProtocol(RFBProtocol):
         stream = self.zlib_streams[stream_id]
         if stream is None:
             stream = self.zlib_streams[stream_id] = zlib.decompressobj()
-        data = stream.decompress(bytes(body[start:start + length]))
+        # never decompress more than we expect:
+        data = stream.decompress(bytes(body[start:start + length]), size)
+        if stream.unconsumed_tail:
+            self.invalid(f"tight zlib data exceeds the expected size of {size} bytes", body)
+            return None, pos
         if len(data) != size:
             log.warn("Warning: tight zlib produced %i bytes, expected %i", len(data), size)
         return data, start + length
