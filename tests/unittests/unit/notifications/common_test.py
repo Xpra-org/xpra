@@ -99,6 +99,23 @@ class TestCommon(unittest.TestCase):
                 self.assertIsNone(p((10, 10, 30, False, 8, 3, b"0" * 30 * 10)))
             frombytes.assert_not_called()
 
+    def test_parse_image_data_scaled_down(self):
+        Image = common.PIL_Image()
+        for (w, h), expected in {
+            (256, 256): (256, 256),
+            (300, 20): (256, 17),
+            (1920, 1080): (256, 144),
+            (100, 1000): (26, 256),
+            (5000, 1): (256, 1),
+        }.items():
+            with self.subTest(size=(w, h)):
+                icon = common.parse_image_data((w, h, w * 3, False, 8, 3, b"\x80" * w * h * 3))
+                self.assertEqual(icon[:3], ("png", *expected))
+                with Image.open(BytesIO(icon[3])) as image:
+                    self.assertEqual(image.size, expected)
+                # and the client does not drop it:
+                self.assertEqual(common.sanitize_icon_data(icon)[:3], ("png", *expected))
+
     def test_parse_image_data_colours(self):
         Image = common.PIL_Image()
         for mode, pixels in (
