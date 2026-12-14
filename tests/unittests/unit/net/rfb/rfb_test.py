@@ -7,6 +7,7 @@
 
 import struct
 import unittest
+from unittest.mock import patch
 
 from xpra.util.objects import AdHocStruct
 from xpra.codecs.image import ImageWrapper
@@ -201,6 +202,21 @@ class TestRFB(unittest.TestCase):
             # the connection is closing, the data that follows is discarded:
             self.assertEqual(p._packet_parser, p._parse_invalid)
             self.assertEqual(p._buffer, b"")
+
+    def test_rfb_packet_log_is_lazy(self):
+        # don't format the packets, which may contain megabytes of text, unless debug logging is enabled:
+        p = object.__new__(RFBProtocol)
+        p.input_packetcount = 0
+        packets = []
+        p._process_packet_cb = lambda _proto, packet: packets.append(packet)
+        text = b"x" * 1024 * 1024
+        data = struct.pack(b"!BBBBi", RFBClientMessage.ClientCutText, 0, 0, 0, len(text)) + text
+        with patch("xpra.net.rfb.protocol.log") as log:
+            self.assertEqual(p._parse_rfb(bytearray(data)), len(data))
+        self.assertEqual(packets[0][-1], text)
+        for call in log.call_args_list:
+            for arg in call.args:
+                self.assertFalse(isinstance(arg, str) and len(arg) > 1000, "the log message was formatted")
 
     def test_rfb_source(self):
         # fake protocol:

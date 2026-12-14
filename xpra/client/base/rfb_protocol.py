@@ -17,7 +17,7 @@ from xpra.net.rfb.const import (
     CLIENT_INIT, PIXEL_FORMAT, AUTH_STR, VENCRYPT_STR, SERVER_PACKET_TYPE_STR, ENCODING_STR, RFB_KEYS,
 )
 from xpra.util.objects import Scheduler, typedict
-from xpra.util.str_fn import csv, repr_ellipsized, hexstr, bytestostr
+from xpra.util.str_fn import csv, hexstr, bytestostr, Ellipsizer
 from xpra.net.packet_type import CLIPBOARD_DATA, HELLO
 from xpra.log import Logger
 
@@ -594,7 +594,8 @@ class RFBClientProtocol(RFBProtocol):
         self.send_struct(b"!BBHHHH", RFBClientMessage.FramebufferUpdateRequest, incremental, x, y, w, h)
 
     def _parse_rfb_packet(self, packet) -> int:
-        log("parse_rfb_packet(%s)", repr_ellipsized(packet))
+        # don't format the receive buffer unless debug logging is enabled:
+        log("parse_rfb_packet(%s)", Ellipsizer(packet))
         if len(packet) < 1:
             return 0
         msgtype = packet[0]

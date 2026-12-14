@@ -341,6 +341,14 @@ class TestRFBClient(unittest.TestCase):
         self.assertEqual(proto._parse_server_cut_text(struct.pack(b"!BBBBI", 3, 0, 0, 0, 10) + b"abc"), 0)
         self.assertEqual(proto.emitted, [])
 
+    def test_receive_buffer_is_not_formatted(self):
+        # don't format the receive buffer unless debug logging is enabled:
+        class Unprintable(bytearray):
+            def __repr__(self):
+                raise AssertionError("the receive buffer should not be formatted")
+        proto = self._proto()
+        self.assertEqual(proto._parse_rfb_packet(Unprintable(struct.pack(b"!BBBBI", 3, 0, 0, 0, 10) + b"abc")), 0)
+
     def test_server_cut_text_size_limit(self):
         for length in (MAX_CUT_TEXT_SIZE + 1, 2 ** 32 - 1):
             proto = self._proto()

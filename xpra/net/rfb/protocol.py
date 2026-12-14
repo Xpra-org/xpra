@@ -11,7 +11,7 @@ from collections.abc import Callable
 from queue import Queue
 
 from xpra.common import noop
-from xpra.util.str_fn import repr_ellipsized, hexstr
+from xpra.util.str_fn import repr_ellipsized, hexstr, Ellipsizer
 from xpra.util.env import envint
 from xpra.util.objects import Scheduler
 from xpra.util.thread import make_thread, start_thread
@@ -87,7 +87,7 @@ class RFBProtocol:
         return len(rfbdata)
 
     def _parse_protocol_handshake(self, rfbdata) -> int:
-        log(f"parse_protocol_handshake({rfbdata})")
+        log("parse_protocol_handshake(%s)", Ellipsizer(rfbdata))
         if len(rfbdata) < 12:
             return 0
         if not rfbdata.startswith(b'RFB '):
@@ -158,7 +158,8 @@ class RFBProtocol:
             text = bytes(rfbdata[s.size:size])
             values.append(text)
         self.input_packetcount += 1
-        log(f"RFB packet: {packet_type}: {values[1:]}")
+        # don't format the values unless debug logging is enabled, they may be large:
+        log("RFB packet: %s: %s", packet_type, Ellipsizer(values[1:]))
         # now trigger the callback:
         self._process_packet_cb(self, values)
         # return part of packet not consumed:
