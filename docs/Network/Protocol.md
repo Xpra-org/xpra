@@ -132,8 +132,10 @@ inside packet arguments.
 ### 3.4 Limits
 
 Before the peer's `hello` is accepted, an implementation MUST impose a maximum
-declared payload length of 4 MiB (`4 * 1024 * 1024`). This limit applies before
-allocation and before reading the payload.
+declared payload length before allocating or reading the payload. The v7.x
+server defaults to 64 KiB, or 16 KiB with `XPRA_BACKWARDS_COMPATIBLE=0`.
+It also limits decompressed packets to 64 KiB and rejects raw chunks until
+it accepts the handshake, including any challenge response.
 
 After capability processing, the normal per-record limit is 16 MiB. A subsystem
 MAY increase it when a negotiated operation requires a larger record. The

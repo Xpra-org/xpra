@@ -7,14 +7,21 @@
 import unittest
 import signal
 import sys
+from threading import Event
+from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from xpra.common import noop
+from xpra.net.compression import MAX_DECOMPRESSED_SIZE
+from xpra.net.constants import MAX_PACKET_SIZE
+from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE
 from xpra.net.common import Packet
 from xpra.net.socket_util import SocketListener
 from xpra.scripts.config import InitExit
 from xpra.server import ServerExitMode
 from xpra.server.core import ServerCore
+from unit.test_util import silence_error
 
 
 class TestServerCore(unittest.TestCase):
@@ -201,6 +208,74 @@ class TestServerCore(unittest.TestCase):
                 with self.subTest(compatible=compatible, caps=caps, encryption=True):
                     with patch("xpra.server.core.BACKWARDS_COMPATIBLE", compatible):
                         self.check_ssl_upgrade(dict(caps, encryption={"cipher": "AES"}), False)
+
+    def test_new_protocols_are_restricted_until_the_hello_is_accepted(self):
+        class FakeProtocol:
+            def __init__(self, conn, process_packet_cb):
+                self.conn = conn
+                self.process_packet_cb = process_packet_cb
+                self.large_packets = []
+                self.max_decompressed_size = 256 * 1024 * 1024
+                self.max_packet_size = 16 * 1024 * 1024
+                self.allow_raw_chunks = True
+
+        server = SimpleNamespace(
+            process_packet=noop,
+            do_make_protocol=lambda _socktype, conn, _options, protocol_class, _pre_read: protocol_class(conn),
+        )
+        proto = ServerCore.make_protocol(server, "tcp", "conn", {}, protocol_class=FakeProtocol)
+        self.assertIsInstance(proto, FakeProtocol)
+        self.assertEqual(proto.max_decompressed_size, INITIAL_DECOMPRESSED_SIZE)
+        self.assertEqual(proto.max_packet_size, INITIAL_DECOMPRESSED_SIZE)
+        self.assertFalse(proto.allow_raw_chunks)
+
+    def test_connections_being_handled_count_towards_the_limit(self):
+        from xpra.server import core as network
+        server = ServerCore()
+        server._max_connections = 3
+        listener = SimpleNamespace(socktype="tcp")
+        handling = []
+        closed = []
+        # ie: ssh connections that don't authenticate:
+        release = Event()
+
+        def handle(_self, _listener, conn) -> None:
+            handling.append(conn)
+            release.wait(10)
+
+        def wait_for(condition) -> None:
+            until = monotonic() + 5
+            while not condition() and monotonic() < until:
+                sleep(0.01)
+
+        with patch.object(network, "accept_connection", side_effect=lambda *_args: Mock()), \
+                patch.object(network, "force_close_connection", side_effect=closed.append), \
+                patch.object(ServerCore, "do_handle_new_connection", handle), \
+                silence_error(network, "netlog"):
+            for _ in range(5):
+                server._new_connection(listener)
+            wait_for(lambda: len(handling) == 3)
+            self.assertEqual(len(handling), 3)
+            self.assertEqual(len(closed), 2)
+            release.set()
+            wait_for(lambda: server._connecting == 0)
+            self.assertEqual(server._connecting, 0)
+            # there is room for new connections again:
+            server._new_connection(listener)
+            wait_for(lambda: len(handling) == 4)
+            self.assertEqual(len(handling), 4)
+            self.assertEqual(len(closed), 2)
+
+
+    def test_hello_oked_lifts_the_initial_restrictions(self):
+        server = ServerCore.__new__(ServerCore)
+        server.hello_oked = Mock()
+        proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False)
+        ServerCore.call_hello_oked(server, proto, {}, {})
+        server.hello_oked.assert_called_once_with(proto, {}, {})
+        self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)
+        self.assertEqual(proto.max_packet_size, MAX_PACKET_SIZE)
+        self.assertTrue(proto.allow_raw_chunks)
 
 
 def main():

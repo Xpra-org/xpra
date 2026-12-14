@@ -44,7 +44,8 @@ if TYPE_CHECKING:
     from xpra.net.tls.connection import SSLSocketConnection
 from xpra.net.net_util import get_network_caps, import_netifaces, get_all_ips
 from xpra.net.protocol.factory import get_server_protocol_class
-from xpra.net.protocol.socket_handler import SocketProtocol
+from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
+from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.net.digest import get_salt, gendigest
 from xpra.platform import set_name, threaded_server_init
 from xpra.platform.paths import get_app_dir, get_system_conf_dirs, get_user_conf_dirs
@@ -217,6 +218,10 @@ class ServerCore(GLibServer):
         self.sockets: list[SocketListener] = []
         self.bind_options: dict[str, Any] = {}
         self._potential_protocols: list[SocketProtocol] = []
+        # the connections being identified, wrapped or upgraded in their own thread,
+        # (ie: tls handshakes, ssh handshakes and authentication), which have no protocol yet:
+        self._connecting = 0
+        self._connecting_lock = threading.Lock()
         self._ssl_attributes: dict = {}
         self._accept_timeout: int = SOCKET_TIMEOUT + 1
         self.ssl_mode: str = ""
@@ -872,16 +877,28 @@ class ServerCore(GLibServer):
         conn = accept_connection(listener, self._socket_timeout)
         if conn is None:
             return True
-        # limit number of concurrent network connections:
-        if socktype != "socket" and len(self._potential_protocols) >= self._max_connections:
-            netlog.error("Error: too many connections (%i)", len(self._potential_protocols))
-            netlog.error(" ignoring new one: %s", conn.endpoint)
-            force_close_connection(conn)
-            return True
+        # limit number of concurrent network connections,
+        # including the ones that are still being handled in their own thread:
+        with self._connecting_lock:
+            count = len(self._potential_protocols) + self._connecting
+            if socktype != "socket" and count >= self._max_connections:
+                netlog.error("Error: too many connections (%i)", count)
+                netlog.error(" ignoring new one: %s", conn.endpoint)
+                force_close_connection(conn)
+                return True
+            self._connecting += 1
         # from here on, we run in a thread, so we can poll (peek does)
-        start_thread(self.handle_new_connection, f"new-{socktype}-connection", True,
-                     args=(listener, conn))
+        try:
+            start_thread(self.handle_new_connection, f"new-{socktype}-connection", True,
+                         args=(listener, conn))
+        except Exception:
+            self.connection_handled()
+            raise
         return True
+
+    def connection_handled(self) -> None:
+        with self._connecting_lock:
+            self._connecting -= 1
 
     def new_conn_err(self, conn, sock, socktype: str, address, packet_type: str, msg="") -> None:
         # not an xpra client
@@ -954,6 +971,8 @@ class ServerCore(GLibServer):
             netlog("handle_new_connection(%s, %s) socket wrapping failed", listener, conn, exc_info=True)
             sock = conn._socket
             self.new_conn_err(conn, sock, conn.socktype, conn.remote, "", str(e))
+        finally:
+            self.connection_handled()
 
     def do_handle_new_connection(self, listener: SocketListener, conn) -> None:
         """
@@ -1235,6 +1254,11 @@ class ServerCore(GLibServer):
             """ adds xpra protocol tweaks after creating the instance """
             protocol = protocol_class(conn, self.process_packet)
             protocol.large_packets.append(INFO_RESPONSE)
+            # restrictions lifted once the `hello` has been accepted, see `ServerCore.call_hello_oked`:
+            protocol.max_decompressed_size = INITIAL_DECOMPRESSED_SIZE
+            # uncompressed packets must fit in the same limit:
+            protocol.max_packet_size = min(protocol.max_packet_size, INITIAL_DECOMPRESSED_SIZE)
+            protocol.allow_raw_chunks = False
             return protocol
 
         return self.do_make_protocol(socktype, conn, socket_options, xpra_protocol_class, pre_read)
@@ -1743,6 +1767,10 @@ class ServerCore(GLibServer):
 
     def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
         check_main_thread()
+        # the `hello` has been accepted, lift the restrictions used until now:
+        proto.max_decompressed_size = MAX_DECOMPRESSED_SIZE
+        proto.max_packet_size = max(proto.max_packet_size, MAX_PACKET_SIZE)
+        proto.allow_raw_chunks = True
         try:
             if SIMULATE_SERVER_HELLO_ERROR:
                 raise RuntimeError("Simulating a server error")

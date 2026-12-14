@@ -42,7 +42,7 @@ from xpra.net.constants import MAX_PACKET_SIZE, SOCKET_TYPES
 from xpra.net.bytestreams import ABORT
 from xpra.net import compression
 from xpra.net.compression import (
-    decompress, compressors_from_header_flags, MIN_COMPRESS_SIZE,
+    decompress, compressors_from_header_flags, MIN_COMPRESS_SIZE, MAX_DECOMPRESSED_SIZE,
     InvalidCompressionException, Compressed, LevelCompressed, Compressible, LargeStructure,
 )
 from xpra.net import packet_encoding
@@ -62,6 +62,10 @@ PACKET_JOIN_SIZE = envint("XPRA_PACKET_JOIN_SIZE", READ_BUFFER_SIZE)
 LARGE_PACKET_SIZE = envint("XPRA_LARGE_PACKET_SIZE", 16384)
 LOG_RAW_PACKET_SIZE = envbool("XPRA_LOG_RAW_PACKET_SIZE", False)
 MODERN_INITIAL_PACKET_SIZE = 16 * 1024
+# the server uses this limit until it has accepted the peer's `hello`,
+# so that a small compressed packet cannot make it allocate up to `MAX_DECOMPRESSED_SIZE`,
+# and it also limits the size of the packets it reads until then:
+INITIAL_DECOMPRESSED_SIZE = envint("XPRA_INITIAL_DECOMPRESSED_SIZE", 64 * 1024)
 # Infrequent packets containing text or nested dictionaries benefit from Brotli.
 # These are preferences: both ends must support the compressor, and level zero still disables compression.
 PACKET_COMPRESSORS: dict[str, str] = {
@@ -218,6 +222,9 @@ class SocketProtocol:
         # initial value which may get increased by client/server after handshake:
         self.max_packet_size = MAX_PACKET_SIZE if BACKWARDS_COMPATIBLE else min(MAX_PACKET_SIZE, MODERN_INITIAL_PACKET_SIZE)
         self.abs_max_packet_size = 256 * 1024 * 1024
+        self.max_decompressed_size = MAX_DECOMPRESSED_SIZE
+        # the server disables this until it has accepted the peer's `hello`:
+        self.allow_raw_chunks = True
         # A read already in progress keeps its timeout, so keep this short when
         # set_active(False) must be noticed promptly during proxy handover.
         self.socket_timeout: float | None = SOCKET_TIMEOUT
@@ -1146,6 +1153,9 @@ class SocketProtocol:
         if packet_index >= 16:
             self.invalid_header(self, header, f"invalid packet index: {packet_index}")
             return None
+        if packet_index and not self.allow_raw_chunks:
+            self.invalid_header(self, header, "raw packet chunks are not allowed before the hello is accepted")
+            return None
 
         if protocol_flags & FLAGS_CIPHER:
             if not self.cipher_in_name:
@@ -1168,7 +1178,7 @@ class SocketProtocol:
             raise ValueError(f"invalid payload size {payload_size} for header {header!r}")
 
         if payload_size > self.max_packet_size:
-            if not BACKWARDS_COMPATIBLE:
+            if not self.allow_raw_chunks or not BACKWARDS_COMPATIBLE:
                 msg = f"packet size requested is {payload_size} but maximum allowed is {self.max_packet_size}"
                 self.invalid_header(self, header, msg)
                 return None
@@ -1204,7 +1214,7 @@ class SocketProtocol:
         # uncompress if needed:
         if info.compression_level > 0:
             try:
-                data = decompress(data, info.compression_level)
+                data = decompress(data, info.compression_level, self.max_decompressed_size)
             except InvalidCompressionException as e:
                 self.invalid(f"invalid compression: {e}", data)
                 return False
