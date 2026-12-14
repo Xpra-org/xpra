@@ -834,6 +834,11 @@ class ProxyServer(ServerCore):
                 log("start_new_session: override option %s", k, exc_info=True)
                 log.warn("Warning: ignoring invalid value %s for %s (%s)", v, k, vt)
                 continue
+            values = v if isinstance(v, list) else [v]
+            if any(isinstance(x, str) and any(ord(c) < 32 or ord(c) == 127 for c in x) for x in values):
+                # these values end up on the new server's command line and in its saved config file:
+                log.warn("Warning: ignoring start override with control characters for %s", k)
+                continue
             if v is not None:
                 fn = k.replace("-", "_")
                 curr = getattr(opts, fn, None)

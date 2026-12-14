@@ -246,6 +246,27 @@ class ProxyControlTest(unittest.TestCase):
         instance.queue_client_packet.assert_not_called()
         instance.queue_server_packet.assert_not_called()
 
+    def test_start_override_control_characters(self):
+        from xpra.server.proxy.server import ProxyServer
+        options = {
+            "mode": "seamless",
+            "title": "safe title",
+            "session-name": "bad\nsource=/tmp/x",
+            "start": ["xterm", "bad\rcommand"],
+            "env": ["FOO=bar\x7f"],
+        }
+        proc = Mock(pid=1234)
+        with patch("xpra.server.proxy.server.start_server_subprocess",
+                   return_value=(proc, "/tmp/socket", ":100")) as start_server_subprocess, \
+                patch("xpra.server.proxy.server.get_child_reaper"):
+            ProxyServer.start_new_session(Mock(), "user", None, 1000, 1000, options)
+        opts = start_server_subprocess.call_args.args[3]
+        self.assertEqual(opts.title, "safe title")
+        for name in ("session_name", "start", "env"):
+            value = getattr(opts, name)
+            values = value if isinstance(value, list) else [value]
+            self.assertFalse(any("\n" in x or "\r" in x or "\x7f" in x for x in values if isinstance(x, str)), name)
+
 
 class ProxyServerTest(ServerTestUtil):
 
