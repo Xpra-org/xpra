@@ -136,6 +136,12 @@ class NotificationIconsTest(unittest.TestCase):
         _nid, _hints, icon = self.notifier.shown[0]
         self.assertEqual(max(icon[1:3]), ICON_MAX_SIZE)
 
+    def test_huge_icon_is_dropped(self):
+        # larger than `MAX_ICON_PIXELS`: rejected from its header, before it is decoded
+        self.show(icon=("png", 8, 8, png(1025, 1024, "RGB")))
+        _nid, _hints, icon = self.notifier.shown[0]
+        self.assertIsNone(icon)
+
     def test_undecodable_icon_is_dropped(self):
         self.show(icon=("png", 8, 8, b"<not an image>"))
         _nid, _hints, icon = self.notifier.shown[0]

@@ -81,7 +81,9 @@ class DBUSNotificationsForwarder(dbus.service.Object):
         self.counter += 1
         return self.counter
 
-    @dbus.service.method(BUS_NAME, in_signature='susssasa{sv}i', out_signature='u')
+    # `byte_arrays`: receive the pixels of `image-data` hints as `bytes`,
+    # and not as a list with one `dbus.Byte` object per byte, which blocks the main loop for seconds:
+    @dbus.service.method(BUS_NAME, in_signature='susssasa{sv}i', out_signature='u', byte_arrays=True)
     def Notify(self, app_name: str, replaces_nid: int, app_icon: str, summary: str, body: str, actions: Sequence[str],
                hints: dict, expire_timeout: int):
         if replaces_nid == 0:

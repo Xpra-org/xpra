@@ -4,6 +4,8 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import zlib
+import struct
 import unittest
 from io import BytesIO
 from unittest.mock import patch
@@ -21,7 +23,25 @@ def png_data(mode: str, pixel: tuple[int, ...]) -> bytes:
     return buffer.getvalue()
 
 
+def png_claiming(width: int, height: int) -> bytes:
+    """ a 1x1 PNG whose header claims another size, without the memory it would take to decode it """
+    data = png_data("L", (0, ))
+    # the `IHDR` chunk comes right after the 8 bytes signature and its 4 bytes length:
+    ihdr = b"IHDR" + struct.pack(">II", width, height) + data[24:29]
+    return data[:12] + ihdr + struct.pack(">I", zlib.crc32(ihdr)) + data[33:]
+
+
 class PillowDecoderTest(unittest.TestCase):
+
+    def test_open_only_size_limit(self) -> None:
+        # `open_only` only parses the header, and checks the size it finds there:
+        self.assertEqual(decoder.open_only(png_claiming(100, 100), max_pixels=100 * 100).size, (100, 100))
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            decoder.open_only(png_claiming(101, 100), max_pixels=100 * 100)
+        # the default limit is `MAX_IMAGE_PIXELS`:
+        self.assertEqual(decoder.open_only(png_claiming(8192, 8192)).size, (8192, 8192))
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            decoder.open_only(png_claiming(8193, 8192))
 
     def test_requested_bgra(self) -> None:
         data = png_data("RGBA", (100, 50, 25, 128))

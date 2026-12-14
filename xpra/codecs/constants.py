@@ -123,6 +123,11 @@ class ColorRange(IntEnum):
 #  * vp9, h264 and hevc levels are all well below that
 #  * jpeg SOF dimensions are 16-bit, but no real encoder emits anything this big
 MAX_IMAGE_DIMENSION: int = envint("XPRA_MAX_IMAGE_DIMENSION", 16384)
+# Upper bound for the images we decode with Pillow (see `open_only`),
+# the same as the largest window update we accept (`MAX_DRAW_PIXELS`):
+MAX_IMAGE_PIXELS: int = envint("XPRA_MAX_IMAGE_PIXELS", 8192 * 8192)
+# icons are much smaller, the same limit as cursors and window icons:
+MAX_ICON_PIXELS: int = 1024 * 1024
 
 
 def check_image_size(width: int, height: int, what: str = "image") -> None:

@@ -60,6 +60,9 @@ class TestCommon(unittest.TestCase):
         with silence_error(common):
             self.assertEqual(common.decompress_image_data(("png", 1, 1, b"invalid")),
                              (0, 0, 0, False, 0, 0, bytearray()))
+            # larger than `MAX_ICON_PIXELS`:
+            huge = common.image_data(common.PIL_Image().new("RGB", (1025, 1024)))
+            self.assertEqual(common.decompress_image_data(huge), (0, 0, 0, False, 0, 0, bytearray()))
 
     def test_parse_image_data(self):
         p = common.parse_image_data
@@ -70,6 +73,48 @@ class TestCommon(unittest.TestCase):
         assert p((10, 10, 40, True, 32, 4, b"0"*40*10)) is not None
         assert p((10, 10, 40, False, 24, 4, b"0"*40*10)) is not None
         assert p((10, 10, 30, False, 24, 3, b"0"*30*10)) is not None
+
+    def test_parse_image_data_size(self):
+        p = common.parse_image_data
+        # the last row does not need to be padded to the rowstride:
+        enough = b"0" * (32 * 9 + 30)
+        assert p((10, 10, 32, False, 8, 3, enough)) is not None
+        Image = common.PIL_Image()
+        with silence_error(common), patch.object(Image, "frombytes", wraps=Image.frombytes) as frombytes:
+            for invalid in (
+                # not enough pixel data:
+                (10, 10, 32, False, 8, 3, enough[:-1]),
+                (30000, 30000, 90000, False, 8, 3, b"0" * 30),
+                # rows too short for the width:
+                (10, 10, 29, False, 8, 3, b"0" * 32 * 10),
+                (10, 10, -32, False, 8, 3, b"0" * 32 * 10),
+                (0, 10, 32, False, 8, 3, b"0" * 32 * 10),
+                (10, -1, 32, False, 8, 3, b"0" * 32 * 10),
+            ):
+                with self.subTest(dimensions=invalid[:3], size=len(invalid[6])):
+                    self.assertIsNone(p(invalid))
+            # Pillow never got to allocate any of these images:
+            frombytes.assert_not_called()
+            with patch.object(common, "MAX_IMAGE_PIXELS", 99):
+                self.assertIsNone(p((10, 10, 30, False, 8, 3, b"0" * 30 * 10)))
+            frombytes.assert_not_called()
+
+    def test_parse_image_data_scaled_down(self):
+        Image = common.PIL_Image()
+        for (w, h), expected in {
+            (256, 256): (256, 256),
+            (300, 20): (256, 17),
+            (1920, 1080): (256, 144),
+            (100, 1000): (26, 256),
+            (5000, 1): (256, 1),
+        }.items():
+            with self.subTest(size=(w, h)):
+                icon = common.parse_image_data((w, h, w * 3, False, 8, 3, b"\x80" * w * h * 3))
+                self.assertEqual(icon[:3], ("png", *expected))
+                with Image.open(BytesIO(icon[3])) as image:
+                    self.assertEqual(image.size, expected)
+                # and the client does not drop it:
+                self.assertEqual(common.sanitize_icon_data(icon)[:3], ("png", *expected))
 
     def test_parse_image_data_colours(self):
         Image = common.PIL_Image()

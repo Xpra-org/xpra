@@ -14,7 +14,7 @@ from xpra.common import SizedBuffer
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
 from xpra.util.str_fn import Ellipsizer, memoryview_to_bytes
 from xpra.util.objects import typedict
-from xpra.util.env import envbool
+from xpra.util.env import envbool, envint
 from xpra.client.base.stub import StubClientSubsystem
 from xpra.log import Logger
 
@@ -37,6 +37,7 @@ def get_save_cursors() -> bool:
 
 
 SAVE_CURSORS: bool = get_save_cursors()
+MAX_CURSOR_DIMENSION: int = max(1, envint("XPRA_MAX_CURSOR_DIMENSION", 1024))
 
 
 def decompress_cursor_data(encoding: str, cpixels: SizedBuffer, serial: int) -> bytes:
@@ -47,7 +48,7 @@ def decompress_cursor_data(encoding: str, cpixels: SizedBuffer, serial: int) -> 
             with open(f"raw-cursor-{serial:x}.png", "wb") as f:
                 f.write(cpixels)
         from xpra.codecs.pillow.decoder import open_only  # pylint: disable=import-outside-toplevel
-        img = open_only(cpixels, ("png",))
+        img = open_only(cpixels, ("png",), MAX_CURSOR_DIMENSION * MAX_CURSOR_DIMENSION)
         raw = img.convert("RGBA").tobytes("raw", "RGBA")
         log("used PIL to convert png cursor to raw")
         return raw

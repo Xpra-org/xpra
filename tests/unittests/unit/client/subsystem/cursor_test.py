@@ -47,6 +47,14 @@ class CursorClientTest(unittest.TestCase):
         if BACKWARDS_COMPATIBLE:
             self.assertEqual(caps["size"], 12)
 
+    def test_png_cursor_size_limit(self):
+        from xpra.client.subsystem.cursor import decompress_cursor_data, MAX_CURSOR_DIMENSION
+        from unit.client.subsystem.notification_icons_test import png
+        self.assertEqual(len(decompress_cursor_data("png", png(2, 2), 1)), 16)
+        # rejected from its header, before it is decoded:
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            decompress_cursor_data("png", png(MAX_CURSOR_DIMENSION + 1, MAX_CURSOR_DIMENSION, "RGB"), 1)
+
     def test_cursor_hotspot_is_clamped(self):
         cursor = self.make_cursor()
         pixels = b"\0" * 8

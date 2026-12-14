@@ -13,6 +13,7 @@ from xpra.os_util import gi_import, POSIX, OSX
 from xpra.util.env import first_time, envint
 from xpra.util.str_fn import single_line, truncate
 from xpra.util.io import load_binary_file
+from xpra.codecs.constants import MAX_ICON_PIXELS, MAX_IMAGE_PIXELS
 from xpra.log import Logger
 
 log = Logger("dbus", "notify")
@@ -80,10 +81,17 @@ def parse_image_data(data) -> IconData | None:
             raise ValueError(f"invalid number of channels: {channels}")
         if isinstance(pixels, (list, tuple)):
             pixels = bytes(pixels)
+        # Pillow allocates the whole image before checking that there is enough pixel data for it,
+        # so check the dimensions we are given against the data first:
+        if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+            raise ValueError(f"invalid image dimensions {width}x{height}")
+        if rowstride < width * channels or len(pixels) < rowstride * (height - 1) + width * channels:
+            raise ValueError(f"{len(pixels)} bytes is not enough for a {width}x{height} image with a rowstride of {rowstride}")
         img = Image.frombytes(fmt, (width, height), pixels, "raw", fmt, rowstride)
         if channels == 4 and not has_alpha:
             img = img.convert("RGB")
-        return image_data(img)
+        # clients would scale it down anyway, and they drop images larger than `MAX_ICON_PIXELS`:
+        return image_data(fit_icon_size(img))
 
 
 def parse_image_path(path: str) -> IconData | None:
@@ -141,6 +149,16 @@ def parse_image_path(path: str) -> IconData | None:
             estr = estr[:-len(f"{path!r}")]
         log.error(f" {estr}")
     return None
+
+
+def fit_icon_size(img):
+    """ scale images down to fit within `ICON_MAX_SIZE`, keeping their aspect ratio """
+    w, h = img.size
+    if w <= ICON_MAX_SIZE and h <= ICON_MAX_SIZE:
+        return img
+    scale = min(ICON_MAX_SIZE / w, ICON_MAX_SIZE / h)
+    from PIL.Image import Resampling  # pylint: disable=import-outside-toplevel
+    return img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Resampling.BILINEAR)
 
 
 def image_data(img) -> IconData:
@@ -208,11 +226,7 @@ def sanitize_icon_data(icon: IconData | None) -> IconData | None:
         from xpra.codecs.pillow.decoder import open_only
         # `open_only` sniffs the actual image type from the header:
         # the encoding claimed by the peer is not trusted
-        img = open_only(data, ICON_ENCODINGS)
-        w, h = img.size
-        if w > ICON_MAX_SIZE or h > ICON_MAX_SIZE:
-            scale = min(ICON_MAX_SIZE / w, ICON_MAX_SIZE / h)
-            img = img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.BILINEAR)
+        img = fit_icon_size(open_only(data, ICON_ENCODINGS, MAX_ICON_PIXELS))
         if img.mode not in ("RGB", "RGBA"):
             img = img.convert("RGBA")
         return image_data(img)
@@ -381,7 +395,7 @@ def decompress_image_data(icon_data: IconData) -> tuple[int, int, int, bool, int
     try:
         from xpra.codecs.pillow.decoder import open_only  # pylint: disable=import-outside-toplevel
         img_data = icon_data[3]
-        img = open_only(img_data, ("png",))
+        img = open_only(img_data, ("png",), MAX_ICON_PIXELS)
         w, h = img.size
         channels = len(img.mode)
         rowstride = w * channels
