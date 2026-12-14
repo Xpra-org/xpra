@@ -545,10 +545,16 @@ def make_ssh_server_connection(conn, socket_options: dict,
         close_all(t, conn)
 
     try:
-        t = paramiko.Transport(sock, gss_kex=DoGSSAPIKeyExchange)
+        if hasattr(paramiko.Transport, "set_gss_host"):
+            t = paramiko.Transport(sock, gss_kex=DoGSSAPIKeyExchange)
+            gss_host = socket_options.get("ssh-gss-host", socket.getfqdn(""))
+            t.set_gss_host(gss_host)
+        else:
+            # newer versions of paramiko (ie: 5.1) no longer support GSSAPI:
+            if DoGSSAPIKeyExchange:
+                log.warn("Warning: GSSAPI key exchange is not supported by paramiko %s", paramiko.__version__)
+            t = paramiko.Transport(sock)
         ssh_server.transport = t
-        gss_host = socket_options.get("ssh-gss-host", socket.getfqdn(""))
-        t.set_gss_host(gss_host)
         # load host keys:
         host_keyfile: str = socket_options.get("ssh-host-key", "")
         host_keys = load_server_host_keys(host_keyfile)
