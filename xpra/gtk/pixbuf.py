@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 from xpra.common import SizedBuffer
 from xpra.codecs.image_type import get_image_type
+from xpra.codecs.constants import MAX_IMAGE_PIXELS
 from xpra.os_util import gi_import
 from xpra.util.str_fn import csv, hexstr
 from xpra.log import Logger
@@ -84,15 +85,37 @@ def restrict_formats(formats: Sequence[str] = PIXBUF_FORMATS) -> list[str]:
 restrict_formats()
 
 
-def load_pixbuf(data: SizedBuffer, types: Sequence[str] = PIXBUF_FORMATS) -> GdkPixbuf.Pixbuf:
+def fit_size(loader: GdkPixbuf.PixbufLoader, width: int, height: int, max_pixels: int) -> None:
+    """ the "size-prepared" signal handler that scales images down to fit in `max_pixels` """
+    if width * height <= max_pixels:
+        return
+    scale = (max_pixels / (width * height)) ** 0.5
+    w = max(1, min(int(width * scale), max_pixels))
+    h = max(1, min(int(height * scale), max_pixels // w))
+    loader.set_size(w, h)
+
+
+def load_pixbuf(data: SizedBuffer, types: Sequence[str] = PIXBUF_FORMATS,
+                max_pixels: int = MAX_IMAGE_PIXELS) -> GdkPixbuf.Pixbuf:
     """
     Validates the image header before handing the data to the GdkPixbuf loader module for that type,
     so the loader never gets to sniff the data and pick a different module.
+    Images larger than `max_pixels` are rejected, or scaled down for `svg`,
+    `0` disables this check, for trusted local files only.
     """
     itype = get_image_type(data) or "unknown"
     if itype not in types or itype not in PIXBUF_FORMATS:
         raise ValueError(f"invalid data: {itype}, not recognized as {csv(t for t in types if t in PIXBUF_FORMATS)}, header: " + hexstr(data[:64]))
+    if max_pixels and itype != "svg":
+        # the loader cannot be stopped from the "size-prepared" signal,
+        # and it decodes the whole image even if we ask for a smaller size there,
+        # so check the size in the header before the loader sees any data:
+        from xpra.codecs.pillow.decoder import open_only  # pylint: disable=import-outside-toplevel
+        open_only(data, (itype, ), max_pixels).close()
     loader = GdkPixbuf.PixbufLoader.new_with_type(itype)
+    if max_pixels and itype == "svg":
+        # vector images are rendered at the size we choose from this signal:
+        loader.connect("size-prepared", fit_size, max_pixels)
     try:
         loader.write(data)
     finally:
@@ -110,7 +133,8 @@ def get_icon_from_file(filename) -> GdkPixbuf.Pixbuf | None:
             return None
         with open(filename, mode="rb") as f:
             data = f.read()
-        return load_pixbuf(data)
+        # local files are trusted:
+        return load_pixbuf(data, max_pixels=0)
     except Exception as e:
         log("get_icon_from_file(%s)", filename, exc_info=True)
         log.error("Error: failed to load '%s'", filename)

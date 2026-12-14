@@ -21,6 +21,7 @@ from xpra.util.stats import std_unit, std_unit_dec
 from xpra.gtk.window import add_close_accel
 from xpra.gtk.widget import scaled_image, label
 from xpra.gtk.pixbuf import get_icon_pixbuf, load_pixbuf
+from xpra.codecs.constants import MAX_ICON_PIXELS
 from xpra.gtk.dialogs.common_style import (
     add_style_class, style_actions, style_body, style_button, style_window,
 )
@@ -195,7 +196,7 @@ class OpenRequestsWindow:
     def icon_image(icon: tuple | None) -> Gtk.Widget:
         if icon:
             try:
-                if image := scaled_image(load_pixbuf(icon[3], ("png", )), ICON_SIZE):
+                if image := scaled_image(load_pixbuf(icon[3], ("png", ), MAX_ICON_PIXELS), ICON_SIZE):
                     return image
             except Exception as e:
                 log("icon_image(..) failed to load %s icon: %s", icon[0], e)

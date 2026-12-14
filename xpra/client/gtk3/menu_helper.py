@@ -127,12 +127,12 @@ def get_appimage(app_name: str, icondata=b"", menu_icon_size=24, encodings=()) -
     if not pixbuf and icondata:
         # gtk pixbuf loader:
         try:
-            pixbuf = load_pixbuf(icondata)
+            pixbuf = load_pixbuf(icondata, max_pixels=MAX_ICON_PIXELS)
         except Exception as e:
             log("pixbuf loader failed", exc_info=True)
             if re.findall(INKSCAPE_RE, icondata):
                 try:
-                    pixbuf = load_pixbuf(re.sub(INKSCAPE_RE, b"", icondata))
+                    pixbuf = load_pixbuf(re.sub(INKSCAPE_RE, b"", icondata), max_pixels=MAX_ICON_PIXELS)
                 except Exception:
                     # there is almost no chance pillow will be able to load it
                     # (it doesn't even have svg support at time of writing)
