@@ -11,7 +11,8 @@ import unittest
 from xpra.util.objects import AdHocStruct
 from xpra.codecs.image import ImageWrapper
 from xpra.common import noop
-from xpra.net.rfb.const import RFBAuth, RFBEncoding, RFBVeNCrypt
+from xpra.net.packet_type import INVALID
+from xpra.net.rfb.const import RFBAuth, RFBClientMessage, RFBEncoding, RFBVeNCrypt
 from xpra.net.rfb.protocol import RFBProtocol, READ_BUFFER_SIZE
 from xpra.server.rfb.protocol import RFBServerProtocol
 from xpra.server.rfb.source import RFB_WRITE_QUEUE_MAX_BYTES, RFBSource
@@ -135,6 +136,59 @@ class TestRFB(unittest.TestCase):
         self.assertEqual(p.pending_write_bytes(), 4)
         self.assertEqual(p.output_bytecount, 3)
         self.assertEqual(p.get_info()["write"]["last"]["bytes"], 3)
+
+    def test_rfb_client_cut_text(self):
+        class Conn:
+            def __init__(self, *chunks):
+                self.chunks = list(chunks)
+
+            def read(self, _size):
+                return self.chunks.pop(0) if self.chunks else b""
+
+            def close(self):
+                pass
+
+        class Scheduler:
+            def __init__(self):
+                self.idle_calls = []
+
+            def idle_add(self, _fn, *args):
+                self.idle_calls.append(args)
+                return 0
+
+            def timeout_add(self, *_args):
+                return 0
+
+            def source_remove(self, _tid):
+                pass
+
+        def parse(*chunks):
+            packets = []
+            scheduler = Scheduler()
+            p = RFBProtocol(Conn(*chunks), lambda _proto, packet: packets.append(packet), scheduler=scheduler)
+            p._packet_parser = p._parse_rfb
+            for _ in chunks:
+                p._read()
+            return p, packets, scheduler.idle_calls
+
+        def cut_text(length: int, text=b"") -> bytes:
+            return struct.pack(b"!BBBBi", RFBClientMessage.ClientCutText, 0, 0, 0, length) + text
+
+        pointer = struct.pack(b"!BBHH", RFBClientMessage.PointerEvent, 0, 10, 20)
+        p, packets, idle_calls = parse(cut_text(5, b"hello") + pointer)
+        self.assertEqual([packet[0] for packet in packets], ["ClientCutText", "PointerEvent"])
+        self.assertEqual(packets[0][-1], b"hello")
+        self.assertEqual(p._buffer, b"")
+        self.assertEqual(idle_calls, [])
+
+        for length in (-1, -8, -9, -2 ** 31):
+            p, packets, idle_calls = parse(cut_text(length) + pointer, pointer * 100)
+            self.assertEqual(packets, [], f"length {length} should not be processed")
+            self.assertEqual(len(idle_calls), 1)
+            self.assertEqual(idle_calls[0][1][0], INVALID)
+            # the connection is closing, the data that follows is discarded:
+            self.assertEqual(p._packet_parser, p._parse_invalid)
+            self.assertEqual(p._buffer, b"")
 
     def test_rfb_source(self):
         # fake protocol:

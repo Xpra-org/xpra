@@ -142,6 +142,10 @@ class RFBProtocol:
             values.append(encodings)
         elif ptype == RFBClientMessage.ClientCutText:
             count = values[4]
+            if count < 0:
+                # only the "Extended Clipboard" pseudo-encoding uses negative values, and we don't support it:
+                self.invalid(f"invalid ClientCutText length {count}", rfbdata)
+                return 0
             size += count
             if len(rfbdata) < size:
                 return 0
