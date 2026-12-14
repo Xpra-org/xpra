@@ -28,7 +28,6 @@ def main(argv: list[str]) -> int:
     elif not os.path.isabs(pidfile):
         pidfile = os.path.abspath(pidfile)
 
-    from xpra.util.io import livefds
     from xpra.util.daemon import daemonize
     from xpra.util.env import envbool
     kill_process_group = envbool("XPRA_KILL_CHILD_PROCESS_GROUP", True)
@@ -46,12 +45,9 @@ def main(argv: list[str]) -> int:
             f.flush()
             os.fsync(f.fileno())
 
-        fds = livefds()
-        for fd in fds:
-            try:
-                os.close(fd)
-            except Exception:
-                pass
+        # `close_range()` is instant, whereas checking each fd up to a high `RLIMIT_NOFILE`
+        # can take seconds, during which we cannot reap the command:
+        os.closerange(0, os.sysconf("SC_OPEN_MAX"))
         return proc.wait()
     except Exception:
         return 1
