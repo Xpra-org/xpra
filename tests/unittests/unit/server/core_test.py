@@ -119,13 +119,14 @@ class TestServerCore(unittest.TestCase):
             server.do_handle_hello_request.assert_called_once()
             timeout_add.assert_called_once()
 
-    def test_hello_oked_lifts_the_initial_decompression_limit(self):
+    def test_hello_oked_lifts_the_initial_restrictions(self):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()
-        proto = SimpleNamespace(max_decompressed_size=1024)
+        proto = SimpleNamespace(max_decompressed_size=1024, allow_raw_chunks=False)
         ServerCore.call_hello_oked(server, proto, {}, {})
         server.hello_oked.assert_called_once_with(proto, {}, {})
         self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)
+        self.assertTrue(proto.allow_raw_chunks)
 
     @unittest.skipUnless(POSIX and not OSX, "X11 server classes require a POSIX X11 build")
     def test_display_mode_hello(self):

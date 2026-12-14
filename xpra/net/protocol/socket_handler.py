@@ -229,6 +229,8 @@ class SocketProtocol:
         self.max_packet_size = MAX_PACKET_SIZE if BACKWARDS_COMPATIBLE else min(MAX_PACKET_SIZE, MODERN_INITIAL_PACKET_SIZE)
         self.abs_max_packet_size = 256 * 1024 * 1024
         self.max_decompressed_size = MAX_DECOMPRESSED_SIZE
+        # the server disables this until it has accepted the peer's `hello`:
+        self.allow_raw_chunks = True
         # the socket timeout to use once the connection is accepted:
         # a read already in progress keeps the timeout it started with,
         # so this must stay short when `set_active(False)` has to be noticed promptly (ie: proxy handover)
@@ -1234,6 +1236,9 @@ class SocketProtocol:
 
         if packet_index >= 16:
             self.invalid_header(self, header, f"invalid packet index: {packet_index}")
+            return None
+        if packet_index and not self.allow_raw_chunks:
+            self.invalid_header(self, header, "raw packet chunks are not allowed before the hello is accepted")
             return None
 
         if protocol_flags & FLAGS_CIPHER:

@@ -518,8 +518,9 @@ class ServerCore(GLibServer):
 
     def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
         check_main_thread()
-        # the `hello` has been accepted, lift the limit used until now:
+        # the `hello` has been accepted, lift the restrictions used until now:
         proto.max_decompressed_size = MAX_DECOMPRESSED_SIZE
+        proto.allow_raw_chunks = True
         try:
             if SIMULATE_SERVER_HELLO_ERROR:
                 raise RuntimeError("Simulating a server error")

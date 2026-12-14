@@ -498,6 +498,20 @@ class ProtocolTest(unittest.TestCase):
                         self.assertEqual(proto.process_payload(socket_handler.ReceiveState(), info, cdata), valid)
                     self.assertEqual(gibberish.called, not valid)
 
+    def test_raw_chunks_not_allowed(self) -> None:
+        from xpra.net.protocol.header import FLAGS_RENCODEPLUS, pack_header
+        proto = self.make_memory_protocol()
+        raw_chunk = pack_header(0, 0, 1, 16)
+        main_packet = pack_header(FLAGS_RENCODEPLUS, 0, 0, 16)
+        self.assertTrue(proto.allow_raw_chunks)
+        self.assertIsNotNone(proto.parse_packet_header(raw_chunk))
+        proto.allow_raw_chunks = False
+        with patch.object(proto, "invalid_header") as invalid_header:
+            self.assertIsNone(proto.parse_packet_header(raw_chunk))
+            invalid_header.assert_called_once()
+            self.assertIsNotNone(proto.parse_packet_header(main_packet))
+            invalid_header.assert_called_once()
+
     def test_info_response_is_a_large_packet(self) -> None:
         self.assertIn(INFO_RESPONSE, self.make_memory_protocol().large_packets)
 

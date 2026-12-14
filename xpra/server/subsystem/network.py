@@ -541,8 +541,9 @@ class NetworkServer(StubSubsystem):
             """ adds xpra protocol tweaks after creating the instance """
             protocol = protocol_class(conn, self.server.process_packet)
             protocol.large_packets.append(INFO_RESPONSE)
-            # raised once the `hello` has been accepted, see `ServerCore.call_hello_oked`:
+            # restrictions lifted once the `hello` has been accepted, see `ServerCore.call_hello_oked`:
             protocol.max_decompressed_size = INITIAL_DECOMPRESSED_SIZE
+            protocol.allow_raw_chunks = False
             return protocol
 
         return self.do_make_protocol(socktype, conn, socket_options, xpra_protocol_class, pre_read)
