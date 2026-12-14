@@ -152,6 +152,21 @@ class TestMain(unittest.TestCase):
                 expected.append("init subsystems")
             self.assertEqual(events, expected)
 
+    def test_root_upgrade_with_uid_refused(self):
+        from xpra.config import InitExit
+        from xpra.exit_codes import ExitCode
+        for uid, gid in ((1000, 1000), (1000, 0), (0, 1000)):
+            with self.subTest(uid=uid, gid=gid), \
+                    patch("xpra.scripts.server.POSIX", True), \
+                    patch("xpra.scripts.server.getuid", return_value=0), \
+                    patch("xpra.scripts.server.make_server_app") as make_server_app:
+                opts = make_defaults_struct()
+                opts.uid, opts.gid = uid, gid
+                with self.assertRaises(InitExit) as cm:
+                    do_run_server("xpra", ["xpra", "upgrade", ":100"], opts, [":100"], "upgrade", make_defaults_struct())
+                self.assertEqual(cm.exception.status, ExitCode.UNSUPPORTED)
+                make_server_app.assert_not_called()
+
     def test_splash_enabled(self):
         assert is_splash_enabled("foo", False, False, ":10") is False, "splash should not be enabled for splash=False"
         assert is_splash_enabled("foo", False, True, ":10") is True, "splash should be enabled for splash=True"
