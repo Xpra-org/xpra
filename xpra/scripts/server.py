@@ -584,6 +584,12 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
     starting = mode if mode in ("seamless", "desktop", "monitor") else ""
     expanding = mode == "expand"
     upgrading = mode.startswith("upgrade")
+    if upgrading and POSIX and getuid() == 0 and (int(opts.uid) != 0 or int(opts.gid) != 0):
+        # the saved session config belongs to the user, who can edit it,
+        # and some of its options would then be used with root privileges, ie: `log-dir`:
+        raise InitExit(ExitCode.UNSUPPORTED,
+                       "upgrading a session as root with `--uid` or `--gid` is not supported,"
+                       " run the upgrade as the session user instead")
     shadowing = mode.startswith("shadow")
     proxying = mode == "proxy"
     encoder = mode == "encoder"
