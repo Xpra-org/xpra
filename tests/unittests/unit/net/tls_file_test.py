@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from base64 import b64encode
+from unittest.mock import patch
 
 
 SAMPLE_CERT = (
@@ -220,6 +221,22 @@ class TestGetSslAttributes(unittest.TestCase):
         # all SSL_ATTRIBUTES should be present (value may be None)
         for attr in SSL_ATTRIBUTES:
             assert attr in attrs, f"missing attribute {attr!r}"
+
+
+class TestGetGenSslCertDir(unittest.TestCase):
+
+    def test_uses_directory_with_similar_name(self):
+        from xpra.net.tls import file as tls_file
+        from xpra.platform import paths
+        for candidate in ("/etc-custom/xpra/ssl", "/usr-local/xpra/ssl"):
+            with (
+                patch.object(tls_file, "is_admin", return_value=False),
+                patch.object(paths, "get_ssl_cert_dirs", return_value=["/etc", "/usr", "/etc/xpra/ssl", "/usr/local/etc/xpra/ssl", candidate]),
+                patch.object(os.path, "isdir", return_value=True),
+                patch.object(os.path, "exists", return_value=True),
+                patch.object(os, "access", return_value=True),
+            ):
+                self.assertEqual(tls_file.get_gen_ssl_cert_dir(), candidate)
 
 
 class TestDoFindSslConfigFile(unittest.TestCase):

@@ -2191,7 +2191,7 @@ def get_base_conf_dir(install_dir: str, stripbuildroot=True) -> "list[str]":
             i = max(loc for loc, val in enumerate(dirs) if val == "pkg")
             if len(dirs)>i+1 and dirs[i+1] in ("xpra", "xpra-git"):
                 dirs = dirs[i+2:]
-        elif pkgdir and install_dir.startswith(pkgdir):
+        elif pkgdir and (install_dir == pkgdir.rstrip(os.path.sep) or install_dir.startswith(os.path.join(pkgdir, ""))):
             # arch build dir:
             dirs = install_dir[len(pkgdir):].split(os.path.sep)
         elif "usr" in dirs:
@@ -3123,7 +3123,7 @@ else:
         def _strip_root(self, path: str) -> str:
             # the path as seen at runtime, without the `--root` staging directory:
             root = (self.root or "").rstrip("/")
-            if root and path.startswith(root):
+            if root and (path == root or path.startswith(root + "/")):
                 path = path[len(root):]
             return path or "/"
 

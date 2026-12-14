@@ -178,7 +178,7 @@ def setup_runtime_dir(opts_env: tuple[str, ...], uid: int, gid: int, protected_e
             # (the trailing slash matters: "/tmpfoo" would be created at the root of the filesystem)
             xrd = ""
         # these paths could cause problems if we were to create and chown them:
-        elif xrd.startswith(X11_SOCKET_DIR) or xrd.startswith("/tmp/.XIM-unix"):
+        elif any(xrd == path or xrd.startswith(path + "/") for path in (X11_SOCKET_DIR, "/tmp/.XIM-unix")):
             xrd = ""
     if not xrd:
         xrd = os.environ.get("XDG_RUNTIME_DIR", "")

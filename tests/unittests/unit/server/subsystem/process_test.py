@@ -216,13 +216,13 @@ class RuntimeDirTest(unittest.TestCase):
             return process.setup_runtime_dir((f"XDG_RUNTIME_DIR={xrd}", ), uid, uid, {})[0]
 
     def test_safe_paths(self):
-        for xrd in ("/run/user/1000", "/tmp/runtime-1000", "/var/tmp/xrd"):
+        for xrd in ("/run/user/1000", "/tmp/runtime-1000", "/var/tmp/xrd", "/tmp/.X11-unix-backup", "/tmp/.XIM-unix-backup"):
             self.assertEqual(self.runtime_dir(xrd), xrd)
 
     def test_unsafe_paths(self):
         # these fall back to the existing value:
         for xrd in ("/tmp", "/var/tmp", "/tmpfoo", "/tmp_evil", "/var/tmpx", "/tmp/../etc", "/etc",
-                    "/run/user/0", "/run/user/1001", "/tmp/.X11-unix", "/tmp/.XIM-unix"):
+                    "/run/user/0", "/run/user/1001", "/tmp/.X11-unix", "/tmp/.X11-unix/runtime", "/tmp/.XIM-unix", "/tmp/.XIM-unix/runtime"):
             self.assertEqual(self.runtime_dir(xrd), "/run/user/1000", f"{xrd=}")
 
 

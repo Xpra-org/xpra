@@ -230,7 +230,7 @@ def get_gen_ssl_cert_dir() -> str:
             os.mkdir(ssldir, 0o777)
         return ssldir
     from xpra.platform.paths import get_ssl_cert_dirs
-    dirs = [d for d in get_ssl_cert_dirs() if not d.startswith("/etc") and not d.startswith("/usr") and d != "./"]
+    dirs = [d for d in get_ssl_cert_dirs() if d not in ("./", "/etc", "/usr") and not d.startswith(("/etc/", "/usr/"))]
     # use the first writeable one:
     log = get_ssl_logger()
     log(f"testing ssl dirs: {dirs}")
