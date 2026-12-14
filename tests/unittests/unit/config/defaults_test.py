@@ -127,6 +127,22 @@ class DefaultsTest(unittest.TestCase):
         with patch.object(defaults.sys, "platform", "other"):
             self.assertEqual(defaults.get_default_seccomp(), "no")
 
+    def test_unexpand_matches_directory_boundaries(self):
+        expected = {
+            "/run/user/1000": "$XDG_RUNTIME_DIR/",
+            "/run/user/1000/xpra/clients": "$XDG_RUNTIME_DIR/xpra/clients",
+            "/run/user/10001/xpra": "/run/user/10001/xpra",
+            "/home/alice": "~/",
+            "/home/alice/.xpra": "~/.xpra",
+            "/home/alice2/.xpra": "/home/alice2/.xpra",
+        }
+        for suffix in ("", "/"):
+            with patch.object(defaults, "POSIX", True), \
+                 patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/run/user/1000" + suffix, "HOME": "/home/alice" + suffix}):
+                for path, shortened in expected.items():
+                    with self.subTest(path=path, suffix=suffix):
+                        self.assertEqual(defaults.unexpand(path), shortened)
+
     def test_audio_discovery_is_cached_and_handles_missing_parents(self):
         with patch.object(defaults, "_has_audio_support", None), patch("importlib.util.find_spec", side_effect=ImportError) as find:
             self.assertFalse(defaults.has_audio_support())

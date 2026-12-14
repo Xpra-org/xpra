@@ -89,12 +89,17 @@ def get_default_systemd_run() -> str:
 
 
 def unexpand(path: str) -> str:
-    xrd = os.environ.get("XDG_RUNTIME_DIR", "")
-    if POSIX and xrd and path.startswith(xrd):
-        return "$XDG_RUNTIME_DIR/" + path[len(xrd):].lstrip("/")
-    home = os.environ.get("HOME", "")
-    if POSIX and home and path.startswith(home):
-        return "~/" + path[len(home):].lstrip("/")
+    """Shorten exact directory matches and require a trailing slash in prefixes to distinguish siblings."""
+    if not POSIX:
+        return path
+    for var, replacement in (("XDG_RUNTIME_DIR", "$XDG_RUNTIME_DIR"), ("HOME", "~")):
+        directory = os.environ.get(var, "")
+        if not directory:
+            continue
+        base = directory.rstrip("/") or directory
+        prefix = base if base.endswith("/") else base + "/"
+        if path == base or path.startswith(prefix):
+            return replacement + "/" + path[len(base):].lstrip("/")
     return path
 
 
