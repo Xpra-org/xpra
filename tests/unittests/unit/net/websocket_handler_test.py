@@ -11,6 +11,7 @@ from threading import Thread
 from time import monotonic, sleep
 from unittest.mock import Mock, patch
 
+from xpra.net.http import http_handler
 from xpra.net.websockets import handler
 from unit.test_util import silence_error
 
@@ -41,10 +42,17 @@ def status(response : bytes):
     return [line for line in response.split(b"\r\n") if line.startswith(b"HTTP/")]
 
 
+def post_request(body: bytes = b"", length=None) -> bytes:
+    if length is None:
+        length = b"%i" % len(body)
+    return b"POST /script HTTP/1.1\r\nHost: localhost\r\nContent-Length: %s\r\n\r\n%s" % (length, body)
+
+
 class ServerSocket:
     """ runs the real request handler on one end of a socket pair """
 
-    def __init__(self, new_websocket_client=None, timeout:float=5.0):
+    def __init__(self, new_websocket_client=None, timeout:float=5.0, **handler_kwargs):
+        self.handler_kwargs = handler_kwargs
         self.client, self.server = socket.socketpair()
         self.server.settimeout(timeout)
         self.client.settimeout(5)
@@ -54,7 +62,7 @@ class ServerSocket:
         self.thread.start()
 
     def handle(self) -> None:
-        handler.WebSocketRequestHandler(self.server, ("peer", 0), self.new_websocket_client)
+        handler.WebSocketRequestHandler(self.server, ("peer", 0), self.new_websocket_client, **self.handler_kwargs)
 
     def request(self, data : bytes) -> bytes:
         self.client.sendall(data)
@@ -95,7 +103,6 @@ class TestRequestReader(unittest.TestCase):
     def test_request_timeout_not_logged_as_error(self):
         # before Python 3.10, `socket.timeout` is not a `TimeoutError`,
         # and that's what `BaseHTTPRequestHandler` passes to `log_error` when the deadline expires:
-        from xpra.net.http import http_handler
         with patch.object(http_handler, "log") as log:
             http_handler.HTTPRequestHandler.log_error(None, "Request timed out: %r", socket.timeout("test"))
         log.error.assert_not_called()
@@ -104,14 +111,66 @@ class TestRequestReader(unittest.TestCase):
 
 class TestPost(unittest.TestCase):
 
+    def post_server(self, **kwargs):
+        script = Mock(return_value=(200, {}, b"ok"))
+        server = ServerSocket(script_paths={"/script": script}, **kwargs)
+        self.addCleanup(server.close)
+        return server, script
+
     def test_content_length_conversion_error(self):
-        from xpra.net.http import http_handler
         request = Mock()
+        request.headers = {"Content-Length": "10"}
         with patch.object(http_handler, "int", side_effect=ValueError, create=True):
             http_handler.HTTPRequestHandler.do_POST(request)
         request.send_error.assert_called_once_with(400, "Invalid Content-Length")
         request.rfile.read.assert_not_called()
         request.handle_request.assert_not_called()
+
+    def test_post_body_at_limit(self):
+        body = b"hello"
+        with patch.object(http_handler, "MAX_POST_SIZE", len(body)):
+            server, script = self.post_server()
+            response = server.request(post_request(body))
+        self.assertEqual(status(response), [b"HTTP/1.0 200 OK"])
+        script.assert_called_once_with("/script")
+
+    def test_post_body_too_large(self):
+        with patch.object(http_handler, "MAX_POST_SIZE", 5):
+            server, script = self.post_server()
+            response = server.request(post_request(length=b"6"))
+        self.assertFalse(server.thread.is_alive())
+        self.assertEqual(status(response), [b"HTTP/1.0 413 Request body exceeds the 5 bytes limit"])
+        script.assert_not_called()
+
+    def test_post_invalid_content_length(self):
+        for length in (b"", b"-1", b"+1", b"1_0", b"0x10", b"abc", b"\xb2"):
+            with self.subTest(length=length):
+                server, script = self.post_server()
+                response = server.request(post_request(length=length))
+                self.assertEqual(status(response), [b"HTTP/1.0 400 Invalid Content-Length"])
+                script.assert_not_called()
+
+    def test_post_truncated_body(self):
+        server, script = self.post_server()
+        server.client.sendall(post_request(b"abc", length=b"10"))
+        server.client.shutdown(socket.SHUT_WR)
+        server.thread.join(5)
+        self.assertFalse(server.thread.is_alive())
+        script.assert_not_called()
+
+    def test_post_body_deadline(self):
+        with patch.object(http_handler, "REQUEST_TIMEOUT", 1):
+            server, script = self.post_server(timeout=5)
+            server.client.sendall(post_request(length=b"1"))
+            server.thread.join(3)
+        self.assertFalse(server.thread.is_alive())
+        script.assert_not_called()
+
+    def test_unauthenticated_post(self):
+        server, script = self.post_server(password="secret")
+        response = server.request(post_request(b"hello"))
+        self.assertEqual(status(response), [b"HTTP/1.0 401 Unauthorized"])
+        script.assert_not_called()
 
 
 class TestWebSocketUpgrade(unittest.TestCase):
@@ -130,7 +189,6 @@ class TestWebSocketUpgrade(unittest.TestCase):
     def test_slow_request(self):
         # sending the request one byte at a time must not keep the handler forever,
         # even if each byte arrives well within the socket timeout:
-        from xpra.net.http import http_handler
         with patch.object(http_handler, "REQUEST_TIMEOUT", 1):
             server = self.server(timeout=5)
             start = monotonic()
@@ -163,7 +221,6 @@ class TestWebSocketUpgrade(unittest.TestCase):
                 self.assertIn(b"Sec-WebSocket-Protocol: binary", response)
 
     def test_binary_protocol_required(self):
-        from xpra.net.http import http_handler
         with patch.object(http_handler, "may_reload_headers", return_value={}) as reload_headers:
             server = self.server()
             with silence_error(handler):

@@ -31,8 +31,10 @@ GZIP_LEVEL = envint("XPRA_HTTP_GZIP_LEVEL", 1)
 AUTH_REALM = os.environ.get("XPRA_HTTP_AUTH_REALM", "Xpra")
 AUTH_USERNAME = os.environ.get("XPRA_HTTP_AUTH_USERNAME", "")
 AUTH_PASSWORD = os.environ.get("XPRA_HTTP_AUTH_PASSWORD", "")
-#how long clients have to send the request line and headers:
+# how long clients have to send the request line, headers and body:
 REQUEST_TIMEOUT = envint("XPRA_HTTP_REQUEST_TIMEOUT", 10)
+# the body of POST requests is read before authentication, so it must be bounded:
+MAX_POST_SIZE = envint("XPRA_HTTP_MAX_POST_SIZE", 64 * 1024)
 
 EXTENSION_TO_MIMETYPE = {
     ".wasm" : "application/wasm",
@@ -285,13 +287,19 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         self.rfile = io.BufferedReader(RequestReader(self.connection, REQUEST_TIMEOUT))
 
     def parse_request(self) -> bool:
+        ok = False
         try:
-            return super().parse_request()
+            ok = super().parse_request()
+            return ok
         finally:
-            #the headers have been read, the body is not subject to the request deadline:
-            raw = getattr(self.rfile, "raw", None)
-            if isinstance(raw, RequestReader):
-                raw.clear_deadline()
+            # A POST remains subject to the deadline until its body has been read.
+            if not ok or self.command != "POST":
+                self.clear_request_deadline()
+
+    def clear_request_deadline(self) -> None:
+        raw = getattr(self.rfile, "raw", None)
+        if isinstance(raw, RequestReader):
+            raw.clear_deadline()
 
 
     def log_error(self, fmt, *args) -> None:  #pylint: disable=arguments-differ
@@ -332,15 +340,28 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         return may_reload_headers(self.http_headers_dirs)
 
     def do_POST(self) -> None:
-        try:
-            length = int(self.headers.get('content-length'))
-        except (TypeError, ValueError):
-            # Python limits the number of digits converted to an integer.
+        value = self.headers.get("Content-Length", "0").strip()
+        if not value.encode("ascii", "replace").isdigit():
             self.send_error(400, "Invalid Content-Length")
             return
         try:
-            data = self.rfile.read(length)
-            log("POST data=%s (%i bytes)", data, length)
+            length = int(value)
+        except ValueError:
+            # Python limits the number of digits converted to an integer.
+            self.send_error(400, "Invalid Content-Length")
+            return
+        if length > MAX_POST_SIZE:
+            self.send_error(413, f"Request body exceeds the {MAX_POST_SIZE} bytes limit")
+            return
+        # BaseHTTPRequestHandler handles socket timeouts while reading the body.
+        data = self.rfile.read(length)
+        if len(data) != length:
+            log("POST request body truncated: %i bytes instead of %i", len(data), length)
+            self.close_connection = True
+            return
+        self.clear_request_deadline()
+        log("POST data=%s (%i bytes)", repr_ellipsized(data), length)
+        try:
             self.handle_request()
         except Exception:
             log.error("Error processing POST request", exc_info=True)
