@@ -203,6 +203,29 @@ class ProcessServerTest(unittest.TestCase):
             }
 
 
+class RuntimeDirTest(unittest.TestCase):
+
+    def runtime_dir(self, xrd: str, uid=1000) -> str:
+        """ the runtime directory a server started as root with `--uid` would create, from the `env` option """
+        from xpra.server.subsystem import process
+        with patch.object(process, "getuid", return_value=0), \
+                patch.object(process, "POSIX", True), \
+                patch.object(process, "OSX", False), \
+                patch.object(process, "create_runtime_dir", side_effect=lambda d, *_args: d), \
+                patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/run/user/1000"}):
+            return process.setup_runtime_dir((f"XDG_RUNTIME_DIR={xrd}", ), uid, uid, {})[0]
+
+    def test_safe_paths(self):
+        for xrd in ("/run/user/1000", "/tmp/runtime-1000", "/var/tmp/xrd"):
+            self.assertEqual(self.runtime_dir(xrd), xrd)
+
+    def test_unsafe_paths(self):
+        # these fall back to the existing value:
+        for xrd in ("/tmp", "/var/tmp", "/tmpfoo", "/tmp_evil", "/var/tmpx", "/tmp/../etc", "/etc",
+                    "/run/user/0", "/run/user/1001", "/tmp/.X11-unix", "/tmp/.XIM-unix"):
+            self.assertEqual(self.runtime_dir(xrd), "/run/user/1000", f"{xrd=}")
+
+
 def main():
     unittest.main()
 
