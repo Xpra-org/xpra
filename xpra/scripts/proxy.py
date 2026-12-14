@@ -102,6 +102,24 @@ def start_server_via_proxy(cmdline, options, args, mode: str) -> ExitValue | Non
     return None
 
 
+# the display name, without the display options that may follow it after a comma,
+# ie: ":10", "10", ":0.0", "Main" or "wayland-1":
+SAFE_DISPLAY_NAME = re.compile(r":?[0-9]+(\.[0-9]+)?|[A-Za-z][A-Za-z0-9_.-]*")
+
+
+def validate_display_arg(display: str) -> None:
+    """
+    The display argument is placed on the new server's command line,
+    and it may come from a client (ie: via the system proxy server),
+    so it must not be something that could be parsed as an option, ie: "--log-file=/etc/passwd"
+    """
+    if not display:
+        return
+    name = display.split(",", 1)[0]
+    if not SAFE_DISPLAY_NAME.fullmatch(name) or any(ord(c) < 32 or ord(c) == 127 for c in display):
+        raise InitException(f"invalid display {display!r}")
+
+
 def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
                             username="", uid=getuid(), gid=getgid(), env=None, cwd=None):
     log = Logger("server", "exec")
@@ -114,6 +132,8 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
         raise ValueError(f"invalid mode {mode!r}")
     if len(args) not in (0, 1):
         raise InitException(f"{mode}: expected 0 or 1 arguments but got {len(args)}: {args}")
+    for arg in args:
+        validate_display_arg(arg)
     if mode in ("seamless", "desktop", "monitor"):
         if len(args) == 1:
             display_name = args[0]

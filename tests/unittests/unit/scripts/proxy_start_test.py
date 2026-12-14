@@ -70,6 +70,32 @@ class TestStartServerSubprocess(unittest.TestCase):
             # not `WAIT_SERVER_TIMEOUT`:
             self.assertLess(time.monotonic() - start, 10, f"failure detected too slowly with {args=}")
 
+    def test_rejects_option_display(self):
+        from xpra.config import InitException
+        from xpra.scripts import proxy
+        for display in ("--source=/tmp/x.sh", "--log-file=/etc/passwd", "-d", ":10\n--source=x"):
+            with patch.object(proxy, "Popen") as popen:
+                with self.assertRaises(InitException, msg=f"{display=}"):
+                    self.start([display])
+                popen.assert_not_called()
+
+
+class TestValidateDisplayArg(unittest.TestCase):
+
+    def test_valid(self):
+        from xpra.scripts.proxy import validate_display_arg
+        for display in ("", ":0", "10", ":0.0", ":1,DP-2", ":0,windows=Firefox/xterm", ":0,plug=HDMI 1",
+                        ":0,geometry=0x0+1920+1080", "Main", "wayland-1"):
+            validate_display_arg(display)
+
+    def test_invalid(self):
+        from xpra.config import InitException
+        from xpra.scripts.proxy import validate_display_arg
+        for display in ("--source=/tmp/x.sh", "-d", "--", " :0", ":0 ", ":", ":0:1", "../x", "/etc/passwd",
+                        ":0\n--source=x", ":0,plug=a\nb", ":0,a\x00b", "0x", ":-1", "S\t1"):
+            with self.assertRaises(InitException, msg=f"{display=}"):
+                validate_display_arg(display)
+
 
 class TestStartOnExisting(unittest.TestCase):
 
