@@ -10,6 +10,9 @@ from typing import Any
 from xpra.util.env import envbool
 
 UINPUT_UUID_LEN: int = 12
+# our udev rule gives the device nodes to the uid found in their `version` attribute,
+# which the kernel stores as a 16-bit value: a larger uid would give them to another user
+UINPUT_MAX_UID: int = 0xffff
 
 
 def get_logger():

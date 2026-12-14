@@ -520,6 +520,8 @@ class TestMain(unittest.TestCase):
     def test_prepare_input_devices(self):
         # the devices are created before the uid changes, as this usually requires root:
         xvfb, session_files = self.make_uinput_xvfb()
+        # the largest uid the devices can store:
+        xvfb.uid = 0xffff
         devices = {"pointer": {"uinput": Mock(), "device": "/dev/input/event42"}}
         with patch("xpra.server.subsystem.xvfb.POSIX", True), \
                 patch("xpra.uinput.setup.has_uinput", return_value=True), \
@@ -530,7 +532,7 @@ class TestMain(unittest.TestCase):
             xvfb.prepare_input_devices(False, False, False, False)
         assert xvfb.uinput_uuid
         assert xvfb.devices == devices
-        create_devices.assert_called_once_with(xvfb.uinput_uuid, xvfb.uid)
+        create_devices.assert_called_once_with(xvfb.uinput_uuid, 0xffff)
         wait_for_devices.assert_called_once_with(devices)
         # udev has classified the devices, so it has also assigned their seat:
         get_seat.assert_called_once_with(devices, xvfb.uinput_uuid)
@@ -597,6 +599,28 @@ class TestMain(unittest.TestCase):
             assert xvfb.uinput_seat == ""
             assert xvfb.devices == {}
             create_devices.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
+    def test_prepare_input_devices_large_uid(self):
+        # the device nodes would be owned by `uid % 65536`, another user:
+        for input_devices, start_vfb in (("uinput", True), ("uinput", False), ("auto", True)):
+            xvfb, session_files = self.make_uinput_xvfb(start_vfb=start_vfb)
+            xvfb.uid = 0x10000
+            xvfb.input_devices = input_devices
+            with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                    patch("xpra.server.subsystem.xvfb.OSX", False), \
+                    patch("xpra.server.subsystem.xvfb.load_session_file", return_value=b"saved0uuid42"), \
+                    patch("xpra.uinput.setup.has_uinput", return_value=True), \
+                    patch("xpra.uinput.setup.create_input_devices") as create_devices, \
+                    patch("xpra.server.subsystem.xvfb.log") as log:
+                xvfb.prepare_input_devices(False, False, False, False)
+            assert xvfb.uinput_uuid == ""
+            assert xvfb.devices == {}
+            create_devices.assert_not_called()
+            session_files.write_session_file.assert_not_called()
+            # `auto` did not ask for uinput, so a warning would only be noise:
+            assert log.warn.called == (input_devices == "uinput"), f"{input_devices=}"
+            assert log.info.called == (input_devices == "auto"), f"{input_devices=}"
 
     def test_prepare_input_devices_not_used(self):
         for shadowing, proxying, encoder, runner in (

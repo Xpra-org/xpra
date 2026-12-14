@@ -142,11 +142,20 @@ class XvfbManager(StubSubsystem):
             return
         try:
             from xpra.uinput.setup import (
-                has_uinput, create_input_devices, wait_for_input_devices, get_input_devices_seat, UINPUT_UUID_LEN,
+                has_uinput, create_input_devices, wait_for_input_devices, get_input_devices_seat,
+                UINPUT_UUID_LEN, UINPUT_MAX_UID,
             )
         except ImportError:
             return
         if not has_uinput():
+            return
+        if self.uid > UINPUT_MAX_UID:
+            if self.input_devices.lower() == "uinput":
+                log.warn(f"Warning: cannot use uinput virtual devices for uid {self.uid}")
+                log.warn(f" only users with a uid up to {UINPUT_MAX_UID} can own their device nodes,")
+                log.warn(" falling back to XTest")
+            else:
+                log.info(f"not using uinput virtual devices: uid {self.uid} is greater than {UINPUT_MAX_UID}")
             return
         if self.start_vfb:
             # This only needs to be fairly unique.
