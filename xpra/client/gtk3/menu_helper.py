@@ -13,6 +13,7 @@ from xpra.util.env import envbool, IgnoreWarningsContext
 from xpra.os_util import OSX, gi_import
 from xpra.client.gui.menu_helper import MenuHelper, ImageMenuItem, MenuItem
 from xpra.codecs.icon_util import INKSCAPE_RE
+from xpra.codecs.constants import MAX_ICON_PIXELS
 from xpra.codecs.image_type import get_image_type
 from xpra.gtk.widget import scaled_image, menuitem, icon_image
 from xpra.gtk.pixbuf import get_pixbuf_from_data, load_pixbuf
@@ -144,7 +145,7 @@ def get_appimage(app_name: str, icondata=b"", menu_icon_size=24, encodings=()) -
             from xpra.codecs.pillow.decoder import open_only  # pylint: disable=import-outside-toplevel
             from xpra.codecs.image_type import is_svg  # pylint: disable=import-outside-toplevel
             if not is_svg(icondata):
-                img = open_only(icondata)
+                img = open_only(icondata, max_pixels=MAX_ICON_PIXELS)
                 if img.mode not in ("RGB", "RGBA"):
                     try:
                         img = img.convert("RGB")

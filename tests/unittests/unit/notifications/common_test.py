@@ -60,6 +60,9 @@ class TestCommon(unittest.TestCase):
         with silence_error(common):
             self.assertEqual(common.decompress_image_data(("png", 1, 1, b"invalid")),
                              (0, 0, 0, False, 0, 0, bytearray()))
+            # larger than `MAX_ICON_PIXELS`:
+            huge = common.image_data(common.PIL_Image().new("RGB", (1025, 1024)))
+            self.assertEqual(common.decompress_image_data(huge), (0, 0, 0, False, 0, 0, bytearray()))
 
     def test_parse_image_data(self):
         p = common.parse_image_data

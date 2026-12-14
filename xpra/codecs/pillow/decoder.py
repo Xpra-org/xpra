@@ -14,6 +14,7 @@ from xpra.common import SizedBuffer
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, hexstr, Ellipsizer
 from xpra.codecs.image_type import get_image_type
+from xpra.codecs.constants import MAX_IMAGE_PIXELS
 from xpra.codecs.debug import may_save_image
 from xpra.log import Logger
 
@@ -24,12 +25,18 @@ Image.init()
 DECODE_FORMATS = os.environ.get("XPRA_PILLOW_DECODE_FORMATS", "png,png/L,png/P,jpeg,webp").split(",")
 
 
-def open_only(data: SizedBuffer, types=("png", "jpeg", "webp", "xpm")) -> Image:
+def open_only(data: SizedBuffer, types=("png", "jpeg", "webp", "xpm"), max_pixels: int = MAX_IMAGE_PIXELS) -> Image:
     itype = get_image_type(data) or "unknown"
     if itype not in types:
         raise ValueError(f"invalid data: {itype}, not recognized as {csv(types)}, header: " + hexstr(data[:64]))
     buf = BytesIO(data)
-    return Image.open(buf)
+    img = Image.open(buf)
+    # only the header has been parsed so far, check the size before anything decodes the pixels:
+    w, h = img.size
+    if w * h > max_pixels:
+        img.close()
+        raise ValueError(f"{itype} image {w}x{h} exceeds the {max_pixels} pixels limit")
+    return img
 
 
 def get_version() -> str:

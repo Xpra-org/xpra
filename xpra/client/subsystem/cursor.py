@@ -51,7 +51,7 @@ def decompress_cursor_data(encoding: str, cpixels: SizedBuffer, serial: int) -> 
             with open(f"raw-cursor-{serial:x}.png", "wb") as f:
                 f.write(cpixels)
         from xpra.codecs.pillow.decoder import open_only  # pylint: disable=import-outside-toplevel
-        img = open_only(cpixels, ("png",))
+        img = open_only(cpixels, ("png",), MAX_CURSOR_DIMENSION * MAX_CURSOR_DIMENSION)
         raw = img.convert("RGBA").tobytes("raw", "RGBA")
         log("used PIL to convert png cursor to raw")
         return raw
