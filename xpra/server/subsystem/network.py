@@ -8,6 +8,7 @@
 import os
 import errno
 import socket
+from threading import Lock
 from weakref import WeakKeyDictionary
 from typing import Any, TYPE_CHECKING
 from collections.abc import Callable, Sequence, Iterable
@@ -94,7 +95,8 @@ class NetworkServer(StubSubsystem):
     The `hello` handshake and authentication are handled by the server.
     """
     __slots__ = (
-        "_accept_timeout", "_html", "_http_headers_dirs", "_max_connections", "_potential_protocols",
+        "_accept_timeout", "_connecting", "_connecting_lock",
+        "_html", "_http_headers_dirs", "_max_connections", "_potential_protocols",
         "_socket_timeout", "_ssl_attributes", "_www_dir", "_ws_timeout",
         "bind_options", "dotxpra", "http", "http_origin", "rdp_upgrade",
         "socket_verify_timer", "sockets", "ssh_upgrade", "ssl_mode", "ssl_upgrade",
@@ -107,6 +109,10 @@ class NetworkServer(StubSubsystem):
         self.sockets: list[SocketListener] = []
         self.bind_options: dict[str, Any] = {}
         self._potential_protocols: list[SocketProtocol] = []
+        # the connections being identified, wrapped or upgraded in their own thread,
+        # (ie: tls handshakes, ssh handshakes and authentication), which have no protocol yet:
+        self._connecting = 0
+        self._connecting_lock = Lock()
         self._ssl_attributes: dict = {}
         self._accept_timeout: int = SOCKET_TIMEOUT + 1
         self.ssl_mode: str = ""
@@ -317,16 +323,28 @@ class NetworkServer(StubSubsystem):
         conn = accept_connection(listener, self._socket_timeout)
         if conn is None:
             return True
-        # limit number of concurrent network connections:
-        if socktype != "socket" and len(self._potential_protocols) >= self._max_connections:
-            netlog.error("Error: too many connections (%i)", len(self._potential_protocols))
-            netlog.error(" ignoring new one: %s", conn.endpoint)
-            force_close_connection(conn)
-            return True
+        # limit number of concurrent network connections,
+        # including the ones that are still being handled in their own thread:
+        with self._connecting_lock:
+            count = len(self._potential_protocols) + self._connecting
+            if socktype != "socket" and count >= self._max_connections:
+                netlog.error("Error: too many connections (%i)", count)
+                netlog.error(" ignoring new one: %s", conn.endpoint)
+                force_close_connection(conn)
+                return True
+            self._connecting += 1
         # from here on, we run in a thread, so we can poll (peek does)
-        start_thread(self.handle_new_connection, f"new-{socktype}-connection", True,
-                     args=(listener, conn))
+        try:
+            start_thread(self.handle_new_connection, f"new-{socktype}-connection", True,
+                         args=(listener, conn))
+        except Exception:
+            self.connection_handled()
+            raise
         return True
+
+    def connection_handled(self) -> None:
+        with self._connecting_lock:
+            self._connecting -= 1
 
     def handle_new_connection(self, listener: SocketListener, conn) -> None:
         try:
@@ -341,6 +359,8 @@ class NetworkServer(StubSubsystem):
             netlog("handle_new_connection(%s, %s) socket wrapping failed", listener, conn, exc_info=True)
             sock = conn._socket
             new_conn_err(conn, sock, conn.socktype, conn.remote, "", str(e))
+        finally:
+            self.connection_handled()
 
     def do_handle_new_connection(self, listener: SocketListener, conn) -> None:
         """

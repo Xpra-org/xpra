@@ -5,14 +5,17 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from time import monotonic, sleep
+from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from xpra.common import noop
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
 from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE
 from xpra.server.subsystem.network import NetworkServer
+from unit.test_util import silence_error
 
 
 class FakeNetworkServer:
@@ -67,6 +70,43 @@ class NetworkServerTest(unittest.TestCase):
         self.assertEqual(proto.max_decompressed_size, INITIAL_DECOMPRESSED_SIZE)
         self.assertEqual(proto.max_packet_size, INITIAL_DECOMPRESSED_SIZE)
         self.assertFalse(proto.allow_raw_chunks)
+
+    def test_connections_being_handled_count_towards_the_limit(self):
+        from xpra.server.subsystem import network
+        server = NetworkServer(SimpleNamespace(_closing=False))
+        server._max_connections = 3
+        listener = SimpleNamespace(socktype="tcp")
+        handling = []
+        closed = []
+        # ie: ssh connections that don't authenticate:
+        release = Event()
+
+        def handle(_self, _listener, conn) -> None:
+            handling.append(conn)
+            release.wait(10)
+
+        def wait_for(condition) -> None:
+            until = monotonic() + 5
+            while not condition() and monotonic() < until:
+                sleep(0.01)
+
+        with patch.object(network, "accept_connection", side_effect=lambda *_args: Mock()), \
+                patch.object(network, "force_close_connection", side_effect=closed.append), \
+                patch.object(NetworkServer, "do_handle_new_connection", handle), \
+                silence_error(network, "netlog"):
+            for _ in range(5):
+                server._new_connection(listener)
+            wait_for(lambda: len(handling) == 3)
+            self.assertEqual(len(handling), 3)
+            self.assertEqual(len(closed), 2)
+            release.set()
+            wait_for(lambda: server._connecting == 0)
+            self.assertEqual(server._connecting, 0)
+            # there is room for new connections again:
+            server._new_connection(listener)
+            wait_for(lambda: len(handling) == 4)
+            self.assertEqual(len(handling), 4)
+            self.assertEqual(len(closed), 2)
 
 
 def main():
