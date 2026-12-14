@@ -2,3 +2,7 @@
 
 ACTION=="add|change", ATTRS{name}=="Xpra Virtual Pointer*", PROGRAM="/usr/libexec/xpra/xpra_udev_product_version", ENV{MOUSE_WHEEL_CLICK_ANGLE}="1", ENV{MOUSE_WHEEL_CLICK_COUNT}="360", MODE="0660", OWNER="%c", GROUP="xpra"
 ACTION=="add|change", ATTRS{name}=="Xpra Virtual Touchpad*", PROGRAM="/usr/libexec/xpra/xpra_udev_product_version", ENV{MOUSE_WHEEL_CLICK_ANGLE}="1", ENV{MOUSE_WHEEL_CLICK_COUNT}="360", MODE="0660", OWNER="%c", GROUP="xpra"
+
+# give each session's devices their own seat, so that only the X11 server started with `-seat seat-xpra-<uuid>` uses them,
+# and not the local desktop or other sessions (systemd's `73-seat-late.rules` also adds this tag, but not eudev):
+ACTION=="add|change", SUBSYSTEM=="input", ATTRS{name}=="Xpra Virtual Pointer *|Xpra Virtual Touchpad *", IMPORT{program}="/usr/libexec/xpra/xpra_udev_seat", TAG+="$env{ID_SEAT}"

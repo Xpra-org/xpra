@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from xpra.common import noop
+
 
 class TestVfbUtil(unittest.TestCase):
 
@@ -339,6 +341,29 @@ class TestVfbUtil(unittest.TestCase):
             start_Xvfb(["Xorg", "-config", "xorg.conf"], (), 0, 0, ":42", "/tmp",
                        os.getuid(), os.getgid(), "", "test-uuid", prepare)
         self.assertEqual(events, ["configure", "prepare", "launch"])
+
+    def test_start_xvfb_uinput_seat(self):
+        from xpra.x11.vfb_util import start_Xvfb
+
+        def start(cmd, uinput_uuid="test-uuid", uinput_seat=""):
+            with patch("xpra.x11.vfb_util.XVFB_EXTRA_ARGS", ""), \
+                    patch("xpra.x11.vfb_util.get_Xdummy_confdir", return_value="/tmp"), \
+                    patch("xpra.x11.vfb_util.create_xorg_device_configs"), \
+                    patch("xpra.x11.vfb_util.check_xorg_config"), \
+                    patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
+                    patch("xpra.x11.vfb_util.Popen", return_value=Mock(pid=1234)) as popen:
+                start_Xvfb(cmd, (), 0, 0, ":42", "/tmp",
+                           os.getuid(), os.getgid(), "", uinput_uuid, noop, uinput_seat)
+            return popen.call_args[0][0]
+
+        xorg = ["Xorg", "-config", "xorg.conf"]
+        cmd = start(xorg, uinput_seat="seat-xpra-test")
+        self.assertEqual(cmd[cmd.index("-seat") + 1], "seat-xpra-test")
+        # the devices are not on their own seat, so Xorg must use the default one:
+        self.assertNotIn("-seat", start(xorg))
+        # the vfb is not using the uinput devices:
+        self.assertNotIn("-seat", start(xorg, uinput_uuid="", uinput_seat="seat-xpra-test"))
+        self.assertNotIn("-seat", start(["Xvfb"], uinput_seat="seat-xpra-test"))
 
     def test_start_xvfb_skips_uinput_without_config(self):
         from xpra.x11.vfb_util import start_Xvfb

@@ -51,8 +51,8 @@ def validate_pixel_depth(pixel_depth, desktop_or_monitor=False) -> int:
 class XvfbManager(StubSubsystem):
     __slots__ = (
         "backend", "devices", "displayfd", "gid", "input_devices", "log_dir", "pixel_depth",
-        "refresh_rate", "resize_display", "sessions_dir", "start_vfb", "uid", "uinput_uuid", "use_display",
-        "username", "xauth_data", "xauthority", "xvfb_cmd", "xvfb_pidfile",
+        "refresh_rate", "resize_display", "sessions_dir", "start_vfb", "uid", "uinput_seat", "uinput_uuid",
+        "use_display", "username", "xauth_data", "xauthority", "xvfb_cmd", "xvfb_pidfile",
     )
     PREFIX = "xvfb"
     __signals__ = ["display-name"]
@@ -77,6 +77,7 @@ class XvfbManager(StubSubsystem):
         self.xauthority = ""
         self.use_display: bool | None = None
         self.uinput_uuid = ""
+        self.uinput_seat = ""
         self.devices: dict[str, Any] = {}
 
     def init(self, opts) -> None:
@@ -133,13 +134,16 @@ class XvfbManager(StubSubsystem):
         The X11 server is configured to use these devices, so they must exist before it starts.
         """
         self.uinput_uuid = ""
+        self.uinput_seat = ""
         self.devices = {}
         if not POSIX or shadowing or proxying or encoder or runner or self.backend == "wayland":
             return
         if self.input_devices.lower() not in ("uinput", "auto"):
             return
         try:
-            from xpra.uinput.setup import has_uinput, create_input_devices, wait_for_input_devices, UINPUT_UUID_LEN
+            from xpra.uinput.setup import (
+                has_uinput, create_input_devices, wait_for_input_devices, get_input_devices_seat, UINPUT_UUID_LEN,
+            )
         except ImportError:
             return
         if not has_uinput():
@@ -154,6 +158,11 @@ class XvfbManager(StubSubsystem):
             if has_config_arg(self.xvfb_cmd):
                 self.devices = create_input_devices(self.uinput_uuid, self.uid) or {}
                 wait_for_input_devices(self.devices)
+                self.uinput_seat = get_input_devices_seat(self.devices, self.uinput_uuid)
+                if self.devices and not self.uinput_seat:
+                    log.warn("Warning: the uinput devices do not have their own seat,")
+                    log.warn(" the local desktop and other sessions may also use them")
+                    log.warn(" (is the xpra udev rule installed?)")
         elif not OSX:
             # re-create the devices used by the existing display:
             with user_context(self.uid, self.gid):
@@ -263,7 +272,7 @@ class XvfbManager(StubSubsystem):
                 cwd = os.path.expanduser("~")
             # the uinput devices have already been created by `prepare_input_devices()`:
             start = partial(start_Xvfb, result_cmd, vfb_geom, pixel_depth, fps, display_name, cwd,
-                            self.uid, self.gid, self.username, self.uinput_uuid, noop)
+                            self.uid, self.gid, self.username, self.uinput_uuid, noop, self.uinput_seat)
             try:
                 xvfb, display_name = start_with_xauth_cookie(xauthority, self.xauth_data, self.uid, self.gid, start)
             except Exception:

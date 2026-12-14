@@ -509,13 +509,34 @@ class TestMain(unittest.TestCase):
         with patch("xpra.server.subsystem.xvfb.POSIX", True), \
                 patch("xpra.uinput.setup.has_uinput", return_value=True), \
                 patch("xpra.uinput.setup.create_input_devices", return_value=devices) as create_devices, \
-                patch("xpra.uinput.setup.wait_for_input_devices") as wait_for_devices:
+                patch("xpra.uinput.setup.wait_for_input_devices") as wait_for_devices, \
+                patch("xpra.uinput.setup.get_input_devices_seat",
+                      side_effect=lambda _devices, uuid: f"seat-xpra-{uuid}") as get_seat:
             xvfb.prepare_input_devices(False, False, False, False)
         assert xvfb.uinput_uuid
         assert xvfb.devices == devices
         create_devices.assert_called_once_with(xvfb.uinput_uuid, xvfb.uid)
         wait_for_devices.assert_called_once_with(devices)
+        # udev has classified the devices, so it has also assigned their seat:
+        get_seat.assert_called_once_with(devices, xvfb.uinput_uuid)
+        assert xvfb.uinput_seat == f"seat-xpra-{xvfb.uinput_uuid}"
         session_files.write_session_file.assert_called_once_with("uinput-uuid", xvfb.uinput_uuid)
+
+    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
+    def test_prepare_input_devices_without_seat(self):
+        # without our udev rule, the devices are on the default seat, shared with other sessions:
+        xvfb, _ = self.make_uinput_xvfb()
+        devices = {"pointer": {"uinput": Mock(), "device": "/dev/input/event42"}}
+        with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                patch("xpra.uinput.setup.has_uinput", return_value=True), \
+                patch("xpra.uinput.setup.create_input_devices", return_value=devices), \
+                patch("xpra.uinput.setup.wait_for_input_devices"), \
+                patch("xpra.uinput.setup.read_udev_data", return_value=b"E:ID_INPUT=1\nE:ID_INPUT_MOUSE=1\n"), \
+                patch("xpra.server.subsystem.xvfb.log") as log:
+            xvfb.prepare_input_devices(False, False, False, False)
+        assert xvfb.devices == devices
+        assert xvfb.uinput_seat == ""
+        assert "own seat" in log.warn.call_args_list[0].args[0]
 
     @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
     def test_prepare_input_devices_without_config(self):
@@ -557,6 +578,7 @@ class TestMain(unittest.TestCase):
                     patch("xpra.uinput.setup.create_input_devices") as create_devices:
                 xvfb.prepare_input_devices(False, False, False, False)
             assert xvfb.uinput_uuid == "", f"{saved=}"
+            assert xvfb.uinput_seat == ""
             assert xvfb.devices == {}
             create_devices.assert_not_called()
 
@@ -600,10 +622,15 @@ class TestMain(unittest.TestCase):
         calls = self.start_server_vfb_calls(start_Xvfb_result=(Mock(pid=1234), ":42"), cwd="/home/alice")
         assert calls.start_Xvfb.call_args.args[5] == "/home/alice"
 
-    def start_server_vfb_calls(self, start_Xvfb_result=None, start_Xvfb_error=None, cwd="/") -> Mock:
+    def test_start_server_vfb_uses_uinput_seat(self):
+        calls = self.start_server_vfb_calls(start_Xvfb_result=(Mock(pid=1234), ":42"), uinput_seat="seat-xpra-test")
+        assert calls.start_Xvfb.call_args.args[11] == "seat-xpra-test"
+
+    def start_server_vfb_calls(self, start_Xvfb_result=None, start_Xvfb_error=None, cwd="/", uinput_seat="") -> Mock:
         # records the xauth and start_Xvfb calls, in order:
         from xpra.server.subsystem.xvfb import XvfbManager
         xvfb = XvfbManager(SimpleNamespace(subsystems={}))
+        xvfb.uinput_seat = uinput_seat
         xvfb.uid = os.getuid()
         xvfb.gid = os.getgid()
         xvfb.start_vfb = True

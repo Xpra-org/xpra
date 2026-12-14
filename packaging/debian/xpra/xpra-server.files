@@ -4,6 +4,7 @@ usr/lib/cups/backend/xpraforwarder
 usr/lib/udev/rules.d/71-xpra-virtual-pointer.rules
 usr/share/applications/xpra-shadow.desktop
 usr/libexec/xpra/xpra_udev_product_version
+usr/libexec/xpra/xpra_udev_seat
 usr/libexec/xpra/xdg-open
 usr/libexec/xpra/gnome-open
 usr/libexec/xpra/gvfs-open

@@ -288,7 +288,7 @@ def x11_socket_dir_writable(uid: int, gid: int) -> bool:
 
 def start_Xvfb(xvfb_cmd: Sequence[str], vfb_geom, pixel_depth: int, fps: int, display_name: str, cwd,
                uid: int, gid: int, username: str, uinput_uuid="",
-               prepare_uinput: Callable[[], None] = noop) -> tuple[Popen, str]:
+               prepare_uinput: Callable[[], None] = noop, uinput_seat="") -> tuple[Popen, str]:
     if not POSIX:
         raise InitException(f"starting an Xvfb is not supported on {os.name}")
     if not xvfb_cmd:
@@ -298,7 +298,7 @@ def start_Xvfb(xvfb_cmd: Sequence[str], vfb_geom, pixel_depth: int, fps: int, di
 
     log = get_vfb_logger()
     log("start_Xvfb%s XVFB_EXTRA_ARGS=%s",
-        (xvfb_cmd, vfb_geom, pixel_depth, fps, display_name, cwd, uid, gid, username, uinput_uuid),
+        (xvfb_cmd, vfb_geom, pixel_depth, fps, display_name, cwd, uid, gid, username, uinput_uuid, uinput_seat),
         XVFB_EXTRA_ARGS)
     use_display_fd = display_name[0] == "S"
 
@@ -377,6 +377,9 @@ def start_Xvfb(xvfb_cmd: Sequence[str], vfb_geom, pixel_depth: int, fps: int, di
         xorg_conf_dir = pathexpand(get_Xdummy_confdir())
         create_xorg_device_configs(xorg_conf_dir, uinput_uuid, uid, gid)
         prepare_uinput()
+        if uinput_seat:
+            # only use the input devices on this seat: the session's own devices
+            xvfb_cmd += ["-seat", uinput_seat]
     check_xorg_config(xvfb_cmd)
 
     xvfb_executable = xvfb_cmd[0]

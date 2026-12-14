@@ -19,6 +19,49 @@ class TestUInputSetup(unittest.TestCase):
             self.assertTrue(wait_for_input_devices(devices))
         read.assert_called_once_with("/dev/input/event42")
 
+    def test_input_devices_seat(self):
+        from xpra.uinput.setup import get_input_devices_seat
+        devices = {"pointer": {"device": "/dev/input/event42"}, "touchpad": {"device": "/dev/input/event43"}}
+        on_seat = b"E:ID_INPUT_MOUSE=1\nE:ID_SEAT=seat-xpra-uuid42\nG:seat-xpra-uuid42\nQ:seat-xpra-uuid42\n"
+        with patch("xpra.uinput.setup.read_udev_data", return_value=on_seat) as read:
+            self.assertEqual(get_input_devices_seat(devices, "uuid42"), "seat-xpra-uuid42")
+        self.assertEqual([c.args[0] for c in read.call_args_list], ["/dev/input/event42", "/dev/input/event43"])
+        # a device without a path, ie: no touchpad, is ignored:
+        with patch("xpra.uinput.setup.read_udev_data", return_value=on_seat):
+            self.assertEqual(get_input_devices_seat({"pointer": devices["pointer"], "touchpad": {}}, "uuid42"),
+                             "seat-xpra-uuid42")
+
+    def test_input_devices_without_seat(self):
+        from xpra.uinput.setup import get_input_devices_seat
+        pointer = {"pointer": {"device": "/dev/input/event42"}}
+        for data in (
+            # no udev rule:
+            b"E:ID_INPUT_MOUSE=1\n",
+            # Xorg will not find the device without the tag:
+            b"E:ID_SEAT=seat-xpra-uuid42\n",
+            b"G:seat-xpra-uuid42\n",
+            # another seat, or another session's:
+            b"E:ID_SEAT=seat1\nG:seat1\n",
+            b"E:ID_SEAT=seat-xpra-other\nG:seat-xpra-other\n",
+            b"E:ID_SEAT=seat-xpra-uuid42x\nG:seat-xpra-uuid42x\n",
+        ):
+            with patch("xpra.uinput.setup.read_udev_data", return_value=data):
+                self.assertEqual(get_input_devices_seat(pointer, "uuid42"), "", f"{data=}")
+        with patch("xpra.uinput.setup.read_udev_data", side_effect=FileNotFoundError("no udev data")):
+            self.assertEqual(get_input_devices_seat(pointer, "uuid42"), "")
+        # both devices must be on the seat:
+        devices = {"pointer": {"device": "/dev/input/event42"}, "touchpad": {"device": "/dev/input/event43"}}
+        data = {
+            "/dev/input/event42": b"E:ID_SEAT=seat-xpra-uuid42\nG:seat-xpra-uuid42\n",
+            "/dev/input/event43": b"E:ID_INPUT_TOUCHPAD=1\n",
+        }
+        with patch("xpra.uinput.setup.read_udev_data", side_effect=data.get):
+            self.assertEqual(get_input_devices_seat(devices, "uuid42"), "")
+        with patch("xpra.uinput.setup.read_udev_data") as read:
+            self.assertEqual(get_input_devices_seat({}, "uuid42"), "")
+            self.assertEqual(get_input_devices_seat({"pointer": {}, "touchpad": {}}, "uuid42"), "")
+        read.assert_not_called()
+
     def test_udev_data_path(self):
         from xpra.uinput.setup import get_udev_data_path
         stat = SimpleNamespace(st_rdev=os.makedev(13, 42))

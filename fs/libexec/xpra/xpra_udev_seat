@@ -1,0 +1,19 @@
+#!/bin/sh
+# This file is part of Xpra.
+# Copyright (C) 2026 Antoine Martin <antoine@xpra.org>
+# Xpra is released under the terms of the GNU GPL v2, or, at your option, any
+# later version. See the file COPYING for details.
+
+# udev `IMPORT{program}` helper: print the seat of an xpra virtual input device,
+# using the session uuid found at the end of its name, ie:
+# "Xpra Virtual Pointer K2xaWCAZKLU1" -> "ID_SEAT=seat-xpra-K2xaWCAZKLU1"
+# so that only the X11 server of this session uses it, and not the local desktop or other sessions.
+dir="/sys${DEVPATH}"
+# event and mouse device nodes: the name is found on the parent input device
+[ -r "${dir}/name" ] || dir="${dir%/*}"
+IFS= read -r name < "${dir}/name" || exit 1
+uuid="${name##* }"
+case "${uuid}" in
+    ""|*[!0-9A-Za-z]*) exit 1;;
+esac
+echo "ID_SEAT=seat-xpra-${uuid}"

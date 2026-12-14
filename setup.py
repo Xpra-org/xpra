@@ -3040,7 +3040,7 @@ else:
         libexec_scripts += ["daemonizer"]
     if LINUX or FREEBSD:
         if scripts_ENABLED:
-            libexec_scripts += ["xpra_udev_product_version"]
+            libexec_scripts += ["xpra_udev_product_version", "xpra_udev_seat"]
         if xdg_open_ENABLED:
             libexec_scripts += ["xdg-open", "gnome-open", "gvfs-open"]
         if server_ENABLED:

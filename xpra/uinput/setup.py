@@ -245,3 +245,26 @@ def wait_for_input_devices(devices: dict[str, Any], timeout: float = 3) -> bool:
             log.warn(" %s device %s", device_type, device_path)
         return False
     return True
+
+
+def get_input_devices_seat(devices: dict[str, Any], uinput_uuid: str) -> str:
+    """
+    The seat our udev rule (`xpra_udev_seat`) assigned to the session's devices,
+    so that the X11 server can be told to only use the devices of this seat.
+    Returns an empty string when they are not on it: they are on the default seat,
+    where the local desktop and the X11 servers of other sessions can also use them.
+    """
+    seat = f"seat-xpra-{uinput_uuid}"
+    # Xorg finds the devices of its seat using the tag, then checks the property:
+    expected = {f"E:ID_SEAT={seat}".encode(), f"G:{seat}".encode()}
+    device_paths = [info["device"] for info in devices.values() if info.get("device")]
+    if not device_paths:
+        return ""
+    for device_path in device_paths:
+        try:
+            properties = set(read_udev_data(device_path).splitlines())
+        except OSError:
+            return ""
+        if not expected.issubset(properties):
+            return ""
+    return seat
