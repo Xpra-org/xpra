@@ -18,6 +18,7 @@ from xpra.clipboard.targets import (
     UTF8_TEXT_FALLBACK_TARGETS,
     _filter_targets,
     choose_eager_targets,
+    is_allowed,
     is_utf8_target,
     must_discard,
     must_discard_extra,
@@ -62,8 +63,29 @@ class TestClipboardTargets(unittest.TestCase):
             "application/x-ruby-marshal",
         ):
             assert must_discard(target), f"{target!r} should be discarded"
-        for target in ("text/plain", "text/html", "image/png", "text/uri-list", "Native Text"):
+        for target in ("text/plain", "text/html", "image/png", "text/uri-list"):
             assert not must_discard(target), f"{target!r} should not be discarded"
+
+    def test_allowlist(self):
+        for target in (
+            "TARGETS", "TIMESTAMP", "UTF8_STRING", "STRING", "TEXT", "CF_UNICODETEXT",
+            "text/plain;charset=utf-8", "text/x-moz-url", "TEXT/CALENDAR",
+            "image/svg+xml", "image/x-xcf", "text/rtf", "application/rtf", "application/pdf",
+            "application/x-moz-nativehtml",
+        ):
+            assert is_allowed(target), f"{target!r} should be allowed"
+            assert not must_discard(target), f"{target!r} should not be discarded"
+        for target in (
+            "Native Text", "chromium/x-web-custom-data", "application/x-openoffice-embed-source-xml",
+            "application/octet-stream", "GTK_TEXT_BUFFER_CONTENTS", "x-text/plain", "mytext/plain",
+        ):
+            assert not is_allowed(target), f"{target!r} should not be allowed"
+            assert must_discard(target), f"{target!r} should be discarded"
+        assert _filter_targets(["UTF8_STRING", "chromium/x-web-custom-data", "image/png"]) == ("UTF8_STRING", "image/png")
+
+    def test_reject_eager_unknown_targets(self):
+        self.assertEqual(choose_eager_targets(("application/octet-stream",)), ())
+        self.assertEqual(choose_eager_targets(("application/octet-stream", "UTF8_STRING"), ("application/octet-stream",)), ("UTF8_STRING",))
 
     def test_must_discard_extra(self):
         assert must_discard_extra("SAVE_TARGETS")
@@ -126,7 +148,8 @@ class TestClipboardTargets(unittest.TestCase):
         targets = ("custom", "text/html", "UTF8_STRING", "text/uri-list", "UTF8_STRING")
         assert choose_eager_targets(targets) == ("UTF8_STRING", "text/html", "text/uri-list")
         assert choose_eager_targets(targets, ("text/html", "custom")) == ("text/html",)
-        assert choose_eager_targets(("custom",), ("custom",)) == ("custom",)
+        assert choose_eager_targets(("text/x-moz-url",), ("text/x-moz-url",)) == ("text/x-moz-url",)
+        assert choose_eager_targets(("custom",), ("custom",)) == ()
         aliases = ("text/plain;charset=UTF-8", "text/html; charset=utf-8")
         assert choose_eager_targets(aliases) == aliases
         assert choose_eager_targets(UTF8_TEXT_FALLBACK_TARGETS) == UTF8_TEXT_FALLBACK_TARGETS

@@ -22,6 +22,7 @@ For various reasons, this doesn't always work quite as well as expected - see be
 
 </div>
 * `clipboard`: `auto`, `yes`, `no`, `all`, or the name of a clipboard implementation
+* v7.x exchanges known text, URI, RTF, PDF and image targets by default. To allow an additional format on trusted connections, set `XPRA_CLIPBOARD_ALLOW_TARGETS` on both ends. This comma-separated list of regular expressions replaces the default patterns. For example, `(?i)^text/,(?i)^image/,^application/x-example$` adds one format. The denylist still applies.
 * `clipboard-direction`: can be used to restrict the direction of the clipboard data transfers. This setting is also available from the system tray menu.
 * `clipboard-filter-file`: can be used to filter out clipboard contents using a file containing regular expressions
 * `local-clipboard` / `remote-clipboard`: can be used to select which clipboard selection to synchronize with
