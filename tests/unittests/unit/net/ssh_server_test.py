@@ -23,13 +23,14 @@ Covers:
 import os
 import faulthandler
 import socket
+import struct
 import tempfile
 import threading
 import shutil
 import sys
 import unittest
 from io import BytesIO
-from time import monotonic
+from time import monotonic, sleep
 from unittest.mock import MagicMock, patch
 
 import paramiko
@@ -42,6 +43,7 @@ from xpra.net.ssh.paramiko.util import (
     keymd5, get_sha256_fingerprint_for_keyfile, get_key_fingerprints,
     load_private_key, SSHSocketConnection,
 )
+from unit.test_util import silence_warn, silence_error
 
 
 # ---------------------------------------------------------------------------
@@ -911,6 +913,163 @@ class TestMakeSSHServerConnection(unittest.TestCase):
         self.assertTrue(ready.wait(10), "SSH server did not finish")
         assert b"xpra" in output, f"expected xpra in {output!r}"
         assert exit_status == 0
+
+    def test_auth_timeout_banner(self):
+        from xpra.server import ssh
+        # paramiko waits up to 15 seconds for each read of the protocol banner,
+        # so a client sending it one byte at a time could keep the connection open forever:
+        for banner in (b"", b"SSH-2.0-a-client-that-never-finishes-sending-its-banner"):
+            with self.subTest(banner=banner), patch.object(ssh, "AUTH_TIMEOUT", 1), \
+                    silence_warn(ssh), silence_error(ssh), self.assertLogs("paramiko.transport", level="ERROR"):
+                s1, s2 = socket.socketpair()
+                self.addCleanup(s1.close)
+                self.addCleanup(s2.close)
+                start = monotonic()
+                results, ready = self._run_make_ssh_server_connection(s1)
+                for i in range(len(banner)):
+                    if ready.wait(0.2):
+                        break
+                    try:
+                        s2.send(banner[i:i + 1])
+                    except OSError:
+                        break
+                self.assertTrue(ready.wait(5), "SSH server did not close the connection")
+                self.assertLess(monotonic() - start, 5)
+                self.assertEqual(results, [None])
+
+    def test_auth_timeout_after_key_exchange(self):
+        from xpra.server import ssh
+        with patch.object(ssh, "AUTH_TIMEOUT", 1), silence_warn(ssh):
+            s1, s2 = socket.socketpair()
+            self.addCleanup(s1.close)
+            self.addCleanup(s2.close)
+            results, ready = self._run_make_ssh_server_connection(s1, none_auth=False)
+            transport = _test_transport(s2)
+            self.addCleanup(transport.close)
+            start = monotonic()
+            transport.start_client(timeout=SSH_TIMEOUT)
+            # without authenticating, we used to wait for a channel for `SERVER_WAIT` seconds:
+            while transport.is_active() and monotonic() - start < 5:
+                sleep(0.1)
+            self.assertFalse(transport.is_active())
+            self.assertTrue(ready.wait(5), "SSH server did not close the connection")
+            self.assertLess(monotonic() - start, 5)
+            self.assertEqual(results, [None])
+
+    def test_authenticated_client_has_no_deadline(self):
+        from xpra.server import ssh
+        with patch.object(ssh, "AUTH_TIMEOUT", 1):
+            s1, s2 = socket.socketpair()
+            self.addCleanup(s1.close)
+            self.addCleanup(s2.close)
+            results, ready = self._run_make_ssh_server_connection(s1)
+            transport = _test_transport(s2)
+            self.addCleanup(transport.close)
+            transport.start_client(timeout=SSH_TIMEOUT)
+            transport.auth_none("testuser")
+            # well past the deadline:
+            sleep(2)
+            stdout, _stderr, exit_status = _exec_cmd(transport, "command -v xpra")
+            self.assertIn(b"xpra", stdout)
+            self.assertEqual(exit_status, 0)
+            transport.close()
+            self.assertTrue(ready.wait(10), "SSH server did not finish")
+
+    def test_preauth_size_limit(self):
+        from xpra.server import ssh
+        chunk = b"x" * 16384
+        for name, prefix in {
+            # paramiko does not limit the size of the protocol banner:
+            "banner": b"SSH-2.0-",
+            # nor the size of packets, a 2GB packet before the key exchange:
+            # (the length must be a multiple of the block size, minus the 4 bytes of the length field)
+            "packet": b"SSH-2.0-client\r\n" + struct.pack(">I", 2**31 - 4),
+        }.items():
+            with self.subTest(name), patch.object(ssh, "MAX_PREAUTH_SIZE", 100 * 1024), \
+                    silence_warn(ssh), silence_error(ssh), self.assertLogs("paramiko.transport"):
+                s1, s2 = socket.socketpair()
+                self.addCleanup(s1.close)
+                self.addCleanup(s2.close)
+                results, ready = self._run_make_ssh_server_connection(s1)
+                s2.settimeout(5)
+                sent = 0
+                try:
+                    s2.sendall(prefix)
+                    while sent < 2 * 1024 * 1024 and not ready.is_set():
+                        sent += s2.send(chunk)
+                except OSError:
+                    pass
+                self.assertTrue(ready.wait(5), "SSH server did not close the connection")
+                self.assertEqual(results, [None])
+                # the server stopped reading long before that:
+                self.assertLess(sent, 1024 * 1024)
+
+    def test_authenticated_client_has_no_size_limit(self):
+        from xpra.server import ssh
+        with patch.object(ssh, "MAX_PREAUTH_SIZE", 100 * 1024):
+            s1, s2 = socket.socketpair()
+            self.addCleanup(s1.close)
+            self.addCleanup(s2.close)
+            results, ready = self._run_make_ssh_server_connection(s1)
+            transport = _test_transport(s2)
+            self.addCleanup(transport.close)
+            transport.start_client(timeout=SSH_TIMEOUT)
+            transport.auth_none("testuser")
+            for _ in range(10):
+                transport.send_ignore(32 * 1024)
+            stdout, _stderr, exit_status = _exec_cmd(transport, "command -v xpra")
+            self.assertIn(b"xpra", stdout)
+            self.assertEqual(exit_status, 0)
+            transport.close()
+            self.assertTrue(ready.wait(10), "SSH server did not finish")
+
+    def _check_client_disconnects(self, client):
+        # the server must notice that the client has gone well before `SERVER_WAIT` (20 seconds),
+        # and that is not an error:
+        from xpra.server import ssh
+        s1, s2 = socket.socketpair()
+        self.addCleanup(s1.close)
+        self.addCleanup(s2.close)
+        with patch.object(ssh, "log") as log:
+            results, ready = self._run_make_ssh_server_connection(s1)
+            transport = _test_transport(s2)
+            self.addCleanup(transport.close)
+            transport.start_client(timeout=SSH_TIMEOUT)
+            transport.auth_none("testuser")
+            client(transport)
+            transport.close()
+            self.assertTrue(ready.wait(5), "SSH server did not notice that the client disconnected")
+        self.assertEqual(results, [None])
+        log.warn.assert_not_called()
+
+    def test_client_disconnects_without_a_command(self):
+        def open_channel(transport):
+            transport.open_session(timeout=SSH_TIMEOUT)
+        self._check_client_disconnects(open_channel)
+
+    def test_client_disconnects_after_a_command(self):
+        import paramiko
+        server_accept = paramiko.Transport.accept
+        calls = []
+
+        def accept(t, timeout=None):
+            calls.append(timeout)
+            if len(calls) == 2:
+                # the client disconnects after `t.is_active()` and before `t.accept()`,
+                # so the transport closes when nothing is waiting to be notified:
+                deadline = monotonic() + 5
+                while t.is_active() and monotonic() < deadline:
+                    sleep(0.01)
+            return server_accept(t, timeout)
+
+        def run_command(transport):
+            stdout, _stderr, exit_status = _exec_cmd(transport, "command -v xpra")
+            self.assertIn(b"xpra", stdout)
+            self.assertEqual(exit_status, 0)
+
+        with patch.object(paramiko.Transport, "accept", accept):
+            self._check_client_disconnects(run_command)
+        self.assertGreaterEqual(len(calls), 2)
 
 
 @unittest.skipUnless(_can_run_integration(), "paramiko not available")

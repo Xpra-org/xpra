@@ -12,6 +12,7 @@ import hashlib
 import binascii
 from typing import Any
 from subprocess import Popen, PIPE
+from time import monotonic
 from threading import Event
 from collections.abc import Callable, Sequence
 import paramiko
@@ -32,6 +33,17 @@ log = Logger("network", "ssh")
 
 BANNER = os.environ.get("XPRA_SSH_BANNER", "Xpra SSH Server")
 SERVER_WAIT = envint("XPRA_SSH_SERVER_WAIT", 20)
+# how long clients have to send their protocol banner, complete the key exchange and authenticate:
+# (paramiko allows 15 seconds for the banner and for the key exchange,
+# then we wait `SERVER_WAIT` seconds for an authenticated channel)
+AUTH_TIMEOUT = envint("XPRA_SSH_AUTH_TIMEOUT", 60)
+# how much data clients can send before they authenticate:
+# (OpenSSH sends 11.5KB when offering 8 RSA-4096 keys before an RSA-8192 key is accepted,
+# and paramiko disconnects clients after 10 failed authentication attempts)
+MAX_PREAUTH_SIZE = envint("XPRA_SSH_MAX_PREAUTH_SIZE", 256 * 1024)
+# paramiko reads whole packets in a single call, whatever their size,
+# and the client can declare packets of up to 4GB:
+PREAUTH_READ_SIZE = 64 * 1024
 AUTHORIZED_KEYS = "~/.ssh/authorized_keys"
 AUTHORIZED_KEYS_HASHES = os.environ.get("XPRA_AUTHORIZED_KEYS_HASHES",
                                         "md5,sha1,sha224,sha256,sha384,sha512").split(",")
@@ -447,6 +459,55 @@ def load_host_key(ff: str):
     return None
 
 
+class PreAuthSocket:
+    """
+    The socket we give to paramiko, which does not bound what unauthenticated clients can do:
+    * it waits up to 15 seconds for each read of the protocol banner,
+      so a client sending it one byte at a time keeps the connection open forever
+    * there is no limit on the size of the banner or of the packets
+    Until the client has authenticated, reads fail once the deadline has passed
+    (paramiko polls the socket every 0.1 seconds, so this also applies to clients that don't send anything)
+    or once the client has sent more than `max_size` bytes.
+    """
+
+    def __init__(self, sock, timeout: int, max_size: int, target=""):
+        self.sock = sock
+        self.timeout = timeout
+        self.deadline = monotonic() + timeout
+        self.max_size = max_size
+        self.received = 0
+        self.failed = False
+        self.target = target
+        self.transport: paramiko.Transport | None = None
+
+    def __getattr__(self, attr: str):
+        return getattr(self.sock, attr)
+
+    def __repr__(self):
+        return f"PreAuthSocket({self.sock})"
+
+    def is_authenticated(self) -> bool:
+        return bool(self.transport and self.transport.is_authenticated())
+
+    def fail(self, message: str):
+        if not self.failed:
+            self.failed = True
+            log.warn("Warning: SSH client %s %s", self.target, message)
+        # no message: paramiko appends it to its own when reading the banner
+        raise EOFError()
+
+    def recv(self, n: int) -> bytes:
+        if self.is_authenticated():
+            return self.sock.recv(n)
+        if monotonic() > self.deadline:
+            self.fail(f"did not authenticate within {self.timeout} seconds")
+        data = self.sock.recv(min(n, PREAUTH_READ_SIZE))
+        self.received += len(data)
+        if self.received > self.max_size:
+            self.fail(f"sent more than {self.max_size} bytes without authenticating")
+        return data
+
+
 def close_all(transport, conn) -> None:
     if transport:
         log(f"close() closing {transport}")
@@ -489,6 +550,22 @@ def load_server_host_keys(host_keyfile: str) -> dict[Any, str]:
     return host_keys
 
 
+def wait_for_transport(t: paramiko.Transport, wait: Callable):
+    """
+    Wait up to `SERVER_WAIT` seconds, or until the transport is closed.
+    paramiko only wakes up `accept()` if the transport closes while it is waiting,
+    and nothing wakes up our own event, so wait in short steps.
+    """
+    deadline = monotonic() + SERVER_WAIT
+    while t.is_active():
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        if r := wait(min(1, remaining)):
+            return r
+    return None
+
+
 def make_ssh_server_connection(conn, socket_options: dict,
                                none_auth: bool = False,
                                password_auth: Callable[[str, str], bool] | None = None,
@@ -504,10 +581,18 @@ def make_ssh_server_connection(conn, socket_options: dict,
         close_all(t, conn)
 
     try:
-        t = paramiko.Transport(sock, gss_kex=DoGSSAPIKeyExchange)
+        psock = PreAuthSocket(sock, AUTH_TIMEOUT, MAX_PREAUTH_SIZE, pretty_socket(conn.target))
+        if hasattr(paramiko.Transport, "set_gss_host"):
+            t = paramiko.Transport(psock, gss_kex=DoGSSAPIKeyExchange)
+            gss_host = socket_options.get("ssh-gss-host", socket.getfqdn(""))
+            t.set_gss_host(gss_host)
+        else:
+            # newer versions of paramiko (ie: 5.1) no longer support GSSAPI:
+            if DoGSSAPIKeyExchange:
+                log.warn("Warning: GSSAPI key exchange is not supported by paramiko %s", paramiko.__version__)
+            t = paramiko.Transport(psock)
+        psock.transport = t
         ssh_server.transport = t
-        gss_host = socket_options.get("ssh-gss-host", socket.getfqdn(""))
-        t.set_gss_host(gss_host)
         # load host keys:
         host_keyfile: str = socket_options.get("ssh-host-key", "")
         host_keys = load_server_host_keys(host_keyfile)
@@ -531,12 +616,16 @@ def make_ssh_server_connection(conn, socket_options: dict,
         log.estr(e)
         close()
         return None
+    accepted = 0
     while t.is_active():
         try:
-            chan = t.accept(SERVER_WAIT)
+            chan = wait_for_transport(t, t.accept)
             if chan is None:
-                log.warn("Warning: SSH channel setup failed")
-                log.warn(" closing connection %s", conn)
+                if accepted and not t.is_active():
+                    log("SSH client %s disconnected", pretty_socket(conn.target))
+                else:
+                    log.warn("Warning: SSH channel setup failed")
+                    log.warn(" closing connection %s", conn)
                 # prevent errors trying to access this connection, now likely dead:
                 conn.set_active(False)
                 close()
@@ -548,8 +637,13 @@ def make_ssh_server_connection(conn, socket_options: dict,
             close()
             return None
         log(f"client authenticated, accepted channel={chan}")
-        timedout = not ssh_server.event.wait(SERVER_WAIT)
+        accepted += 1
+        timedout = not wait_for_transport(t, ssh_server.event.wait)
         if timedout:
+            if not t.is_active():
+                log("SSH client %s disconnected without sending a command", pretty_socket(conn.target))
+                close()
+                return None
             log.warn("Warning: timeout waiting for xpra SSH subcommand,")
             log.warn(" closing connection from " + pretty_socket(conn.target))
             close()
