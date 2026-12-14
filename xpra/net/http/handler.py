@@ -39,8 +39,10 @@ AUTH_PASSWORD = os.environ.get("XPRA_HTTP_AUTH_PASSWORD", "")
 AUTH_DIGEST_ALGORITHM = "SHA-256"
 AUTH_DIGEST_QOP = "auth"
 AUTH_DIGEST_NONCE_TTL = envint("XPRA_HTTP_AUTH_DIGEST_NONCE_TTL", 300)
-# how long clients have to send the request line and headers:
+# how long clients have to send the request line, headers and body:
 REQUEST_TIMEOUT = envint("XPRA_HTTP_REQUEST_TIMEOUT", 10)
+# the body of POST requests is read before authentication, so it must be bounded:
+MAX_POST_SIZE = envint("XPRA_HTTP_MAX_POST_SIZE", 64 * 1024)
 
 
 http_headers_cache: dict[str, str] = {}
@@ -363,12 +365,19 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         self.rfile = io.BufferedReader(RequestReader(self.connection, REQUEST_TIMEOUT))
 
     def parse_request(self) -> bool:
+        ok = False
         try:
-            return super().parse_request()
+            ok = super().parse_request()
+            return ok
         finally:
-            # the headers have been read, the body is not subject to the request deadline:
-            if isinstance(raw := getattr(self.rfile, "raw", None), RequestReader):
-                raw.clear_deadline()
+            # the request line and headers have been read,
+            # a POST request remains subject to the deadline until `do_POST` has read its body:
+            if not ok or self.command != "POST":
+                self.clear_request_deadline()
+
+    def clear_request_deadline(self) -> None:
+        if isinstance(raw := getattr(self.rfile, "raw", None), RequestReader):
+            raw.clear_deadline()
 
     def log_error(self, fmt, *args) -> None:  # pylint: disable=arguments-differ
         # don't log 404s at error level:
@@ -406,11 +415,26 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         return may_reload_headers(self.http_headers_dirs)
 
     def do_POST(self) -> None:
+        # the body is read before authentication,
+        # so it must be bounded in size and still be subject to the request deadline:
+        value = self.headers.get("Content-Length", "0").strip()
+        if not (value.isascii() and value.isdigit()):
+            self.send_error(400, "Invalid Content-Length")
+            return
+        length = int(value)
+        if length > MAX_POST_SIZE:
+            self.send_error(413, f"Request body exceeds the {MAX_POST_SIZE} bytes limit")
+            return
+        # a `TimeoutError` is handled by `handle_one_request`:
+        data = self.rfile.read(length)
+        if len(data) != length:
+            log("POST request body truncated: %i bytes instead of %i", len(data), length)
+            self.close_connection = True
+            return
+        self.clear_request_deadline()
+        log("POST data=%s (%i bytes)", repr_ellipsized(data), length)
+        self.post_data = data
         with log.trap_error("Error processing POST request"):
-            length = int(self.headers.get('content-length', 0))
-            data = self.rfile.read(length)
-            log("POST data=%s (%i bytes)", data, length)
-            self.post_data = data
             self.handle_request()
 
     def do_GET(self) -> None:
