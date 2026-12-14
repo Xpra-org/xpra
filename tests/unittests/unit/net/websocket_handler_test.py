@@ -41,7 +41,8 @@ def upgrade_request(**replace) -> bytes:
 class ServerSocket:
     """ runs the real request handler on one end of a socket pair """
 
-    def __init__(self, new_websocket_client=None, timeout: float = 5.0):
+    def __init__(self, new_websocket_client=None, timeout: float = 5.0, **handler_kwargs):
+        self.handler_kwargs = handler_kwargs
         self.client, self.server = socket.socketpair()
         self.server.settimeout(timeout)
         self.client.settimeout(5)
@@ -52,7 +53,7 @@ class ServerSocket:
 
     def handle(self) -> None:
         from xpra.net.websockets.handler import WebSocketRequestHandler
-        WebSocketRequestHandler(self.server, ("peer", 0), self.new_websocket_client)
+        WebSocketRequestHandler(self.server, ("peer", 0), self.new_websocket_client, **self.handler_kwargs)
 
     def request(self, data: bytes) -> bytes:
         self.client.sendall(data)
@@ -76,6 +77,16 @@ class ServerSocket:
 
 def status(response: bytes) -> list[bytes]:
     return [line for line in response.split(b"\r\n") if line.startswith(b"HTTP/")]
+
+
+def codes(response: bytes) -> list[bytes]:
+    return [line.split(b" ")[1] for line in status(response)]
+
+
+def post_request(body: bytes = b"", length: bytes | None = None) -> bytes:
+    if length is None:
+        length = b"%i" % len(body)
+    return b"POST /script HTTP/1.1\r\nHost: localhost\r\nContent-Length: %s\r\n\r\n%s" % (length, body)
 
 
 class TestWebSocketUpgrade(unittest.TestCase):
@@ -201,6 +212,71 @@ class TestWebSocketUpgrade(unittest.TestCase):
         server = self.server(lambda wsh: timeouts.append(wsh.connection.gettimeout()), timeout=5)
         server.request(upgrade_request())
         self.assertEqual(timeouts, [5])
+
+    def post_server(self, **kwargs) -> tuple[ServerSocket, list[bytes]]:
+        received: list[bytes] = []
+
+        def script(_uri: str, post_data: bytes):
+            received.append(post_data)
+            return 200, {}, b"ok"
+        return self.server(script_paths={"/script": script}, **kwargs), received
+
+    def test_post_body(self):
+        server, received = self.post_server()
+        response = server.request(post_request(b"hello"))
+        self.assertEqual(codes(response), [b"200"])
+        self.assertEqual(received, [b"hello"])
+
+    def test_post_body_too_large(self):
+        # rejected from the headers alone, without waiting for (or buffering) the body:
+        from xpra.net.http import handler
+        for length in (handler.MAX_POST_SIZE + 1, 2 ** 50):
+            server, received = self.post_server()
+            response = server.request(post_request(length=b"%i" % length))
+            self.assertFalse(server.thread.is_alive())
+            self.assertEqual(codes(response), [b"413"])
+            self.assertEqual(received, [])
+
+    def test_post_invalid_content_length(self):
+        for length in (b"-1", b"-2", b"+1", b"1_0", b"0x10", b"abc", b"\xb2"):
+            server, received = self.post_server()
+            response = server.request(post_request(length=length))
+            self.assertEqual(codes(response), [b"400"], f"for Content-Length: {length!r}")
+            self.assertEqual(received, [])
+
+    def test_post_truncated_body(self):
+        server, received = self.post_server()
+        server.client.sendall(post_request(b"abc", length=b"10"))
+        server.client.shutdown(socket.SHUT_WR)
+        server.thread.join(5)
+        self.assertFalse(server.thread.is_alive())
+        self.assertEqual(received, [])
+
+    def test_slow_post_body(self):
+        # the request deadline also applies to the body:
+        from xpra.net.http import handler
+        with patch.object(handler, "REQUEST_TIMEOUT", 1):
+            server, received = self.post_server(timeout=5)
+            start = monotonic()
+            server.client.sendall(post_request(length=b"100"))
+            try:
+                for _ in range(100):
+                    server.client.send(b"A")
+                    sleep(0.2)
+                    if not server.thread.is_alive():
+                        break
+            except OSError:
+                pass
+            server.thread.join(5)
+        self.assertFalse(server.thread.is_alive())
+        self.assertLess(monotonic() - start, 3)
+        self.assertEqual(received, [])
+
+    def test_unauthenticated_post(self):
+        server, received = self.post_server(password="secret")
+        response = server.request(post_request(b"hello"))
+        self.assertEqual(codes(response), [b"401"])
+        self.assertEqual(received, [])
 
 
 class TestWebSocketHandler(unittest.TestCase):
