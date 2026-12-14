@@ -131,6 +131,91 @@ class TestUserContext(unittest.TestCase):
                 pass
         seteuid.assert_not_called()
 
+    @staticmethod
+    def fake_credentials():
+        # the effective uid is shared by all the threads, like the real one:
+        state = {"euid": 0, "egid": 0, "groups": [0]}
+        events = []
+        from unittest.mock import patch, MagicMock
+
+        def seteuid(uid):
+            state["euid"] = uid
+            events.append(("seteuid", uid))
+
+        def setegid(gid):
+            state["egid"] = gid
+
+        def setgroups(groups):
+            state["groups"] = list(groups)
+        patches = (
+            patch("os.geteuid", side_effect=lambda: state["euid"]),
+            patch("os.getegid", side_effect=lambda: state["egid"]),
+            patch("os.getgroups", side_effect=lambda: list(state["groups"])),
+            patch("os.getgrouplist", side_effect=lambda name, gid: [gid]),
+            patch("pwd.getpwuid", return_value=MagicMock(pw_name="someuser")),
+            patch("os.seteuid", side_effect=seteuid),
+            patch("os.setegid", side_effect=setegid),
+            patch("os.setgroups", side_effect=setgroups),
+        )
+        return state, events, patches
+
+    def test_threads_wait(self):
+        import threading
+        from contextlib import ExitStack
+        from xpra.util import daemon
+        state, events, patches = self.fake_credentials()
+        inside = threading.Event()
+        release = threading.Event()
+        seen_by_second = []
+
+        def first():
+            with daemon.user_context(1000, 1000):
+                inside.set()
+                release.wait(5)
+                events.append(("first exits", state["euid"]))
+
+        def second():
+            inside.wait(5)
+            with daemon.user_context(1001, 1001):
+                seen_by_second.append(state["euid"])
+
+        with ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            t1 = threading.Thread(target=first)
+            t2 = threading.Thread(target=second)
+            t1.start()
+            t2.start()
+            inside.wait(5)
+            # the second thread must still be waiting:
+            t2.join(0.2)
+            assert t2.is_alive()
+            assert seen_by_second == []
+            release.set()
+            t1.join(5)
+            t2.join(5)
+        # the second thread did switch to its own user, after the first one switched back to root:
+        self.assertEqual(seen_by_second, [1001])
+        self.assertEqual(events, [
+            ("seteuid", 1000), ("first exits", 1000), ("seteuid", 0),
+            ("seteuid", 1001), ("seteuid", 0),
+        ])
+        self.assertEqual(state["euid"], 0)
+
+    def test_nested(self):
+        from contextlib import ExitStack
+        from xpra.util import daemon
+        state, events, patches = self.fake_credentials()
+        with ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            with daemon.user_context(1000, 1000):
+                with daemon.user_context(1000, 1000):
+                    assert state["euid"] == 1000
+                # still the user's after the nested context exits:
+                assert state["euid"] == 1000
+        self.assertEqual(events, [("seteuid", 1000), ("seteuid", 0)])
+
 
 @unittest.skipUnless(POSIX, "posix only")
 class TestUserFileContext(unittest.TestCase):

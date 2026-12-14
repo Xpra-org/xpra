@@ -5,6 +5,7 @@
 
 import os
 import sys
+from threading import RLock
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext, AbstractContextManager
 
@@ -133,6 +134,11 @@ def setuidgid(uid: int, gid: int) -> None:
     log(f"new uid={os.getuid()}, gid={os.getgid()}")
 
 
+# the effective uid, gid and groups are shared by all the threads of the process,
+# so `user_context()` must not be used by more than one thread at a time:
+user_context_lock = RLock()
+
+
 @contextmanager
 def user_context(uid: int, gid: int) -> Iterator[None]:
     """
@@ -150,34 +156,43 @@ def user_context(uid: int, gid: int) -> Iterator[None]:
     and code which checks `os.getuid()` still sees root - but without its capabilities:
     nothing which actually requires root privileges can be done within this context.
     This does nothing when we're not running as root or when the target user is root.
+
+    The credentials are changed for every thread of the process, not just the calling one:
+    any other thread also runs with the user's permissions until we exit this context.
+    And so, two threads must not use this context at the same time:
+    the second one would find that we are no longer root and do nothing, then the first one would
+    switch back to root while the second one still relies on the user's permissions.
+    `user_context_lock` prevents that: the other threads wait until we exit this context.
+    (nested calls from the same thread are allowed, and do nothing)
     """
-    if not POSIX or os.geteuid() != 0 or (uid == 0 and gid == 0):
-        yield
-        return
-    from pwd import getpwuid
-    try:
-        username = getpwuid(uid).pw_name
-    except KeyError:
-        raise ValueError(f"uid {uid} not found") from None
-    groups = os.getgroups()
-    egid = os.getegid()
-    log = get_util_logger()
-    log("user_context(%i, %i) for %r", uid, gid, username)
-    os.setgroups(os.getgrouplist(username, gid))
-    try:
-        os.setegid(gid)
+    with user_context_lock:
+        if not POSIX or os.geteuid() != 0 or (uid == 0 and gid == 0):
+            yield
+            return
+        from pwd import getpwuid
         try:
-            # this must be done last, as changing the groups requires root:
-            os.seteuid(uid)
+            username = getpwuid(uid).pw_name
+        except KeyError:
+            raise ValueError(f"uid {uid} not found") from None
+        groups = os.getgroups()
+        egid = os.getegid()
+        log = get_util_logger()
+        log("user_context(%i, %i) for %r", uid, gid, username)
+        os.setgroups(os.getgrouplist(username, gid))
+        try:
+            os.setegid(gid)
             try:
-                yield
+                # this must be done last, as changing the groups requires root:
+                os.seteuid(uid)
+                try:
+                    yield
+                finally:
+                    # and this must be done first, for the same reason:
+                    os.seteuid(0)
             finally:
-                # and this must be done first, for the same reason:
-                os.seteuid(0)
+                os.setegid(egid)
         finally:
-            os.setegid(egid)
-    finally:
-        os.setgroups(groups)
+            os.setgroups(groups)
 
 
 def is_user_location(path: str, uid: int) -> bool:
