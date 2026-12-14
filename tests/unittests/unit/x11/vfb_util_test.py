@@ -193,6 +193,8 @@ class TestVfbUtil(unittest.TestCase):
             assert "test-uuid-1234" in content
             assert "Pointer" in content
             assert "00-pointer.conf" in path
+            # only the evdev node, which libinput can open, not the legacy `/dev/input/mouseN` one:
+            assert 'MatchDevicePath "/dev/input/event*"' in content
 
     def test_save_input_conf_touchpad(self):
         from xpra.x11.vfb_util import save_input_conf

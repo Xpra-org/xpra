@@ -87,6 +87,7 @@ def save_input_conf(xorg_conf_dir: str, i, dev_type, device_uuid: str, uid: int,
         f.write(f"""Section "InputClass"
 Identifier "{identifier}"
 MatchProduct "{product_name}"
+MatchDevicePath "/dev/input/event*"
 MatchIs{upper_dev_type} "True"
 Driver "libinput"
 Option "AccelProfile" "flat"
