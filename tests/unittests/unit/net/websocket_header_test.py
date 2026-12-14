@@ -55,6 +55,21 @@ class WebsocketHeaderTest(unittest.TestCase):
         self.assertIsNone(decode_hybi_header(header[:-1]))
         self.assertIsNone(decode_hybi(header))
 
+    def test_decode_at_offset(self):
+        for has_mask in (False, True):
+            for size in (0, 10, 126, 65536):
+                header = encode_hybi_header(OPCODE.BINARY, size, has_mask)
+                data = header + (b"1234" if has_mask else b"") + bytes(i & 0xff for i in range(size))
+                opcode, payload, length, fin = decode_hybi(data)
+                for prefix in (b"x", b"previous frames"):
+                    buf = bytearray(prefix + data)
+                    offset = len(prefix)
+                    self.assertEqual(decode_hybi_header(buf, offset), decode_hybi_header(data))
+                    ropcode, rpayload, rlength, rfin = decode_hybi(buf, offset)
+                    self.assertEqual((ropcode, bytes(rpayload), rlength, rfin), (opcode, bytes(payload), length, fin))
+                    self.assertIsNone(decode_hybi(buf[:-1], offset))
+                    self.assertIsNone(decode_hybi_header(buf[:offset + 1], offset))
+
     def test_close_packet_size(self):
         for reason in ("", "short", "x" * 200, "\u00e9" * 100):
             opcode, payload, _, fin = decode_hybi(close_packet(1000, reason))

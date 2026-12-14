@@ -20,7 +20,7 @@ def frame(opcode, payload=b"", fin=True):
 
 def protocol():
     p = object.__new__(WebSocketProtocol)
-    p.ws_data = b""
+    p.ws_data = bytearray()
     p.ws_payload = []
     p.ws_xpra_data = []
     p.ws_payload_opcode = 0
@@ -46,6 +46,29 @@ class WebSocketProtocolTest(unittest.TestCase):
         self.assertEqual(p.ws_data, binary[:3])
         p.parse_ws_frame(binary[3:] + frame(OPCODE.TEXT, b"text"))
         self.assertEqual(p.ws_xpra_data, [b"binary", b"text"])
+        self.assertEqual(p.ws_data, b"")
+
+    def test_partial_frame_is_not_copied(self):
+        # the data we have not parsed yet is appended to, not copied again on every read:
+        p = protocol()
+        data = frame(OPCODE.BINARY, bytes(range(256)) * 4)
+        buffer = p.ws_data
+        for i in range(0, len(data) - 1, 100):
+            p.parse_ws_frame(memoryview(data)[i:min(i + 100, len(data) - 1)])
+            self.assertIs(p.ws_data, buffer)
+        self.assertEqual(p.ws_xpra_data, [])
+        p.parse_ws_frame(data[-1:])
+        self.assertEqual(p.ws_xpra_data, [bytes(range(256)) * 4])
+        self.assertEqual(p.ws_data, b"")
+
+    def test_many_frames_in_one_read(self):
+        p = protocol()
+        last = frame(OPCODE.BINARY, b"last")
+        p.parse_ws_frame(b"".join(frame(OPCODE.BINARY, b"%i" % i) for i in range(1000)) + last[:3])
+        self.assertEqual(p.ws_xpra_data, [b"%i" % i for i in range(1000)])
+        self.assertEqual(p.ws_data, last[:3])
+        p.parse_ws_frame(last[3:])
+        self.assertEqual(p.ws_xpra_data[-1], b"last")
         self.assertEqual(p.ws_data, b"")
 
     def test_fragmentation(self):

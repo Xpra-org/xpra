@@ -16,7 +16,7 @@ from xpra.net.websockets.common import OPCODE, OPCODE_STR
 from xpra.net.common import Packet
 from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.util.env import envbool, first_time
-from xpra.util.str_fn import hexstr, memoryview_to_bytes, Ellipsizer
+from xpra.util.str_fn import hexstr, memoryview_to_bytes
 from xpra.log import Logger
 
 log = Logger("websocket")
@@ -30,7 +30,7 @@ class WebSocketProtocol(SocketProtocol):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.ws_data: bytes = b""
+        self.ws_data = bytearray()
         self.ws_payload: list[SizedBuffer] = []
         self.ws_xpra_data: list[SizedBuffer] = []
         self.ws_payload_opcode: int = 0
@@ -47,7 +47,7 @@ class WebSocketProtocol(SocketProtocol):
             return
         self.send_ws_close(reason=message)
         super().close(message)
-        self.ws_data = b""
+        self.ws_data = bytearray()
         self.ws_payload = []
         self.ws_xpra_data = []
 
@@ -102,31 +102,29 @@ class WebSocketProtocol(SocketProtocol):
         return header
 
     def parse_ws_frame(self, buf: SizedBuffer) -> None:
-        buf = memoryview_to_bytes(buf)
-        if self.ws_data:
-            ws_data = b"".join((self.ws_data, buf))
-            self.ws_data = b""
-        else:
-            ws_data = buf
-        while self.input_packetcount == 0 and ws_data.startswith(b"\r\n"):
-            ws_data = ws_data[2:]
+        # append to the data we have not parsed yet, without copying it again:
+        ws_data = self.ws_data
+        ws_data += buf
+        # parse the frames from `pos`, without copying the rest of the buffer after each one:
+        pos = 0
+        while self.input_packetcount == 0 and ws_data.startswith(b"\r\n", pos):
+            pos += 2
         log("parse_ws_frame(%i bytes) total buffer is %i bytes", len(buf), len(ws_data))
-        while ws_data and not self._closed:
-            if header := decode_hybi_header(ws_data):
+        while pos < len(ws_data) and not self._closed:
+            if header := decode_hybi_header(ws_data, pos):
                 # validate the frame before buffering its payload:
                 opcode, fin, _, _, payload_len = header
                 self.check_frame(opcode, fin, payload_len)
-            parsed = decode_hybi(ws_data)
+            parsed = decode_hybi(ws_data, pos)
             if parsed is None:
-                log("parse_ws_frame(%i bytes) not enough data: %r", len(ws_data), Ellipsizer(ws_data))
                 # not enough data to get a full websocket frame,
-                # save it for later:
-                self.ws_data = ws_data
-                return
+                # keep it for later:
+                log("parse_ws_frame(%i bytes) not enough data: %i bytes", len(buf), len(ws_data) - pos)
+                break
             opcode, payload, processed, fin = parsed
-            ws_data = ws_data[processed:]
+            pos += processed
             log("parse_ws_frame(%i bytes) payload=%i bytes, processed=%i, remaining=%i, opcode=%s, fin=%s",
-                len(buf), len(payload), processed, len(ws_data), OPCODE_STR.get(opcode, opcode), fin)
+                len(buf), len(payload), processed, len(ws_data) - pos, OPCODE_STR.get(opcode, opcode), fin)
             if opcode == OPCODE.CONTINUE:
                 assert self.ws_payload_opcode and self.ws_payload, "continuation frame does not follow a partial frame"
                 self.ws_payload.append(payload)
@@ -177,6 +175,8 @@ class WebSocketProtocol(SocketProtocol):
             else:
                 log.warn("Warning unhandled websocket opcode %r", OPCODE_STR.get(opcode, f"{opcode:x}"))
                 log("payload=%r", payload)
+        # drop what we have parsed, deleting from the start of a `bytearray` does not copy the rest:
+        del ws_data[:pos]
 
     def check_frame(self, opcode: int, fin: bool, payload_len: int) -> None:
         op = OPCODE_STR.get(opcode, opcode)

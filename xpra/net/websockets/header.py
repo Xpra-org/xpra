@@ -41,15 +41,18 @@ def encode_hybi_header(opcode: OPCODE, payload_len: int, has_mask: bool = False,
     return struct.pack('>BBQ', b1, 127 | mask_bit, payload_len)
 
 
-def decode_hybi_header(buf: SizedBuffer) -> tuple[int, bool, bool, int, int] | None:
-    """ Decode the header of HyBi style WebSocket packets: opcode, fin, masked, header length and payload length """
-    blen = len(buf)
+def decode_hybi_header(buf: SizedBuffer, offset: int = 0) -> tuple[int, bool, bool, int, int] | None:
+    """
+    Decode the header of the HyBi style WebSocket frame found at `offset`:
+    opcode, fin, masked, header length and payload length
+    """
+    blen = len(buf) - offset
     hlen = 2
     if blen < hlen:
         # log("decode_hybi_header() buffer too small: %i", blen)
         return None
 
-    b1, b2 = struct.unpack(">BB", buf[:2])
+    b1, b2 = struct.unpack_from(">BB", buf, offset)
     opcode = b1 & 0x0f
     fin = bool(b1 & 0x80)
     masked = bool(b2 & 0x80)
@@ -65,35 +68,36 @@ def decode_hybi_header(buf: SizedBuffer) -> tuple[int, bool, bool, int, int] | N
         if blen < hlen:
             # log("decode_hybi_header() buffer too small for 126 payload: %i", blen)
             return None
-        payload_len = struct.unpack('>H', buf[2:4])[0]
+        payload_len = struct.unpack_from('>H', buf, offset + 2)[0]
     elif payload_len == 127:
         hlen += 8
         if blen < hlen:
             # log("decode_hybi_header() buffer too small for 127 payload: %i", blen)
             return None
-        payload_len = struct.unpack('>Q', buf[2:10])[0]
+        payload_len = struct.unpack_from('>Q', buf, offset + 2)[0]
 
     # log("decode_hybi_header() decoded header '%s': hlen=%i,
     #    payload_len=%i, buffer len=%i", binascii.hexlify(buf[:hlen]), hlen, payload_len, blen)
     return opcode, fin, masked, hlen, payload_len
 
 
-def decode_hybi(buf: SizedBuffer) -> tuple[int, SizedBuffer, int, int] | None:
-    """ Decode HyBi style WebSocket packets """
-    header = decode_hybi_header(buf)
+def decode_hybi(buf: SizedBuffer, offset: int = 0) -> tuple[int, SizedBuffer, int, int] | None:
+    """ Decode the HyBi style WebSocket frame found at `offset` """
+    header = decode_hybi_header(buf, offset)
     if header is None:
         return None
     opcode, fin, masked, hlen, payload_len = header
-    blen = len(buf)
+    blen = len(buf) - offset
     length = hlen + payload_len
     if blen < length:
         # log("decode_hybi_header() buffer too small for payload: %i (needed %i)", blen, length)
         return None
 
+    start = offset + hlen
     if masked:
-        payload = hybi_unmask(buf, hlen - 4, payload_len)
+        payload = hybi_unmask(buf, start - 4, payload_len)
     else:
-        payload = buf[hlen:length]
+        payload = buf[start:start + payload_len]
     # log("decode_hybi_header() payload_len=%i, hlen=%i,
     #    length=%i, fin=%s", payload_len, hlen, length, fin)
     return opcode, payload, length, fin
