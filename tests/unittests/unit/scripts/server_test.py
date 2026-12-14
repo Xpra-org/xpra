@@ -640,7 +640,7 @@ class TestMain(unittest.TestCase):
 
     def test_start_server_vfb_uses_uinput_seat(self):
         calls = self.start_server_vfb_calls(start_Xvfb_result=(Mock(pid=1234), ":42"), uinput_seat="seat-xpra-test")
-        assert calls.start_Xvfb.call_args.args[11] == "seat-xpra-test"
+        assert calls.start_Xvfb.call_args.args[10] == "seat-xpra-test"
 
     def start_server_vfb_calls(self, start_Xvfb_result=None, start_Xvfb_error=None, cwd="/", uinput_seat="") -> Mock:
         # records the xauth and start_Xvfb calls, in order:

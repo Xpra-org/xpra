@@ -11,8 +11,6 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from xpra.common import noop
-
 
 class TestVfbUtil(unittest.TestCase):
 
@@ -322,15 +320,12 @@ class TestVfbUtil(unittest.TestCase):
                 start_Xvfb(cmd, (), 0, 0, ":42", "/tmp", os.getuid(), os.getgid(), "")
                 self.assertIn(xorg_conf, popen.call_args[0][0])
 
-    def test_start_xvfb_prepares_uinput_before_launch(self):
+    def test_start_xvfb_configures_uinput_before_launch(self):
         from xpra.x11.vfb_util import start_Xvfb
         events = []
 
         def configure(*_args):
             events.append("configure")
-
-        def prepare():
-            events.append("prepare")
 
         def launch(*_args, **_kwargs):
             events.append("launch")
@@ -341,8 +336,8 @@ class TestVfbUtil(unittest.TestCase):
                 patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
                 patch("xpra.x11.vfb_util.Popen", side_effect=launch):
             start_Xvfb(["Xorg", "-config", "xorg.conf"], (), 0, 0, ":42", "/tmp",
-                       os.getuid(), os.getgid(), "", "test-uuid", prepare)
-        self.assertEqual(events, ["configure", "prepare", "launch"])
+                       os.getuid(), os.getgid(), "", "test-uuid")
+        self.assertEqual(events, ["configure", "launch"])
 
     def test_start_xvfb_uinput_seat(self):
         from xpra.x11.vfb_util import start_Xvfb
@@ -355,7 +350,7 @@ class TestVfbUtil(unittest.TestCase):
                     patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
                     patch("xpra.x11.vfb_util.Popen", return_value=Mock(pid=1234)) as popen:
                 start_Xvfb(cmd, (), 0, 0, ":42", "/tmp",
-                           os.getuid(), os.getgid(), "", uinput_uuid, noop, uinput_seat)
+                           os.getuid(), os.getgid(), "", uinput_uuid, uinput_seat)
             return popen.call_args[0][0]
 
         xorg = ["Xorg", "-config", "xorg.conf"]
@@ -369,12 +364,12 @@ class TestVfbUtil(unittest.TestCase):
 
     def test_start_xvfb_skips_uinput_without_config(self):
         from xpra.x11.vfb_util import start_Xvfb
-        prepare = Mock()
         with patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
+                patch("xpra.x11.vfb_util.create_xorg_device_configs") as configure, \
                 patch("xpra.x11.vfb_util.Popen", return_value=Mock(pid=1234)):
             start_Xvfb(["Xvfb"], (), 0, 0, ":42", "/tmp",
-                       os.getuid(), os.getgid(), "", "test-uuid", prepare)
-        prepare.assert_not_called()
+                       os.getuid(), os.getgid(), "", "test-uuid")
+        configure.assert_not_called()
 
     def test_start_xvfb_read_only_socket_dir(self):
         # `-displayfd` cannot work, so we choose the display number:

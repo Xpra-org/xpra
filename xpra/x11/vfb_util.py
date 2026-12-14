@@ -18,7 +18,6 @@ from collections.abc import Callable, Sequence
 from subprocess import Popen, PIPE, run
 import os.path
 
-from xpra.common import noop
 from xpra.config import InitException
 from xpra.config.vfb import get_Xdummy_confdir
 from xpra.util.str_fn import csv, obsc
@@ -288,8 +287,7 @@ def x11_socket_dir_writable(uid: int, gid: int) -> bool:
 
 
 def start_Xvfb(xvfb_cmd: Sequence[str], vfb_geom, pixel_depth: int, fps: int, display_name: str, cwd,
-               uid: int, gid: int, username: str, uinput_uuid="",
-               prepare_uinput: Callable[[], None] = noop, uinput_seat="") -> tuple[Popen, str]:
+               uid: int, gid: int, username: str, uinput_uuid="", uinput_seat="") -> tuple[Popen, str]:
     if not POSIX:
         raise InitException(f"starting an Xvfb is not supported on {os.name}")
     if not xvfb_cmd:
@@ -377,7 +375,6 @@ def start_Xvfb(xvfb_cmd: Sequence[str], vfb_geom, pixel_depth: int, fps: int, di
         # (we have to assume that Xorg is configured to use this path..)
         xorg_conf_dir = pathexpand(get_Xdummy_confdir())
         create_xorg_device_configs(xorg_conf_dir, uinput_uuid, uid, gid)
-        prepare_uinput()
         if uinput_seat:
             # only use the input devices on this seat: the session's own devices
             xvfb_cmd += ["-seat", uinput_seat]

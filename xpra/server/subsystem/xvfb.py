@@ -11,7 +11,7 @@ import os
 import sys
 from functools import partial
 
-from xpra.common import noerr, noop
+from xpra.common import noerr
 from xpra.os_util import POSIX, OSX, getuid, get_username_for_uid, find_group
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.scripts.server import VFBStartResult, verify_display
@@ -272,7 +272,7 @@ class XvfbManager(StubSubsystem):
                 cwd = os.path.expanduser("~")
             # the uinput devices have already been created by `prepare_input_devices()`:
             start = partial(start_Xvfb, result_cmd, vfb_geom, pixel_depth, fps, display_name, cwd,
-                            self.uid, self.gid, self.username, self.uinput_uuid, noop, self.uinput_seat)
+                            self.uid, self.gid, self.username, self.uinput_uuid, self.uinput_seat)
             try:
                 xvfb, display_name = start_with_xauth_cookie(xauthority, self.xauth_data, self.uid, self.gid, start)
             except Exception:
