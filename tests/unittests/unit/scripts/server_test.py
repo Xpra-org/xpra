@@ -537,14 +537,28 @@ class TestMain(unittest.TestCase):
         devices = {"pointer": {"uinput": Mock(), "device": "/dev/input/event42"}}
         with patch("xpra.server.subsystem.xvfb.POSIX", True), \
                 patch("xpra.server.subsystem.xvfb.OSX", False), \
-                patch("xpra.server.subsystem.xvfb.load_session_file", return_value=b"saved-uuid"), \
+                patch("xpra.server.subsystem.xvfb.load_session_file", return_value=b"saved0uuid42"), \
                 patch("xpra.uinput.setup.has_uinput", return_value=True), \
                 patch("xpra.uinput.setup.create_input_devices", return_value=devices) as create_devices:
             xvfb.prepare_input_devices(False, False, False, False)
-        assert xvfb.uinput_uuid == "saved-uuid"
+        assert xvfb.uinput_uuid == "saved0uuid42"
         assert xvfb.devices == devices
-        create_devices.assert_called_once_with("saved-uuid", xvfb.uid)
+        create_devices.assert_called_once_with("saved0uuid42", xvfb.uid)
         session_files.write_session_file.assert_not_called()
+
+    def test_prepare_input_devices_invalid_saved_uuid(self):
+        # the session file belongs to the user, and the value is used as root:
+        for saved in (b"saved-uuid", b"short", b"../../../etc", b"saved0uuid42\n", b"x" * 13):
+            xvfb, _session_files = self.make_uinput_xvfb(start_vfb=False)
+            with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                    patch("xpra.server.subsystem.xvfb.OSX", False), \
+                    patch("xpra.server.subsystem.xvfb.load_session_file", return_value=saved), \
+                    patch("xpra.uinput.setup.has_uinput", return_value=True), \
+                    patch("xpra.uinput.setup.create_input_devices") as create_devices:
+                xvfb.prepare_input_devices(False, False, False, False)
+            assert xvfb.uinput_uuid == "", f"{saved=}"
+            assert xvfb.devices == {}
+            create_devices.assert_not_called()
 
     def test_prepare_input_devices_not_used(self):
         for shadowing, proxying, encoder, runner in (

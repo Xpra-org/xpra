@@ -21,6 +21,7 @@ from xpra.scripts.common import no_gtk
 from xpra.scripts.display import stat_display_socket, X11_SOCKET_DIR
 from xpra.scripts.session import load_session_file
 from xpra.util.child_reaper import get_child_reaper
+from xpra.util.daemon import user_context
 from xpra.util.env import envbool, osexpand
 from xpra.util.io import is_writable
 from xpra.util.parsing import ALL_BOOLEAN_OPTIONS, parse_resolutions, get_refresh_rate_for_value
@@ -110,7 +111,11 @@ class XvfbManager(StubSubsystem):
             # cookies are only added when starting a display, or when an existing display cannot be accessed,
             # otherwise a read-only file is enough: ie: `--use-display=yes` with a cookie provided by a container:
             writable = start_vfb or use_display is None or upgrading
-            xauthority = self.setup_xauthority(display_name, shadowing, writable)
+            # the xauthority file is usually in the user's home or runtime directory:
+            # don't follow anything they may have planted there with root privileges
+            # (but `resolve_x11_display` runs `xauth`, which switches uid itself)
+            with user_context(self.uid, self.gid):
+                xauthority = self.setup_xauthority(display_name, shadowing, writable)
             start_vfb, xauth_data, use_display = self.resolve_x11_display(
                 display_name, xauthority, xauth_data, start_vfb, use_display,
                 upgrading, shadowing, proxying, encoder, pam, progress,
@@ -143,14 +148,21 @@ class XvfbManager(StubSubsystem):
             # This only needs to be fairly unique.
             self.uinput_uuid = get_rand_chars(UINPUT_UUID_LEN).decode("latin1")
             if session_files := self.get_subsystem("session-files"):
-                session_files.write_session_file("uinput-uuid", self.uinput_uuid)
+                with user_context(self.uid, self.gid):
+                    session_files.write_session_file("uinput-uuid", self.uinput_uuid)
             from xpra.x11.vfb_util import has_config_arg
             if has_config_arg(self.xvfb_cmd):
                 self.devices = create_input_devices(self.uinput_uuid, self.uid) or {}
                 wait_for_input_devices(self.devices)
         elif not OSX:
             # re-create the devices used by the existing display:
-            self.uinput_uuid = load_session_file("uinput-uuid").decode("latin1")
+            with user_context(self.uid, self.gid):
+                uinput_uuid = load_session_file("uinput-uuid").decode("latin1")
+            # the user can modify this file, and we use the value as root:
+            if len(uinput_uuid) == UINPUT_UUID_LEN and uinput_uuid.isascii() and uinput_uuid.isalnum():
+                self.uinput_uuid = uinput_uuid
+            elif uinput_uuid:
+                log.warn(f"Warning: ignoring invalid uinput uuid {uinput_uuid!r}")
             if self.uinput_uuid:
                 self.devices = create_input_devices(self.uinput_uuid, self.uid) or {}
 

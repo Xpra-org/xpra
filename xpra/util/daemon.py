@@ -5,6 +5,8 @@
 
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext, AbstractContextManager
 
 from xpra.os_util import POSIX
 from xpra.platform.dotxpra import norm_makefilename
@@ -129,3 +131,84 @@ def setuidgid(uid: int, gid: int) -> None:
         log.estr(e)
         log.error(f" continuing with uid={os.getuid()}")
     log(f"new uid={os.getuid()}, gid={os.getgid()}")
+
+
+@contextmanager
+def user_context(uid: int, gid: int) -> Iterator[None]:
+    """
+    Temporarily switch the effective uid, gid and supplementary groups to the user's.
+
+    A server started as root with `--uid` and `--gid` only calls `setuidgid()` once the parts of its setup
+    which need root privileges are done, but some of the files it creates before that are located
+    in directories which the user controls, ie: the session directory in `$XDG_RUNTIME_DIR`.
+    Running as root, any symlink or hardlink planted there by the user would be followed,
+    and the files we create are then handed over to the user with `fchown`.
+    Within this context, the kernel checks every filesystem access against the user's permissions instead,
+    so these files can only ever be ones which the user could have created or read themselves.
+
+    The real and saved uid remain 0, so the user cannot signal or trace the process meanwhile,
+    and code which checks `os.getuid()` still sees root - but without its capabilities:
+    nothing which actually requires root privileges can be done within this context.
+    This does nothing when we're not running as root or when the target user is root.
+    """
+    if not POSIX or os.geteuid() != 0 or (uid == 0 and gid == 0):
+        yield
+        return
+    from pwd import getpwuid
+    try:
+        username = getpwuid(uid).pw_name
+    except KeyError:
+        raise ValueError(f"uid {uid} not found") from None
+    groups = os.getgroups()
+    egid = os.getegid()
+    log = get_util_logger()
+    log("user_context(%i, %i) for %r", uid, gid, username)
+    os.setgroups(os.getgrouplist(username, gid))
+    try:
+        os.setegid(gid)
+        try:
+            # this must be done last, as changing the groups requires root:
+            os.seteuid(uid)
+            try:
+                yield
+            finally:
+                # and this must be done first, for the same reason:
+                os.seteuid(0)
+        finally:
+            os.setegid(egid)
+    finally:
+        os.setgroups(groups)
+
+
+def is_user_location(path: str, uid: int) -> bool:
+    """
+    Whether the path is in one of the locations which the user controls:
+    the session directory, the runtime directory or their home directory.
+    (`$XPRA_SESSION_DIR` and `$XDG_RUNTIME_DIR` are the user's by the time we create any files)
+    """
+    path = os.path.normpath(os.path.abspath(path))
+    from pwd import getpwuid
+    try:
+        home = getpwuid(uid).pw_dir
+    except KeyError:
+        home = ""
+    for location in (os.environ.get("XPRA_SESSION_DIR", ""), os.environ.get("XDG_RUNTIME_DIR", ""), home):
+        if location and location != "/":
+            location = os.path.normpath(os.path.abspath(location))
+            if path == location or path.startswith(location + os.path.sep):
+                return True
+    return False
+
+
+def user_file_context(path: str, uid: int, gid: int) -> AbstractContextManager:
+    """
+    The context in which a server started as root with `--uid` should create the file at `path`,
+    before it switches uid: `user_context()` for the locations which the user controls,
+    since any symlink they planted there would otherwise be followed with root privileges -
+    but not for other locations, like a `--log-dir=/var/log/xpra` chosen by the administrator,
+    which the user may not have permission to write to.
+    (these paths cannot be chosen by the clients of the system proxy server)
+    """
+    if POSIX and os.geteuid() == 0 and (uid != 0 or gid != 0) and is_user_location(path, uid):
+        return user_context(uid, gid)
+    return nullcontext()

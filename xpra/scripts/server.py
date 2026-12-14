@@ -716,10 +716,15 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
     # For shadow-device the display_name is the device specifier (e.g. "vdd:0").
     # Colons are invalid in Windows paths so sanitize before using as a dir name.
     session_display_name = display_name.replace(":", "_") if mode == "shadow-device" else display_name
-    session_files.setup_session_dir(mode, opts.sessions_dir, session_display_name)
+    # when started as root with `--uid`, the session directory belongs to the user:
+    # don't follow anything they may have planted there with root privileges
+    from xpra.util.daemon import user_context, user_file_context
+    with user_context(process.uid, process.gid):
+        session_files.setup_session_dir(mode, opts.sessions_dir, session_display_name)
     if upgrading:
         # if we had saved the start / start-desktop config, reload it:
-        session_files.apply_config(opts, cmdline)
+        with user_context(process.uid, process.gid):
+            session_files.apply_config(opts, cmdline)
         opts.mode = mode = opts.mode.removeprefix("upgrade-").removeprefix("start-")
         if mode == "upgrade":
             # no mode found in the saved config:
@@ -735,9 +740,10 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
 
     progress(30, "initializing server")
 
-    session_files.write_config(opts)
-    session_files.write_session_file("cmdline", "\n".join(cmdline) + "\n")
-    session_files.write_session_file("server.env", env_script)
+    with user_context(process.uid, process.gid):
+        session_files.write_config(opts)
+        session_files.write_session_file("cmdline", "\n".join(cmdline) + "\n")
+        session_files.write_session_file("server.env", env_script)
 
     log_to_file = opts.daemon or envbool("XPRA_LOG_TO_FILE")
     if daemon := app.get_subsystem("daemon"):
@@ -751,8 +757,9 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         from xpra.server.subsystem.daemon import DaemonServer
         DaemonServer.get_server_log_dir(start_vfb, log_to_file, opts.log_dir or "")
         from xpra.util.pid import write_pidfile
-        pidfile = osexpand(opts.pidfile)
-        write_pidfile(os.path.normpath(pidfile))
+        pidfile = os.path.normpath(osexpand(opts.pidfile))
+        with user_file_context(pidfile, process.uid, process.gid):
+            write_pidfile(pidfile)
     log("env=%s", os.environ)
 
     progress(30, "creating network sockets")

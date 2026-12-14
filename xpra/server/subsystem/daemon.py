@@ -56,7 +56,15 @@ class DaemonServer(StubSubsystem):
         noerr(self.stderr.flush)
 
     def write_pid(self) -> None:
-        self.pidinode = write_pidfile(os.path.normpath(self.pidfile))
+        """
+        When started as root with `--uid`, this is called before switching uid,
+        and the default location is the session directory, which belongs to the user:
+        see `user_file_context()`.
+        """
+        from xpra.util.daemon import user_file_context
+        pidfile = os.path.normpath(self.pidfile)
+        with user_file_context(pidfile, self.uid, self.gid):
+            self.pidinode = write_pidfile(pidfile)
 
     def setup_log(self, start_vfb: bool, log_to_file: bool, display_name: str,
                   extra_expand: dict[str, str]) -> str:
@@ -72,18 +80,23 @@ class DaemonServer(StubSubsystem):
         username = get_username_for_uid(self.uid)
         self.log_filename = osexpand(select_log_file(self.log_dir, self.log_file, display_name),
                                      username, self.uid, self.gid, extra_expand)
-        if os.path.exists(self.log_filename) and not display_name.startswith("S"):
-            # Don't overwrite the log file just yet, as we may still fail to start.
-            self.log_filename += ".new"
-        logfd = open_log_file(self.log_filename)
-        if POSIX:
-            os.fchmod(logfd, 0o640)
-            if getuid() == 0 and (self.uid > 0 or self.gid > 0):
-                try:
-                    os.fchown(logfd, self.uid, self.gid)
-                except OSError as e:
-                    self.errwrite(f"failed to chown the log file {self.log_filename!r}")
-                    self.errwrite(f" {e!r}")
+        # when started as root with `--uid`, we have not switched uid yet,
+        # and the default location is the session directory, which belongs to the user:
+        # see `user_file_context()`
+        from xpra.util.daemon import user_file_context
+        with user_file_context(self.log_filename, self.uid, self.gid):
+            if os.path.exists(self.log_filename) and not display_name.startswith("S"):
+                # Don't overwrite the log file just yet, as we may still fail to start.
+                self.log_filename += ".new"
+            logfd = open_log_file(self.log_filename)
+            if POSIX:
+                os.fchmod(logfd, 0o640)
+                if getuid() == 0 and (self.uid > 0 or self.gid > 0):
+                    try:
+                        os.fchown(logfd, self.uid, self.gid)
+                    except OSError as e:
+                        self.errwrite(f"failed to chown the log file {self.log_filename!r}")
+                        self.errwrite(f" {e!r}")
         self.stdout, self.stderr = redirect_std_to_log(logfd)
         self.errwrite("Entering daemon mode; any further errors will be reported to:")
         self.errwrite(f"  {self.log_filename!r}")
