@@ -244,6 +244,8 @@ class X11DisplayManager(DisplayManager):
                 "xauthority",
                 "Xorg.log",
                 "Xorg.log.old",
+                # the uinput device configs, in a directory per server pid: `xorg.conf.d/$PID/00-pointer.conf`
+                "xorg.conf.d/*/*",
                 "xorg.conf.d/*",
                 "xorg.conf.d",
             ))
