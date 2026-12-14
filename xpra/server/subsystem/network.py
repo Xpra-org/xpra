@@ -543,6 +543,8 @@ class NetworkServer(StubSubsystem):
             protocol.large_packets.append(INFO_RESPONSE)
             # restrictions lifted once the `hello` has been accepted, see `ServerCore.call_hello_oked`:
             protocol.max_decompressed_size = INITIAL_DECOMPRESSED_SIZE
+            # uncompressed packets must fit in the same limit:
+            protocol.max_packet_size = min(protocol.max_packet_size, INITIAL_DECOMPRESSED_SIZE)
             protocol.allow_raw_chunks = False
             return protocol
 

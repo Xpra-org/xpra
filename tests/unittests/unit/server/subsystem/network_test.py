@@ -55,6 +55,7 @@ class NetworkServerTest(unittest.TestCase):
                 self.process_packet_cb = process_packet_cb
                 self.large_packets = []
                 self.max_decompressed_size = 256 * 1024 * 1024
+                self.max_packet_size = 16 * 1024 * 1024
                 self.allow_raw_chunks = True
 
         server = SimpleNamespace(
@@ -64,6 +65,7 @@ class NetworkServerTest(unittest.TestCase):
         proto = NetworkServer.make_protocol(server, "tcp", "conn", {}, protocol_class=FakeProtocol)
         self.assertIsInstance(proto, FakeProtocol)
         self.assertEqual(proto.max_decompressed_size, INITIAL_DECOMPRESSED_SIZE)
+        self.assertEqual(proto.max_packet_size, INITIAL_DECOMPRESSED_SIZE)
         self.assertFalse(proto.allow_raw_chunks)
 
 

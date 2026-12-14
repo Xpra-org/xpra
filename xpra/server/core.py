@@ -25,7 +25,7 @@ from xpra.net.common import (
     is_request_allowed, Packet,
     FULL_INFO, LOG_HELLO, MIN_PROTOCOL_VERSION, packet_handler,
 )
-from xpra.net.constants import ConnectionMessage
+from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
 from xpra.net.digest import get_caps as get_digest_caps
 from xpra.net.net_util import get_network_caps
 from xpra.net.protocol.socket_handler import SocketProtocol
@@ -520,6 +520,7 @@ class ServerCore(GLibServer):
         check_main_thread()
         # the `hello` has been accepted, lift the restrictions used until now:
         proto.max_decompressed_size = MAX_DECOMPRESSED_SIZE
+        proto.max_packet_size = max(proto.max_packet_size, MAX_PACKET_SIZE)
         proto.allow_raw_chunks = True
         try:
             if SIMULATE_SERVER_HELLO_ERROR:

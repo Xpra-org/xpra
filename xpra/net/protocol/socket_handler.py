@@ -67,7 +67,8 @@ LARGE_PACKET_SIZE = envint("XPRA_LARGE_PACKET_SIZE", 16384)
 LOG_RAW_PACKET_SIZE = envbool("XPRA_LOG_RAW_PACKET_SIZE", False)
 MODERN_INITIAL_PACKET_SIZE = 16 * 1024
 # the server uses this limit until it has accepted the peer's `hello`,
-# so that a small compressed packet cannot make it allocate up to `MAX_DECOMPRESSED_SIZE`:
+# so that a small compressed packet cannot make it allocate up to `MAX_DECOMPRESSED_SIZE`,
+# and it also limits the size of the packets it reads until then:
 INITIAL_DECOMPRESSED_SIZE = envint("XPRA_INITIAL_DECOMPRESSED_SIZE", 64 * 1024)
 # Infrequent packets containing text or nested dictionaries benefit from Brotli.
 # These are preferences: both ends must support the compressor, and level zero still disables compression.
