@@ -149,7 +149,7 @@ Some specific options have a direct impact on the security of the system:
 * `proxy-start-sessions=yes|no` should be disabled if only existing sessions should be accessed via the proxy server
 * `daemon`, `chdir`, `pidfile`, `log-dir` and `log-file`: the server's filesystem context
 * `remote-xpra` the command executed from client SSH connections
-* `source=SOURCE` and `env=ENV`: anything that modifies the server's environment variables can potentially be used to subvert the server process
+* `source=SOURCE` and `env=ENV`: anything that modifies the server's environment variables can potentially be used to subvert the server process - the `source` scripts are executed as the session user, after a server started as root has switched to the `uid` and `gid` given
 * `source-start=SOURCE_START`, `start-env=START_ENV`: as above, but for commands started by the server
 * `mdns` will advertise sessions on local networks
 * `readonly` sessions are unable to receive any keyboard or pointer input

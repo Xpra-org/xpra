@@ -701,7 +701,8 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         return ExitCode.COMPONENT_MISSING
 
     # do this early - because we want to prepare the runtime environment early,
-    # but only change uid after VFB setup:
+    # but only change uid (and source the session scripts) once the parts of the display setup
+    # which need root privileges are done, see `process.setup()` below:
     process = app.get_subsystem("process")
     assert process
     process.init(opts)
@@ -774,19 +775,25 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         # init_subsystems() has connected the display/window subsystems:
         vfb_result = wm.setup_display(progress)
     elif (OSX or WIN32) and opts.backend != "x11":
+        # source the session environment before the subsystems are initialized:
+        process.setup()
         vfb_result = VFBStartResult(None, 0, {}, "Main", (), 0)
     else:
         from xpra.server.subsystem.xvfb import XvfbManager
         xvfb = app.add_subsystem(XvfbManager)
         xvfb.init(opts)
         xvfb.connect("display-name", session_files.display_name_changed)
-        vfb_result = xvfb.setup_vfb(display_name, start_vfb, xauth_data,
-                                    protected_env, pam, shadowing, proxying, encoder, runner, starting,
-                                    clobber, use_display, upgrading,
-                                    progress)
+        # the xauthority file, the display probing and the uinput devices may need root:
+        xvfb.prepare_vfb(display_name, start_vfb, xauth_data,
+                         pam, shadowing, proxying, encoder, runner,
+                         clobber, use_display, upgrading,
+                         progress)
         use_display = xvfb.use_display
-        # Change uid as early as possible, but after VFB setup:
+        # Change uid as early as possible, and source the session environment,
+        # so that the vfb runs with it:
         process.setup()
+        vfb_result = xvfb.setup_vfb(display_name, protected_env, pam, shadowing, proxying, encoder, runner, starting,
+                                    progress)
     # setuid makes a process dumpable again, so harden only after privileges
     # have reached their final state and before accepting client traffic.
     if HARDENING:

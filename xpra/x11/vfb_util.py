@@ -195,6 +195,15 @@ def patch_xvfb_command_geometry(xvfb_cmd: list[str], vfb_geom, pixel_depth: int)
         xvfb_cmd += ["-screen", f"{w}x{h}x{pixel_depth}"]
 
 
+def has_config_arg(xvfb_cmd: Sequence[str]) -> bool:
+    """
+    Whether `start_Xvfb` will find the `-config` argument that `patch_uinput` needs,
+    ie: whether the uinput devices will be used by the vfb.
+    (`start_Xvfb` appends `XVFB_EXTRA_ARGS` to the command before calling `patch_uinput`)
+    """
+    return "-config" in xvfb_cmd or "-config" in shlex.split(XVFB_EXTRA_ARGS)
+
+
 def patch_uinput(xvfb_cmd: list[str]) -> bool:
     # use uinput:
     # identify -config xorg.conf argument and replace it with the uinput one:

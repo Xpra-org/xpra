@@ -113,8 +113,15 @@ class TestMain(unittest.TestCase):
             subsystems = {"process": process, "session-files": Mock(), "daemon": Mock()}
             app = Mock()
             app.get_subsystem.side_effect = subsystems.get
-            app.add_subsystem.return_value.use_display = False
-            app.add_subsystem.return_value.setup_vfb.return_value = VFBStartResult(None, 0, {}, ":100", (), 0)
+            xvfb = app.add_subsystem.return_value
+            xvfb.use_display = False
+            xvfb.prepare_vfb.side_effect = lambda *_args: events.append("prepare vfb")
+
+            def setup_vfb(*_args):
+                events.append("start vfb")
+                return VFBStartResult(None, 0, {}, ":100", (), 0)
+
+            xvfb.setup_vfb.side_effect = setup_vfb
 
             def harden():
                 events.append("harden")
@@ -138,7 +145,9 @@ class TestMain(unittest.TestCase):
                  self.assertRaisesRegex(exception, message):
                 do_run_server("xpra", ["xpra", "proxy"], opts, [], "proxy", make_defaults_struct())
             harden_process.assert_called_once_with()
-            expected = ["drop privileges", "harden"]
+            # the root parts of the vfb setup come first,
+            # the vfb is started once the uid has changed and the session environment has been sourced:
+            expected = ["prepare vfb", "drop privileges", "start vfb", "harden"]
             if not error:
                 expected.append("init subsystems")
             self.assertEqual(events, expected)
@@ -481,35 +490,103 @@ class TestMain(unittest.TestCase):
         assert result.displayfd == 0
         assert "Error: invalid displayfd 'not-an-int':" in stderr.getvalue()
 
-    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
-    def test_start_server_vfb_destroys_uinput_devices_on_failure(self):
+    @staticmethod
+    def make_uinput_xvfb(xvfb_cmd=("Xorg", "-config", "xorg.conf"), start_vfb=True):
         from xpra.server.subsystem.xvfb import XvfbManager
         session_files = SimpleNamespace(write_session_file=Mock())
         xvfb = XvfbManager(SimpleNamespace(subsystems={"session-files": session_files}))
-        xvfb.start_vfb = True
+        xvfb.start_vfb = start_vfb
         xvfb.xauth_data = "test-xauth"
-        xvfb.xvfb_cmd = ["Xorg", "-config", "xorg.conf"]
+        xvfb.xvfb_cmd = list(xvfb_cmd)
         xvfb.input_devices = "uinput"
+        return xvfb, session_files
+
+    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
+    def test_prepare_input_devices(self):
+        # the devices are created before the uid changes, as this usually requires root:
+        xvfb, session_files = self.make_uinput_xvfb()
+        devices = {"pointer": {"uinput": Mock(), "device": "/dev/input/event42"}}
+        with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                patch("xpra.uinput.setup.has_uinput", return_value=True), \
+                patch("xpra.uinput.setup.create_input_devices", return_value=devices) as create_devices, \
+                patch("xpra.uinput.setup.wait_for_input_devices") as wait_for_devices:
+            xvfb.prepare_input_devices(False, False, False, False)
+        assert xvfb.uinput_uuid
+        assert xvfb.devices == devices
+        create_devices.assert_called_once_with(xvfb.uinput_uuid, xvfb.uid)
+        wait_for_devices.assert_called_once_with(devices)
+        session_files.write_session_file.assert_called_once_with("uinput-uuid", xvfb.uinput_uuid)
+
+    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
+    def test_prepare_input_devices_without_config(self):
+        # without a `-config` argument, the vfb cannot use the devices:
+        xvfb, _ = self.make_uinput_xvfb(xvfb_cmd=("Xvfb", ))
+        with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                patch("xpra.x11.vfb_util.XVFB_EXTRA_ARGS", ""), \
+                patch("xpra.uinput.setup.has_uinput", return_value=True), \
+                patch("xpra.uinput.setup.create_input_devices") as create_devices:
+            xvfb.prepare_input_devices(False, False, False, False)
+        # the uuid is still passed to `start_Xvfb`, which warns that it cannot use uinput:
+        assert xvfb.uinput_uuid
+        assert xvfb.devices == {}
+        create_devices.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
+    def test_prepare_input_devices_for_existing_display(self):
+        xvfb, session_files = self.make_uinput_xvfb(start_vfb=False)
+        devices = {"pointer": {"uinput": Mock(), "device": "/dev/input/event42"}}
+        with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                patch("xpra.server.subsystem.xvfb.OSX", False), \
+                patch("xpra.server.subsystem.xvfb.load_session_file", return_value=b"saved-uuid"), \
+                patch("xpra.uinput.setup.has_uinput", return_value=True), \
+                patch("xpra.uinput.setup.create_input_devices", return_value=devices) as create_devices:
+            xvfb.prepare_input_devices(False, False, False, False)
+        assert xvfb.uinput_uuid == "saved-uuid"
+        assert xvfb.devices == devices
+        create_devices.assert_called_once_with("saved-uuid", xvfb.uid)
+        session_files.write_session_file.assert_not_called()
+
+    def test_prepare_input_devices_not_used(self):
+        for shadowing, proxying, encoder, runner in (
+            (True, False, False, False),
+            (False, True, False, False),
+            (False, False, True, False),
+            (False, False, False, True),
+        ):
+            xvfb, session_files = self.make_uinput_xvfb()
+            with patch("xpra.server.subsystem.xvfb.POSIX", True):
+                xvfb.prepare_input_devices(shadowing, proxying, encoder, runner)
+            assert xvfb.uinput_uuid == ""
+            assert xvfb.devices == {}
+            session_files.write_session_file.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
+    def test_start_server_vfb_destroys_uinput_devices_on_failure(self):
+        xvfb, _ = self.make_uinput_xvfb()
         device = Mock()
         devices = {"pointer": {"uinput": device, "device": "/dev/input/event42"}}
-
-        def fail_start(*args):
-            args[-1]()  # prepare the devices before the Xorg launch
-            raise InitException("Xorg startup failed")
-
-        with patch("xpra.uinput.setup.has_uinput", return_value=True), \
-                patch("xpra.uinput.setup.create_input_devices", return_value=devices), \
-                patch("xpra.uinput.setup.wait_for_input_devices") as wait_for_devices, \
+        xvfb.uinput_uuid = "test-uuid"
+        xvfb.devices = devices
+        with patch("xpra.server.subsystem.xvfb.POSIX", True), \
+                patch("xpra.uinput.setup.create_input_devices") as create_devices, \
                 patch("xpra.x11.vfb_util.xauth_add"), \
                 patch("xpra.x11.vfb_util.xauth_remove"), \
-                patch("xpra.x11.vfb_util.start_Xvfb", side_effect=fail_start):
+                patch("xpra.x11.vfb_util.start_Xvfb", side_effect=InitException("Xorg startup failed")) as start_Xvfb:
             with self.assertRaises(InitException):
                 xvfb.start_server_vfb(":42", ":42", "/tmp/xauth", {}, None,
                                       False, False, False, False, "seamless", lambda *_args: None)
-        wait_for_devices.assert_called_once_with(devices)
+        # the devices were created by `prepare_input_devices()`, not again here:
+        create_devices.assert_not_called()
+        assert start_Xvfb.call_args.args[9] == "test-uuid"
         device.destroy.assert_called_once_with()
+        assert xvfb.devices == {}
 
-    def start_server_vfb_calls(self, start_Xvfb_result=None, start_Xvfb_error=None) -> Mock:
+    def test_start_server_vfb_uses_current_directory(self):
+        # the vfb may be started after switching uid, from the directory `ProcessServer.setup()` chose:
+        calls = self.start_server_vfb_calls(start_Xvfb_result=(Mock(pid=1234), ":42"), cwd="/home/alice")
+        assert calls.start_Xvfb.call_args.args[5] == "/home/alice"
+
+    def start_server_vfb_calls(self, start_Xvfb_result=None, start_Xvfb_error=None, cwd="/") -> Mock:
         # records the xauth and start_Xvfb calls, in order:
         from xpra.server.subsystem.xvfb import XvfbManager
         xvfb = XvfbManager(SimpleNamespace(subsystems={}))
@@ -526,6 +603,7 @@ class TestMain(unittest.TestCase):
                 patch("xpra.x11.vfb_util.xauth_add", calls.xauth_add), \
                 patch("xpra.x11.vfb_util.xauth_remove", calls.xauth_remove), \
                 patch("xpra.server.subsystem.xvfb.get_child_reaper"), \
+                patch("xpra.server.subsystem.xvfb.os.getcwd", return_value=cwd), \
                 patch.dict(os.environ):
             try:
                 xvfb.start_server_vfb("S123", "S123", "/xauthority", {}, None,
@@ -560,8 +638,11 @@ class TestMain(unittest.TestCase):
         xvfb = XvfbManager(SimpleNamespace(subsystems={"session-files": session_files}))
         seen = []
         xvfb.connect("display-name", lambda _xvfb, display_name: seen.append(display_name))
-        result = xvfb.setup_vfb(":100", False, "", {}, None, False, True, False, False, "",
-                                0, None, False, lambda *_args: None)
+        xvfb.prepare_vfb(":100", False, "", None, False, True, False, False,
+                         0, None, False, lambda *_args: None)
+        # the display name is only emitted once the vfb is started:
+        assert seen == []
+        result = xvfb.setup_vfb(":100", {}, None, False, True, False, False, "", lambda *_args: None)
         assert result.display_name == ":100"
         assert seen == [":100"]
 

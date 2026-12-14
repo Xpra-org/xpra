@@ -19,6 +19,15 @@ from xpra.log import Logger
 
 log = Logger("server")
 
+# the values of these variables have already been chosen for the session
+# by the time `ProcessServer.setup()` sources the `source` scripts,
+# so the scripts must not override them:
+SESSION_ENV: tuple[str, ...] = (
+    "DISPLAY", "CKCON_X11_DISPLAY", "XAUTHORITY",
+    "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP",
+    "XPRA_SESSION_DIR", "XPRA_SERVER_LOG", "XPRA_LOG_DIR",
+)
+
 
 def sanitize_env() -> None:
     # we don't want client apps to think these mean anything:
@@ -224,7 +233,7 @@ class ProcessServer(StubSubsystem):
         sanitize_env()
         if not shadowing:
             os.environ.pop("WAYLAND_DISPLAY", None)
-        os.environ.update(source_env(self.source))
+        # the `source` scripts are only applied in `setup()`, once we have switched uid
         if POSIX:
             if self.xrd:
                 os.environ["XDG_RUNTIME_DIR"] = self.xrd
@@ -244,6 +253,18 @@ class ProcessServer(StubSubsystem):
             os.environ.pop("DISPLAY", None)
         os.environ.update(self.protected_env)
 
+    def apply_source_env(self, *keep: str) -> None:
+        """
+        Updates the environment with the `source` scripts,
+        except for the variables the server has already chosen (`SESSION_ENV`, `protected_env` and `keep`)
+        """
+        if not self.source:
+            return
+        saved = {k: os.environ[k] for k in SESSION_ENV + keep if k in os.environ}
+        saved.update(self.protected_env)
+        os.environ.update(source_env(self.source))
+        os.environ.update(saved)
+
     def setup(self) -> None:
         if self.applied:
             return
@@ -255,19 +276,23 @@ class ProcessServer(StubSubsystem):
             log("root: switching to uid=%i, gid=%i", self.uid, self.gid)
             from xpra.util.daemon import setuidgid
             setuidgid(self.uid, self.gid)
-            os.environ.update({
+            user_env = {
                 "HOME": home,
                 "USER": username,
                 "LOGNAME": username,
-            })
+            }
             if shell := get_shell_for_uid(self.uid):
-                os.environ["SHELL"] = shell
+                user_env["SHELL"] = shell
+            os.environ.update(user_env)
+            # the scripts run as the user, with the user's identity - which they cannot change:
+            self.apply_source_env(*user_env)
             # now we've changed uid, it is safe to honour all the env updates:
             configure_env(self.env)
             os.environ.update(self.protected_env)
             if not self.chdir:
                 self.chdir = home
         else:
+            self.apply_source_env()
             configure_env(self.env)
         if self.chdir:
             log(f"chdir({self.chdir})")

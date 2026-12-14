@@ -49,9 +49,9 @@ def validate_pixel_depth(pixel_depth, desktop_or_monitor=False) -> int:
 
 class XvfbManager(StubSubsystem):
     __slots__ = (
-        "backend", "cwd", "displayfd", "gid", "input_devices", "log_dir", "pixel_depth",
-        "refresh_rate", "resize_display", "sessions_dir", "start_vfb", "uid", "use_display",
-        "username", "xauth_data", "xvfb_cmd", "xvfb_pidfile",
+        "backend", "devices", "displayfd", "gid", "input_devices", "log_dir", "pixel_depth",
+        "refresh_rate", "resize_display", "sessions_dir", "start_vfb", "uid", "uinput_uuid", "use_display",
+        "username", "xauth_data", "xauthority", "xvfb_cmd", "xvfb_pidfile",
     )
     PREFIX = "xvfb"
     __signals__ = ["display-name"]
@@ -68,13 +68,15 @@ class XvfbManager(StubSubsystem):
         self.log_dir = ""
         self.xvfb_cmd: list[str] = []
         self.xvfb_pidfile = ""
-        self.cwd = ""
         self.uid = 0
         self.gid = 0
         self.username = ""
         self.start_vfb = False
         self.xauth_data = ""
+        self.xauthority = ""
         self.use_display: bool | None = None
+        self.uinput_uuid = ""
+        self.devices: dict[str, Any] = {}
 
     def init(self, opts) -> None:
         self.displayfd = str(opts.displayfd or "")
@@ -86,23 +88,22 @@ class XvfbManager(StubSubsystem):
         self.sessions_dir = str(opts.sessions_dir or "")
         self.log_dir = str(opts.log_dir or "")
         self.xvfb_cmd = xvfb_command(opts.xvfb, self.pixel_depth, opts.dpi)
-        try:
-            self.cwd = str(opts.chdir or os.getcwd())
-        except OSError:
-            self.cwd = os.path.expanduser("~")
         self.uid = int(opts.uid)
         self.gid = int(opts.gid)
         if POSIX and self.uid and not self.gid:
             self.gid = find_group(self.uid)
         self.username = get_username_for_uid(self.uid)
 
-    def setup_vfb(self, display_name: str, start_vfb: bool,
-                  xauth_data: str, protected_env: dict,
-                  pam, shadowing: bool, proxying: bool, encoder: bool, runner: bool, starting: str,
-                  clobber: int, use_display: bool | None, upgrading: bool,
-                  progress: Callable) -> VFBStartResult:
-        old_display_name = display_name
-        xauthority = None
+    def prepare_vfb(self, display_name: str, start_vfb: bool, xauth_data: str,
+                    pam, shadowing: bool, proxying: bool, encoder: bool, runner: bool,
+                    clobber: int, use_display: bool | None, upgrading: bool,
+                    progress: Callable) -> None:
+        """
+        The parts of the vfb setup which may need root privileges:
+        this must be called before `ProcessServer.setup()` switches uid,
+        whereas `setup_vfb()` must be called after it.
+        """
+        xauthority = ""
         session_files = self.get_subsystem("session-files")
         assert session_files
         if POSIX and (start_vfb or clobber or (shadowing and display_name.startswith(":"))) and "wayland" not in display_name:
@@ -115,10 +116,52 @@ class XvfbManager(StubSubsystem):
                 upgrading, shadowing, proxying, encoder, pam, progress,
             )
 
+        self.xauthority = xauthority
         self.start_vfb = start_vfb
         self.xauth_data = xauth_data
         self.use_display = use_display
-        vfb_result = self.start_server_vfb(display_name, old_display_name, xauthority, protected_env,
+        self.prepare_input_devices(shadowing, proxying, encoder, runner)
+
+    def prepare_input_devices(self, shadowing: bool, proxying: bool, encoder: bool, runner: bool) -> None:
+        """
+        Creates the uinput virtual devices, which requires access to `/dev/uinput`, usually root only.
+        The X11 server is configured to use these devices, so they must exist before it starts.
+        """
+        self.uinput_uuid = ""
+        self.devices = {}
+        if not POSIX or shadowing or proxying or encoder or runner or self.backend == "wayland":
+            return
+        if self.input_devices.lower() not in ("uinput", "auto"):
+            return
+        try:
+            from xpra.uinput.setup import has_uinput, create_input_devices, wait_for_input_devices, UINPUT_UUID_LEN
+        except ImportError:
+            return
+        if not has_uinput():
+            return
+        if self.start_vfb:
+            # This only needs to be fairly unique.
+            self.uinput_uuid = get_rand_chars(UINPUT_UUID_LEN).decode("latin1")
+            if session_files := self.get_subsystem("session-files"):
+                session_files.write_session_file("uinput-uuid", self.uinput_uuid)
+            from xpra.x11.vfb_util import has_config_arg
+            if has_config_arg(self.xvfb_cmd):
+                self.devices = create_input_devices(self.uinput_uuid, self.uid) or {}
+                wait_for_input_devices(self.devices)
+        elif not OSX:
+            # re-create the devices used by the existing display:
+            self.uinput_uuid = load_session_file("uinput-uuid").decode("latin1")
+            if self.uinput_uuid:
+                self.devices = create_input_devices(self.uinput_uuid, self.uid) or {}
+
+    def setup_vfb(self, display_name: str, protected_env: dict,
+                  pam, shadowing: bool, proxying: bool, encoder: bool, runner: bool, starting: str,
+                  progress: Callable) -> VFBStartResult:
+        """
+        Starts the vfb, once `ProcessServer.setup()` has switched uid and sourced the session environment,
+        so that the vfb runs with it.
+        """
+        vfb_result = self.start_server_vfb(display_name, display_name, self.xauthority, protected_env,
                                            pam, shadowing, proxying, encoder, runner, starting,
                                            progress)
         self.emit("display-name", vfb_result.display_name)
@@ -175,7 +218,6 @@ class XvfbManager(StubSubsystem):
                          runner: bool, starting: str, progress: Callable) -> VFBStartResult:
         xvfb = None
         xvfb_pid = 0
-        devices = {}
         displayfd = 0
         if POSIX and self.displayfd:
             try:
@@ -186,40 +228,14 @@ class XvfbManager(StubSubsystem):
                 del e
         result_cmd = tuple(self.xvfb_cmd)
         if not POSIX or proxying or encoder or runner:
-            return VFBStartResult(xvfb, xvfb_pid, devices, display_name, result_cmd, displayfd)
+            return VFBStartResult(xvfb, xvfb_pid, self.devices, display_name, result_cmd, displayfd)
 
-        create_input_devices = noop
-        wait_for_input_devices = noop
-        uinput_uuid_len = 0
-        use_uinput = False
-        if self.backend != "wayland":
-            try:
-                from xpra.uinput.setup import has_uinput, create_input_devices, wait_for_input_devices, UINPUT_UUID_LEN
-                uinput_uuid_len = UINPUT_UUID_LEN
-                use_uinput = not (shadowing or proxying or encoder or runner) and self.input_devices.lower() in (
-                    "uinput", "auto",
-                ) and has_uinput()
-            except ImportError:
-                use_uinput = False
-
-        uinput_uuid = ""
         if self.start_vfb:
             progress(40, "starting a virtual display")
             from xpra.x11.vfb_util import start_Xvfb, start_with_xauth_cookie
             assert not proxying and self.xauth_data and xauthority
             pixel_depth = validate_pixel_depth(self.pixel_depth, starting in ("desktop", "monitor"))
             session_files = self.get_subsystem("session-files")
-            if use_uinput:
-                # This only needs to be fairly unique.
-                uinput_uuid = get_rand_chars(uinput_uuid_len).decode("latin1")
-                if session_files:
-                    session_files.write_session_file("uinput-uuid", uinput_uuid)
-
-            def prepare_uinput() -> None:
-                nonlocal devices
-                devices = create_input_devices(uinput_uuid, self.uid) or {}
-                wait_for_input_devices(devices)
-
             vfb_geom: tuple | None = ()
             resize = self.resize_display.lower()
             if resize not in ALL_BOOLEAN_OPTIONS and resize != "auto":
@@ -227,19 +243,19 @@ class XvfbManager(StubSubsystem):
                 if resolutions := parse_resolutions(sizes, self.refresh_rate):
                     vfb_geom = resolutions[0]
             fps = get_refresh_rate_for_value(self.refresh_rate, 60) if self.refresh_rate else 0
-            start = partial(start_Xvfb, result_cmd, vfb_geom, pixel_depth, fps, display_name, self.cwd,
-                            self.uid, self.gid, self.username, uinput_uuid,
-                            prepare_uinput if uinput_uuid else None)
+            # the vfb process changes to this directory with our uid, which may not be root anymore,
+            # so use the one `ProcessServer.setup()` chose rather than the one we were started from:
+            try:
+                cwd = os.getcwd()
+            except OSError:
+                cwd = os.path.expanduser("~")
+            # the uinput devices have already been created by `prepare_input_devices()`:
+            start = partial(start_Xvfb, result_cmd, vfb_geom, pixel_depth, fps, display_name, cwd,
+                            self.uid, self.gid, self.username, self.uinput_uuid, noop)
             try:
                 xvfb, display_name = start_with_xauth_cookie(xauthority, self.xauth_data, self.uid, self.gid, start)
             except Exception:
-                # start_Xvfb may fail after the virtual devices have been created.
-                for info in devices.values():
-                    if device := info.get("uinput"):
-                        try:
-                            device.destroy()
-                        except Exception:
-                            log("failed to destroy uinput device %s", device, exc_info=True)
+                self.destroy_input_devices()
                 raise
             xvfb_pid = xvfb.pid
             if session_files:
@@ -260,11 +276,17 @@ class XvfbManager(StubSubsystem):
             except ValueError:
                 pass
             log(f"reloaded xvfb.pid={xvfb_pid} from session file")
-            if use_uinput:
-                uinput_uuid = load_session_file("uinput-uuid").decode("latin1")
-        if uinput_uuid and not self.start_vfb:
-            devices = create_input_devices(uinput_uuid, self.uid) or {}
-        return VFBStartResult(xvfb, xvfb_pid, devices, display_name, result_cmd, displayfd)
+        return VFBStartResult(xvfb, xvfb_pid, self.devices, display_name, result_cmd, displayfd)
+
+    def destroy_input_devices(self) -> None:
+        devices = self.devices
+        self.devices = {}
+        for info in devices.values():
+            if device := info.get("uinput"):
+                try:
+                    device.destroy()
+                except Exception:
+                    log("failed to destroy uinput device %s", device, exc_info=True)
 
     def xvfb_terminated(self) -> None:
         log(f"xvfb_terminated() removing {self.xvfb_pidfile!r}")
