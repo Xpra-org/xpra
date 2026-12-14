@@ -129,6 +129,31 @@ class TestRFBClient(unittest.TestCase):
         self.assertEqual(consumed, 0)
         self.assertEqual(proto.emitted, [])
 
+    def test_rectangle_body_is_not_copied(self):
+        # slicing the receive buffer would copy all of it, on every read until the rectangle is complete:
+        sliced = []
+
+        class Buffer(bytearray):
+            def __getitem__(self, key):
+                if isinstance(key, slice):
+                    sliced.append(len(range(*key.indices(len(self)))))
+                return super().__getitem__(key)
+
+        partial = {
+            RFBEncoding.RAW: b"",
+            RFBEncoding.CURSOR: b"",
+            # tight basic compression, 'copy' filter, followed by an incomplete zlib stream:
+            RFBEncoding.TIGHT: b"\0" + compact_len(1000000),
+        }
+        for encoding, body in partial.items():
+            proto = self._proto(dimensions=(1024, 1024))
+            proto.rectangles = 1
+            sliced.clear()
+            data = Buffer(rect_header(0, 0, 1024, 1024, encoding) + body + b"\0" * 65536)
+            self.assertEqual(proto._parse_rectangle(data), 0)
+            self.assertEqual(proto.emitted, [])
+            self.assertLessEqual(max(sliced), 12, f"{encoding!r} rectangle")
+
     # -- tight --------------------------------------------------------------
 
     def test_tight_fill(self):

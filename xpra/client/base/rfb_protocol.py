@@ -676,21 +676,23 @@ class RFBClientProtocol(RFBProtocol):
         if len(packet) < header_size:
             return 0
         x, y, w, h, encoding = struct.unpack(b"!HHHHi", packet[:header_size])
-        body = packet[header_size:]
+        # the parsers read the body straight from the receive buffer:
+        # slicing it would copy all of it every time we try to parse the rectangle.
+        # They return the position of the end of the rectangle, or -1 if it is incomplete:
         if encoding == RFBEncoding.RAW:
-            consumed = self._parse_raw_rectangle(x, y, w, h, body)
+            end = self._parse_raw_rectangle(x, y, w, h, packet, header_size)
         elif encoding == RFBEncoding.TIGHT:
-            consumed = self._parse_tight_rectangle(x, y, w, h, body)
+            end = self._parse_tight_rectangle(x, y, w, h, packet, header_size)
         elif encoding == RFBEncoding.CURSOR:
-            consumed = self._parse_cursor(x, y, w, h, body)
+            end = self._parse_cursor(x, y, w, h, packet, header_size)
         elif encoding == RFBEncoding.DESKTOPSIZE:
-            consumed = self._parse_desktop_size(x, y, w, h, body)
+            end = self._parse_desktop_size(x, y, w, h, packet, header_size)
         elif encoding == RFBEncoding.EXTENDEDDESKTOPSIZE:
-            consumed = self._parse_extended_desktop_size(x, y, w, h, body)
+            end = self._parse_extended_desktop_size(x, y, w, h, packet, header_size)
         else:
             self.invalid("unsupported encoding: %s" % ENCODING_STR.get(encoding, encoding), packet)
             return 0
-        if consumed < 0:
+        if end < 0:
             # the rectangle body is not fully buffered yet:
             return 0
         self.rectangles -= 1
@@ -700,31 +702,31 @@ class RFBClientProtocol(RFBProtocol):
             # (a full update if the desktop was just resized, otherwise incremental)
             self.request_screen_update(0 if self.desktop_resized else 1)
             self.desktop_resized = False
-        return header_size + consumed
+        return end
 
-    def _parse_raw_rectangle(self, x: int, y: int, w: int, h: int, body) -> int:
+    def _parse_raw_rectangle(self, x: int, y: int, w: int, h: int, body, pos=0) -> int:
         size = w * h * 4
-        if len(body) < size:
+        if len(body) < pos + size:
             return -1
         log("raw screen update: %s", (x, y, w, h))
-        pixels = bytes(body[:size])
+        pixels = bytes(body[pos:pos + size])
         draw = Packet("window-draw", WID, x, y, w, h, "rgb32", pixels, 0, w * 4, {"rgb_format": RGB_FORMAT})
         self._process_packet_cb(self, draw)
-        return size
+        return pos + size
 
-    def _parse_cursor(self, x: int, y: int, w: int, h: int, body) -> int:
+    def _parse_cursor(self, x: int, y: int, w: int, h: int, body, pos=0) -> int:
         # RFB Cursor pseudo-encoding: x,y are the hotspot; the body is w*h pixels
         # (in our BGRX format) followed by a 1-bpp, byte-aligned transparency mask:
         pixel_size = w * h * 4
         mask_stride = (w + 7) // 8
         total = pixel_size + mask_stride * h
-        if len(body) < total:
+        if len(body) < pos + total:
             return -1
         if w == 0 or h == 0:
             # an empty cursor: nothing to display
-            return total
-        pixels = body[:pixel_size]
-        mask = body[pixel_size:total]
+            return pos + total
+        pixels = body[pos:pos + pixel_size]
+        mask = body[pos + pixel_size:pos + total]
         # combine the BGRX pixels with the mask into an RGBA cursor image:
         rgba = bytearray(pixel_size)
         for row in range(h):
@@ -740,25 +742,25 @@ class RFBClientProtocol(RFBProtocol):
         log("cursor update: %ix%i, hotspot=%s", w, h, (x, y))
         cursor = Packet("cursor-data", "raw", w, h, x, y, self.cursor_serial, bytes(rgba), "")
         self._process_packet_cb(self, cursor)
-        return total
+        return pos + total
 
-    def _parse_desktop_size(self, x: int, y: int, w: int, h: int, body) -> int:
+    def _parse_desktop_size(self, x: int, y: int, w: int, h: int, body, pos=0) -> int:
         # DesktopSize pseudo-encoding: w,h are the new framebuffer size; no data follows
         log("RFB desktop size: %s", (x, y, w, h))
         self._resize_desktop(w, h)
-        return 0
+        return pos
 
-    def _parse_extended_desktop_size(self, x: int, y: int, w: int, h: int, body) -> int:
+    def _parse_extended_desktop_size(self, x: int, y: int, w: int, h: int, body, pos=0) -> int:
         # ExtendedDesktopSize: w,h are the new size; the body is a screen layout we skip over:
         # number-of-screens (u8), padding (3 bytes), then 16 bytes per screen
-        if len(body) < 4:
+        if len(body) < pos + 4:
             return -1
-        screens = body[0]
+        screens = body[pos]
         size = 4 + screens * 16
-        if len(body) < size:
+        if len(body) < pos + size:
             return -1
         self._resize_desktop(w, h)
-        return size
+        return pos + size
 
     def _resize_desktop(self, w: int, h: int) -> None:
         if (w, h) == self.dimensions:
@@ -776,26 +778,26 @@ class RFBClientProtocol(RFBProtocol):
         self._process_packet_cb(self, Packet("window-metadata", WID, metadata))
         self._process_packet_cb(self, Packet("window-move-resize", WID, 0, 0, w, h))
 
-    def _parse_tight_rectangle(self, x: int, y: int, w: int, h: int, body) -> int:
+    def _parse_tight_rectangle(self, x: int, y: int, w: int, h: int, body, pos=0) -> int:
         # the rectangle starts with a compression-control byte:
         #   bits 0-3: which zlib streams to reset
         #   high nibble 0x8 -> fill, 0x9 -> jpeg, bit 7 clear -> basic (zlib) compression
-        if len(body) < 1:
+        if len(body) < pos + 1:
             return -1
-        control = body[0]
+        control = body[pos]
+        pos += 1
         reset = control & 0x0F
         comp = control >> 4
         if comp == 0x08:
-            return self._parse_tight_fill(x, y, w, h, body, 1, reset)
+            return self._parse_tight_fill(x, y, w, h, body, pos, reset)
         if comp == 0x09:
-            return self._parse_tight_jpeg(x, y, w, h, body, 1, reset)
+            return self._parse_tight_jpeg(x, y, w, h, body, pos, reset)
         if comp & 0x08:
             self.invalid("unsupported tight compression 0x%02x" % control, body)
             return -1
         # basic compression: optional filter-id byte, then (maybe zlib-compressed) pixel data
         # bits 4-5 select the zlib stream, bit 6 signals an explicit filter-id:
         stream_id = comp & 0x03
-        pos = 1
         filter_id = 0
         if comp & 0x04:
             if len(body) < pos + 1:
