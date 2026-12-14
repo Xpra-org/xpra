@@ -10,8 +10,10 @@ import unittest
 
 from xpra.net.common import Packet
 from xpra.net.compression import Compressible
-from xpra.net.rfb.const import RFBEncoding, RFBClientMessage, RFBServerMessage, PACKET_STRUCT
+from xpra.constants import MAX_WINDOW_SIZE
+from xpra.net.rfb.const import RFBEncoding, RFBClientMessage, RFBServerMessage, PACKET_STRUCT, CLIENT_INIT
 from xpra.clipboard.targets import TEXT_TARGETS
+from xpra.net.rfb.protocol import MAX_CUT_TEXT_SIZE
 from xpra.client.base.rfb_protocol import RFBClientProtocol
 
 
@@ -110,11 +112,96 @@ class TestRFBClient(unittest.TestCase):
         self.assertEqual(draw[9], 2 * 4)               # rowstride
         self.assertEqual(draw[10], {"rgb_format": "BGRX"})
 
+    def test_handed_off_data_is_bytes(self):
+        # the receive buffer is a `bytearray`, the data we pass on must be `bytes`:
+        proto = self._proto()
+        proto.rectangles = 1
+        pixels = bytes(range(2 * 2 * 4))
+        proto._parse_rectangle(bytearray(rect_header(0, 0, 2, 2, RFBEncoding.RAW) + pixels))
+        self.assertIs(type(proto.emitted[0][7]), bytes)
+        self.assertEqual(proto.emitted[0][7], pixels)
+        proto.emitted.clear()
+        proto._parse_vnc_security_challenge(bytearray(range(16)))
+        self.assertIs(type(proto.emitted[0][1]), bytes)
+
     def test_raw_partial_waits(self):
         proto = self._proto()
         consumed = self._feed_rect(proto, bytes([1, 2, 3]), RFBEncoding.RAW, 2, 1)
         self.assertEqual(consumed, 0)
         self.assertEqual(proto.emitted, [])
+
+    def test_rectangle_body_is_not_copied(self):
+        # slicing the receive buffer would copy all of it, on every read until the rectangle is complete:
+        sliced = []
+
+        class Buffer(bytearray):
+            def __getitem__(self, key):
+                if isinstance(key, slice):
+                    sliced.append(len(range(*key.indices(len(self)))))
+                return super().__getitem__(key)
+
+        partial = {
+            RFBEncoding.RAW: b"",
+            RFBEncoding.CURSOR: b"",
+            # tight basic compression, 'copy' filter, followed by an incomplete zlib stream:
+            RFBEncoding.TIGHT: b"\0" + compact_len(1000000),
+        }
+        for encoding, body in partial.items():
+            proto = self._proto(dimensions=(1024, 1024))
+            proto.rectangles = 1
+            sliced.clear()
+            data = Buffer(rect_header(0, 0, 1024, 1024, encoding) + body + b"\0" * 65536)
+            self.assertEqual(proto._parse_rectangle(data), 0)
+            self.assertEqual(proto.emitted, [])
+            self.assertLessEqual(max(sliced), 12, f"{encoding!r} rectangle")
+
+    def test_rectangles_must_fit_in_the_framebuffer(self):
+        # the rectangle dimensions determine how much we buffer and allocate:
+        tight_fill = bytes([0x80, 9, 8, 7])
+        rejected = {
+            RFBEncoding.RAW: ((0, 0, 65, 1), (0, 0, 1, 65), (60, 0, 5, 1), (0, 60, 1, 5)),
+            RFBEncoding.TIGHT: ((0, 0, 128, 128), (64, 0, 1, 1)),
+            RFBEncoding.CURSOR: ((0, 0, 65, 1), (0, 0, 1, 65)),
+        }
+        for encoding, rects in rejected.items():
+            body = tight_fill if encoding == RFBEncoding.TIGHT else b""
+            for x, y, w, h in rects:
+                proto = self._proto(dimensions=(64, 64))
+                self.assertEqual(self._feed_rect(proto, body, encoding, w, h, x=x, y=y), 0)
+                self.assertEqual(proto._packet_parser, proto._parse_invalid, f"{encoding!r} {w}x{h} at {x},{y}")
+                self.assertEqual(proto.emitted, [])
+        proto = self._proto(dimensions=(64, 64))
+        self.assertEqual(self._feed_rect(proto, tight_fill, RFBEncoding.TIGHT, 4, 4, x=60, y=60), 12 + 4)
+        # the cursor's `x` and `y` are its hotspot, not its position:
+        cursor = b"\0" * (2 * 2 * 4) + bytes([0, 0])
+        self.assertEqual(self._feed_rect(proto, cursor, RFBEncoding.CURSOR, 2, 2, x=63, y=63), 12 + len(cursor))
+
+    def test_framebuffer_size_limit(self):
+        ext_body = bytes([0, 0, 0, 0])
+        for encoding, body in ((RFBEncoding.DESKTOPSIZE, b""), (RFBEncoding.EXTENDEDDESKTOPSIZE, ext_body)):
+            for w, h in ((MAX_WINDOW_SIZE + 1, 600), (800, MAX_WINDOW_SIZE + 1)):
+                proto = self._proto(dimensions=(800, 600))
+                self.assertEqual(self._feed_rect(proto, body, encoding, w, h), 0)
+                self.assertEqual(proto._packet_parser, proto._parse_invalid)
+                self.assertEqual(proto.dimensions, (800, 600))
+        # rectangles that follow a resize can use the new size:
+        proto = self._proto(dimensions=(800, 600))
+        proto.rectangles = 2
+        proto._packet_parser = proto._parse_rectangle
+        data = rect_header(0, 0, 1024, 768, RFBEncoding.DESKTOPSIZE) + rect_header(0, 0, 1024, 768, RFBEncoding.TIGHT)
+        self.assertEqual(proto._parse_rectangle(data), 12)
+        self.assertEqual(proto._parse_rectangle(data[12:] + bytes([0x80, 9, 8, 7])), 12 + 4)
+        self.assertEqual(proto.emitted[-1][0], "window-draw")
+
+    def test_server_init_framebuffer_size_limit(self):
+        name = b"test"
+        for w, h in ((MAX_WINDOW_SIZE + 1, 600), (800, MAX_WINDOW_SIZE + 1)):
+            proto = self._proto(dimensions=(0, 0))
+            server_init = struct.pack(CLIENT_INIT, w, h, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0, 0, 0, 0, len(name))
+            self.assertEqual(proto._parse_client_init(server_init + name), 0)
+            self.assertEqual(proto._packet_parser, proto._parse_invalid)
+            self.assertEqual(proto.dimensions, (0, 0))
+            self.assertEqual(proto.emitted, [])
 
     # -- tight --------------------------------------------------------------
 
@@ -145,6 +232,15 @@ class TestRFBClient(unittest.TestCase):
         consumed = self._feed_rect(proto, body, RFBEncoding.TIGHT, w, h)
         self.assertEqual(consumed, 12 + len(body))
         self.assertEqual(bytes(proto.emitted[0][7]), rgb)
+
+    def test_tight_zlib_size_limit(self):
+        # a 4x4 rectangle needs 48 bytes, this stream decompresses to 16MB:
+        proto = self._proto()
+        z = zlib_stream(bytes(16 * 1024 * 1024))
+        body = bytes([0x00]) + compact_len(len(z)) + z
+        self.assertEqual(self._feed_rect(proto, body, RFBEncoding.TIGHT, 4, 4), 0)
+        self.assertEqual(proto._packet_parser, proto._parse_invalid)
+        self.assertEqual(proto.emitted, [])
 
     def test_tight_copy_raw_small(self):
         proto = self._proto()
@@ -318,6 +414,21 @@ class TestRFBClient(unittest.TestCase):
         self.assertEqual(proto._parse_server_cut_text(b"\x03\x00\x00"), 0)
         self.assertEqual(proto._parse_server_cut_text(struct.pack(b"!BBBBI", 3, 0, 0, 0, 10) + b"abc"), 0)
         self.assertEqual(proto.emitted, [])
+
+    def test_receive_buffer_is_not_formatted(self):
+        # don't format the receive buffer unless debug logging is enabled:
+        class Unprintable(bytearray):
+            def __repr__(self):
+                raise AssertionError("the receive buffer should not be formatted")
+        proto = self._proto()
+        self.assertEqual(proto._parse_rfb_packet(Unprintable(struct.pack(b"!BBBBI", 3, 0, 0, 0, 10) + b"abc")), 0)
+
+    def test_server_cut_text_size_limit(self):
+        for length in (MAX_CUT_TEXT_SIZE + 1, 2 ** 32 - 1):
+            proto = self._proto()
+            self.assertEqual(proto._parse_server_cut_text(struct.pack(b"!BBBBI", 3, 0, 0, 0, length) + b"abc"), 0)
+            self.assertEqual(proto._packet_parser, proto._parse_invalid)
+            self.assertEqual(proto.emitted, [])
 
     # -- cursor -------------------------------------------------------------
 

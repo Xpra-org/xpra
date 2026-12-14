@@ -12,7 +12,7 @@ from collections.abc import Callable
 from queue import Queue
 
 from xpra.common import noop
-from xpra.util.str_fn import repr_ellipsized, hexstr
+from xpra.util.str_fn import repr_ellipsized, hexstr, Ellipsizer
 from xpra.util.env import envint
 from xpra.util.objects import Scheduler
 from xpra.util.thread import make_thread, start_thread
@@ -28,6 +28,8 @@ log = Logger("network", "protocol", "rfb")
 
 RFB_LOG = os.environ.get("XPRA_RFB_LOG", "")
 READ_BUFFER_SIZE = envint("XPRA_READ_BUFFER_SIZE", 65536)
+# the largest clipboard text we buffer, the same as the clipboard's `MAX_CLIPBOARD_PACKET_SIZE`:
+MAX_CUT_TEXT_SIZE = envint("XPRA_RFB_MAX_CUT_TEXT_SIZE", 16 * 1024 * 1024)
 
 PROTOCOL_VERSION = (3, 8)
 
@@ -47,7 +49,8 @@ class RFBProtocol:
         self._conn = conn
         self._process_packet_cb = process_packet_cb
         self._write_queue = Queue()
-        self._buffer = data
+        # the data we have not parsed yet:
+        self._buffer = bytearray(data)
         self._challenge = None
         self.share = False
         # counters:
@@ -85,7 +88,7 @@ class RFBProtocol:
         return len(rfbdata)
 
     def _parse_protocol_handshake(self, rfbdata) -> int:
-        log(f"parse_protocol_handshake({rfbdata})")
+        log("parse_protocol_handshake(%s)", Ellipsizer(rfbdata))
         if len(rfbdata) < 12:
             return 0
         if not rfbdata.startswith(b'RFB '):
@@ -143,13 +146,21 @@ class RFBProtocol:
             values.append(encodings)
         elif ptype == RFBClientMessage.ClientCutText:
             count = values[4]
+            if count < 0:
+                # only the "Extended Clipboard" pseudo-encoding uses negative values, and we don't support it:
+                self.invalid(f"invalid ClientCutText length {count}", rfbdata)
+                return 0
+            if count > MAX_CUT_TEXT_SIZE:
+                self.invalid(f"ClientCutText of {count} bytes exceeds the {MAX_CUT_TEXT_SIZE} bytes limit", rfbdata)
+                return 0
             size += count
             if len(rfbdata) < size:
                 return 0
-            text = rfbdata[s.size:size]
+            text = bytes(rfbdata[s.size:size])
             values.append(text)
         self.input_packetcount += 1
-        log(f"RFB packet: {packet_type}: {values[1:]}")
+        # don't format the values unless debug logging is enabled, they may be large:
+        log("RFB packet: %s: %s", packet_type, Ellipsizer(values[1:]))
         # now trigger the callback:
         self._process_packet_cb(self, values)
         # return part of packet not consumed:
@@ -299,7 +310,8 @@ class RFBProtocol:
             consumed = self._packet_parser(self._buffer)
             if consumed == 0:
                 break
-            self._buffer = self._buffer[consumed:]
+            # deleting from the start of a `bytearray` does not copy the rest of it:
+            del self._buffer[:consumed]
         return True
 
     def _internal_error(self, message="", exc=None, exc_info=False) -> None:
@@ -322,7 +334,8 @@ class RFBProtocol:
     def invalid(self, msg, data) -> None:
         log("invalid(%s, %r)", msg, data)
         self._packet_parser = self._parse_invalid
-        self.idle_add(self._process_packet_cb, self, Packet(INVALID, msg, data))
+        # `data` may be our receive buffer, which is about to be modified:
+        self.idle_add(self._process_packet_cb, self, Packet(INVALID, msg, bytes(data)))
         # Then hang up:
         self.timeout_add(1000, self._connection_lost, msg)
 
