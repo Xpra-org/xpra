@@ -245,5 +245,32 @@ class TestUserFileContext(unittest.TestCase):
             assert isinstance(daemon.user_file_context("/x", 1000, 1000), nullcontext)
 
 
+@unittest.skipUnless(POSIX, "posix only")
+class TestUserPopenArgs(unittest.TestCase):
+
+    def test_root(self):
+        from unittest.mock import patch, MagicMock
+        from xpra.util.daemon import get_user_popen_args
+        with patch("os.getuid", return_value=0), patch("pwd.getpwuid", return_value=MagicMock(pw_name="someuser")), \
+                patch("os.getgrouplist", return_value=[1100, 27]):
+            self.assertEqual(get_user_popen_args(1100, 1100), {"user": 1100, "group": 1100, "extra_groups": [1100, 27]})
+
+    def test_no_switch(self):
+        from unittest.mock import patch
+        from xpra.util.daemon import get_user_popen_args
+        with patch("os.getuid", return_value=1000):
+            self.assertEqual(get_user_popen_args(1100, 1100), {})
+        with patch("os.getuid", return_value=0):
+            self.assertEqual(get_user_popen_args(0, 0), {})
+            self.assertEqual(get_user_popen_args(-1, -1), {})
+
+    def test_unknown_uid(self):
+        from unittest.mock import patch
+        from xpra.util.daemon import get_user_popen_args
+        with patch("os.getuid", return_value=0), patch("pwd.getpwuid", side_effect=KeyError(1100)):
+            with self.assertRaises(ValueError):
+                get_user_popen_args(1100, 1100)
+
+
 if __name__ == "__main__":
     unittest.main()

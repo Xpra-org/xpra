@@ -7,6 +7,7 @@ import os
 import sys
 from threading import RLock
 from collections.abc import Iterator
+from typing import Any
 from contextlib import contextmanager, nullcontext, AbstractContextManager
 
 from xpra.os_util import POSIX
@@ -227,3 +228,26 @@ def user_file_context(path: str, uid: int, gid: int) -> AbstractContextManager:
     if POSIX and os.geteuid() == 0 and (uid != 0 or gid != 0) and is_user_location(path, uid):
         return user_context(uid, gid)
     return nullcontext()
+
+
+def get_user_popen_args(uid: int, gid: int) -> dict[str, Any]:
+    """
+    The `Popen` arguments for running a command as the user `uid` and `gid` when we're running as root.
+    `Popen` switches uid, gid and groups after forking, in C, which is safe even when we have other threads,
+    unlike calling `setuidgid()` from a `preexec_fn`: running python code in the child of a multithreaded
+    process can deadlock, ie: if another thread was holding a lock used by `os.initgroups()`.
+    The groups are looked up here, in the parent process.
+    A negative `uid` or `gid` means that there is no user to switch to.
+    """
+    if not POSIX or os.getuid() != 0 or uid < 0 or gid < 0 or (uid == 0 and gid == 0):
+        return {}
+    from pwd import getpwuid
+    try:
+        username = getpwuid(uid).pw_name
+    except KeyError:
+        raise ValueError(f"uid {uid} not found") from None
+    return {
+        "user": uid,
+        "group": gid,
+        "extra_groups": os.getgrouplist(username, gid),
+    }

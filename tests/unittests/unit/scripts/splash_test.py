@@ -35,6 +35,33 @@ class SplashTest(unittest.TestCase):
                 self.assertEqual(os.environ["DISPLAY"], ":100")
                 self.assertEqual(os.environ["GDK_BACKEND"], "x11")
 
+    def test_splash_runs_as_user(self):
+        # a server started as root with `--uid` runs its splash screen as that user:
+        saved_env = {"DISPLAY": ":0", "HOME": "/root", "USER": "root", "LOGNAME": "root"}
+        for root in (False, True):
+            process = Mock()
+            process.poll.return_value = None
+            with self.subTest(root=root), \
+                 patch("xpra.scripts.splash.get_saved_env", return_value=saved_env), \
+                 patch("os.getuid", return_value=0 if root else 1000), \
+                 patch("pwd.getpwuid", return_value=Mock(pw_name="someuser")), \
+                 patch("os.getgrouplist", return_value=[1100, 27]), \
+                 patch("xpra.os_util.get_username_for_uid", return_value="someuser"), \
+                 patch("xpra.os_util.get_home_for_uid", return_value="/home/someuser"), \
+                 patch("xpra.scripts.splash.Popen", return_value=process) as popen, \
+                 patch("xpra.util.child_reaper.get_child_reaper"), patch("xpra.scripts.splash.SPLASH_KEEPALIVE_INTERVAL", 0):
+                self.assertIs(make_progress_process("test", 1100, 1100), process)
+                kwargs = popen.call_args.kwargs
+                if root:
+                    self.assertEqual((kwargs.get("user"), kwargs.get("group"), kwargs.get("extra_groups")),
+                                     (1100, 1100, [1100, 27]))
+                    self.assertEqual({k: kwargs["env"].get(k) for k in ("HOME", "USER", "LOGNAME")},
+                                     {"HOME": "/home/someuser", "USER": "someuser", "LOGNAME": "someuser"})
+                else:
+                    assert "user" not in kwargs
+                    self.assertEqual(kwargs["env"].get("HOME"), "/root")
+                self.assertEqual(kwargs["env"]["DISPLAY"], ":0")
+
     def test_splash_keepalive_sender(self):
         class ProgressProcess:
             def __init__(self):

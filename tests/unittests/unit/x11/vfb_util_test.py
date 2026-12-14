@@ -415,7 +415,7 @@ class TestVfbUtil(unittest.TestCase):
         for root, uid in ((False, os.getuid()), (True, 1100)):
             with self.subTest(root=root):
                 with patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
-                        patch("xpra.x11.vfb_util.getuid", return_value=0 if root else os.getuid()), \
+                        patch("os.getuid", return_value=0 if root else os.getuid()), \
                         patch("pwd.getpwuid", return_value=Mock(pw_name="someuser")), \
                         patch("os.getgrouplist", return_value=[1000, 27]), \
                         patch("xpra.x11.vfb_util.Popen", return_value=Mock(pid=1234)) as popen:
@@ -431,7 +431,7 @@ class TestVfbUtil(unittest.TestCase):
         from xpra.x11.vfb_util import start_Xvfb
         with patch("xpra.x11.vfb_util.get_xvfb_env", return_value={}), \
                 patch("xpra.x11.vfb_util.x11_socket_dir_writable", return_value=True), \
-                patch("xpra.x11.vfb_util.getuid", return_value=0), \
+                patch("os.getuid", return_value=0), \
                 patch("pwd.getpwuid", return_value=Mock(pw_name="someuser")), \
                 patch("os.getgrouplist", return_value=[1000]), \
                 patch("xpra.x11.vfb_util.read_displayfd", return_value=b"42\n"), \
@@ -447,7 +447,7 @@ class TestVfbUtil(unittest.TestCase):
         from xpra.x11.vfb_util import run_xauth
         for root in (False, True):
             with self.subTest(root=root):
-                with patch("xpra.x11.vfb_util.getuid", return_value=0 if root else os.getuid()), \
+                with patch("os.getuid", return_value=0 if root else os.getuid()), \
                         patch("pwd.getpwuid", return_value=Mock(pw_name="someuser")), \
                         patch("os.getgrouplist", return_value=[1000, 27]), \
                         patch("xpra.x11.vfb_util.run", return_value=Mock(returncode=0)) as run:
@@ -456,16 +456,6 @@ class TestVfbUtil(unittest.TestCase):
                 assert "preexec_fn" not in kwargs
                 self.assertTrue(kwargs.get("start_new_session"))
                 self.assertEqual(kwargs.get("user"), 1100 if root else None)
-
-    def test_get_user_popen_args(self):
-        from xpra.x11.vfb_util import get_user_popen_args
-        with patch("xpra.x11.vfb_util.getuid", return_value=1000):
-            self.assertEqual(get_user_popen_args(1100, 1100), {})
-        with patch("xpra.x11.vfb_util.getuid", return_value=0):
-            self.assertEqual(get_user_popen_args(0, 0), {})
-            with patch("pwd.getpwuid", side_effect=KeyError(1100)):
-                with self.assertRaises(ValueError):
-                    get_user_popen_args(1100, 1100)
 
     # patch_pixel_depth
     def test_patch_depth_update_existing(self):

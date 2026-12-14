@@ -72,7 +72,7 @@ class SplashServer(StubSubsystem):
     """
         Manages the splash screen
     """
-    __slots__ = ("daemon", "mode", "progress_fn", "splash", "splash_process", "backend")
+    __slots__ = ("daemon", "mode", "progress_fn", "splash", "splash_process", "backend", "uid", "gid")
     PREFIX = "splash"
 
     def __init__(self, server=None):
@@ -83,6 +83,8 @@ class SplashServer(StubSubsystem):
         self.backend = ""
         self.daemon = False
         self.splash = False
+        self.uid = -1
+        self.gid = -1
         self.progress_fn = noop
 
     def init(self, opts) -> None:
@@ -90,6 +92,9 @@ class SplashServer(StubSubsystem):
         self.backend = opts.backend
         self.daemon = bool(opts.daemon)
         self.splash = opts.splash
+        # when started as root with `--uid`, the splash screen runs as this user:
+        self.uid = int(opts.uid)
+        self.gid = int(opts.gid)
 
     def setup_splash(self, display_name: str) -> None:
         self.progress_fn = noop
@@ -102,7 +107,7 @@ class SplashServer(StubSubsystem):
             elif self.backend == "auto" and mode_str == "seamless":
                 mode_str = "X11 Seamless"
             title = f"Xpra {mode_str} Server {__version__}"
-            self.splash_process = make_progress_process(title)
+            self.splash_process = make_progress_process(title, self.uid, self.gid)
             if self.splash_process:
                 self.progress_fn = self.splash_process.progress
                 from atexit import register

@@ -13,7 +13,7 @@ import glob
 import shlex
 import signal
 from time import monotonic
-from typing import Any, NoReturn
+from typing import NoReturn
 from collections.abc import Callable, Sequence
 from subprocess import Popen, PIPE, run
 import os.path
@@ -24,6 +24,7 @@ from xpra.config.vfb import get_Xdummy_confdir
 from xpra.util.str_fn import csv, obsc
 from xpra.util.env import envint, envbool, shellsub, osexpand, get_exec_env, get_saved_env_var
 from xpra.os_util import getuid, getgid, get_hex_uuid, POSIX, OSX, LINUX
+from xpra.util.daemon import get_user_popen_args
 from xpra.util.system import is_own_child
 from xpra.util.io import is_writable, pollwait, osclose, get_status_output
 from xpra.platform.displayfd import read_displayfd, parse_displayfd
@@ -276,28 +277,6 @@ def mklogdir(xorg_log_file: str, uid: int, gid: int) -> None:
                 log("lchown(%s, %i, %i)", xorg_log_dir, uid, gid, exc_info=True)
     except OSError as e:
         raise InitException(f"failed to create the Xorg log directory {xorg_log_dir!r}: {e}") from None
-
-
-def get_user_popen_args(uid: int, gid: int) -> dict[str, Any]:
-    """
-    The `Popen` arguments for running a command as the user `uid` and `gid` when we're running as root.
-    `Popen` switches uid, gid and groups after forking, in C, which is safe even when we have other threads,
-    unlike calling `setuidgid()` from a `preexec_fn`: running python code in the child of a multithreaded
-    process can deadlock, ie: if another thread was holding a lock used by `os.initgroups()`.
-    The groups are looked up here, in the parent process.
-    """
-    if not POSIX or getuid() != 0 or (uid == 0 and gid == 0):
-        return {}
-    from pwd import getpwuid
-    try:
-        username = getpwuid(uid).pw_name
-    except KeyError:
-        raise ValueError(f"uid {uid} not found") from None
-    return {
-        "user": uid,
-        "group": gid,
-        "extra_groups": os.getgrouplist(username, gid),
-    }
 
 
 def x11_socket_dir_writable(uid: int, gid: int) -> bool:

@@ -16,11 +16,28 @@ SPLASH_EXIT_DELAY: int = envint("XPRA_SPLASH_EXIT_DELAY", 4)
 SPLASH_KEEPALIVE_INTERVAL: int = max(0, envint("XPRA_SPLASH_KEEPALIVE_INTERVAL", 5))
 
 
-def make_progress_process(title="Xpra") -> Popen | None:
+def make_progress_process(title="Xpra", uid=-1, gid=-1) -> Popen | None:
+    """
+    Starts the splash screen subprocess.
+    A server started as root with `--uid` and `--gid` starts it before switching uid,
+    so we run it as that user: it doesn't need root privileges,
+    and the server's user is the one who should have access to the display it is shown on.
+    """
     # start the splash subprocess using the saved environment,
     # not the new one which may point the X11 / Wayland display to our virtual one
     log = Logger("splash")
     env = filter_env(get_saved_env())
+    from xpra.util.daemon import get_user_popen_args
+    user_args = get_user_popen_args(uid, gid)
+    if user_args:
+        # don't use root's home directory:
+        from xpra.os_util import get_username_for_uid, get_home_for_uid
+        username = get_username_for_uid(uid)
+        env |= {
+            "HOME": get_home_for_uid(uid),
+            "USER": username,
+            "LOGNAME": username,
+        }
     env["XPRA_LOG_PREFIX"] = "splash: "
     env["XPRA_WAIT_FOR_INPUT"] = "0"
     env["XPRA_SPLASH_KEEPALIVE_INTERVAL"] = str(SPLASH_KEEPALIVE_INTERVAL)
@@ -29,7 +46,7 @@ def make_progress_process(title="Xpra") -> Popen | None:
     if debug_args := get_debug_args():
         cmd.append("--debug=%s" % (",".join(debug_args)))
     try:
-        progress_process = Popen(cmd, stdin=PIPE, env=env)
+        progress_process = Popen(cmd, stdin=PIPE, env=env, **user_args)
         log("progress_process(%s, %s)=%s", cmd, env, progress_process)
     except OSError as e:
         stderr_print("Error launching 'splash' subprocess")
