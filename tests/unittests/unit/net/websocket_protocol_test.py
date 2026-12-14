@@ -20,12 +20,13 @@ def frame(opcode, payload=b"", fin=True):
 
 def protocol():
     p = object.__new__(WebSocketProtocol)
-    p.ws_data = b""
-    p.ws_payload = []
+    p.ws_data = bytearray()
+    p.ws_payload = bytearray()
     p.ws_xpra_data = []
     p.ws_payload_opcode = 0
     p.ws_mask = False
     p.input_packetcount = 1
+    p.max_packet_size = 1024
     p._closed = False
     p._conn = "test"
     p._write_lock = threading.Lock()
@@ -47,22 +48,54 @@ class WebSocketProtocolTest(unittest.TestCase):
         self.assertEqual(p.ws_xpra_data, [b"binary", b"text"])
         self.assertEqual(p.ws_data, b"")
 
+    def test_partial_frame_is_not_copied(self):
+        # the data we have not parsed yet is appended to, not copied again on every read:
+        p = protocol()
+        data = frame(OPCODE.BINARY, bytes(range(256)) * 4)
+        buffer = p.ws_data
+        for i in range(0, len(data) - 1, 100):
+            p.parse_ws_frame(memoryview(data)[i:min(i + 100, len(data) - 1)])
+            self.assertIs(p.ws_data, buffer)
+        self.assertEqual(p.ws_xpra_data, [])
+        p.parse_ws_frame(data[-1:])
+        self.assertEqual(p.ws_xpra_data, [bytes(range(256)) * 4])
+        self.assertEqual(p.ws_data, b"")
+
+    def test_many_frames_in_one_read(self):
+        p = protocol()
+        last = frame(OPCODE.BINARY, b"last")
+        p.parse_ws_frame(b"".join(frame(OPCODE.BINARY, b"%i" % i) for i in range(1000)) + last[:3])
+        self.assertEqual(p.ws_xpra_data, [b"%i" % i for i in range(1000)])
+        self.assertEqual(p.ws_data, last[:3])
+        p.parse_ws_frame(last[3:])
+        self.assertEqual(p.ws_xpra_data[-1], b"last")
+        self.assertEqual(p.ws_data, b"")
+
     def test_fragmentation(self):
         p = protocol()
         p.parse_ws_frame(frame(OPCODE.BINARY, b"first", fin=False))
         self.assertEqual(p.ws_payload_opcode, OPCODE.BINARY)
         p.parse_ws_frame(frame(OPCODE.CONTINUE, b"second"))
         self.assertEqual(p.ws_xpra_data, [b"firstsecond"])
-        self.assertEqual(p.ws_payload, [])
+        self.assertFalse(p.ws_payload)
         with self.assertRaises(AssertionError):
             protocol().parse_ws_frame(frame(OPCODE.CONTINUE, b"orphan"))
+
+    def test_empty_continuations(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, fin=False))
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, fin=False) * 1000)
+        self.assertFalse(p.ws_payload)
+        p.parse_ws_frame(frame(OPCODE.PING, b"hello"))
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, b"end"))
+        self.assertEqual(p.ws_xpra_data, [b"end"])
 
     def test_invalid_fragment_sequences(self):
         p = protocol()
         p.parse_ws_frame(frame(OPCODE.TEXT, b"partial", fin=False))
         with self.assertRaises(ValueError):
             p.parse_ws_frame(frame(OPCODE.BINARY, b"wrong"))
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(ValueError):
             protocol().parse_ws_frame(frame(OPCODE.PING, b"ping", fin=False))
 
     def test_ping_and_close(self):
@@ -83,6 +116,48 @@ class WebSocketProtocolTest(unittest.TestCase):
         self.assertEqual(p.ws_xpra_data, [])
         p.parse_ws_frame(frame(OPCODE.CLOSE, struct.pack("!H", 1002) + b"\xff"))
         self.assertIn("code 1002:", p.losses[0])
+
+    def test_empty_frames_are_not_logged(self):
+        # a peer must not be able to make us log a warning for every 2 bytes it sends:
+        p = protocol()
+        with patch("xpra.net.websockets.protocol.log") as log:
+            p.parse_ws_frame(frame(OPCODE.BINARY) * 1000)
+        log.warn.assert_not_called()
+        self.assertEqual(p.ws_xpra_data, [])
+
+    def test_frame_size_limit(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"x" * 1024))
+        self.assertEqual(p.ws_xpra_data, [b"x" * 1024])
+        # rejected as soon as the header is received, without waiting for the payload:
+        for size in (1025, 2 ** 62):
+            with self.assertRaises(ValueError):
+                protocol().parse_ws_frame(encode_hybi_header(OPCODE.BINARY, size))
+        p = protocol()
+        header = encode_hybi_header(OPCODE.BINARY, 2 ** 20)
+        p.parse_ws_frame(header[:1])
+        with self.assertRaises(ValueError):
+            p.parse_ws_frame(header[1:] + b"x" * 100)
+
+    def test_fragmented_message_size_limit(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"a" * 512, fin=False))
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, b"b" * 512))
+        self.assertEqual(p.ws_xpra_data, [b"a" * 512 + b"b" * 512])
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"a" * 1000, fin=False))
+        with self.assertRaises(ValueError):
+            p.parse_ws_frame(encode_hybi_header(OPCODE.CONTINUE, 100, fin=False))
+
+    def test_control_frame_limits(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.PING, b"p" * 125))
+        self.assertEqual(p.writes[0][1][0], frame(OPCODE.PONG, b"p" * 125))
+        for opcode in (OPCODE.PING, OPCODE.PONG, OPCODE.CLOSE):
+            with self.assertRaises(ValueError):
+                protocol().parse_ws_frame(encode_hybi_header(opcode, 126))
+            with self.assertRaises(ValueError):
+                protocol().parse_ws_frame(frame(opcode, b"\x03\xe8", fin=False))
 
     def test_frame_header_masking(self):
         p = protocol()
