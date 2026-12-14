@@ -725,6 +725,12 @@ def do_run_server(script_file:str, cmdline, error_cb, opts, extra_args, mode:str
     validate_encryption(opts)
     if opts.encoding=="help" or "help" in opts.encodings:
         return show_encoding_help(opts)
+    if mode.startswith("upgrade") and POSIX and getuid() == 0 and (int(opts.uid) != 0 or int(opts.gid) != 0):
+        # The target user can edit the saved session config, which contains
+        # options such as log-dir that would be used before privileges are dropped.
+        raise InitExit(ExitCode.UNSUPPORTED,
+                       "upgrading a session as root with `--uid` or `--gid` is not supported,"
+                       " run the upgrade as the session user instead")
     ################################################################################
     # splash screen:
     splash_process : Optional[Popen]= None
