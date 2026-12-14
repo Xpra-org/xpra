@@ -14,6 +14,7 @@ import hashlib
 import posixpath
 from urllib.parse import unquote
 from urllib.request import parse_http_list, parse_keqv_list
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 from threading import Lock
@@ -40,7 +41,9 @@ AUTH_DIGEST_QOP = "auth"
 AUTH_DIGEST_NONCE_TTL = envint("XPRA_HTTP_AUTH_DIGEST_NONCE_TTL", 300)
 # how long clients have to send the request line, headers and body:
 REQUEST_TIMEOUT = envint("XPRA_HTTP_REQUEST_TIMEOUT", 10)
-# the body of POST requests is read before authentication, so it must be bounded:
+# the request is read before authentication, so it must be bounded:
+# (`http.server` only limits each line to 64KB and the number of headers to 100, so up to 6.5MB in total)
+MAX_HEADER_SIZE = envint("XPRA_HTTP_MAX_HEADER_SIZE", 64 * 1024)  # the request line and headers combined
 MAX_POST_SIZE = envint("XPRA_HTTP_MAX_POST_SIZE", 64 * 1024)
 
 
@@ -322,6 +325,37 @@ class RequestReader(io.RawIOBase):
             self.sock.settimeout(self.sock_timeout)
 
 
+class RequestTooLarge(HTTPException):
+    pass
+
+
+class RequestFile(io.BufferedReader):
+    """
+    Limits the combined size of the lines read: the request line and the headers.
+    """
+
+    def __init__(self, raw, limit: int):
+        super().__init__(raw)
+        self.limit = limit
+        self.remaining = limit
+
+    def readline(self, size: int | None = -1) -> bytes:
+        remaining = self.remaining
+        if remaining < 0:
+            return super().readline(size)
+        # read one more byte than we allow, to detect lines that exceed the limit:
+        if size is None or size < 0 or size > remaining + 1:
+            size = remaining + 1
+        line = super().readline(size)
+        if len(line) > remaining:
+            raise RequestTooLarge(f"the request line and headers exceed the {self.limit} bytes limit")
+        self.remaining = remaining - len(line)
+        return line
+
+    def clear_limit(self) -> None:
+        self.remaining = -1
+
+
 # noinspection PyPep8Naming
 class HTTPRequestHandler(BaseHTTPRequestHandler):
     """
@@ -360,15 +394,28 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
     def setup(self) -> None:
         super().setup()
         self.rfile.close()
-        self.rfile = io.BufferedReader(RequestReader(self.connection, REQUEST_TIMEOUT))
+        self.rfile = RequestFile(RequestReader(self.connection, REQUEST_TIMEOUT), MAX_HEADER_SIZE)
+
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except RequestTooLarge as e:
+            # `parse_request` handles this error for the headers, so this is the request line:
+            log("handle_one_request() %s", e)
+            self.requestline = self.request_version = self.command = ""
+            self.close_connection = True
+            self.send_error(414)
 
     def parse_request(self) -> bool:
         ok = False
         try:
+            # a `RequestTooLarge` exception raised while reading the headers is sent as a 431 error:
             ok = super().parse_request()
             return ok
         finally:
-            # the request line and headers have been read,
+            # the request line and headers have been read:
+            if isinstance(self.rfile, RequestFile):
+                self.rfile.clear_limit()
             # a POST request remains subject to the deadline until `do_POST` has read its body:
             if not ok or self.command != "POST":
                 self.clear_request_deadline()
