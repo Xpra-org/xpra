@@ -534,7 +534,8 @@ class PreAuthSocket:
         if not self.failed:
             self.failed = True
             log.warn("Warning: SSH client %s %s", self.target, message)
-        raise EOFError(message)
+        # no message: paramiko appends it to its own when reading the banner
+        raise EOFError()
 
     def recv(self, n: int) -> bytes:
         if self.is_authenticated():
