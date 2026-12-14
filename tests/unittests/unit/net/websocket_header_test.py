@@ -6,7 +6,10 @@
 
 import unittest
 
-from xpra.net.websockets.header import encode_hybi_header, decode_hybi
+from xpra.net.websockets.common import OPCODE
+from xpra.net.websockets.header import (
+    encode_hybi_header, decode_hybi_header, decode_hybi, close_packet, MAX_CONTROL_FRAME_SIZE,
+)
 from xpra.log import Logger
 
 log = Logger("network")
@@ -45,6 +48,20 @@ class WebsocketHeaderTest(unittest.TestCase):
                     for i in range(5):
                         v = decode_hybi(wsdata[:int(has_mask)*4+i])
                         assert v is None, "got %s" % (v,)
+
+    def test_decode_header(self):
+        header = encode_hybi_header(OPCODE.BINARY, 2 ** 40, fin=False)
+        self.assertEqual(decode_hybi_header(header), (OPCODE.BINARY, False, False, 10, 2 ** 40))
+        self.assertIsNone(decode_hybi_header(header[:-1]))
+        self.assertIsNone(decode_hybi(header))
+
+    def test_close_packet_size(self):
+        for reason in ("", "short", "x" * 200, "\u00e9" * 100):
+            opcode, payload, _, fin = decode_hybi(close_packet(1000, reason))
+            self.assertEqual((opcode, fin), (OPCODE.CLOSE, True))
+            self.assertLessEqual(len(payload), MAX_CONTROL_FRAME_SIZE)
+            text = payload[2:].decode("utf-8")
+            self.assertTrue(reason.startswith(text))
 
     def test_invalid_opcode(self):
         self.assertRaises(ValueError, encode_hybi_header, 0xFF, 0)

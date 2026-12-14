@@ -26,6 +26,7 @@ def protocol():
     p.ws_payload_opcode = 0
     p.ws_mask = False
     p.input_packetcount = 1
+    p.max_packet_size = 1024
     p._closed = False
     p._conn = "test"
     p._write_lock = threading.Lock()
@@ -62,7 +63,7 @@ class WebSocketProtocolTest(unittest.TestCase):
         p.parse_ws_frame(frame(OPCODE.TEXT, b"partial", fin=False))
         with self.assertRaises(ValueError):
             p.parse_ws_frame(frame(OPCODE.BINARY, b"wrong"))
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(ValueError):
             protocol().parse_ws_frame(frame(OPCODE.PING, b"ping", fin=False))
 
     def test_ping_and_close(self):
@@ -83,6 +84,40 @@ class WebSocketProtocolTest(unittest.TestCase):
         self.assertEqual(p.ws_xpra_data, [])
         p.parse_ws_frame(frame(OPCODE.CLOSE, struct.pack("!H", 1002) + b"\xff"))
         self.assertIn("code 1002:", p.losses[0])
+
+    def test_frame_size_limit(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"x" * 1024))
+        self.assertEqual(p.ws_xpra_data, [b"x" * 1024])
+        # rejected as soon as the header is received, without waiting for the payload:
+        for size in (1025, 2 ** 62):
+            with self.assertRaises(ValueError):
+                protocol().parse_ws_frame(encode_hybi_header(OPCODE.BINARY, size))
+        p = protocol()
+        header = encode_hybi_header(OPCODE.BINARY, 2 ** 20)
+        p.parse_ws_frame(header[:1])
+        with self.assertRaises(ValueError):
+            p.parse_ws_frame(header[1:] + b"x" * 100)
+
+    def test_fragmented_message_size_limit(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"a" * 512, fin=False))
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, b"b" * 512))
+        self.assertEqual(p.ws_xpra_data, [b"a" * 512 + b"b" * 512])
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"a" * 1000, fin=False))
+        with self.assertRaises(ValueError):
+            p.parse_ws_frame(encode_hybi_header(OPCODE.CONTINUE, 100, fin=False))
+
+    def test_control_frame_limits(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.PING, b"p" * 125))
+        self.assertEqual(p.writes[0][1][0], frame(OPCODE.PONG, b"p" * 125))
+        for opcode in (OPCODE.PING, OPCODE.PONG, OPCODE.CLOSE):
+            with self.assertRaises(ValueError):
+                protocol().parse_ws_frame(encode_hybi_header(opcode, 126))
+            with self.assertRaises(ValueError):
+                protocol().parse_ws_frame(frame(opcode, b"\x03\xe8", fin=False))
 
     def test_frame_header_masking(self):
         p = protocol()

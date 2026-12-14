@@ -12,11 +12,18 @@ from xpra.net.websockets.common import OPCODE
 from xpra.net.websockets.mask import hybi_unmask
 
 
+# RFC 6455 section 5.5:
+MAX_CONTROL_FRAME_SIZE = 125
+
+
 def close_packet(code: int = 1000, reason: str = "") -> bytes:
     data = struct.pack("!H", code)
     if reason:
-        # should validate that encoded data length is less than 125, meh
-        data += reason.encode("utf-8")
+        # control frames are limited to 125 bytes, including the 2 bytes code:
+        encoded = reason.encode("utf-8")
+        if len(encoded) > MAX_CONTROL_FRAME_SIZE - 2:
+            encoded = encoded[:MAX_CONTROL_FRAME_SIZE - 2].decode("utf-8", "ignore").encode("utf-8")
+        data += encoded
     header = encode_hybi_header(OPCODE.CLOSE, len(data), has_mask=False, fin=True)
     return header + data
 
@@ -34,8 +41,8 @@ def encode_hybi_header(opcode: OPCODE, payload_len: int, has_mask: bool = False,
     return struct.pack('>BBQ', b1, 127 | mask_bit, payload_len)
 
 
-def decode_hybi(buf: SizedBuffer) -> tuple[int, SizedBuffer, int, int] | None:
-    """ Decode HyBi style WebSocket packets """
+def decode_hybi_header(buf: SizedBuffer) -> tuple[int, bool, bool, int, int] | None:
+    """ Decode the header of HyBi style WebSocket packets: opcode, fin, masked, header length and payload length """
     blen = len(buf)
     hlen = 2
     if blen < hlen:
@@ -68,6 +75,16 @@ def decode_hybi(buf: SizedBuffer) -> tuple[int, SizedBuffer, int, int] | None:
 
     # log("decode_hybi_header() decoded header '%s': hlen=%i,
     #    payload_len=%i, buffer len=%i", binascii.hexlify(buf[:hlen]), hlen, payload_len, blen)
+    return opcode, fin, masked, hlen, payload_len
+
+
+def decode_hybi(buf: SizedBuffer) -> tuple[int, SizedBuffer, int, int] | None:
+    """ Decode HyBi style WebSocket packets """
+    header = decode_hybi_header(buf)
+    if header is None:
+        return None
+    opcode, fin, masked, hlen, payload_len = header
+    blen = len(buf)
     length = hlen + payload_len
     if blen < length:
         # log("decode_hybi_header() buffer too small for payload: %i (needed %i)", blen, length)

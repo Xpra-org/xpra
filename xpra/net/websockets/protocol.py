@@ -9,7 +9,9 @@ from collections.abc import Callable
 
 from xpra.common import SizedBuffer
 from xpra.net.websockets.mask import hybi_mask
-from xpra.net.websockets.header import encode_hybi_header, decode_hybi, close_packet
+from xpra.net.websockets.header import (
+    encode_hybi_header, decode_hybi_header, decode_hybi, close_packet, MAX_CONTROL_FRAME_SIZE,
+)
 from xpra.net.websockets.common import OPCODE, OPCODE_STR
 from xpra.net.common import Packet
 from xpra.net.protocol.socket_handler import SocketProtocol
@@ -110,6 +112,10 @@ class WebSocketProtocol(SocketProtocol):
             ws_data = ws_data[2:]
         log("parse_ws_frame(%i bytes) total buffer is %i bytes", len(buf), len(ws_data))
         while ws_data and not self._closed:
+            if header := decode_hybi_header(ws_data):
+                # validate the frame before buffering its payload:
+                opcode, fin, _, _, payload_len = header
+                self.check_frame(opcode, fin, payload_len)
             parsed = decode_hybi(ws_data)
             if parsed is None:
                 log("parse_ws_frame(%i bytes) not enough data: %r", len(ws_data), Ellipsizer(ws_data))
@@ -171,6 +177,22 @@ class WebSocketProtocol(SocketProtocol):
             else:
                 log.warn("Warning unhandled websocket opcode %r", OPCODE_STR.get(opcode, f"{opcode:x}"))
                 log("payload=%r", payload)
+
+    def check_frame(self, opcode: int, fin: bool, payload_len: int) -> None:
+        op = OPCODE_STR.get(opcode, opcode)
+        if opcode & 0x8:
+            # RFC 6455 section 5.5:
+            if payload_len > MAX_CONTROL_FRAME_SIZE:
+                raise ValueError(f"invalid {op} control frame: {payload_len} bytes")
+            if not fin:
+                raise ValueError(f"invalid fragmented {op} control frame")
+            return
+        size = payload_len
+        if opcode == OPCODE.CONTINUE:
+            # the size of the whole fragmented message:
+            size += sum(len(payload) for payload in self.ws_payload)
+        if size > self.max_packet_size:
+            raise ValueError(f"{op} websocket frame of {size} bytes exceeds the {self.max_packet_size} bytes limit")
 
     def _process_ws_ping(self, payload: SizedBuffer) -> None:
         log("_process_ws_ping(%r)", payload)
