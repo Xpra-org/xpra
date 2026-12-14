@@ -623,6 +623,23 @@ class TestMain(unittest.TestCase):
                 X11DisplayManager.set_vfb_startup_state(display, state)
         assert e.exception.status == ExitCode.NO_DISPLAY
 
+    @unittest.skipUnless(os.name == "posix", "POSIX directory permissions")
+    def test_session_files_reject_unsafe_display_directory(self):
+        from xpra.server.subsystem.sessionfiles import SessionFilesServer
+        session_files = SessionFilesServer(SimpleNamespace(subsystems={}))
+        session_files.init(SimpleNamespace(uid=os.getuid(), gid=os.getgid()))
+        with tempfile.TemporaryDirectory() as base, patch.dict(os.environ):
+            original = session_files.setup_session_dir("seamless", base, "S123")
+            session_files.write_session_file("cmdline", "xpra")
+            os.symlink(original, os.path.join(base, "42"))
+            os.mkdir(os.path.join(base, "43"))
+            os.chmod(os.path.join(base, "43"), 0o777)
+            for display in (":42", ":43"):
+                with self.assertRaises(OSError):
+                    session_files.display_name_changed(None, display)
+                self.assertEqual(os.environ["XPRA_SESSION_DIR"], original)
+                self.assertTrue(os.path.isfile(os.path.join(original, "cmdline")))
+
     def test_session_files_display_name_changed(self):
         from xpra.server.subsystem.sessionfiles import SessionFilesServer
         daemon_calls = []

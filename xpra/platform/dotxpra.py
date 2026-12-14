@@ -51,6 +51,7 @@ class DotXpra:
     def mksockdir(self, d: str, mode=0o700, uid=None, gid=None) -> None:
         if not d:
             return
+        path = os.path.normpath(d)
         if not os.path.exists(d):
             if uid is None:
                 uid = self.uid
@@ -63,17 +64,19 @@ class DotXpra:
                 os.mkdir(d, mode)
             if uid != os.getuid() or gid != os.getgid():
                 os.lchown(d, uid, gid)
-        elif d != "/tmp":
+        elif path != "/tmp":
             try:
                 st_mode = os.stat(d).st_mode & 0o777
-                if st_mode == 0o750 and d.startswith("/run/xpra"):
+                if st_mode == 0o750 and (path == "/run/xpra" or path.startswith("/run/xpra/")):
                     # this directory is for shared sockets, o750 is OK
                     return
                 if st_mode != mode:
                     # perhaps this directory lives in $XDG_RUNTIME_DIR
                     # ie: /run/user/$UID/xpra or /run/user/$UID/xpra/100
                     xrd = os.environ.get("XDG_RUNTIME_DIR", "")
-                    if xrd and d.startswith(xrd) and os.stat(xrd).st_mode & 0o777 == 0o700:
+                    runtime_dir = os.path.normpath(xrd) if xrd else ""
+                    if (runtime_dir and (path == runtime_dir or path.startswith(runtime_dir.rstrip("/") + "/"))
+                            and os.stat(xrd).st_mode & 0o777 == 0o700):
                         # $XDG_RUNTIME_DIR has the correct permissions
                         return
                     log = get_util_logger()

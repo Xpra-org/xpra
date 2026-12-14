@@ -41,6 +41,19 @@ class TestGetSessionDir(unittest.TestCase):
                 result = get_session_dir("start", base, display, 0)
                 assert isinstance(result, str)
 
+    @unittest.skipUnless(os.name == "posix", "uses POSIX session directories")
+    def test_root_fallback_matches_directory_components(self):
+        from unittest.mock import patch
+        from xpra.scripts import session
+        with (
+            patch.object(session, "getuid", return_value=0),
+            patch.object(session.os.path, "exists", side_effect=lambda path: path == "/tmp"),
+        ):
+            for base in ("/tmpfoo", "/run/xpra-other", "/var/run/xpra-other"):
+                self.assertEqual(session.get_session_dir("start", base, ":99", 0), "/tmp/99")
+            for base in ("/tmp/xpra", "/run/xpra", "/var/run/xpra"):
+                self.assertEqual(session.get_session_dir("start", base, ":99", 0), f"{base}/99")
+
 
 class TestSanitizeSessionDirname(unittest.TestCase):
 

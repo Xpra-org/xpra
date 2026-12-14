@@ -26,7 +26,7 @@ from xpra.os_util import (
 )
 from xpra.util.io import umask_context
 from xpra.net.common import Packet, is_request_allowed, BACKWARDS_COMPATIBLE
-from xpra.net.socket_util import SOCKET_DIR_MODE
+from xpra.net.socket_util import SOCKET_DIR_MODE, get_group_socket_dir
 from xpra.server import features
 from xpra.server.core import ServerCore
 from xpra.net.control.common import ArgsControlCommand, ControlError
@@ -83,13 +83,12 @@ def get_socktype(proto) -> str:
 def create_system_dir(sps: str) -> None:
     if not POSIX or OSX or not sps:
         return
-    socket_dir_group = os.environ.get("XPRA_SOCKET_DIR_GROUP", get_xpra_group())
-    xpra_group_id = get_group_id(socket_dir_group)
-    if sps.startswith("/run/xpra") or sps.startswith("/var/run/xpra"):
+    if d := get_group_socket_dir(sps):
+        socket_dir_group = os.environ.get("XPRA_SOCKET_DIR_GROUP", get_xpra_group())
+        xpra_group_id = get_group_id(socket_dir_group)
         # create the directory and verify its permissions
         # which should have been set correctly by tmpfiles.d,
         # but may have been set wrong if created by systemd's socket activation instead
-        d = sps.split("/xpra")[0] + "/xpra"
         try:
             if os.path.exists(d):
                 stat = os.stat(d)
@@ -518,7 +517,7 @@ class ProxyServer(ServerCore):
         uid, gid, displays, env_options, session_options = sessions
         if POSIX:
             if getuid() == 0:
-                if uid == 0 or gid == 0:
+                if uid <= 0 or gid <= 0:
                     log.error("Error: proxy instances cannot run as root")
                     log.error(" use a different uid and gid (ie: nobody)")
                     disconnect(ConnectionMessage.AUTHENTICATION_ERROR, "cannot run proxy instances as root")
@@ -562,6 +561,9 @@ class ProxyServer(ServerCore):
         authlog("proxy_session: displays=%s, start_sessions=%s, start-new-session=%s",
                 displays, self._start_sessions, sns)
         if not displays or sns:
+            if POSIX and getuid() == 0:
+                nosession("a root proxy can only connect to existing sessions")
+                return
             if not self._start_sessions:
                 nosession("no displays found")
                 return
@@ -627,7 +629,12 @@ class ProxyServer(ServerCore):
 
         log("start_proxy(%s, {..}, %s) using server display at: %s", client_proto, auth_caps, display)
 
-        opts = make_defaults_struct(username=username, uid=uid, gid=gid)
+        # Connection options can select local helpers and files. Only use
+        # system defaults while connecting on behalf of another user as root.
+        if POSIX and getuid() == 0:
+            opts = make_defaults_struct()
+        else:
+            opts = make_defaults_struct(username=username, uid=uid, gid=gid)
         opts.username = username
         try:
             disp_desc = parse_display_name(opts, display)

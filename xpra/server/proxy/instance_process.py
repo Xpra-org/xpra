@@ -24,7 +24,6 @@ from xpra.net.socket_util import SOCKET_DIR_MODE, create_unix_domain_socket, han
 from xpra.net.bytestreams import SocketConnection, SOCKET_TIMEOUT
 from xpra.net.common import Packet, FULL_INFO, BACKWARDS_COMPATIBLE
 from xpra.os_util import POSIX, getuid, getgid, get_username_for_uid, get_machine_id
-from xpra.util.env import osexpand
 from xpra.exit_codes import ExitValue
 from xpra.scripts.config import InitExit
 from xpra.util.parsing import str_to_bool
@@ -166,21 +165,8 @@ class ProxyInstanceProcess(ProxyInstance, QueueScheduler, Process):
         log("ProxyProcessProcess.run() pid=%s, uid=%s, gid=%s", os.getpid(), getuid(), getgid())
         set_proc_title(f"Xpra Proxy Instance for {self.server_conn}")
         if POSIX and (getuid() != self.uid or getgid() != self.gid):
-            # do we need a valid XDG_RUNTIME_DIR for the socket-dir?
-            username = get_username_for_uid(self.uid)
-            for sdir in self.socket_dirs:
-                socket_dir = osexpand(sdir, username, self.uid, self.gid)
-                if os.path.exists(socket_dir):
-                    continue
-                log("the socket directory '%s' does not exist, checking for $XDG_RUNTIME_DIR path", socket_dir)
-                for prefix in ("/run/user/", "/var/run/user/"):
-                    if socket_dir.startswith(prefix):
-                        from xpra.server.subsystem.process import create_runtime_dir  # pylint: disable=import-outside-toplevel
-                        xrd = os.path.join(prefix, str(self.uid))  # ie: /run/user/99
-                        log("creating XDG_RUNTIME_DIR=%s for uid=%i, gid=%i", xrd, self.uid, self.gid)
-                        create_runtime_dir(xrd, self.uid, self.gid)
-                        break
-            # change uid or gid:
+            # The optional control socket directories are created by
+            # create_control_socket_at(), after the permanent privilege drop.
             setuidgid(self.uid, self.gid)
         if self.env_options:
             # TODO: whitelist env update?

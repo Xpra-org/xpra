@@ -23,13 +23,29 @@ def load_pid(pid_file: str) -> int:
         return 0
 
 
+def open_pidfile(path: str, flags: int) -> int:
+    # A system service may write its pid in a shared directory. Verify the
+    # opened file before truncating it or changing its permissions.
+    from stat import S_ISREG
+    fd = os.open(path, (flags & ~os.O_TRUNC) | os.O_NOFOLLOW | os.O_NONBLOCK, 0o640)
+    try:
+        st = os.fstat(fd)
+        if not S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_nlink != 1:
+            raise PermissionError(f"unsafe pid file {path!r}")
+        os.ftruncate(fd, 0)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def write_pid(pidfile: str, pid: int) -> int:
     if pid <= 0:
         raise ValueError(f"invalid pid value {pid}")
     log = Logger("util")
     pidstr = str(pid)
     try:
-        with open(pidfile, "w", encoding="latin1") as f:
+        with open(pidfile, "w", encoding="latin1", opener=open_pidfile if POSIX else None) as f:
             if POSIX:
                 os.fchmod(f.fileno(), 0o640)
             f.write(f"{pidstr}\n")

@@ -41,6 +41,7 @@ WIN32_LOCAL_SOCKETS = envbool("XPRA_WIN32_LOCAL_SOCKETS", True)
 ABSTRACT_SOCKET_AUTH = os.environ.get("XPRA_ABSTRACT_SOCKET_AUTH", "peercred")
 
 SOCKET_DIR_MODE = num = int(os.environ.get("XPRA_SOCKET_DIR_MODE", "775"), 8)
+GROUP_SOCKET_DIRS = ("/run/xpra", "/var/run/xpra")
 
 network_logger = None
 
@@ -961,7 +962,7 @@ def mksockdir(dotxpra, sockpath: str):
     log = get_network_logger()
     try:
         kwargs = {}
-        if d in ("/var/run/xpra", "/run/xpra"):
+        if d in GROUP_SOCKET_DIRS:
             # this is normally done by tmpfiles.d,
             # but we may need to do it ourselves in some cases:
             kwargs["mode"] = SOCKET_DIR_MODE
@@ -1037,13 +1038,17 @@ def remove_dead_sockets(dotxpra, sockpaths: Iterable[str]) -> None:
             log(f"error removing {sockpath!r}", exc_info=True)
 
 
+def get_group_socket_dir(sockpath: str) -> str:
+    path = os.path.normpath(sockpath)
+    return next((d for d in GROUP_SOCKET_DIRS if path.startswith(d + "/")), "")
+
+
 def handle_socket_error(sockpath: str, sperms: int, e) -> None:
     log = get_network_logger()
     log("socket creation error", exc_info=True)
-    if sockpath.startswith("/var/run/xpra") or sockpath.startswith("/run/xpra"):
+    if dirname := get_group_socket_dir(sockpath):
         log.info(f"cannot create group socket {sockpath!r}")
         log.info(f" {e}")
-        dirname = sockpath[:sockpath.find("xpra") + len("xpra")]
         if not os.path.exists(dirname):
             log.info(f" {dirname!r} does not exist")
         # only show extra information if the socket permissions
@@ -1057,10 +1062,10 @@ def handle_socket_error(sockpath: str, sperms: int, e) -> None:
                 log.info("  add 'xpra' group membership to enable group socket sharing")
             for x in path_permission_info(dirname):
                 log.info(f"  {x}")
-    elif sockpath.startswith("/var/run/user") or sockpath.startswith("/run/user"):
+    elif (path := os.path.normpath(sockpath)).startswith(("/run/user/", "/var/run/user/")):
         log.warn(f"Warning: cannot create socket {sockpath!r}:")
         log.warn(f" {e}")
-        run_user = sockpath.split("/user")[0] + "/user"
+        run_user = path.partition("/user/")[0] + "/user"
         if not os.path.exists(run_user):
             log.warn(f" {run_user} does not exist")
         else:

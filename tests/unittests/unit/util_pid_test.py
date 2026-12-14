@@ -66,6 +66,19 @@ class TestWritePid(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX file ownership")
+    def test_rejects_links_before_truncating(self):
+        with tempfile.TemporaryDirectory() as base:
+            target = os.path.join(base, "original")
+            with open(target, "wb") as f:
+                f.write(b"unchanged")
+            for link in (os.symlink, os.link):
+                path = os.path.join(base, link.__name__)
+                link(target, path)
+                self.assertEqual(write_pid(path, 123), 0)
+                with open(target, "rb") as f:
+                    self.assertEqual(f.read(), b"unchanged")
+
     def test_content_is_pid(self):
         path = self._tmppath()
         try:

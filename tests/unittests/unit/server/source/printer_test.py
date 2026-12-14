@@ -33,6 +33,15 @@ class PrinterConnectionTest(unittest.TestCase):
         self.assertTrue(info.isprintable())
         self.assertLessEqual(len(info), printer.MAX_PRINTER_INFO)
 
+    def test_choose_socket_path(self):
+        pc = PrinterConnection()
+        pc.unix_socket_paths = ["/runtime/xpra", "/variant/xpra", "/tmp-other/xpra", "/tmp/xpra"]
+        self.assertEqual(pc.choose_socket_path(), "/tmp/xpra")
+        pc.unix_socket_paths.append("/var/xpra")
+        self.assertEqual(pc.choose_socket_path(), "/var/xpra")
+        pc.unix_socket_paths.append("/run/xpra/socket")
+        self.assertEqual(pc.choose_socket_path(), "/run/xpra/socket")
+
     def test_too_many_printers(self):
         pc = PrinterConnection()
         pc.init_state()

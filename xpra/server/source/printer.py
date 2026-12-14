@@ -157,9 +157,9 @@ class PrinterConnection(StubClientConnection):
 
     def choose_socket_path(self) -> str:
         assert self.unix_socket_paths
-        for d in ("run", "var", "tmp"):
+        for d in ("/run/", "/var/", "/tmp/"):
             for x in self.unix_socket_paths:
-                if x.startswith("/" + d):
+                if x.startswith(d):
                     return x
         return self.unix_socket_paths[0]
 

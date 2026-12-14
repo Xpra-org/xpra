@@ -8,13 +8,14 @@ import socket
 from typing import Any
 
 from xpra import __version__
+from xpra.os_util import POSIX
 from xpra.scripts.config import (
     OPTION_TYPES, CLIENT_ONLY_OPTIONS,
     fixup_options, make_defaults_struct, read_config, dict_to_validated_config,
 )
 from xpra.scripts.parsing import fixup_defaults
 from xpra.scripts.session import (
-    clean_session_files, get_session_dir, make_session_dir, rm_session_dir, save_session_file, session_file_path,
+    check_session_dir, clean_session_files, get_session_dir, make_session_dir, rm_session_dir, save_session_file, session_file_path,
 )
 from xpra.util.io import warn
 from xpra.server.subsystem.stub import StubSubsystem
@@ -193,7 +194,9 @@ class SessionFilesServer(StubSubsystem):
             if new_session_dir != self.session_dir:
                 import os
                 try:
-                    if os.path.exists(new_session_dir):
+                    if os.path.lexists(new_session_dir):
+                        if POSIX:
+                            check_session_dir(new_session_dir)
                         for sess_e in os.listdir(self.session_dir):
                             os.rename(os.path.join(self.session_dir, sess_e), os.path.join(new_session_dir, sess_e))
                         os.rmdir(self.session_dir)
@@ -203,6 +206,7 @@ class SessionFilesServer(StubSubsystem):
                     log.error("Error moving the session directory")
                     log.error(f" from {self.session_dir!r} to {new_session_dir!r}")
                     log.error(f" {e}")
+                    raise
                 os.environ["XPRA_SESSION_DIR"] = new_session_dir
                 self.session_dir = new_session_dir
                 if daemon := self.get_subsystem("daemon"):

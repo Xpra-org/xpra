@@ -5,12 +5,34 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 from xpra.os_util import POSIX, WIN32
 from xpra.util.objects import typedict
 from xpra.util.io import pollwait
 from unit.server_test_util import ServerTestUtil, log
+
+
+@unittest.skipUnless(POSIX, "uses POSIX socket directories")
+class ProxySystemDirectoryTest(unittest.TestCase):
+
+    def test_socket_must_be_inside_shared_directory(self):
+        from xpra.server.proxy import server
+        info = SimpleNamespace(st_mode=server.SOCKET_DIR_MODE)
+        with (
+            patch.object(server, "OSX", False),
+            patch.object(server, "get_group_id", return_value=-1),
+            patch.object(server.os.path, "exists", return_value=True),
+            patch.object(server.os, "stat", return_value=info) as stat,
+        ):
+            for base in ("/run/xpra", "/var/run/xpra"):
+                server.create_system_dir(f"{base}-other/socket")
+                server.create_system_dir(base)
+                stat.assert_not_called()
+                server.create_system_dir(f"{base}/proxy/socket")
+                stat.assert_called_with(base)
+                stat.reset_mock()
 
 
 class ProxyFixTest(unittest.TestCase):
@@ -47,6 +69,30 @@ class ProxyFixTest(unittest.TestCase):
         finally:
             sock.close()
             peer.close()
+
+    @patch("xpra.server.proxy.server.POSIX", True)
+    @patch("xpra.server.proxy.server.getuid", return_value=0)
+    def test_root_proxy_uses_system_defaults(self, _getuid):
+        from xpra.server.proxy import server
+        from xpra.server.session_registry import Session
+        proxy = server.ProxyServer.__new__(server.ProxyServer)
+        proxy._start_sessions = True
+        proxy.send_disconnect = Mock()
+        session = Session(1000, 1000, [":100"])
+        with (
+            patch.object(server, "make_defaults_struct") as defaults,
+            patch.object(server, "parse_display_name", side_effect=InterruptedError) as parse,
+            patch.object(server, "get_username_for_uid", return_value="user"),
+            patch.object(server, "get_groups", return_value=()),
+            patch.dict("os.environ", {"DISPLAY": ":14500"}),
+        ):
+            proxy.proxy_session(Mock(), typedict({"start-new-session": {"mode": "desktop"}}), {}, session)
+            proxy.send_disconnect.assert_called_once()
+            defaults.assert_not_called()
+            with self.assertRaises(InterruptedError):
+                proxy.proxy_session(Mock(), typedict(), {}, session)
+            defaults.assert_called_once_with()
+            parse.assert_called_once_with(defaults.return_value, ":100")
 
     def test_proxy_session_display_selection(self):
         # the top level `display` attribute is only a display name with legacy clients,

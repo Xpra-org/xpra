@@ -17,6 +17,26 @@ from xpra.scripts.config import (
 from xpra.util.parsing import FALSE_OPTIONS, TRUE_OPTIONS
 
 
+class UnexpandTest(unittest.TestCase):
+
+    def test_unexpand_matches_directory_boundaries(self):
+        from xpra.scripts import config as defaults
+        expected = {
+            "/run/user/1000": "$XDG_RUNTIME_DIR/",
+            "/run/user/1000/xpra/clients": "$XDG_RUNTIME_DIR/xpra/clients",
+            "/run/user/10001/xpra": "/run/user/10001/xpra",
+            "/home/alice": "~/",
+            "/home/alice/.xpra": "~/.xpra",
+            "/home/alice2/.xpra": "/home/alice2/.xpra",
+        }
+        for suffix in ("", "/"):
+            with patch.object(defaults, "POSIX", True), \
+                 patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/run/user/1000" + suffix, "HOME": "/home/alice" + suffix}):
+                for path, shortened in expected.items():
+                    with self.subTest(path=path, suffix=suffix):
+                        self.assertEqual(defaults.unexpand(path), shortened)
+
+
 class LandlockConfigTest(unittest.TestCase):
 
     def test_environment_is_ignored(self):
