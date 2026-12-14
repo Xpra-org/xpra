@@ -9,6 +9,7 @@ from typing import Any
 from threading import RLock
 from collections.abc import Callable
 
+from xpra.constants import MAX_WINDOW_SIZE
 from xpra.net.common import no_packet, Packet
 from xpra.clipboard.targets import TEXT_TARGETS
 from xpra.net.rfb.protocol import RFBProtocol, PROTOCOL_VERSION, MAX_CUT_TEXT_SIZE
@@ -37,6 +38,12 @@ TIGHT_MIN_TO_COMPRESS = 12
 # the RFB protocol versions we know how to negotiate, highest first;
 # anything the server offers is clamped down to the best of these:
 RFB_VERSIONS = ((3, 8), (3, 7), (3, 3))
+
+
+def check_framebuffer_size(w: int, h: int) -> str:
+    if w > MAX_WINDOW_SIZE or h > MAX_WINDOW_SIZE:
+        return f"framebuffer size {w}x{h} exceeds the maximum of {MAX_WINDOW_SIZE}x{MAX_WINDOW_SIZE}"
+    return ""
 
 
 def check_wid(wid) -> bool:
@@ -510,6 +517,9 @@ class RFBClientProtocol(RFBProtocol):
             return 0
         # we only use the first 6 fields; the colour masks/shifts are pinned via SetPixelFormat:
         w, h, bpp, depth, bigendian, truecolor = client_init[:6]
+        if msg := check_framebuffer_size(w, h):
+            self.invalid(msg, packet)
+            return 0
         self.dimensions = w, h
         sn = packet[ci_size:ci_size + name_size]
         try:
@@ -676,6 +686,9 @@ class RFBClientProtocol(RFBProtocol):
         if len(packet) < header_size:
             return 0
         x, y, w, h, encoding = struct.unpack(b"!HHHHi", packet[:header_size])
+        if msg := self.check_rectangle(x, y, w, h, encoding):
+            self.invalid(msg, packet)
+            return 0
         # the parsers read the body straight from the receive buffer:
         # slicing it would copy all of it every time we try to parse the rectangle.
         # They return the position of the end of the rectangle, or -1 if it is incomplete:
@@ -703,6 +716,19 @@ class RFBClientProtocol(RFBProtocol):
             self.request_screen_update(0 if self.desktop_resized else 1)
             self.desktop_resized = False
         return end
+
+    def check_rectangle(self, x: int, y: int, w: int, h: int, encoding: int) -> str:
+        # the rectangle dimensions determine how much we buffer and allocate:
+        if encoding in (RFBEncoding.DESKTOPSIZE, RFBEncoding.EXTENDEDDESKTOPSIZE):
+            # `w` and `h` are the new framebuffer size:
+            return check_framebuffer_size(w, h)
+        if encoding == RFBEncoding.CURSOR:
+            # `x` and `y` are the cursor's hotspot:
+            x = y = 0
+        fbw, fbh = self.dimensions
+        if x + w > fbw or y + h > fbh:
+            return f"{w}x{h} rectangle at {x},{y} does not fit in the {fbw}x{fbh} framebuffer"
+        return ""
 
     def _parse_raw_rectangle(self, x: int, y: int, w: int, h: int, body, pos=0) -> int:
         size = w * h * 4
