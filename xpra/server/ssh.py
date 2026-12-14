@@ -12,6 +12,7 @@ import hashlib
 import binascii
 from typing import Any
 from subprocess import DEVNULL, Popen, PIPE
+from time import monotonic
 from threading import Event
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +34,10 @@ log = Logger("network", "ssh")
 
 BANNER = os.environ.get("XPRA_SSH_BANNER", "Xpra SSH Server")
 SERVER_WAIT = envint("XPRA_SSH_SERVER_WAIT", 20)
+# how long clients have to send their protocol banner, complete the key exchange and authenticate:
+# (paramiko allows 15 seconds for the banner and for the key exchange,
+# then we wait `SERVER_WAIT` seconds for an authenticated channel)
+AUTH_TIMEOUT = envint("XPRA_SSH_AUTH_TIMEOUT", 60)
 AUTHORIZED_KEYS = "~/.ssh/authorized_keys"
 AUTHORIZED_KEYS_HASHES = os.environ.get("XPRA_AUTHORIZED_KEYS_HASHES",
                                         "md5,sha1,sha224,sha256,sha384,sha512").split(",")
@@ -488,6 +493,41 @@ def load_host_key(ff: str):
     return None
 
 
+class PreAuthSocket:
+    """
+    The socket we give to paramiko, which does not limit how long unauthenticated clients can take:
+    it waits up to 15 seconds for each read of the protocol banner,
+    so a client sending it one byte at a time keeps the connection open forever.
+    Once the deadline has passed, reads fail until the client has authenticated.
+    paramiko polls the socket every 0.1 seconds, so this also applies to clients that don't send anything.
+    """
+
+    def __init__(self, sock, timeout: int, target=""):
+        self.sock = sock
+        self.timeout = timeout
+        self.deadline = monotonic() + timeout
+        self.timed_out = False
+        self.target = target
+        self.transport: paramiko.Transport | None = None
+
+    def __getattr__(self, attr: str):
+        return getattr(self.sock, attr)
+
+    def __repr__(self):
+        return f"PreAuthSocket({self.sock})"
+
+    def is_authenticated(self) -> bool:
+        return bool(self.transport and self.transport.is_authenticated())
+
+    def recv(self, n: int) -> bytes:
+        if not self.is_authenticated() and monotonic() > self.deadline:
+            if not self.timed_out:
+                self.timed_out = True
+                log.warn("Warning: SSH client %s did not authenticate within %i seconds", self.target, self.timeout)
+            raise EOFError("authentication timeout")
+        return self.sock.recv(n)
+
+
 def close_all(transport, conn) -> None:
     if transport:
         log(f"close() closing {transport}")
@@ -545,15 +585,17 @@ def make_ssh_server_connection(conn, socket_options: dict,
         close_all(t, conn)
 
     try:
+        psock = PreAuthSocket(sock, AUTH_TIMEOUT, pretty_socket(conn.target))
         if hasattr(paramiko.Transport, "set_gss_host"):
-            t = paramiko.Transport(sock, gss_kex=DoGSSAPIKeyExchange)
+            t = paramiko.Transport(psock, gss_kex=DoGSSAPIKeyExchange)
             gss_host = socket_options.get("ssh-gss-host", socket.getfqdn(""))
             t.set_gss_host(gss_host)
         else:
             # newer versions of paramiko (ie: 5.1) no longer support GSSAPI:
             if DoGSSAPIKeyExchange:
                 log.warn("Warning: GSSAPI key exchange is not supported by paramiko %s", paramiko.__version__)
-            t = paramiko.Transport(sock)
+            t = paramiko.Transport(psock)
+        psock.transport = t
         ssh_server.transport = t
         # load host keys:
         host_keyfile: str = socket_options.get("ssh-host-key", "")
