@@ -178,7 +178,20 @@ class ProxyFixTest(unittest.TestCase):
         self.assertEqual(caps["proxy"], instance.proxy_info)
         self.assertIsNot(caps["proxy"], instance.proxy_info)
 
-    def test_start_override_control_characters(self):
+    @patch("xpra.server.proxy.server.POSIX", True)
+    @patch("xpra.server.proxy.server.getuid", return_value=0)
+    def test_root_cannot_start_session(self, _getuid):
+        from xpra.server.proxy.server import ProxyServer
+        with patch("xpra.server.proxy.server.make_defaults_struct") as defaults, \
+                patch("xpra.server.proxy.server.start_server_subprocess") as spawn:
+            for options in ({}, {"mode": "shadow", "display": ":1"}):
+                with self.assertRaises(PermissionError):
+                    ProxyServer.start_new_session(Mock(), "user", None, 1000, 1000, options)
+        defaults.assert_not_called()
+        spawn.assert_not_called()
+
+    @patch("xpra.server.proxy.server.getuid", return_value=1000)
+    def test_start_override_control_characters(self, _getuid):
         from xpra.server.proxy.server import ProxyServer
         options = {
             "mode": "seamless",

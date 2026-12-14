@@ -590,6 +590,8 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         raise InitExit(ExitCode.UNSUPPORTED,
                        "upgrading a session as root with `--uid` or `--gid` is not supported,"
                        " run the upgrade as the session user instead")
+    if POSIX and getuid() == 0 and int(opts.uid) == 0 and int(opts.gid) != 0:
+        raise InitExit(ExitCode.UNSUPPORTED, "specify a non-root --uid when changing --gid")
     shadowing = mode.startswith("shadow")
     proxying = mode == "proxy"
     encoder = mode == "encoder"
@@ -728,12 +730,13 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         log.estr(e)
         return ExitCode.COMPONENT_MISSING
 
-    # do this early - because we want to prepare the runtime environment early,
-    # but only change uid after VFB setup:
+    # Prepare the runtime environment and switch to the session user before opening any session files or starting helpers:
     process = app.get_subsystem("process")
     assert process
     process.init(opts)
     process.prepare_environment(display_name, xauth_data, start_vfb, shadowing, starting, protected_env)
+    if process.applied:
+        env_script = xpra_env_shell_script(opts.socket_dirs, os.environ.copy())
     pam = process.pam
     protected_env = process.protected_env
 
@@ -819,7 +822,7 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
                                     clobber, use_display, upgrading,
                                     progress)
         use_display = xvfb.use_display
-        # Change uid as early as possible, but after VFB setup:
+        # Finish setup for sessions that did not have to switch users.
         process.setup()
     # setuid makes a process dumpable again, so harden only after privileges
     # have reached their final state and before accepting client traffic.

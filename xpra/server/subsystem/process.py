@@ -166,10 +166,11 @@ def setup_runtime_dir(opts_env: tuple[str, ...], uid: int, gid: int, protected_e
         # ensure this cannot be abused, only use "safe" paths:
         if xrd == f"/run/user/{uid}":
             pass  # OK!
-        elif not any(True for x in ("/tmp", "/var/tmp") if xrd.startswith(x)):
+        elif not any(True for x in ("/tmp/", "/var/tmp/") if xrd.startswith(x)):
+            # (the trailing slash matters: "/tmpfoo" would be created at the root of the filesystem)
             xrd = ""
         # these paths could cause problems if we were to create and chown them:
-        elif xrd.startswith(X11_SOCKET_DIR) or xrd.startswith("/tmp/.XIM-unix"):
+        elif any(xrd == path or xrd.startswith(path + "/") for path in (X11_SOCKET_DIR, "/tmp/.XIM-unix")):
             xrd = ""
     if not xrd:
         xrd = os.environ.get("XDG_RUNTIME_DIR", "")
@@ -221,12 +222,25 @@ class ProcessServer(StubSubsystem):
         if pam_protected_env:
             self.protected_env = pam_protected_env
 
-        self.xrd, self.protected_env = setup_runtime_dir(self.env, self.uid, self.gid, self.protected_env)
+        if POSIX and getuid() == 0 and self.uid:
+            # Only provision the login directory under a system-owned parent as root.
+            # Even its "xpra" subdirectory is already under the user's control.
+            if not OSX:
+                for parent in ("/run/user", "/var/run/user"):
+                    if os.path.isdir(parent):
+                        self.xrd = os.path.join(parent, str(self.uid))
+                        mkdir_runtime_dir(self.xrd, self.uid, self.gid)
+                        self.protected_env["XDG_RUNTIME_DIR"] = self.xrd
+                        break
+            self.setup()
+        else:
+            self.xrd, self.protected_env = setup_runtime_dir(self.env, self.uid, self.gid, self.protected_env)
 
         sanitize_env()
         if not shadowing:
             os.environ.pop("WAYLAND_DISPLAY", None)
-        os.environ.update(source_env(self.source))
+        if not self.applied:
+            os.environ.update(source_env(self.source))
         if POSIX:
             if self.xrd:
                 os.environ["XDG_RUNTIME_DIR"] = self.xrd
@@ -257,14 +271,17 @@ class ProcessServer(StubSubsystem):
             log("root: switching to uid=%i, gid=%i", self.uid, self.gid)
             from xpra.util.daemon import setuidgid
             setuidgid(self.uid, self.gid)
-            os.environ.update({
+            identity = {
                 "HOME": home,
                 "USER": username,
                 "LOGNAME": username,
-            })
-            shell = get_shell_for_uid(self.uid)
-            if shell:
-                os.environ["SHELL"] = shell
+            }
+            if shell := get_shell_for_uid(self.uid):
+                identity["SHELL"] = shell
+            os.environ.update(self.protected_env)
+            os.environ.update(identity)
+            os.environ.update(source_env(self.source))
+            os.environ.update(identity)
             # now we've changed uid, it is safe to honour all the env updates:
             configure_env(self.env)
             os.environ.update(self.protected_env)

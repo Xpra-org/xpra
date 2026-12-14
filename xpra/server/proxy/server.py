@@ -814,6 +814,10 @@ class ProxyServer(ServerCore):
 
     def start_new_session(self, username: str, _password, uid: int, gid: int,
                           sess_options: dict, displays=()) -> tuple[Any, str, str]:
+        # v7 reads the user's defaults and constructs the command in this process.
+        # Do not let a privileged proxy perform these operations on the user's behalf.
+        if POSIX and getuid() == 0:
+            raise PermissionError("a root proxy can only connect to existing sessions")
         log("start_new_session%s", (username, "..", uid, gid, sess_options, displays))
         sns = typedict(sess_options or {})
         mode = sns.strget("mode", "start")

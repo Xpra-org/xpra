@@ -107,6 +107,38 @@ class TestMakeSessionDir(unittest.TestCase):
             assert d1 == d2
             assert os.path.isdir(d1)
 
+    def test_rejects_symlink(self):
+        from xpra.scripts.session import make_session_dir
+        with tempfile.TemporaryDirectory() as base, tempfile.TemporaryDirectory() as target:
+            os.symlink(target, os.path.join(base, "56"))
+            with self.assertRaises(OSError):
+                make_session_dir("start", base, ":56")
+
+    def test_rejects_other_owner(self):
+        # ie: a directory created first by another user in a shared location
+        from unittest.mock import patch
+        from xpra.scripts.session import make_session_dir
+        with tempfile.TemporaryDirectory() as base:
+            os.mkdir(os.path.join(base, "57"))
+            with patch("os.geteuid", return_value=os.geteuid() + 1):
+                with self.assertRaises(OSError):
+                    make_session_dir("start", base, ":57")
+
+    def test_relative_path_falls_back(self):
+        # ie: "$XDG_RUNTIME_DIR/xpra" when there is no runtime directory
+        from unittest.mock import patch
+        from xpra.scripts.session import make_session_dir
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cwd:
+            old_cwd = os.getcwd()
+            os.chdir(cwd)
+            try:
+                with patch("tempfile.gettempdir", return_value=tmp):
+                    session_dir = make_session_dir("start", "$NO_SUCH_VARIABLE_FOR_XPRA/xpra", ":58")
+            finally:
+                os.chdir(old_cwd)
+            self.assertEqual(session_dir, os.path.join(tmp, "58"))
+            self.assertEqual(os.listdir(cwd), [])
+
 
 class TestSessionFilePath(unittest.TestCase):
 

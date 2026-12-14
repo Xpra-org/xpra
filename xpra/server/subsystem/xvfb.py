@@ -11,7 +11,7 @@ import os
 import sys
 from functools import partial
 
-from xpra.common import noerr, noop
+from xpra.common import noerr
 from xpra.os_util import POSIX, OSX, getuid, get_username_for_uid, find_group
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.scripts.server import VFBStartResult, verify_display
@@ -23,7 +23,6 @@ from xpra.util.child_reaper import get_child_reaper
 from xpra.util.env import envbool, osexpand
 from xpra.util.io import is_writable
 from xpra.util.parsing import ALL_BOOLEAN_OPTIONS, parse_resolutions, get_refresh_rate_for_value
-from xpra.util.str_fn import get_rand_chars
 from xpra.os_util import get_hex_uuid
 from xpra.log import Logger
 from xpra.exit_codes import ExitCode
@@ -187,38 +186,17 @@ class XvfbManager(StubSubsystem):
         if not POSIX or proxying or encoder or runner:
             return VFBStartResult(xvfb, xvfb_pid, devices, display_name, result_cmd, displayfd)
 
-        create_input_devices = noop
-        wait_for_input_devices = noop
-        uinput_uuid_len = 0
-        use_uinput = False
-        if self.backend != "wayland":
-            try:
-                from xpra.uinput.setup import has_uinput, create_input_devices, wait_for_input_devices, UINPUT_UUID_LEN
-                uinput_uuid_len = UINPUT_UUID_LEN
-                use_uinput = not (shadowing or proxying or encoder or runner) and self.input_devices.lower() in (
-                    "uinput", "auto",
-                ) and has_uinput()
-            except ImportError:
-                use_uinput = False
-
-        uinput_uuid = ""
+        # v7 has no per-session udev seats. Virtual devices would also
+        # deliver events to the local desktop and other X servers.
+        if self.input_devices.lower() == "uinput":
+            log.warn("Warning: uinput is disabled on v7.x, using XTest")
+            self.input_devices = "xtest"
         if self.start_vfb:
             progress(40, "starting a virtual display")
             from xpra.x11.vfb_util import start_Xvfb, start_with_xauth_cookie
             assert not proxying and self.xauth_data and xauthority
             pixel_depth = validate_pixel_depth(self.pixel_depth, starting in ("desktop", "monitor"))
             session_files = self.get_subsystem("session-files")
-            if use_uinput:
-                # This only needs to be fairly unique.
-                uinput_uuid = get_rand_chars(uinput_uuid_len).decode("latin1")
-                if session_files:
-                    session_files.write_session_file("uinput-uuid", uinput_uuid)
-
-            def prepare_uinput() -> None:
-                nonlocal devices
-                devices = create_input_devices(uinput_uuid, self.uid) or {}
-                wait_for_input_devices(devices)
-
             vfb_geom: tuple | None = ()
             resize = self.resize_display.lower()
             if resize not in ALL_BOOLEAN_OPTIONS and resize != "auto":
@@ -228,19 +206,8 @@ class XvfbManager(StubSubsystem):
                     vfb_geom = resolutions[0]
             fps = get_refresh_rate_for_value(self.refresh_rate, 60) if self.refresh_rate else 0
             start = partial(start_Xvfb, result_cmd, vfb_geom, pixel_depth, fps, display_name, self.cwd,
-                            self.uid, self.gid, self.username, uinput_uuid,
-                            prepare_uinput if uinput_uuid else None)
-            try:
-                xvfb, display_name = start_with_xauth_cookie(xauthority, self.xauth_data, self.uid, self.gid, start)
-            except Exception:
-                # start_Xvfb may fail after the virtual devices have been created.
-                for info in devices.values():
-                    if device := info.get("uinput"):
-                        try:
-                            device.destroy()
-                        except Exception:
-                            log("failed to destroy uinput device %s", device, exc_info=True)
-                raise
+                            self.uid, self.gid, self.username)
+            xvfb, display_name = start_with_xauth_cookie(xauthority, self.xauth_data, self.uid, self.gid, start)
             xvfb_pid = xvfb.pid
             if session_files:
                 self.xvfb_pidfile = session_files.write_session_file("xvfb.pid", str(xvfb.pid))
@@ -260,10 +227,6 @@ class XvfbManager(StubSubsystem):
             except ValueError:
                 pass
             log(f"reloaded xvfb.pid={xvfb_pid} from session file")
-            if use_uinput:
-                uinput_uuid = load_session_file("uinput-uuid").decode("latin1")
-        if uinput_uuid and not self.start_vfb:
-            devices = create_input_devices(uinput_uuid, self.uid) or {}
         return VFBStartResult(xvfb, xvfb_pid, devices, display_name, result_cmd, displayfd)
 
     def xvfb_terminated(self) -> None:

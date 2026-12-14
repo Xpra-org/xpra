@@ -1301,7 +1301,8 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
                           " Default: %s." % enabled_str(defaults.dbus_control))
     group.add_option("--source", action="append",
                      dest="source", default=[],
-                     help="Script to source into the server environment. Default: %s." % csv(
+                     help="Script to source into the server environment, as the session user,"
+                          " before starting the virtual display. Default: %s." % csv(
                          ("'%s'" % x) for x in (defaults.source or []) if not x.startswith("#")))
     group.add_option("--source-start", action="append",
                      dest="source_start", default=[],

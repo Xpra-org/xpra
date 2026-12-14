@@ -59,18 +59,34 @@ def get_session_dir(mode: str, sessions_dir: str, display_name: str, uid: int) -
 
 def make_session_dir(mode: str, sessions_dir: str, display_name: str, uid: int = 0, gid: int = 0) -> str:
     session_dir = get_session_dir(mode, sessions_dir, display_name, uid)
-    if not os.path.exists(session_dir):
+    if not os.path.isabs(session_dir) or not os.path.exists(session_dir):
         try:
+            if not os.path.isabs(session_dir):
+                # ie: "$XDG_RUNTIME_DIR/xpra/10" when there is no runtime directory,
+                # which would otherwise be created relative to the current directory:
+                raise OSError(f"session directory {session_dir!r} is not an absolute path")
             os.makedirs(session_dir, 0o750, exist_ok=True)
         except OSError:
             import tempfile
             session_dir = osexpand(os.path.join(tempfile.gettempdir(), sanitize_session_dirname(display_name)))
             os.makedirs(session_dir, 0o750, exist_ok=True)
-        ROOT = POSIX and getuid() == 0
-        mismatch = ROOT and uid != 0 or gid != 0
-        if mismatch and (session_dir.startswith("/run/user/") or session_dir.startswith("/run/xpra/")):
-            os.lchown(session_dir, uid, gid)
+    if POSIX:
+        check_session_dir(session_dir)
     return session_dir
+
+
+def check_session_dir(session_dir: str) -> None:
+    """
+    We are going to write files in this directory, and trust the ones we find there,
+    so it must be a real directory which belongs to us, not a symlink to somewhere else,
+    nor a directory that another user created first in a shared location like `/tmp`.
+    """
+    from stat import S_ISDIR
+    st = os.lstat(session_dir)
+    if not S_ISDIR(st.st_mode):
+        raise OSError(f"session directory {session_dir!r} is not a directory")
+    if st.st_uid != os.geteuid():
+        raise OSError(f"session directory {session_dir!r} belongs to uid {st.st_uid}, not {os.geteuid()}")
 
 
 def session_file_path(filename: str) -> str:

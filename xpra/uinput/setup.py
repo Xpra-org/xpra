@@ -10,6 +10,9 @@ from typing import Any
 from xpra.util.env import envbool
 
 UINPUT_UUID_LEN: int = 12
+# our udev rule gives the device nodes to the uid found in their `version` attribute,
+# which the kernel stores as a 16-bit value: a larger uid would give them to another user
+UINPUT_MAX_UID: int = 0xffff
 
 
 def get_logger():
@@ -104,6 +107,8 @@ def do_has_uinput() -> bool:
 
 
 def create_uinput_device(uid: int, events, name: str) -> tuple[str, Any, str] | None:
+    if not 0 <= uid <= UINPUT_MAX_UID:
+        return None
     log = get_logger()
     import uinput  # @UnresolvedImport
     BUS_USB = 0x03

@@ -38,6 +38,32 @@ class TestServerDisplayFD(unittest.TestCase):
                 self.assertEqual(result, (process, "/tmp/xpra-test", display))
 
 
+    def test_rejects_option_display(self):
+        from xpra.scripts.config import InitException
+        for display in ("--source=/tmp/x.sh", "--log-file=/etc/passwd", "-d", ":10\n--source=x"):
+            with patch.object(scripts_main, "Popen") as popen:
+                with self.assertRaises(InitException, msg=f"{display=}"):
+                    scripts_main.start_server_subprocess("xpra", [display], "seamless", make_defaults_struct())
+                popen.assert_not_called()
+
+
+class TestValidateDisplayArg(unittest.TestCase):
+
+    def test_valid(self):
+        from xpra.scripts.main import validate_display_arg
+        for display in ("", ":0", "10", ":0.0", ":1,DP-2", ":0,windows=Firefox/xterm", ":0,plug=HDMI 1",
+                        ":0,geometry=0x0+1920+1080", "Main", "wayland-1"):
+            validate_display_arg(display)
+
+    def test_invalid(self):
+        from xpra.scripts.config import InitException
+        from xpra.scripts.main import validate_display_arg
+        for display in ("--source=/tmp/x.sh", "-d", "--", " :0", ":0 ", ":", ":0:1", "../x", "/etc/passwd",
+                        ":0\n--source=x", ":0,plug=a\nb", ":0,a\x00b", "0x", ":-1", "S\t1"):
+            with self.assertRaises(InitException, msg=f"{display=}"):
+                validate_display_arg(display)
+
+
 class TestStartOnExisting(unittest.TestCase):
 
     def run_start(self, start=(), start_child=(), returncode=0, default_start=(), display_name=":100"):

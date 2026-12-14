@@ -146,7 +146,8 @@ class TestMain(unittest.TestCase):
         harden_process.assert_called_once_with()
 
     def test_root_upgrade_with_uid_refused(self):
-        from xpra.config import InitExit
+        from xpra.scripts.config import InitExit
+        from xpra.scripts.server import do_run_server
         from xpra.exit_codes import ExitCode
         for uid, gid in ((1000, 1000), (1000, 0), (0, 1000)):
             with self.subTest(uid=uid, gid=gid), \
@@ -488,32 +489,27 @@ class TestMain(unittest.TestCase):
         assert "Error: invalid displayfd 'not-an-int':" in stderr.getvalue()
 
     @unittest.skipUnless(importlib.util.find_spec("xpra.uinput"), "uinput is not available")
-    def test_start_server_vfb_destroys_uinput_devices_on_failure(self):
+    def test_uinput_disabled(self):
         from xpra.server.subsystem.xvfb import XvfbManager
-        session_files = SimpleNamespace(write_session_file=Mock())
-        xvfb = XvfbManager(SimpleNamespace(subsystems={"session-files": session_files}))
-        xvfb.start_vfb = True
-        xvfb.xauth_data = "test-xauth"
-        xvfb.xvfb_cmd = ["Xorg", "-config", "xorg.conf"]
-        xvfb.input_devices = "uinput"
-        device = Mock()
-        devices = {"pointer": {"uinput": device, "device": "/dev/input/event42"}}
-
-        def fail_start(*args):
-            args[-1]()  # prepare the devices before the Xorg launch
-            raise InitException("Xorg startup failed")
-
-        with patch("xpra.uinput.setup.has_uinput", return_value=True), \
-                patch("xpra.uinput.setup.create_input_devices", return_value=devices), \
-                patch("xpra.uinput.setup.wait_for_input_devices") as wait_for_devices, \
-                patch("xpra.x11.vfb_util.xauth_add"), \
-                patch("xpra.x11.vfb_util.xauth_remove"), \
-                patch("xpra.x11.vfb_util.start_Xvfb", side_effect=fail_start):
-            with self.assertRaises(InitException):
-                xvfb.start_server_vfb(":42", ":42", "/tmp/xauth", {}, None,
-                                      False, False, False, False, "seamless", lambda *_args: None)
-        wait_for_devices.assert_called_once_with(devices)
-        device.destroy.assert_called_once_with()
+        for request in ("auto", "uinput"):
+            for start in (True, False):
+                xvfb = XvfbManager(SimpleNamespace(subsystems={}))
+                xvfb.input_devices = request
+                xvfb.start_vfb = start
+                xvfb.xauth_data = "cookie"
+                with (
+                    patch("xpra.uinput.setup.has_uinput", return_value=True),
+                    patch("xpra.uinput.setup.create_input_devices") as create,
+                    patch("xpra.server.subsystem.xvfb.load_session_file", return_value=b"123") as load,
+                    patch("xpra.x11.vfb_util.start_with_xauth_cookie", return_value=(Mock(pid=123), ":42")),
+                    patch("xpra.server.subsystem.xvfb.get_child_reaper"),
+                    patch.dict(os.environ),
+                ):
+                    result = xvfb.start_server_vfb(":42", ":42", "/tmp/xauth", {}, None,
+                                                   False, False, False, False, "seamless", lambda *_args: None)
+                create.assert_not_called()
+                self.assertNotIn(call("uinput-uuid"), load.call_args_list)
+                self.assertFalse(result.devices)
 
     def start_server_vfb_calls(self, start_Xvfb_result=None, start_Xvfb_error=None) -> Mock:
         # records the xauth and start_Xvfb calls, in order:

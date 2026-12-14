@@ -68,6 +68,41 @@ class ProcessServerTest(unittest.TestCase):
         assert opts.chdir == ""
         assert process.chdir == "/home/alice"
 
+    def test_drop_before_session_setup(self):
+        from xpra.server.subsystem import process
+        server = ProcessServer()
+        server.init(self.make_opts(uid=1000, gid=1000, source=("profile",), env=("XDG_RUNTIME_DIR=/tmp/untrusted",)))
+        order = []
+
+        def source(scripts):
+            self.assertEqual(scripts, ("profile",))
+            self.assertEqual(os.environ["HOME"], "/home/alice")
+            order.append("source")
+            return {"HOME": "/root", "TEST_PROFILE": "yes"}
+
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(process, "POSIX", True),
+            patch.object(process, "OSX", False),
+            patch.object(process, "getuid", return_value=0),
+            patch.object(process, "setup_pam_session", return_value=(None, {})),
+            patch.object(process, "get_home_for_uid", return_value="/home/alice"),
+            patch.object(process, "get_username_for_uid", return_value="alice"),
+            patch.object(process, "source_env", side_effect=source),
+            patch.object(process, "mkdir_runtime_dir") as mkdir,
+            patch("os.path.isdir", return_value=True),
+            patch("os.chdir"),
+            patch("xpra.util.daemon.setuidgid", side_effect=lambda *_: order.append("drop")),
+        ):
+            server.prepare_environment(":10", "", True, False, "seamless", {})
+            self.assertEqual(order, ["drop", "source"])
+            server.setup()
+            self.assertEqual(order, ["drop", "source"])
+            mkdir.assert_called_once_with("/run/user/1000", 1000, 1000)
+            self.assertEqual(os.environ["HOME"], "/home/alice")
+            self.assertEqual(os.environ["TEST_PROFILE"], "yes")
+            self.assertEqual(os.environ["XDG_RUNTIME_DIR"], "/run/user/1000")
+
     def test_get_info(self):
         server = SimpleNamespace()
         opts = self.make_opts(uid=1000, gid=1000, chdir="/tmp")
@@ -84,6 +119,29 @@ class ProcessServerTest(unittest.TestCase):
                     "applied": False,
                 },
             }
+
+
+class RuntimeDirTest(unittest.TestCase):
+
+    def runtime_dir(self, xrd: str, uid=1000) -> str:
+        """ the runtime directory a server started as root with `--uid` would create, from the `env` option """
+        from xpra.server.subsystem import process
+        with patch.object(process, "getuid", return_value=0), \
+                patch.object(process, "POSIX", True), \
+                patch.object(process, "OSX", False), \
+                patch.object(process, "create_runtime_dir", side_effect=lambda d, *_args: d), \
+                patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/run/user/1000"}):
+            return process.setup_runtime_dir((f"XDG_RUNTIME_DIR={xrd}", ), uid, uid, {})[0]
+
+    def test_safe_paths(self):
+        for xrd in ("/run/user/1000", "/tmp/runtime-1000", "/var/tmp/xrd", "/tmp/.X11-unix-backup", "/tmp/.XIM-unix-backup"):
+            self.assertEqual(self.runtime_dir(xrd), xrd)
+
+    def test_unsafe_paths(self):
+        # these fall back to the existing value:
+        for xrd in ("/tmp", "/var/tmp", "/tmpfoo", "/tmp_evil", "/var/tmpx", "/tmp/../etc", "/etc",
+                    "/run/user/0", "/run/user/1001", "/tmp/.X11-unix", "/tmp/.X11-unix/runtime", "/tmp/.XIM-unix", "/tmp/.XIM-unix/runtime"):
+            self.assertEqual(self.runtime_dir(xrd), "/run/user/1000", f"{xrd=}")
 
 
 def main():

@@ -141,7 +141,8 @@ Some specific options have a direct impact on the security of the system:
 * `exit-with-client` to terminate when clients exit
 * `idle-timeout` to prevent unused client sessions from consuming server resources
 * `server-idle-timeout` to prevent unused servers from consuming resources
-* `start-via-proxy` causes the sessions to be registered with the system's login service, which usually has the effect of moving them to their own session control group
+* On POSIX, the v7.x root proxy can connect to existing sessions only, even with `proxy-start-sessions=yes`. Start sessions as the session owner with `--start-via-proxy=no`.
+* A server started by root with `--uid` switches permanently to the session user after PAM setup and before sourcing scripts, opening session files, binding sockets or starting the display. Use user-writable log and PID paths and unprivileged ports. Run upgrades as the session owner.
 * `systemd-run` runs the server in a transient systemd scope unit
 * `proxy-start-sessions=yes|no` should be disabled if only existing sessions should be accessed via the proxy server
 * `daemon`, `chdir`, `pidfile`, `log-dir` and `log-file`: the server's filesystem context
@@ -153,7 +154,7 @@ Some specific options have a direct impact on the security of the system:
 * `sharing` and `lock` control if and when sessions are transferred between clients
 * `border`, `min-size`, `max-size`, `modal-windows`: to distinguish and constrain remote windows
 * `challenge-handlers` to restrict the type of authentication mechanisms the client will use (ie: prevent password prompts)
-* `uinput` virtual devices should be avoided as they can be used to inject input events into a system at a lower level
+* The v7.x X11 server uses XTest even when `input-devices=uinput` is requested. Virtual input devices can send events to other sessions on the host.
 </details>
 
 
