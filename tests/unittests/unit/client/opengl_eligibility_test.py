@@ -35,6 +35,7 @@ def _can_use_opengl(w, h, metadata, override_redirect=False, xscale=1, yscale=1)
     display = MagicMock()
     display.sx = lambda v: round(v * xscale)
     display.sy = lambda v: round(v * yscale)
+    display.srect = lambda x, y, w, h: (display.sx(x), display.sy(y), display.sx(w), display.sy(h))
     subsystems = {"opengl": gl, "display": display}
     client = MagicMock()
     client.headerbar = "no"
@@ -60,6 +61,14 @@ class TestCanUseOpenGLWin32Alpha(unittest.TestCase):
             "opaque-region": ((0, 0, 1920, 1080),),
             "decorations": True,
         })
+        self.assertTrue(_can_use_opengl(1920, 1080, metadata))
+
+    @patch("xpra.client.gtk3.client_base.WIN32", True)
+    def test_legacy_opaque_region(self):
+        # 0xffffffff is used as an "infinite" width:
+        metadata = typedict({"has-alpha": True, "opaque-region": ((0, 0, 0xffffffff, 1080),)})
+        self.assertTrue(_can_use_opengl(1920, 1080, metadata))
+        metadata["opaque-region"] = ((0xfffffffe, 0xffffffff, 1922, 1081),)
         self.assertTrue(_can_use_opengl(1920, 1080, metadata))
 
     @patch("xpra.client.gtk3.client_base.WIN32", True)

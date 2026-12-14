@@ -114,6 +114,35 @@ def stop_asyncio_loop() -> None:
         module.stop_threaded_loop()
 
 
+def normalize_opaque_region(rectangles: Iterable[Sequence[int]],
+                            scale: Callable | None = None) -> tuple[tuple[int, int, int, int], ...]:
+    """Decode signed CARD32 origins and clamp rectangles to what native region APIs can represent."""
+    region = []
+    limit = 1 << 31
+    for rect in rectangles:
+        if len(rect) != 4 or not all(isinstance(v, int) for v in rect):
+            continue
+        x, y, w, h = rect
+        # CARD32 values: accept the full unsigned range,
+        # some applications use 0xffffffff as an "infinite" width or height
+        if not (-limit <= x < 2**32 and -limit <= y < 2**32 and 0 <= w < 2**32 and 0 <= h < 2**32):
+            continue
+        if x >= limit:
+            x -= 2**32
+        if y >= limit:
+            y -= 2**32
+        if scale:
+            x, y, w, h = scale(x, y, w, h)
+        if not (-limit <= x < limit and -limit <= y < limit and w >= 0 and h >= 0):
+            continue
+        # Cairo stores the far edges as signed integers:
+        # clamp oversized dimensions instead of dropping the rectangle
+        w = min(w, limit - 1 - x)
+        h = min(h, limit - 1 - y)
+        region.append((x, y, w, h))
+    return tuple(region)
+
+
 def is_covered_by_opaque_region(opaque_region: Sequence[tuple], w: int, h: int) -> bool:
     """Check if any opaque-region rectangle fully covers a window of size w x h.
 

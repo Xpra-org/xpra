@@ -8,7 +8,44 @@
 
 import unittest
 
-from xpra.common import is_covered_by_opaque_region
+from xpra.common import is_covered_by_opaque_region, normalize_opaque_region
+
+
+class TestNormalizeOpaqueRegion(unittest.TestCase):
+
+    def test_signed_origins(self):
+        for origin in (-2**31, -2, -1, 0, 2**31 - 1):
+            with self.subTest(origin=origin):
+                encoded = origin % 2**32
+                expected = ((origin, origin, 0, 0),)
+                self.assertEqual(normalize_opaque_region(((encoded, encoded, 0, 0),)), expected)
+                self.assertEqual(normalize_opaque_region(expected), expected)
+
+    def test_invalid_dimensions_preserve_other_rectangles(self):
+        valid = (1, 2, 3, 4)
+        for size in (-1, 2**32):
+            with self.subTest(size=size):
+                self.assertEqual(normalize_opaque_region(((0, 0, size, 1), (0, 0, 1, size), valid)), (valid,))
+
+    def test_oversized_dimensions_are_clamped(self):
+        largest = 2**31 - 1
+        for size in (2**31, 0xfffffffe, 0xffffffff):
+            with self.subTest(size=size):
+                self.assertEqual(normalize_opaque_region(((0, 0, size, 1), (10, 20, 1, size))),
+                                 ((0, 0, largest, 1), (10, 20, 1, largest - 20)))
+        # "infinite" regions still cover the window:
+        region = normalize_opaque_region(((0, 0, 0xffffffff, 0xffffffff),))
+        self.assertEqual(region, ((0, 0, largest, largest),))
+        self.assertTrue(is_covered_by_opaque_region(region, 1920, 1080))
+
+    def test_scaling(self):
+        def double(x, y, w, h):
+            return 2 * x, 2 * y, 2 * w, 2 * h
+
+        region = ((0xfffffffe, 0xffffffff, 12, 9), (0, 0, 2**30, 1), (2**30 - 1, 0, 1, 1), (2**30, 0, 1, 1))
+        # the far edges are clamped, origins which no longer fit are dropped:
+        self.assertEqual(normalize_opaque_region(region, double),
+                         ((-4, -2, 24, 18), (0, 0, 2**31 - 1, 2), (2**31 - 2, 0, 1, 2)))
 
 
 class TestIsCoveredByOpaqueRegion(unittest.TestCase):

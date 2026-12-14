@@ -10,7 +10,7 @@ from socket import gethostname
 from typing import Any, Final
 from collections.abc import Callable, Sequence
 
-from xpra.common import is_x11_property_denied
+from xpra.common import is_x11_property_denied, normalize_opaque_region
 from xpra.os_util import gi_import
 from xpra.util.env import envbool, envint, first_time
 from xpra.util.io import get_proc_cmdline
@@ -23,7 +23,7 @@ from xpra.x11.error import XError, xsync, xswallow, xlog
 from xpra.x11.bindings.core import constants, get_root_xid
 from xpra.x11.bindings.window import X11WindowBindings
 from xpra.x11.bindings.send_wm import send_wm_delete_window
-from xpra.x11.xroot_props import array_set, array_get, root_set, root_array_get
+from xpra.x11.xroot_props import array_set, array_get, root_set, root_array_get, split_rects
 from xpra.x11.prop import prop_get, prop_set, prop_del, prop_type_get, PYTHON_TYPES
 from xpra.x11.dispatch import add_event_receiver, remove_event_receiver
 from xpra.log import Logger
@@ -788,15 +788,10 @@ class CoreX11WindowModel(WindowModelStub):
         self._updateprop("class-instance", class_instance or ("", ""))
 
     def _handle_opaque_region_change(self) -> None:
-        rectangles: list[tuple[int, int, int, int]] = []
-        v: Sequence[int] = tuple(self.array_get("_NET_WM_OPAQUE_REGION", "u32") or [])
-        if OPAQUE_REGION and len(v) % 4 == 0:
-            while v:
-                rvalues = tuple((coord if coord < 2 ** 32 else -1) for coord in v[:4])
-                rectangles.append(rvalues)
-                v = v[4:]
+        v = self.array_get("_NET_WM_OPAQUE_REGION", "u32") or ()
+        rectangles = normalize_opaque_region(split_rects(v)) if OPAQUE_REGION else ()
         metalog("_NET_WM_OPAQUE_REGION(%s)=%s (OPAQUE_REGION=%s)", v, rectangles, OPAQUE_REGION)
-        self._updateprop("opaque-region", tuple(rectangles))
+        self._updateprop("opaque-region", rectangles)
 
     def _handle_user_time_window(self) -> None:
         xid = self.prop_get("_NET_WM_USER_TIME_WINDOW", "window") or -1
