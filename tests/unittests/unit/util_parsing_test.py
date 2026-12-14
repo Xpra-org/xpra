@@ -636,7 +636,7 @@ class TestValidatedMonitorData(unittest.TestCase):
         # monitor names may be used for the server's monitors:
         result = validated_monitor_data({0: {
             "manufacturer": "ACME\x1b[2J",
-            "model": "line1\nline2‮",
+            "model": "line1\nline2\u202e",
             "name": "x" * 1000,
         }})
         m = result[0]
