@@ -467,6 +467,50 @@ class TestFindBackgroundPath(unittest.TestCase):
             os.unlink(jxl_path)
 
 
+class TestRequestFile(unittest.TestCase):
+
+    @staticmethod
+    def request_file(data: bytes, limit: int):
+        import io
+        from xpra.net.http.handler import RequestFile
+        return RequestFile(io.BytesIO(data), limit)
+
+    def test_within_limit(self):
+        # the limit includes the empty line that ends the headers:
+        f = self.request_file(b"GET / HTTP/1.1\r\nHost: a\r\n\r\nbody", 27)
+        self.assertEqual(f.readline(65537), b"GET / HTTP/1.1\r\n")
+        self.assertEqual(f.readline(65537), b"Host: a\r\n")
+        self.assertEqual(f.readline(65537), b"\r\n")
+        self.assertEqual(f.remaining, 0)
+        # the body is not subject to the limit:
+        self.assertEqual(f.read(4), b"body")
+
+    def test_exceeds_limit(self):
+        from xpra.net.http.handler import RequestTooLarge
+        f = self.request_file(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n", 26)
+        f.readline()
+        f.readline()
+        with self.assertRaises(RequestTooLarge):
+            f.readline()
+
+    def test_long_line(self):
+        from xpra.net.http.handler import RequestTooLarge
+        f = self.request_file(b"a" * 100 + b"\r\n", 10)
+        with self.assertRaises(RequestTooLarge):
+            f.readline(65537)
+        # only one byte more than the limit was consumed:
+        self.assertEqual(f.tell(), 11)
+
+    def test_clear_limit(self):
+        f = self.request_file(b"a" * 100 + b"\r\n", 10)
+        f.clear_limit()
+        self.assertEqual(len(f.readline()), 102)
+
+    def test_eof(self):
+        f = self.request_file(b"", 0)
+        self.assertEqual(f.readline(), b"")
+
+
 def main():
     unittest.main()
 

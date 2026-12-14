@@ -213,6 +213,40 @@ class TestWebSocketUpgrade(unittest.TestCase):
         server.request(upgrade_request())
         self.assertEqual(timeouts, [5])
 
+    def send_oversized(self, server: ServerSocket, data: bytes) -> bytes:
+        # the server may close the connection before it has received all the data:
+        try:
+            server.client.sendall(data)
+        except OSError:
+            pass
+        server.thread.join(5)
+        self.assertFalse(server.thread.is_alive())
+        return server.read_response()
+
+    def test_headers_within_limit(self):
+        padding = {f"x_pad_{i}": b"a" * 4000 for i in range(15)}
+        server = self.server()
+        response = server.request(upgrade_request(**padding))
+        self.assertEqual(codes(response), [b"101"])
+        self.assertEqual(len(server.upgraded), 1)
+
+    def test_headers_too_large(self):
+        # each header is well below the 64KB line limit, and there are fewer than 100 of them,
+        # but their combined size exceeds `MAX_HEADER_SIZE`:
+        padding = {f"x_pad_{i}": b"a" * 4000 for i in range(20)}
+        server = self.server()
+        response = self.send_oversized(server, upgrade_request(**padding))
+        self.assertEqual(codes(response), [b"431"])
+        self.assertEqual(server.upgraded, [])
+
+    def test_request_line_too_long(self):
+        from xpra.net.http import handler
+        with patch.object(handler, "MAX_HEADER_SIZE", 1024):
+            server = self.server()
+            response = self.send_oversized(server, b"GET /%s HTTP/1.1\r\n\r\n" % (b"a" * 2000))
+        self.assertEqual(codes(response), [b"414"])
+        self.assertEqual(server.upgraded, [])
+
     def post_server(self, **kwargs) -> tuple[ServerSocket, list[bytes]]:
         received: list[bytes] = []
 
