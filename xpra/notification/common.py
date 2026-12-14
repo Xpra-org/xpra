@@ -13,7 +13,7 @@ from xpra.os_util import gi_import, get_gio, POSIX, OSX
 from xpra.util.env import first_time, envint
 from xpra.util.str_fn import single_line, truncate
 from xpra.util.io import load_binary_file
-from xpra.codecs.constants import MAX_ICON_PIXELS
+from xpra.codecs.constants import MAX_ICON_PIXELS, MAX_IMAGE_PIXELS
 from xpra.log import Logger
 
 log = Logger("dbus", "notify")
@@ -81,6 +81,12 @@ def parse_image_data(data) -> IconData | None:
             raise ValueError(f"invalid number of channels: {channels}")
         if isinstance(pixels, (list, tuple)):
             pixels = bytes(pixels)
+        # Pillow allocates the whole image before checking that there is enough pixel data for it,
+        # so check the dimensions we are given against the data first:
+        if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+            raise ValueError(f"invalid image dimensions {width}x{height}")
+        if rowstride < width * channels or len(pixels) < rowstride * (height - 1) + width * channels:
+            raise ValueError(f"{len(pixels)} bytes is not enough for a {width}x{height} image with a rowstride of {rowstride}")
         img = Image.frombytes(fmt, (width, height), pixels, "raw", fmt, rowstride)
         if channels == 4 and not has_alpha:
             img = img.convert("RGB")
