@@ -7,10 +7,12 @@
 import struct
 import threading
 import unittest
+from inspect import signature
 from unittest.mock import patch
 
 from xpra.net.websockets.common import OPCODE
 from xpra.net.websockets.header import encode_hybi_header
+from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.websockets.protocol import WebSocketProtocol
 
 
@@ -32,7 +34,13 @@ def protocol():
     p._write_lock = threading.Lock()
     p.writes = []
     p.losses = []
-    p.raw_write = lambda packet_type, items: p.writes.append((packet_type, items))
+
+    def raw_write(*args, **kwargs):
+        # bind the arguments the way the real `raw_write` would receive them:
+        bound = signature(SocketProtocol.raw_write).bind(p, *args, **kwargs).arguments
+        p.writes.append((bound.get("packet_type", ""), bound["items"]))
+
+    p.raw_write = raw_write
     p._connection_lost = p.losses.append
     return p
 
