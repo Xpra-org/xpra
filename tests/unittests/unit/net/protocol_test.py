@@ -383,6 +383,12 @@ try:
             items, packet_type, *_ = proto._write_queue.get_nowait()
             self.assertEqual(items, (pong,))
             self.assertEqual(packet_type, "ws-ping")
+
+        def test_ping_after_cleanup(self):
+            proto = self.make_memory_protocol()
+            proto.clean()
+            proto._process_ws_ping(b"hello")
+            self.assertTrue(proto._write_queue.empty())
 except ImportError as e:
     log.warn("Warning: skipped websocket test")
     log.warn(" %s", e)
