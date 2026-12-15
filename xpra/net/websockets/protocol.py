@@ -129,6 +129,9 @@ class WebSocketProtocol(SocketProtocol):
                 break
             opcode, payload, processed, fin = parsed
             pos += processed
+            # A partial frame can pass the header checks on multiple reads. Count it only once.
+            if opcode & 0x8 or len(payload) < 8:
+                self.count_small_frame()
             log("parse_ws_frame(%i bytes) payload=%i bytes, processed=%i, remaining=%i, opcode=%s, fin=%s",
                 len(buf), len(payload), processed, len(ws_data) - pos, OPCODE_STR.get(opcode, opcode), fin)
             if opcode == OPCODE.CONTINUE:
@@ -188,15 +191,16 @@ class WebSocketProtocol(SocketProtocol):
         # drop what we have parsed, deleting from the start of a `bytearray` does not copy the rest:
         del ws_data[:pos]
 
+    def count_small_frame(self) -> None:
+        if self.ws_small_frames_packet != self.input_packetcount:
+            # a packet has been received since the last small frame:
+            self.ws_small_frames_packet = self.input_packetcount
+            self.ws_small_frames = 0
+        self.ws_small_frames += 1
+        if self.ws_small_frames > MAX_SMALL_FRAMES:
+            raise ValueError(f"too many small websocket frames: {self.ws_small_frames}")
+
     def check_frame(self, opcode: int, fin: bool, payload_len: int) -> None:
-        if opcode & 0x8 or payload_len < 8:
-            if self.ws_small_frames_packet != self.input_packetcount:
-                # a packet has been received since the last small frame:
-                self.ws_small_frames_packet = self.input_packetcount
-                self.ws_small_frames = 0
-            self.ws_small_frames += 1
-            if self.ws_small_frames > MAX_SMALL_FRAMES:
-                raise ValueError(f"too many small websocket frames: {self.ws_small_frames}")
         op = OPCODE_STR.get(opcode, opcode)
         if opcode & 0x8:
             # RFC 6455 section 5.5:

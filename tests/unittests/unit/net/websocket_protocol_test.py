@@ -177,6 +177,14 @@ class WebSocketProtocolTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.parse_ws_frame((frame(OPCODE.PONG) * (MAX_SMALL_FRAMES // 2) + frame(OPCODE.BINARY, b"x" * 8)) * 3)
 
+    def test_partial_small_frame_counted_once(self):
+        p = protocol()
+        data = frame(OPCODE.PING, b"x" * 125)
+        for i in range(len(data)):
+            p.parse_ws_frame(data[i:i + 1])
+        self.assertEqual(p.ws_small_frames, 1)
+        self.assertEqual(len(p.writes), 1)
+
     def test_small_frames_limit_is_per_packet(self):
         p = protocol()
         for _ in range(100):
