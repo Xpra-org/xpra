@@ -108,6 +108,48 @@ class NetworkServerTest(unittest.TestCase):
             self.assertEqual(len(handling), 4)
             self.assertEqual(len(closed), 2)
 
+    def test_local_connections_limit(self):
+        from xpra.server.subsystem import network
+        server = NetworkServer(SimpleNamespace(_closing=False))
+        server._max_connections = 3
+        tcp = SimpleNamespace(socktype="tcp")
+        local = SimpleNamespace(socktype="socket")
+        handling = []
+        closed = []
+        release = Event()
+
+        def handle(_self, listener, _conn) -> None:
+            handling.append(listener.socktype)
+            release.wait(10)
+
+        def wait_for(condition) -> None:
+            until = monotonic() + 5
+            while not condition() and monotonic() < until:
+                sleep(0.01)
+
+        with patch.object(network, "accept_connection", side_effect=lambda *_args: Mock()), \
+                patch.object(network, "force_close_connection", side_effect=closed.append), \
+                patch.object(network, "MAX_CONCURRENT_LOCAL_CONNECTIONS", 2), \
+                patch.object(NetworkServer, "do_handle_new_connection", handle), \
+                silence_error(network, "netlog"):
+            try:
+                for _ in range(4):
+                    server._new_connection(tcp)
+                wait_for(lambda: len(handling) == 3)
+                self.assertEqual(handling, ["tcp"] * 3)
+                self.assertEqual(len(closed), 1)
+                # network connections do not lock out local ones:
+                for _ in range(3):
+                    server._new_connection(local)
+                wait_for(lambda: len(handling) == 5)
+                self.assertEqual(handling, ["tcp"] * 3 + ["socket"] * 2)
+                # but local connections have a limit too:
+                self.assertEqual(len(closed), 2)
+            finally:
+                release.set()
+                wait_for(lambda: server._connecting == 0)
+            self.assertEqual(server._connecting, 0)
+
 
 def main():
     unittest.main()

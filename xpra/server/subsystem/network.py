@@ -59,6 +59,8 @@ httplog = Logger("http")
 wslog = Logger("websocket")
 
 MAX_CONCURRENT_CONNECTIONS = envint("XPRA_MAX_CONCURRENT_CONNECTIONS", 100)
+# extra room for local (unix domain socket) connections, so network connections cannot lock them out:
+MAX_CONCURRENT_LOCAL_CONNECTIONS = envint("XPRA_MAX_CONCURRENT_LOCAL_CONNECTIONS", 100)
 SERVER_SOCKET_TIMEOUT = envfloat("XPRA_SERVER_SOCKET_TIMEOUT", 0.1)
 HTTP_HTTPS_REDIRECT = envbool("XPRA_HTTP_HTTPS_REDIRECT", True)
 SSL_PEEK = envbool("XPRA_SSL_PEEK", True)
@@ -323,11 +325,14 @@ class NetworkServer(StubSubsystem):
         conn = accept_connection(listener, self._socket_timeout)
         if conn is None:
             return True
-        # limit number of concurrent network connections,
+        # limit number of concurrent connections,
         # including the ones that are still being handled in their own thread:
         with self._connecting_lock:
             count = len(self._potential_protocols) + self._connecting
-            if socktype != "socket" and count >= self._max_connections:
+            limit = self._max_connections
+            if socktype == "socket":
+                limit += MAX_CONCURRENT_LOCAL_CONNECTIONS
+            if count >= limit:
                 netlog.error("Error: too many connections (%i)", count)
                 netlog.error(" ignoring new one: %s", conn.endpoint)
                 force_close_connection(conn)
