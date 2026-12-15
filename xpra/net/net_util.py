@@ -8,6 +8,7 @@
 
 import os
 import socket
+import ipaddress
 import sys
 from typing import Any
 from threading import RLock
@@ -183,15 +184,6 @@ def do_get_bind_ifacemask(iface: str) -> Sequence[tuple[str, str]]:
     return ipmasks
 
 
-def _parse_ip_part(s: str) -> int:
-    if not s:
-        return 0
-    try:
-        return int(s)
-    except ValueError:
-        return int(s, 16)
-
-
 def get_iface(ip: str) -> str:
     log("get_iface(%s)", ip)
     if not ip:
@@ -248,47 +240,21 @@ def get_iface(ip: str) -> str:
 
 
 def ip_match(ip: str, test_ip: str, mask: str) -> bool:
-    ipv6 = ip.find(":") >= 0
-    if ipv6:
-        ip_parts = ip.split("/")[0].split(":")
-    else:
-        ip_parts = ip.split(".")
-        if len(ip_parts) != 4:
-            return False
-
-    if len(test_ip.split(":")) > 2:
-        # test_ip is ipv6
-        test_ip_parts = test_ip.split("/")[0].split(":")
-        mask_parts = mask.split("/")[0].split(":")
-    else:
-        test_ip_parts = test_ip.split(".")
-        mask_parts = mask.split(".")
-        if len(test_ip_parts) != 4 or len(mask_parts) != 4:
-            log.error(f"Error: incorrect IP {test_ip} or mask {mask}")
-            return False
-
     try:
-        for i, test_ip_part in enumerate(test_ip_parts):
-            if i >= len(mask_parts):
-                # end of the mask
-                break
-            if i >= len(ip_parts):
-                # end of the ip
-                ip_val = 0
-            else:
-                ip_val = _parse_ip_part(ip_parts[i])
-
-            test_ip_val = _parse_ip_part(test_ip_part)
-            mask_val = _parse_ip_part(mask_parts[i])
-            test_ip_val = test_ip_val & mask_val
-            ip_val = ip_val & mask_val
-            if test_ip_val != ip_val:
-                return False
-        return True
-    except Exception as e:
+        addr = ipaddress.ip_address(ip.split("/")[0])
+    except ValueError:
+        return False
+    try:
+        test_addr = ipaddress.ip_address(test_ip.split("/")[0])
+        mask_addr = ipaddress.ip_address(mask.split("/")[0])
+    except ValueError as e:
         log("ip parsing error", exc_info=True)
         log.error(f"Error parsing IP {test_ip!r} or its mask {mask!r}: {e}")
         return False
+    if not addr.version == test_addr.version == mask_addr.version:
+        return False
+    mask_val = int(mask_addr)
+    return int(addr) & mask_val == int(test_addr) & mask_val
 
 
 net_sys_config: dict[str, Any] = {}

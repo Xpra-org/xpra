@@ -12,7 +12,7 @@ from xpra.net.net_util import (
     get_info, get_interfaces, get_interfaces_addresses,
     get_gateways, get_bind_IPs, do_get_bind_ifacemask,
     get_ssl_info, get_interface,
-    get_iface,
+    get_iface, ip_match,
 )
 from unit.test_util import silence_error
 
@@ -54,6 +54,20 @@ class TestVersionUtilModule(unittest.TestCase):
         get_iface("localhost")
 
         assert not get_interface("invalid")
+
+    def test_ip_match(self):
+        self.assertTrue(ip_match("192.168.1.20", "192.168.1.1", "255.255.255.0"))
+        self.assertFalse(ip_match("192.168.2.20", "192.168.1.1", "255.255.255.0"))
+        mask = "ffff:ffff:ffff:ffff::/64"
+        self.assertTrue(ip_match("2001:db8:1:10::5", "2001:db8:1:10::1", mask))
+        # IPv6 groups are hexadecimal, "a" is not "10":
+        self.assertFalse(ip_match("2001:db8:1:a::1", "2001:db8:1:10::1", mask))
+        # compressed and uncompressed forms of addresses in the same network:
+        self.assertTrue(ip_match("2001:db8::1", "2001:db8::2", mask))
+        self.assertTrue(ip_match("2001:db8:0:0:1:2:3:4", "2001:db8::2", mask))
+        self.assertFalse(ip_match("2001:db8:0:1::1", "2001:db8::2", mask))
+        # different address families never match:
+        self.assertFalse(ip_match("192.168.1.20", "2001:db8::2", mask))
 
     def test_ssl_info(self):
         assert get_ssl_info(True)
