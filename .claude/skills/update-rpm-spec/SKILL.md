@@ -61,10 +61,21 @@ Don't touch other lines unless step 5 forces it.
 
 ### 5. Validate with rpmbuild
 
+For `python3-*` specs, always build three times, for broad python version coverage:
+
 ```sh
-PYTHON3=python3.14 rpmbuild -ba packaging/rpm/<spec>      # for python3-* specs
-rpmbuild -ba packaging/rpm/<spec>                          # for native libs (nasm, openh264, etc.)
+rpmbuild -ba packaging/rpm/<spec>                          # the default python3
+PYTHON3=python3.12 rpmbuild -ba packaging/rpm/<spec>
+PYTHON3=python3.14 rpmbuild -ba packaging/rpm/<spec>
 ```
+
+For native libs (nasm, openh264, etc.), once is enough:
+
+```sh
+rpmbuild -ba packaging/rpm/<spec>
+```
+
+All three python builds must pass before committing. If one fails because a build dependency for that interpreter (e.g. `python3.14-setuptools`) is not installed, ask the user to install it rather than skipping that interpreter. Some specs refuse the default python3 on Fedora (e.g. `python3-pip.spec`, which is only for the alternative interpreters): for those, the two `PYTHON3=` builds are the coverage.
 
 Run from the repo root. If the build succeeds, the resulting `.rpm` lands in `~/rpmbuild/RPMS/<arch>/`. Keep going.
 
