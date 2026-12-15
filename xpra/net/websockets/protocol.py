@@ -143,7 +143,9 @@ class WebSocketProtocol(SocketProtocol):
                 opcode = self.ws_payload_opcode
                 self.ws_payload_opcode = 0
             else:
-                if self.ws_payload_opcode:
+                # RFC 6455 section 5.4: control frames may be injected in the middle of a fragmented message,
+                # `check_frame` ensures that they are not fragmented themselves:
+                if self.ws_payload_opcode and not opcode & 0x8:
                     op = OPCODE_STR.get(opcode, opcode)
                     raise ValueError(f"expected a continuation frame not {op}")
                 full_payload = payload
