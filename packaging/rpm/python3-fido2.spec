@@ -20,7 +20,7 @@
 %define debug_package %{nil}
 
 Name:           %{py3rpmname}-fido2
-Version:        2.2.1
+Version:        2.3.0
 Release:        1
 URL:            https://github.com/Yubico/python-fido2
 Summary:        For communicating with a FIDO device over USB as well as verifying attestation and assertion signatures.
@@ -42,7 +42,7 @@ This library aims to support the FIDO U2F and FIDO 2 protocols for communicating
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "85787428a94c3f8eaf72f0ff30afba983b559a1b1b795c93318c81b4ad4062c4" ]; then
+if [ "${sha256}" != "59e49df81d8f471966648e694be02f21a7ca2e4eb2fac3a03da6db8c54aa56d8" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -50,7 +50,7 @@ fi
 # fido2 uses poetry-core as build backend; patch to setuptools so we don't
 # need a specific poetry-core version and can build fully offline:
 sed -i \
-    -e 's|requires = \["poetry-core"\]|requires = ["setuptools","wheel"]|' \
+    -e 's|requires = \["poetry-core[^"]*"\]|requires = ["setuptools","wheel"]|' \
     -e 's|build-backend = "poetry.core.masonry.api"|build-backend = "setuptools.build_meta"|' \
     -e 's|, *email *= *"[^"]*"||g' \
     -e '/^readme *=/d' \
@@ -72,6 +72,9 @@ rm -rf %{buildroot}
 %{python3_sitelib}/fido2-%{version}*
 
 %changelog
+* Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 2.3.0-1
+- new upstream release
+
 * Fri Jul 17 2026 Antoine Martin <antoine@xpra.org> - 2.2.1-1
 - initial packaging for xpra
 
