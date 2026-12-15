@@ -119,6 +119,19 @@ class TestServerCore(unittest.TestCase):
             server.do_handle_hello_request.assert_called_once()
             timeout_add.assert_called_once()
 
+    def test_unauthenticated_request_obeys_socket_options(self):
+        server, network, proto = self.make_hello_server()
+        proto._conn.options["connect_test"] = "no"
+        server.do_handle_hello_request = Mock(return_value=True)
+        packet = Packet("hello", {"protocol-version": (7, 0), "request": "connect_test"})
+        with patch("xpra.server.core.GLib.timeout_add") as timeout_add:
+            ServerCore._process_hello(server, proto, packet)
+        server.do_handle_hello_request.assert_not_called()
+        network.send_disconnect.assert_called_once_with(
+            proto, ConnectionMessage.PERMISSION_ERROR, "'connect_test' requests are not enabled for this connection",
+        )
+        timeout_add.assert_not_called()
+
     def test_hello_oked_lifts_the_initial_restrictions(self):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()

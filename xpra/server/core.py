@@ -436,7 +436,7 @@ class ServerCore(GLibServer):
                 netlog("ignoring extra %r hello request from %s", request, proto)
                 return
             proto.hello_request_served = True
-            if self.do_handle_hello_request(request, proto, c):
+            if self.handle_hello_request(request, proto, c):
                 GLib.timeout_add(1000, self.network.send_disconnect, proto,
                                  ConnectionMessage.DONE, "request served")
             return
