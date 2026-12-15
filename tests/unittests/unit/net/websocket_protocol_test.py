@@ -100,6 +100,18 @@ class WebSocketProtocolTest(unittest.TestCase):
         p.parse_ws_frame(frame(OPCODE.CONTINUE, b"end"))
         self.assertEqual(p.ws_xpra_data, [b"end"])
 
+    def test_control_frames_between_fragments(self):
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"first", fin=False) + frame(OPCODE.PING, b"hello"))
+        self.assertEqual(p.writes[0][1][0], frame(OPCODE.PONG, b"hello"))
+        p.parse_ws_frame(frame(OPCODE.PONG, b"pong") + frame(OPCODE.CONTINUE, b"second", fin=False))
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, b"third"))
+        self.assertEqual(p.ws_xpra_data, [b"firstsecondthird"])
+        self.assertEqual(p.ws_payload_opcode, 0)
+        p.parse_ws_frame(frame(OPCODE.TEXT, b"partial", fin=False))
+        p.parse_ws_frame(frame(OPCODE.CLOSE, struct.pack("!H", 1001) + b"going away"))
+        self.assertEqual(p.losses, ["code 1001: going away"])
+
     def test_invalid_fragment_sequences(self):
         p = protocol()
         p.parse_ws_frame(frame(OPCODE.TEXT, b"partial", fin=False))
