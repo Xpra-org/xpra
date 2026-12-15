@@ -5,14 +5,17 @@
 # later version. See the file COPYING for details.
 
 import json
+import os
 import base64
 import binascii
+import tempfile
 import unittest
 from unittest.mock import patch
 from hashlib import sha256
 from struct import pack
 
 from xpra.util.objects import typedict
+from xpra.os_util import POSIX
 
 
 PUB_KEY_DER_PREFIX = binascii.a2b_hex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
@@ -143,6 +146,29 @@ class Fido2AuthTest(unittest.TestCase):
         from xpra.auth.fido2 import Authenticator
         with self.assertRaises(RuntimeError):
             Authenticator(connection=None, username="testuser")
+
+    def test_loads_public_key_file(self):
+        from xpra.auth.fido2 import Authenticator
+        key = _generate_keypair()
+        with tempfile.TemporaryDirectory() as d:
+            keyfile = os.path.join(d, "fido2-test-pub.hex")
+            with open(keyfile, "w", encoding="latin1") as f:
+                f.write(_pub_key_hex(key))
+            with patch("xpra.auth.fido2.get_user_conf_dirs", return_value=(d,)):
+                auth = Authenticator(connection=None, username="testuser")
+        self.assertEqual(len(auth.public_keys), 1)
+
+    @unittest.skipUnless(POSIX, "target user expansion is POSIX-only")
+    def test_root_expands_target_user_directory(self):
+        from xpra.auth.fido2 import Authenticator
+        key = _generate_keypair()
+        with patch("xpra.auth.fido2.getuid", return_value=0), \
+                patch.object(Authenticator, "get_uid", return_value=1234), \
+                patch.object(Authenticator, "get_gid", return_value=123), \
+                patch("xpra.auth.fido2.get_user_conf_dirs", return_value=("~/.xpra",)), \
+                patch("xpra.auth.fido2.osexpand", return_value="/nonexistent") as expand:
+            Authenticator(connection=None, username="testuser", public_key=_pub_key_hex(key))
+        expand.assert_called_once_with("~/.xpra", "testuser", 1234, 123)
 
     def test_repr(self):
         key = _generate_keypair()

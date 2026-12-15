@@ -39,6 +39,50 @@ def load_binary_file(filename) -> bytes:
         return b""
 
 
+def load_binary_file_nofollow(filename: str, max_size: int, check_uid: int = -1) -> bytes:
+    """
+    Load a bounded regular file without following a final-component symlink.
+
+    The lstat / fstat identity check also protects platforms without O_NOFOLLOW,
+    and O_NONBLOCK ensures that a file changed to a FIFO cannot block in open().
+    """
+    if max_size <= 0:
+        raise ValueError(f"invalid maximum file size {max_size}")
+    if not filename:
+        return b""
+    fd = -1
+    try:
+        lst = os.lstat(filename)
+        if not stat.S_ISREG(lst.st_mode):
+            raise ValueError("not a regular file")
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(filename, flags)
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise ValueError("not a regular file")
+        if (lst.st_dev, lst.st_ino) != (fst.st_dev, fst.st_ino):
+            raise ValueError("file changed while opening it")
+        if check_uid >= 0 and fst.st_uid != check_uid:
+            raise ValueError(f"file is owned by uid {fst.st_uid}, not {check_uid}")
+        if fst.st_size > max_size:
+            raise ValueError(f"file is too large: {fst.st_size} bytes, maximum is {max_size}")
+        with os.fdopen(fd, "rb") as f:
+            fd = -1
+            data = f.read(max_size + 1)
+        if len(data) > max_size:
+            raise ValueError(f"file is too large: maximum is {max_size} bytes")
+        return data
+    except (OSError, ValueError) as e:
+        log = get_util_logger()
+        log.debug(f"load_binary_file_nofollow({filename})", exc_info=True)
+        log.warn(f"Warning: failed to safely load {filename!r}")
+        log.warn(f" {e}")
+        return b""
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def filedata_nocrlf(filename: str) -> bytes:
     v = load_binary_file(filename)
     if not v:
