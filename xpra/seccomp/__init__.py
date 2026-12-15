@@ -46,11 +46,23 @@ def block_async_signals() -> None:
     signal.pthread_sigmask(signal.SIG_BLOCK, signal.valid_signals() - sync)
 
 
+def preload_modules() -> None:
+    # Python 3.15 imports `_colorize` lazily, the first time a traceback is formatted:
+    # a filtered thread cannot open the module, and the exception it was logging would be lost.
+    try:
+        import _colorize
+    except ImportError:
+        # older versions of Python import it eagerly, if at all
+        return
+    assert _colorize
+
+
 def install_filter(syscalls: tuple[str, ...], action: str, masked_rules=()) -> None:
     # every filter must be installed through this function, on the thread it applies to:
     from xpra.seccomp import _native
     from xpra.seccomp.glibc import prepare
     prepare()
+    preload_modules()
     block_async_signals()
     _native.install_filter(syscalls, action, masked_rules)
     thread_state.filtered = True
