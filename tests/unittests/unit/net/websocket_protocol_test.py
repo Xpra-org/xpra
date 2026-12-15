@@ -88,8 +88,11 @@ class WebSocketProtocolTest(unittest.TestCase):
         p.parse_ws_frame(frame(OPCODE.CONTINUE, b"second"))
         self.assertEqual(p.ws_xpra_data, [b"firstsecond"])
         self.assertFalse(p.ws_payload)
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(ValueError, "no fragmented message to continue"):
             protocol().parse_ws_frame(frame(OPCODE.CONTINUE, b"orphan"))
+        # the previous message is complete, there is nothing left to continue:
+        with self.assertRaises(ValueError):
+            p.parse_ws_frame(frame(OPCODE.CONTINUE, b"third"))
 
     def test_empty_continuations(self):
         p = protocol()
