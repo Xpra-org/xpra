@@ -81,6 +81,7 @@ class Authenticator(SysAuthenticatorBase):
                 OPT_REFERRALS,
                 OPT_X_TLS_CACERTFILE,
             )
+            from ldap.dn import escape_dn_chars
         except ImportError as e:
             log("check(..)", exc_info=True)
             log.warn("Warning: cannot use ldap authentication:")
@@ -103,7 +104,8 @@ class Authenticator(SysAuthenticatorBase):
                 domain = socket.getfqdn().split(".", 1)[1]
             except Exception:
                 domain = "localdomain"
-            user = self.username_format.replace("%username", self.username).replace("%domain", domain)
+            username = escape_dn_chars(self.username)
+            user = self.username_format.replace("%username", username).replace("%domain", domain)
             log("user=%s", user)
             try:
                 pvalue = password.encode(self.encoding)
