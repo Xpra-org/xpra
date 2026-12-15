@@ -20,7 +20,7 @@
 %global srcname PyOpenGL
 
 Name:           %{py3rpmname}-pyopengl
-Version:        3.1.10
+Version:        4.0.0
 Release:        1%{?dist}
 Summary:        Python 3 bindings for OpenGL
 License:        BSD
@@ -63,12 +63,12 @@ Requires:       %{py3rpmname}-tkinter
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "82751c83f0a6f732b8b5923990edc2441d38176a98756b1718e8d6c4379f5a71" ]; then
+if [ "${sha256}" != "43e3801aaeea766fa8edf2d0d64d581cbbdcdac73161c39902a7bf13dd0ed4a0" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
 sha256=`sha256sum %{SOURCE1} | awk '{print $1}'`
-if [ "${sha256}" != "c4a02d6866b54eb119c8e9b3fb04fa835a95ab802dd96607ab4cdb0012df8335" ]; then
+if [ "${sha256}" != "6097b7f7eb48c01821eee11f313e403a7e92ff4010c894279b84429823355a38" ]; then
 	echo "invalid checksum for %{SOURCE1}"
 	exit 1
 fi
@@ -120,6 +120,9 @@ rm -fr %{buildroot}%{python3_sitearch}/UNKNOWN-*.egg-info
 
 
 %changelog
+* Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 4.0.0-1
+- new upstream release
+
 * Sat Aug 23 2025 Antoine Martin <antoine@xpra.org> - 3.1.10-1
 - new upstream release
 
