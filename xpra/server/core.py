@@ -1667,7 +1667,7 @@ class ServerCore(GLibServer):
         request = c.strget("request")
         if request in UNAUTHENTICATED_HELLO_REQUESTS:
             # these never proceed to authentication, even if they fail:
-            self.do_handle_hello_request(request, proto, c)
+            self.handle_hello_request(request, proto, c)
             return
 
         # verify version, the client may require a more recent server version,

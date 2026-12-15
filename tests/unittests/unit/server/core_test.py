@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 from xpra.common import noop
 from xpra.net.compression import MAX_DECOMPRESSED_SIZE
-from xpra.net.constants import MAX_PACKET_SIZE
+from xpra.net.constants import MAX_PACKET_SIZE, ConnectionMessage
 from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE
 from xpra.net.common import Packet
 from xpra.net.socket_util import SocketListener
@@ -136,6 +136,26 @@ class TestServerCore(unittest.TestCase):
         log.info.assert_any_call("listening on %s at %s:%s", "vsock", 7, 10000)
         log.info.assert_any_call("  %s://%s:%s", "vsock", 7, 10000)
         self.assertEqual(mdns.extra_info["vsock"], "7:10000")
+
+    def test_unauthenticated_request_obeys_socket_options(self):
+        packet = Packet("hello", {"protocol-version": (7, 0), "request": "connect_test"})
+        for enabled in ("no", "yes"):
+            with self.subTest(enabled=enabled):
+                server = ServerCore.__new__(ServerCore)
+                server.compression_level = 0
+                server.send_disconnect = Mock()
+                server.do_handle_hello_request = Mock(return_value=True)
+                proto = Mock(_conn=SimpleNamespace(options={"connect_test": enabled}))
+                proto.enable_encoder_from_caps.return_value = True
+                server._process_hello(proto, packet)
+                if enabled == "no":
+                    server.do_handle_hello_request.assert_not_called()
+                    server.send_disconnect.assert_called_once_with(
+                        proto, ConnectionMessage.PERMISSION_ERROR, "'connect_test' requests are not enabled for this connection",
+                    )
+                else:
+                    server.do_handle_hello_request.assert_called_once()
+                    server.send_disconnect.assert_not_called()
 
     def check_ssl_upgrade(self, caps, expected, *, socktype="tcp", options=None, enabled=True, cert="cert.pem"):
         server = ServerCore.__new__(ServerCore)
