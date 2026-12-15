@@ -17,13 +17,14 @@ from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, strtobytes, hexstr
 from xpra.os_util import getuid, POSIX
 from xpra.util.env import osexpand
-from xpra.util.io import load_binary_file
+from xpra.util.io import load_binary_file_nofollow
 from xpra.net.digest import get_salt
 from xpra.auth.sys_auth_base import SysAuthenticator, log
 from xpra.platform.paths import get_user_conf_dirs
 
 PUB_KEY_DER_PREFIX = binascii.a2b_hex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
 APP_ID = os.environ.get("XPRA_U2F_APP_ID", "Xpra")
+MAX_PUBLIC_KEY_SIZE = 4096
 
 
 class Authenticator(SysAuthenticator):
@@ -40,21 +41,26 @@ class Authenticator(SysAuthenticator):
             log("u2f_auth: public key from configuration=" + key_hexstring)
             key_strs["command-option"] = key_hexstring
         # try to load public keys from the user conf dir(s):
-        if getuid() == 0 and POSIX:
+        root = getuid() == 0 and POSIX
+        if root:
             # root: use the uid of the username specified:
             uid = self.get_uid()
+            gid = self.get_gid()
+            username = self.username
         else:
             uid = getuid()
+            gid = -1
+            username = ""
         conf_dirs = get_user_conf_dirs(uid)
         log("u2f: will try to load public keys from " + csv(conf_dirs))
         # load public keys:
         for d in conf_dirs:
-            ed = osexpand(d)
+            ed = osexpand(d, username, uid, gid)
             if os.path.exists(ed) and os.path.isdir(ed):
                 pub_keyfiles = glob.glob(os.path.join(ed, "u2f*-pub.hex"))
                 log(f"u2f: keyfiles({ed})={pub_keyfiles}")
                 for f in sorted(pub_keyfiles):
-                    if key_hexstring := load_binary_file(f):
+                    if key_hexstring := load_binary_file_nofollow(f, MAX_PUBLIC_KEY_SIZE, uid if root else -1):
                         key_hexstring = key_hexstring.rstrip(b" \n\r")
                         key_strs[f] = key_hexstring
                         log(f"u2f_auth: loaded public key from file {f!r}: {key_hexstring}")

@@ -17,6 +17,7 @@ from xpra.util import io
 from xpra.os_util import POSIX
 from xpra.util.io import (
     load_binary_file,
+    load_binary_file_nofollow,
     filedata_nocrlf,
     is_socket,
     umask_context,
@@ -67,6 +68,49 @@ class TestLoadBinaryFile(unittest.TestCase):
             self.assertEqual(load_binary_file(path), data)
         finally:
             os.unlink(path)
+
+
+class TestLoadBinaryFileNofollow(unittest.TestCase):
+
+    def test_reads_bounded_regular_file(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"hello world")
+            f.flush()
+            self.assertEqual(load_binary_file_nofollow(f.name, 11), b"hello world")
+
+    def test_rejects_oversized_file(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"hello world")
+            f.flush()
+            self.assertEqual(load_binary_file_nofollow(f.name, 10), b"")
+
+    def test_invalid_maximum_size(self):
+        with self.assertRaises(ValueError):
+            load_binary_file_nofollow("unused", 0)
+
+    @unittest.skipUnless(POSIX, "file ownership and FIFOs are POSIX-only")
+    def test_rejects_wrong_owner(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"hello world")
+            f.flush()
+            self.assertEqual(load_binary_file_nofollow(f.name, 11, os.getuid() + 1), b"")
+
+    @unittest.skipUnless(POSIX, "symlinks are POSIX-only")
+    def test_rejects_symlink(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "target")
+            link = os.path.join(d, "link")
+            with open(target, "wb") as f:
+                f.write(b"hello world")
+            os.symlink(target, link)
+            self.assertEqual(load_binary_file_nofollow(link, 11), b"")
+
+    @unittest.skipUnless(POSIX, "FIFOs are POSIX-only")
+    def test_rejects_fifo_without_blocking(self):
+        with tempfile.TemporaryDirectory() as d:
+            fifo = os.path.join(d, "fifo")
+            os.mkfifo(fifo)
+            self.assertEqual(load_binary_file_nofollow(fifo, 11), b"")
 
 
 class TestFiledataNocrlf(unittest.TestCase):
