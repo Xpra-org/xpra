@@ -4,6 +4,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import math
 import os
 import sys
 from typing import List, Optional, Type, Tuple, Dict, Any, Callable
@@ -614,6 +615,26 @@ class XI2_Window:
         return props
 
 
+def without_floats(value: Any) -> Any:
+    """Convert XI2 device properties and class values to packet-compatible types.
+
+    Keep integral values as ints so servers still recognize absolute axes with
+    min == 0 and max == 2**24-1. Use fixed-point pairs for fractional values,
+    like intscaled does for XI2 events, and strings for nan and infinities.
+    """
+    if isinstance(value, float):
+        if value.is_integer():
+            return int(value)
+        if not math.isfinite(value):
+            return str(value)
+        return round(value * 1000000), 1000000
+    if isinstance(value, dict):
+        return {k: without_floats(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(without_floats(v) for v in value)
+    return value
+
+
 class ClientExtras:
     def __init__(self, client, _opts):
         self.client = client
@@ -820,7 +841,7 @@ class ClientExtras:
         XI2 = X11XI2Bindings()
         devices = XI2.get_devices()
         if devices:
-            self.client.send_input_devices("xi", devices)
+            self.client.send_input_devices("xi", without_floats(devices))
 
     def setup_xi(self) -> None:
         self.client.timeout_add(100, self.do_setup_xi)
@@ -853,7 +874,7 @@ class ClientExtras:
                     XI2.connect(0, "XI_HierarchyChanged", self.do_xi_devices_changed)
                     devices = XI2.get_devices()
                     if devices:
-                        self.client.send_input_devices("xi", devices)
+                        self.client.send_input_devices("xi", without_floats(devices))
         except Exception as e:
             xinputlog("enable_xi2()", exc_info=True)
             xinputlog.error("Error: cannot enable XI2 events")
