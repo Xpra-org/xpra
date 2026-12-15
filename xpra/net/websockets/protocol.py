@@ -194,9 +194,13 @@ class WebSocketProtocol(SocketProtocol):
 
     def _process_ws_ping(self, payload: SizedBuffer) -> None:
         log("_process_ws_ping(%r)", payload)
+        wl = self._write_lock
+        if not wl:
+            # cleaned up already
+            return
         item = encode_hybi_header(OPCODE.PONG, len(payload)) + memoryview_to_bytes(payload)
         items = (item,)
-        with self._write_lock:
+        with wl:
             self.raw_write(items, "ws-ping")
 
     @staticmethod
