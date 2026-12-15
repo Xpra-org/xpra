@@ -20,7 +20,7 @@
 %define debug_package %{nil}
 
 Name:           %{py3rpmname}-pynvml
-Version:        13.615.71
+Version:        13.620.70
 Release:        1
 URL:            http://pythonhosted.org/nvidia-ml-py/
 Summary:        Python3 wrapper for NVML
@@ -37,7 +37,7 @@ Python Bindings for the NVIDIA Management Library
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "bebe4e48f51b1dc75028c0815cb7bfa14a31a5bb80be70c9d980c6036953fc3d" ]; then
+if [ "${sha256}" != "47bec673ded939be02a019da44d0fbe241af2f257679e7dbe15b569fb1547ffb" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -62,6 +62,9 @@ rm -rf %{buildroot}
 %{python3_sitelib}/nvidia_ml_py-%{version}*-py*.egg-info
 
 %changelog
+* Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 13.620.70-1
+- new upstream release
+
 * Thu Oct 15 2026 Antoine Martin <antoine@xpra.org> - 13.615.71-1
 - new upstream release
 
