@@ -367,11 +367,27 @@ class ProtocolTest(unittest.TestCase):
 
 
 try:
-    from xpra.net.websockets.common import OPCODE_PING, OPCODE_PONG
+    from xpra.net.websockets.common import OPCODE_BINARY, OPCODE_CONTINUE, OPCODE_PING, OPCODE_PONG
     from xpra.net.websockets.header import encode_hybi_header
     from xpra.net.websockets.protocol import WebSocketProtocol
     class WebsocketProtocolTest(ProtocolTest):
         protocol_class = WebSocketProtocol
+
+        def test_unexpected_continuation(self):
+            proto = self.make_memory_protocol()
+            first, final = b"first", b"final"
+            proto.parse_ws_frame(encode_hybi_header(OPCODE_BINARY, len(first), fin=False) + first)
+            with patch.object(proto, "_read_queue_put") as queue_payload:
+                proto.parse_ws_frame(encode_hybi_header(OPCODE_CONTINUE, len(final)) + final)
+            queue_payload.assert_called_once_with(first + final)
+
+            data = b"x"
+            continuation = (OPCODE_CONTINUE, b"", len(data), True)
+            with patch("xpra.net.websockets.protocol.decode_hybi", return_value=continuation):
+                for state, protocol in (("new", self.make_memory_protocol()), ("completed", proto)):
+                    with self.subTest(state=state):
+                        with self.assertRaisesRegex(ValueError, "no fragmented message to continue"):
+                            protocol.parse_ws_frame(data)
 
         def test_ping(self):
             proto = self.make_memory_protocol()
