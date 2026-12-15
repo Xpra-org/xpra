@@ -225,6 +225,36 @@ class SeccompTest(unittest.TestCase):
         self.assertEqual(output.count("seccomp filter of the 'sandboxed' thread"), 1, output)
         self.assertEqual(output.count("seccomp filter of the"), 1, output)
 
+    def test_log_exception_from_filtered_thread(self):
+        # the first traceback of the process may well be formatted on a filtered thread,
+        # and Python 3.15 only imports `_colorize` at that point: the filter does not let it
+        # open the module, and the exception being logged was lost
+        code = textwrap.dedent("""
+            import threading
+
+            from xpra.log import Logger
+            from xpra.seccomp import install_filter
+            from xpra.seccomp.parse import PARSE_SYSCALLS
+
+            log = Logger("network")
+
+            def sandboxed():
+                install_filter(PARSE_SYSCALLS, "errno")
+                try:
+                    raise ValueError("invalid packet")
+                except ValueError:
+                    log.error("Error: parsing failed", exc_info=True)
+
+            thread = threading.Thread(target=sandboxed)
+            thread.start()
+            thread.join()
+        """)
+        proc = subprocess.run((sys.executable, "-c", code), capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        output = proc.stdout + proc.stderr
+        self.assertNotIn("Logging error", output)
+        self.assertIn("ValueError: invalid packet", output)
+
     def test_pseudo_syscalls(self):
         # syscalls that do not exist on this architecture resolve to negative "pseudo" numbers,
         # which libseccomp handles itself: `open`, `stat`, `poll`... on aarch64 and riscv64,
