@@ -132,7 +132,8 @@ class WebSocketProtocol(SocketProtocol):
             log("parse_ws_frame(%i bytes) payload=%i bytes, processed=%i, remaining=%i, opcode=%s, fin=%s",
                 len(buf), len(payload), processed, len(ws_data) - pos, OPCODE_STR.get(opcode, opcode), fin)
             if opcode == OPCODE.CONTINUE:
-                assert self.ws_payload_opcode, "continuation frame does not follow a partial frame"
+                if not self.ws_payload_opcode:
+                    raise ValueError("unexpected continuation frame, there is no fragmented message to continue")
                 self.ws_payload += payload
                 if not fin:
                     # wait for more
