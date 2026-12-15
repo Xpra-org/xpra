@@ -47,8 +47,15 @@ def block_async_signals() -> None:
 
 
 def preload_modules() -> None:
-    # Python 3.15 imports `_colorize` lazily, the first time a traceback is formatted:
-    # a filtered thread cannot open the module, and the exception it was logging would be lost.
+    # Python 3.15 imports some modules lazily, the first time they are used,
+    # and a filtered thread cannot open them:
+    # * `re` for `dataclasses`, `inspect` and `pkgutil`
+    # * `sysconfig` for `ctypes`
+    import re
+    import sysconfig
+    assert re and sysconfig
+    # * `_colorize` the first time a traceback is formatted,
+    #   otherwise the exception being logged would be lost:
     try:
         import _colorize
     except ImportError:
