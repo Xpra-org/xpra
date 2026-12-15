@@ -11,7 +11,7 @@
 %endif
 
 Name:           %{py3rpmname}-pyyaml
-Version:        6.0.4
+Version:        6.0.5
 Release:        1%{?dist}
 Summary:        YAML parser and emitter for Python
 Group:          Development/Languages
@@ -34,7 +34,7 @@ This package includes the LibYAML bindings for faster parsing and emitting.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a" ]; then
+if [ "${sha256}" != "0a4ff1cc504d5eb9d6b29df2b701379809d9a98a6d30c09a0ae135feb9b3b5f4" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -57,6 +57,9 @@ PYTHONPATH=%{buildroot}%{python3_sitearch}:tests/legacy_tests %{python3} -c "imp
 %{python3_sitearch}/PyYAML-%{version}-py*.egg-info
 
 %changelog
+* Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 6.0.5-1
+- new upstream release
+
 * Mon Nov 23 2026 Antoine Martin <antoine@xpra.org> - 6.0.4-1
 - new upstream release
 
