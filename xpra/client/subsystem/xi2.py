@@ -3,6 +3,9 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import math
+from typing import Any
+
 from xpra.client.base.stub import StubClientSubsystem
 from xpra.os_util import gi_import
 from xpra.util.system import is_Wayland
@@ -19,6 +22,28 @@ def add_xi2_method_overrides() -> None:
     from xpra.platform.posix.xi2 import XI2_Window
     if XI2_Window not in WINDOW_ADD_HOOKS:
         WINDOW_ADD_HOOKS.append(XI2_Window)
+
+
+def without_floats(value: Any) -> Any:
+    """
+    The server rejects packets containing floats, and the XI2 device data has some:
+    `FLOAT` properties (ie: "Coordinate Transformation Matrix") and the valuator class values.
+    Send integral values as an `int`, so that servers still match absolute devices with `min == 0`
+    and `max == 2**24-1`, and the other values as a `(numerator, 1000000)` fraction, like `intscaled`
+    in `xpra.platform.posix.xi2`.
+    `nan` and `inf` cannot be either, and any X11 client can set those in a property: send them as strings.
+    """
+    if isinstance(value, float):
+        if value.is_integer():
+            return int(value)
+        if not math.isfinite(value):
+            return str(value)
+        return round(value * 1000000), 1000000
+    if isinstance(value, dict):
+        return {k: without_floats(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(without_floats(v) for v in value)
+    return value
 
 
 def xi2_debug() -> None:
@@ -88,7 +113,7 @@ class XI2Client(StubClientSubsystem):
         devices = XI2.get_devices()
         if devices:
             window = self.get_subsystem("window")
-            window.send_input_devices("xi", devices)
+            window.send_input_devices("xi", without_floats(devices))
 
     def setup_xi(self) -> None:
         GLib.timeout_add(100, self.do_setup_xi)
