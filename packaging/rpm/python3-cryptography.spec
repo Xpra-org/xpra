@@ -16,7 +16,7 @@
 %define python3_sitearch %(%{python3} -Ic "from sysconfig import get_path; print(get_path('platlib').replace('/usr/local/', '/usr/'))" 2> /dev/null)
 
 Name:           %{py3rpmname}-cryptography
-Version:        50.0.2
+Version:        51.0.1
 Release:        1%{?dist}
 Summary:        cryptography provides cryptographic recipes and primitives to Python developers
 Group:          Development/Languages
@@ -27,8 +27,8 @@ BuildRoot:      %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 BuildRequires:  %{py3rpmname}-devel
 BuildRequires:  %{py3rpmname}-pip
 BuildRequires:  gcc
-# rust >= 1.83 is needed: RHEL 8.10 and 9.6 onwards have it
-BuildRequires:  rust >= 1.83
+# rust >= 1.85 is needed: RHEL 8.10 and 9.7 onwards have it
+BuildRequires:  rust >= 1.85
 BuildRequires:  cargo
 BuildRequires:  pkgconfig
 BuildRequires:  libffi-devel
@@ -56,7 +56,7 @@ and for the alternative python interpreters which have no python3-cryptography.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "7b46165bb56eb4704e2eaaf86f3c940d19154535d9b0ca7d6d590b04060e00d5" ]; then
+if [ "${sha256}" != "1f763c5bcb70bd3edcf94ba085ea576de3e1f8ca77703b7c06838a67762d7483" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -105,5 +105,8 @@ rm -rf $RPM_BUILD_ROOT
 
 
 %changelog
+* Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 51.0.1-1
+- new upstream release
+
 * Tue Nov 24 2026 Antoine Martin <antoine@xpra.org> - 50.0.2-1
 - initial packaging for RHEL 8 onwards, required by aioquic >= 1.9
