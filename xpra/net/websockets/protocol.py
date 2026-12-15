@@ -14,7 +14,7 @@ from xpra.net.websockets.header import (
 )
 from xpra.net.websockets.common import OPCODE, OPCODE_STR
 from xpra.net.protocol.socket_handler import SocketProtocol
-from xpra.util.env import envbool, first_time
+from xpra.util.env import envbool, envint, first_time
 from xpra.util.str_fn import hexstr, memoryview_to_bytes
 from xpra.log import Logger
 
@@ -22,6 +22,9 @@ log = Logger("websocket")
 eventlog = Logger("websocket", "events")
 
 MASK = envbool("XPRA_WEBSOCKET_MASK", False)
+# how many control frames and data frames too small to hold an xpra packet header
+# we accept between two packets:
+MAX_SMALL_FRAMES = envint("XPRA_WEBSOCKET_MAX_SMALL_FRAMES", 10)
 
 
 class WebSocketProtocol(SocketProtocol):
@@ -34,6 +37,8 @@ class WebSocketProtocol(SocketProtocol):
         self.ws_xpra_data: list[SizedBuffer] = []
         self.ws_payload_opcode: int = 0
         self.ws_mask: bool = MASK
+        self.ws_small_frames = 0
+        self.ws_small_frames_packet = 0
         self.make_chunk_header: Callable = self.make_xpra_header
         self.make_frame_header: Callable = self.make_wsframe_header
 
@@ -163,6 +168,14 @@ class WebSocketProtocol(SocketProtocol):
         del ws_data[:pos]
 
     def check_frame(self, opcode: int, fin: bool, payload_len: int) -> None:
+        if opcode & 0x8 or payload_len < 8:
+            if self.ws_small_frames_packet != self.input_packetcount:
+                # a packet has been received since the last small frame:
+                self.ws_small_frames_packet = self.input_packetcount
+                self.ws_small_frames = 0
+            self.ws_small_frames += 1
+            if self.ws_small_frames > MAX_SMALL_FRAMES:
+                raise ValueError(f"too many small websocket frames: {self.ws_small_frames}")
         op = OPCODE_STR.get(opcode, opcode)
         if opcode & 0x8:
             # RFC 6455 section 5.5:
