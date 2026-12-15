@@ -1,16 +1,16 @@
 %define _disable_source_fetch 0
-%global git_commit 242f9bd387df9698d5ef860a3ac563d36542786d
-%global git_date 20261118
-%global git_short 242f9bd
+%global git_commit 3883727f99e069481e9324d22b2912ad0d25e619
+%global git_date 20261209
+%global git_short 3883727
 # the Debian source package version for the same git snapshot,
 # and the snapshot.debian.org timestamp it was first seen at:
-%global deb_version 0.0.1984.%{git_date}
-%global deb_snapshot 20261118T084012Z
+%global deb_version 0.0.1991.%{git_date}
+%global deb_snapshot 20261211T023316Z
 
 Name:		libyuv
 Summary:	YUV conversion and scaling functionality library
 Version:	0
-Release:	0.65.%{git_date}git%{git_short}.1%{?dist}
+Release:	0.66.%{git_date}git%{git_short}.1%{?dist}
 License:	BSD-3-Clause
 URL:		https://chromium.googlesource.com/libyuv/libyuv
 VCS:		git:%{url}
@@ -57,7 +57,7 @@ Additional header files for development with %{name}.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "f788296f7049c14b11bae672ebc896b03efa58b4c621747046c05860802e8062" ]; then
+if [ "${sha256}" != "5e8ecc7318701d292da96084392fee951660cd3f5249f29d321e9f46a44de34b" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -111,6 +111,9 @@ install -D -p -m 0644 %{name}.pc %{buildroot}%{_libdir}/pkgconfig/%{name}.pc
 
 
 %changelog
+* Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 0-0.66.20261209git3883727.1
+- update to the 20261209 snapshot (libyuv 1991)
+
 * Mon Nov 23 2026 Antoine Martin <antoine@xpra.org> - 0-0.65.20261118git242f9bd.1
 - update to the 20261118 snapshot (libyuv 1984)
 
