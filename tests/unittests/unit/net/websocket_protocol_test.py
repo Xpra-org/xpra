@@ -137,6 +137,11 @@ class WebSocketProtocolTest(unittest.TestCase):
         p = protocol()
         p.parse_ws_frame(frame(OPCODE.CLOSE, b""))
         self.assertEqual(p.losses, ["unknown reason"])
+        # the protocol has been cleaned up, there is no one to reply to:
+        p = protocol()
+        p._write_lock = None
+        p.parse_ws_frame(frame(OPCODE.PING, b"hello"))
+        self.assertEqual(p.writes, [])
 
     def test_empty_pong_unknown_and_invalid_close(self):
         p = protocol()
