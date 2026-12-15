@@ -8,7 +8,7 @@ Name:           python3-aioquic
 %if 0%{?el8} || 0%{?el9}
 Version:        1.3.0
 %else
-Version:        1.9.2
+Version:        1.9.3
 %endif
 Release:        1%{?dist}
 Summary:        aioquic is a library for the QUIC network protocol in Python
@@ -57,7 +57,7 @@ sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
 %if 0%{?el8} || 0%{?el9}
 if [ "${sha256}" != "28d070b2183e3e79afa9d4e7bd558960d0d53aeb98bc0cf0a358b279ba797c92" ]; then
 %else
-if [ "${sha256}" != "badbe512bc69f45e52414159a050140eab0f7ba3f91aab228e55dfa42f409504" ]; then
+if [ "${sha256}" != "fbf52bbff84d7b0fe697fb4526f686a0783aaffe27e0ecf07ebe397f72f44d36" ]; then
 %endif
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
@@ -91,6 +91,9 @@ rm -rf $RPM_BUILD_ROOT
 
 
 %changelog
+* Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 1.9.3-1
+- new upstream release, retaining 1.3.0 on EL8 and EL9
+
 * Tue Dec 01 2026 Antoine Martin <antoine@xpra.org> - 1.9.2-1
 - new upstream release, retaining 1.3.0 on EL8 and EL9
 
