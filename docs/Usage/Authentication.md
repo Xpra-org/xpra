@@ -86,6 +86,32 @@ Some of these modules require extra [dependencies](../Build/Dependencies.md).
 | [http-header](https://github.com/Xpra-org/xpra/blob/master/xpra/auth/http_header.py)             | validate websocket http headers                                                         | [#4438](https://github.com/Xpra-org/xpra/issues/4438)                               |
 </details>
 
+### Trusted reverse-proxy header authentication
+
+The `http-header` module is intended for use behind an authenticating reverse proxy. It treats the configured
+HTTP header as an assertion made by that proxy, not as a credential that Xpra can verify independently.
+For example:
+
+```shell
+xpra seamless --bind-tcp='127.0.0.1:14500,auth=http-header(property=X-Xpra-Authenticated,value=yes)'
+```
+
+This is safe only when all of the following are true:
+
+* clients cannot connect to the Xpra listener without going through the trusted proxy;
+* the proxy removes any client-supplied copy of the authentication header and sets its own value only after
+  authenticating and authorizing the request;
+* access to the proxy-to-Xpra connection is restricted, preferably using a Unix domain socket with suitable
+  permissions, or otherwise with loopback or firewall rules appropriate to the local threat model.
+
+Binding to loopback prevents remote clients from bypassing the proxy, but does not protect against untrusted local
+users. TLS protects the proxy-to-Xpra traffic in transit, but server-side TLS alone does not prove that the peer is
+the trusted proxy.
+
+The default test, `X-Forwarded-Proto: https`, only asserts the original request scheme. It does not identify a user
+or prove that the proxy authenticated one. Use it as authentication only when the proxy exposes that route solely
+to authorized users. If a client can reach the Xpra listener directly, it can supply the expected header itself.
+
 <details markdown="1">
   <summary>more examples</summary>
 
