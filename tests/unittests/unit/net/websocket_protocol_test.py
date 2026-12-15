@@ -23,7 +23,7 @@ def frame(opcode, payload=b"", fin=True):
 def protocol():
     p = object.__new__(WebSocketProtocol)
     p.ws_data = bytearray()
-    p.ws_payload = []
+    p.ws_payload = bytearray()
     p.ws_xpra_data = []
     p.ws_payload_opcode = 0
     p.ws_mask = False
@@ -85,9 +85,22 @@ class WebSocketProtocolTest(unittest.TestCase):
         self.assertEqual(p.ws_payload_opcode, OPCODE.BINARY)
         p.parse_ws_frame(frame(OPCODE.CONTINUE, b"second"))
         self.assertEqual(p.ws_xpra_data, [b"firstsecond"])
-        self.assertEqual(p.ws_payload, [])
+        self.assertEqual(p.ws_payload, b"")
         with self.assertRaises(AssertionError):
             protocol().parse_ws_frame(frame(OPCODE.CONTINUE, b"orphan"))
+
+    def test_fragments_are_joined_as_they_arrive(self):
+        # empty fragments must not pile up, each continuation frame would add them all up again:
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"a", fin=False))
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, fin=False) * 1000 + frame(OPCODE.CONTINUE, b"b", fin=False))
+        self.assertEqual(p.ws_payload, b"ab")
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, b"c"))
+        self.assertEqual(p.ws_xpra_data, [b"abc"])
+        # the first fragment can be empty:
+        p = protocol()
+        p.parse_ws_frame(frame(OPCODE.BINARY, fin=False) + frame(OPCODE.CONTINUE, b"data"))
+        self.assertEqual(p.ws_xpra_data, [b"data"])
 
     def test_invalid_fragment_sequences(self):
         p = protocol()

@@ -31,7 +31,8 @@ class WebSocketProtocol(SocketProtocol):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.ws_data = bytearray()
-        self.ws_payload: list[SizedBuffer] = []
+        # the fragments of a message we have received so far:
+        self.ws_payload = bytearray()
         self.ws_xpra_data: list[SizedBuffer] = []
         self.ws_payload_opcode: int = 0
         self.ws_mask: bool = MASK
@@ -48,7 +49,7 @@ class WebSocketProtocol(SocketProtocol):
         self.send_ws_close(reason=message)
         super().close(message)
         self.ws_data = bytearray()
-        self.ws_payload = []
+        self.ws_payload = bytearray()
         self.ws_xpra_data = []
 
     def recv_into(self, buf) -> int:
@@ -126,18 +127,18 @@ class WebSocketProtocol(SocketProtocol):
             log("parse_ws_frame(%i bytes) payload=%i bytes, processed=%i, remaining=%i, opcode=%s, fin=%s",
                 len(buf), len(payload), processed, len(ws_data) - pos, OPCODE_STR.get(opcode, opcode), fin)
             if opcode == OPCODE.CONTINUE:
-                assert self.ws_payload_opcode and self.ws_payload, "continuation frame does not follow a partial frame"
-                self.ws_payload.append(payload)
+                assert self.ws_payload_opcode, "continuation frame does not follow a partial frame"
+                self.ws_payload += payload
                 if not fin:
                     # wait for more
                     continue
-                # join all the frames and process the payload:
-                full_payload = b"".join(memoryview_to_bytes(v) for v in self.ws_payload)
-                self.ws_payload = []
+                # the message is complete, process it:
+                full_payload = self.ws_payload
+                self.ws_payload = bytearray()
                 opcode = self.ws_payload_opcode
                 self.ws_payload_opcode = 0
             else:
-                if self.ws_payload and self.ws_payload_opcode:
+                if self.ws_payload_opcode:
                     op = OPCODE_STR.get(opcode, opcode)
                     raise ValueError(f"expected a continuation frame not {op}")
                 full_payload = payload
@@ -149,7 +150,7 @@ class WebSocketProtocol(SocketProtocol):
                         raise RuntimeError(f"cannot handle fragmented {op} frames")
                     # fragmented, keep this payload for later
                     self.ws_payload_opcode = opcode
-                    self.ws_payload.append(payload)
+                    self.ws_payload += payload
                     continue
             if opcode == OPCODE.BINARY:
                 if not full_payload:
@@ -191,7 +192,7 @@ class WebSocketProtocol(SocketProtocol):
         size = payload_len
         if opcode == OPCODE.CONTINUE:
             # the size of the whole fragmented message:
-            size += sum(len(payload) for payload in self.ws_payload)
+            size += len(self.ws_payload)
         if size > self.max_packet_size:
             raise ValueError(f"{op} websocket frame of {size} bytes exceeds the {self.max_packet_size} bytes limit")
 
