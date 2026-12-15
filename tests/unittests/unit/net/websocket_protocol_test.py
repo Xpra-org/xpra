@@ -13,7 +13,7 @@ from unittest.mock import patch
 from xpra.net.websockets.common import OPCODE
 from xpra.net.websockets.header import encode_hybi_header
 from xpra.net.protocol.socket_handler import SocketProtocol
-from xpra.net.websockets.protocol import WebSocketProtocol
+from xpra.net.websockets.protocol import WebSocketProtocol, MAX_SMALL_FRAMES
 
 
 def frame(opcode, payload=b"", fin=True):
@@ -27,6 +27,8 @@ def protocol():
     p.ws_xpra_data = []
     p.ws_payload_opcode = 0
     p.ws_mask = False
+    p.ws_small_frames = 0
+    p.ws_small_frames_packet = 0
     p.input_packetcount = 1
     p.max_packet_size = 1024
     p._closed = False
@@ -72,8 +74,8 @@ class WebSocketProtocolTest(unittest.TestCase):
     def test_many_frames_in_one_read(self):
         p = protocol()
         last = frame(OPCODE.BINARY, b"last")
-        p.parse_ws_frame(b"".join(frame(OPCODE.BINARY, b"%i" % i) for i in range(1000)) + last[:3])
-        self.assertEqual(p.ws_xpra_data, [b"%i" % i for i in range(1000)])
+        p.parse_ws_frame(b"".join(frame(OPCODE.BINARY, b"%8i" % i) for i in range(1000)) + last[:3])
+        self.assertEqual(p.ws_xpra_data, [b"%8i" % i for i in range(1000)])
         self.assertEqual(p.ws_data, last[:3])
         p.parse_ws_frame(last[3:])
         self.assertEqual(p.ws_xpra_data[-1], b"last")
@@ -92,11 +94,11 @@ class WebSocketProtocolTest(unittest.TestCase):
     def test_fragments_are_joined_as_they_arrive(self):
         # empty fragments must not pile up, each continuation frame would add them all up again:
         p = protocol()
-        p.parse_ws_frame(frame(OPCODE.BINARY, b"a", fin=False))
-        p.parse_ws_frame(frame(OPCODE.CONTINUE, fin=False) * 1000 + frame(OPCODE.CONTINUE, b"b", fin=False))
-        self.assertEqual(p.ws_payload, b"ab")
-        p.parse_ws_frame(frame(OPCODE.CONTINUE, b"c"))
-        self.assertEqual(p.ws_xpra_data, [b"abc"])
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"a" * 8, fin=False))
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, fin=False) * 5 + frame(OPCODE.CONTINUE, b"b" * 8, fin=False))
+        self.assertEqual(p.ws_payload, b"a" * 8 + b"b" * 8)
+        p.parse_ws_frame(frame(OPCODE.CONTINUE, b"c" * 8))
+        self.assertEqual(p.ws_xpra_data, [b"a" * 8 + b"b" * 8 + b"c" * 8])
         # the first fragment can be empty:
         p = protocol()
         p.parse_ws_frame(frame(OPCODE.BINARY, fin=False) + frame(OPCODE.CONTINUE, b"data"))
@@ -133,9 +135,37 @@ class WebSocketProtocolTest(unittest.TestCase):
         # a peer must not be able to make us log a warning for every 2 bytes it sends:
         p = protocol()
         with patch("xpra.net.websockets.protocol.log") as log:
-            p.parse_ws_frame(frame(OPCODE.BINARY) * 1000)
+            p.parse_ws_frame(frame(OPCODE.BINARY) * MAX_SMALL_FRAMES)
         log.warn.assert_not_called()
         self.assertEqual(p.ws_xpra_data, [])
+
+    def test_small_frames_limit(self):
+        # control frames and data frames too small to hold an xpra packet header:
+        for small in (frame(OPCODE.BINARY), frame(OPCODE.BINARY, b"x" * 7), frame(OPCODE.PONG)):
+            p = protocol()
+            p.parse_ws_frame(small * MAX_SMALL_FRAMES)
+            with self.assertRaises(ValueError):
+                p.parse_ws_frame(small)
+        # sending them slowly does not help:
+        p = protocol()
+        for _ in range(MAX_SMALL_FRAMES):
+            p.parse_ws_frame(frame(OPCODE.PING))
+        with self.assertRaises(ValueError):
+            p.parse_ws_frame(frame(OPCODE.PING))
+        # nor does sending data frames in between:
+        p = protocol()
+        with self.assertRaises(ValueError):
+            p.parse_ws_frame((frame(OPCODE.PONG) * (MAX_SMALL_FRAMES // 2) + frame(OPCODE.BINARY, b"x" * 8)) * 3)
+
+    def test_small_frames_limit_is_per_packet(self):
+        p = protocol()
+        for _ in range(100):
+            p.parse_ws_frame(frame(OPCODE.PONG) * MAX_SMALL_FRAMES)
+            # as if the read loop had received a packet:
+            p.input_packetcount += 1
+        # frames that can hold an xpra packet header are not counted:
+        p.parse_ws_frame(frame(OPCODE.BINARY, b"x" * 8) * 1000)
+        self.assertEqual(len(p.ws_xpra_data), 1000)
 
     def test_frame_size_limit(self):
         p = protocol()
