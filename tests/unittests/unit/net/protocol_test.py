@@ -367,9 +367,22 @@ class ProtocolTest(unittest.TestCase):
 
 
 try:
+    from xpra.net.websockets.common import OPCODE_PING, OPCODE_PONG
+    from xpra.net.websockets.header import encode_hybi_header
     from xpra.net.websockets.protocol import WebSocketProtocol
     class WebsocketProtocolTest(ProtocolTest):
         protocol_class = WebSocketProtocol
+
+        def test_ping(self):
+            proto = self.make_memory_protocol()
+            payload = b"hello"
+            ping = encode_hybi_header(OPCODE_PING, len(payload)) + payload
+            pong = encode_hybi_header(OPCODE_PONG, len(payload)) + payload
+            with patch.object(proto, "start_write_thread"):
+                proto.parse_ws_frame(ping)
+            items, packet_type, *_ = proto._write_queue.get_nowait()
+            self.assertEqual(items, (pong,))
+            self.assertEqual(packet_type, "ws-ping")
 except ImportError as e:
     log.warn("Warning: skipped websocket test")
     log.warn(" %s", e)

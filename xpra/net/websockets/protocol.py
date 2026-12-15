@@ -140,7 +140,7 @@ class WebSocketProtocol(SocketProtocol):
         item = encode_hybi_header(OPCODE_PONG, len(payload)) + memoryview_to_bytes(payload)
         items = (item, )
         with self._write_lock:
-            self.raw_write("ws-ping", items)
+            self.raw_write(items, "ws-ping")
 
     def _process_ws_pong(self, payload:ByteString) -> None:
         log("_process_ws_pong(%r)", payload)
