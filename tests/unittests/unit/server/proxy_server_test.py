@@ -132,6 +132,8 @@ class ProxyControlTest(unittest.TestCase):
                 return False
             network.send_disconnect.assert_not_called()
             self.assertEqual([s.session_name for s in sessions], ["demo"])
+            # the login timeout must not end the registration:
+            network.cancel_verify_connection_accepted.assert_called_once_with(proto)
             return True
 
         self.assertFalse(registered({}))

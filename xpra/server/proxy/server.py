@@ -410,7 +410,10 @@ class ProxyServer(ServerCore):
             self.network.send_disconnect(proto, f"register failed: {e}")
             return True
         self._registered_protos[proto] = session
-        # acknowledge — keep the connection alive (no 10s timeout)
+        # the registration is never accepted as a client connection,
+        # so cancel the login timer (ie: the challenge timeout) to keep it alive:
+        self.network.cancel_verify_connection_accepted(proto)
+        # acknowledge:
         proto.send_now(Packet(HELLO, self.make_hello(None)))
         authlog.info("registered session %r (uuid=%s) from %s",
                      session_name or "<unnamed>", uuid, getattr(proto._conn, "target", proto))
