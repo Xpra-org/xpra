@@ -29,8 +29,8 @@ def http_date() -> str:
 
 
 def binary_headers(headers: dict) -> list[tuple[bytes, bytes]]:
-    """ aioquic expects the headers as a list of binary pairs """
-    return [(strtobytes(k), strtobytes(v)) for k, v in headers.items()]
+    """ aioquic expects lowercase header names as a list of binary pairs """
+    return [(strtobytes(k).lower(), strtobytes(v)) for k, v in headers.items()]
 
 
 def override_aioquic_logger() -> None:
