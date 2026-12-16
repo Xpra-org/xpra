@@ -47,13 +47,18 @@ class ProxyFixTest(unittest.TestCase):
             network = Mock()
             server.subsystems = {"network": network}
             server.network = network
+            server.send_disconnect = network.send_disconnect
+            server._closing = False
+            server.hello_request_handlers = {"register": server._handle_hello_request_register}
             server.session_registry = Registry()
             server._registered_protos = {}
             server.make_hello = Mock(return_value={})
             proto = Mock(authenticators=())
             proto._conn.options = options
-            caps = typedict({"uuid": "0123456789abcdef", "session-name": "demo", "display": ":100"})
-            self.assertTrue(server._handle_hello_request_register(proto, caps))
+            server.socket_verify_timer = {proto: 123}
+            caps = typedict({"request": "register", "uuid": "0123456789abcdef", "session-name": "demo", "display": ":100"})
+            with patch("xpra.server.core.GLib.source_remove") as source_remove:
+                server.hello_oked(proto, caps, {})
             sessions = server.session_registry.list_sessions()
             if not sessions:
                 network.send_disconnect.assert_called_once()
@@ -62,6 +67,9 @@ class ProxyFixTest(unittest.TestCase):
                 return False
             network.send_disconnect.assert_not_called()
             self.assertEqual([s.session_name for s in sessions], ["demo"])
+            source_remove.assert_called_once_with(123)
+            self.assertNotIn(proto, server.socket_verify_timer)
+            proto.send_now.assert_called_once()
             return True
 
         self.assertFalse(registered({}))

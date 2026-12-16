@@ -414,7 +414,8 @@ class ProxyServer(ServerCore):
             self.send_disconnect(proto, f"register failed: {e}")
             return True
         self._registered_protos[proto] = session
-        # acknowledge — keep the connection alive (no 10s timeout)
+        # Registrations stay open without going through accept_connection.
+        self.cancel_verify_connection_accepted(proto)
         proto.send_now(Packet("hello", self.make_hello(None)))
         authlog.info("registered session %r (uuid=%s) from %s",
                      session_name or "<unnamed>", uuid, getattr(proto._conn, "target", proto))
