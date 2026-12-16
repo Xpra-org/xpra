@@ -41,12 +41,7 @@ class ServerWebSocketConnection(XpraQuicConnection):
         if self.closed:
             return
         if isinstance(event, HeadersReceived):
-            subprotocols = self.scope.get("subprotocols", ())
-            if "xpra" not in subprotocols:
-                message = f"unsupported websocket subprotocols {subprotocols}"
-                log.warn(f"Warning: {message}")
-                self.close(QuicErrorCode.APPLICATION_ERROR, message)
-                return
+            # the subprotocol has already been checked by the listener
             log.info("websocket request at %s", self.scope.get("path", "/"))
             self.accepted = True
             self.send_accept(self.stream_id)

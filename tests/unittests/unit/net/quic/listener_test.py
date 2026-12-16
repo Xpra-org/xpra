@@ -15,6 +15,8 @@ try:
 except ImportError:
     HAVE_AIOQUIC = False
 
+XPRA_SUBPROTOCOL = (b"sec-websocket-protocol", b"xpra")
+
 
 def _make_protocol(xpra_server=None):
     """Create an HttpServerProtocol bypassing QuicConnectionProtocol.__init__."""
@@ -88,17 +90,38 @@ class TestNewHttpHandler(unittest.TestCase):
     def test_websocket_handler(self):
         from xpra.net.quic.websocket import ServerWebSocketConnection
         p = self._make_protocol_with_http()
-        event = self._make_headers_event("CONNECT", "/", protocol="websocket")
+        event = self._make_headers_event("CONNECT", "/", protocol="websocket", extra=[XPRA_SUBPROTOCOL])
         handler = p.new_http_handler(event)
         assert isinstance(handler, ServerWebSocketConnection)
         assert p._xpra_server.make_protocol.called
+
+    def test_websocket_subprotocols(self):
+        from xpra.net.quic.websocket import ServerWebSocketConnection
+        for value in (b"binary, xpra", b"xpra,binary"):
+            p = self._make_protocol_with_http()
+            event = self._make_headers_event("CONNECT", "/", protocol="websocket",
+                                             extra=[(b"sec-websocket-protocol", value)])
+            assert isinstance(p.new_http_handler(event), ServerWebSocketConnection)
+
+    def test_websocket_unsupported_subprotocol(self):
+        # refused before a protocol is created for it:
+        for extra in ([], [(b"sec-websocket-protocol", b"binary")]):
+            p = self._make_protocol_with_http()
+            event = self._make_headers_event("CONNECT", "/", protocol="websocket", extra=extra)
+            assert p.new_http_handler(event) is None
+            p._http.send_headers.assert_called_once_with(
+                stream_id=event.stream_id,
+                headers=[(b":status", b"400")],
+                end_stream=True,
+            )
+            p._xpra_server.make_protocol.assert_not_called()
 
     def test_websocket_same_origin(self):
         from xpra.net.quic.websocket import ServerWebSocketConnection
         p = self._make_protocol_with_http()
         event = self._make_headers_event(
             "CONNECT", "/", protocol="websocket",
-            extra=[(b"origin", b"https://localhost")],
+            extra=[(b"origin", b"https://localhost"), XPRA_SUBPROTOCOL],
         )
         handler = p.new_http_handler(event)
         assert isinstance(handler, ServerWebSocketConnection)
@@ -108,7 +131,7 @@ class TestNewHttpHandler(unittest.TestCase):
         p = self._make_protocol_with_http()
         event = self._make_headers_event(
             "CONNECT", "/", protocol="websocket",
-            extra=[(b"origin", b"https://evil.example")],
+            extra=[(b"origin", b"https://evil.example"), XPRA_SUBPROTOCOL],
         )
         handler = p.new_http_handler(event)
         assert handler is None
