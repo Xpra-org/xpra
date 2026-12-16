@@ -590,10 +590,9 @@ unless it is given another challenge handler, ie: `--challenge-handlers=uri --ch
 To address a specific registered session, name it in the connection string:
 
 ```shell
-xpra attach "tcp://proxy.example.com:14500/?display=demo"
+xpra attach tcp://proxy.example.com:14500/demo
 ```
 
-`tcp://proxy.example.com:14500/demo` is equivalent.
 When exactly one session is registered, `xpra attach tcp://proxy.example.com:14500/` is enough — the proxy auto-selects it.
 
 By default the name is matched against each registered session's `session-name` (and then its `uuid` and its registered displays). The match policy can be changed on the proxy with the `lookup-by` option (`session-name`, `uuid` or `display`).

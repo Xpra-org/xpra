@@ -1393,7 +1393,7 @@ Anyone allowed to register can impersonate any registered session,
 so the clients must not have access to this socket or its credentials.
 Clients then attach via the proxy and pick a registered session
 by naming it in the connection string, ie:
-\fBxpra attach\fP \fItcp://proxy:14500/?display=NAME\fP
+\fBxpra attach\fP \fItcp://proxy:14500/NAME\fP
 (where \fINAME\fP is the session-name); if exactly one session is registered,
 the proxy auto-selects it.
 .TP
