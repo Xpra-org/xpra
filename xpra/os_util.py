@@ -270,9 +270,31 @@ def get_hex_uuid() -> str:
 def get_int_uuid() -> int:
     return uuid.uuid4().int
 
+
+# Keep the application ID stable across Xpra versions.
+MACHINE_APP_ID = bytes.fromhex("4f639b2d39e4474ca0439c8176e8f0f0")
+
+
 def get_machine_id() -> str:
     """
-        Try to get uuid string which uniquely identifies this machine.
+        Derive an application-specific machine ID for peers using the same
+        algorithm as `sd_id128_get_machine_app_specific()`.
+    """
+    import hmac
+    mid = load_machine_id()
+    if not mid:
+        return ""
+    try:
+        key = bytes.fromhex(mid)
+    except ValueError:
+        key = mid.encode("latin1")
+    digest = hmac.new(key, MACHINE_APP_ID, "sha256").digest()
+    return uuid.UUID(bytes=digest[:16], version=4).hex
+
+
+def load_machine_id() -> str:
+    """
+        Read the local machine ID. Use `get_machine_id()` for peer-facing IDs.
     """
     v = ""
     if POSIX:
@@ -288,7 +310,7 @@ def get_machine_id() -> str:
 def get_user_uuid() -> str:
     """
         Try to generate an uuid string which is unique to this user.
-        (relies on get_machine_id to uniquely identify a machine)
+        (relies on load_machine_id to uniquely identify a machine)
     """
     user_uuid = os.environ.get("XPRA_USER_UUID")
     if user_uuid:
@@ -297,7 +319,7 @@ def get_user_uuid() -> str:
     u = hashlib.sha256()
     def uupdate(ustr):
         u.update(ustr.encode("utf-8"))
-    uupdate(get_machine_id())
+    uupdate(load_machine_id())
     if POSIX:
         uupdate("/")
         uupdate(str(os.getuid()))

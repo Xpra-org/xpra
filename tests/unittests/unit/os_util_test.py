@@ -107,6 +107,20 @@ class TestOSUtil(unittest.TestCase):
         assert get_int_uuid()!=0
         assert get_user_uuid()!=0
 
+    def test_machine_id(self):
+        # Known vector from systemd-id128 show --app-specific.
+        for mid, expected in {
+            "0123456789abcdef0123456789abcdef": "313a71de4ee24beba8b5549f58dc47e5",
+            "": "",
+        }.items():
+            with patch.object(os_util, "load_machine_id", return_value=mid):
+                self.assertEqual(os_util.get_machine_id(), expected)
+        # Decimal machine IDs on Windows can have an odd number of digits.
+        with patch.object(os_util, "load_machine_id", return_value="123"):
+            mid = os_util.get_machine_id()
+            self.assertEqual(len(mid), 32)
+            self.assertNotIn("123", mid)
+
     def test_posix_wrappers(self):
         if not POSIX:
             return
