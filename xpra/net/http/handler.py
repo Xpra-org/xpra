@@ -19,6 +19,7 @@ from typing import Any
 from threading import Lock
 from collections.abc import Iterable, Callable
 
+from xpra.os_util import WIN32
 from xpra.net.common import HttpResponse, FULL_INFO, pretty_socket
 from xpra.net.http.common import EXTENSION_TO_MIMETYPE
 from xpra.util.io import load_binary_file
@@ -247,6 +248,28 @@ def make_digest_challenge(algorithm: str, nonce: str, stale: bool = False) -> st
     return "Digest " + ", ".join(fields)
 
 
+# the rules of Python's `ntpath.isreserved()` for a single name, plus `COM0` and `LPT0` on the side of caution:
+# a name with a drive (`C:`), a stream (`::$DATA`) or a separator is reserved too
+RESERVED_CHARS = frozenset({chr(i) for i in range(32)} | set('"*/:<>?\\|'))
+RESERVED_NAMES = frozenset((
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    *(f"{device}{n}" for device in ("COM", "LPT") for n in "0123456789\xb9\xb2\xb3"),
+))
+
+
+def is_reserved_name(name: str) -> bool:
+    """
+    Names that MS Windows would not open as a plain file of that name:
+    devices (`NUL`, `com1.txt`), streams (`index.html::$DATA`), drives, UNC and device paths,
+    and names ending with dots or spaces, which it strips.
+    """
+    if name[-1:] in (".", " "):
+        return True
+    if RESERVED_CHARS.intersection(name):
+        return True
+    return name.partition(".")[0].rstrip(" ").upper() in RESERVED_NAMES
+
+
 def translate_path(path: str, web_root: str = "/usr/share/xpra/www") -> str:
     if not web_root:
         return ""
@@ -262,10 +285,11 @@ def translate_path(path: str, web_root: str = "/usr/share/xpra/www") -> str:
     words = list(filter(None, words))
     path = web_root
     for word in words:
-        word = os.path.splitdrive(word)[1]
-        word = os.path.split(word)[1]
         if word in (os.curdir, os.pardir):
             continue
+        if WIN32 and is_reserved_name(word):
+            log("translate_path(%r) refused %r", s, word)
+            return ""
         path = os.path.join(path, word)
     if trailing_slash:
         path += '/'

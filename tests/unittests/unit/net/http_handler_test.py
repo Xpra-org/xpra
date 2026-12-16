@@ -9,6 +9,7 @@ import gzip
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 from xpra.net.http import handler
 from xpra.net.http.handler import translate_path, may_reload_headers, load_path
@@ -71,6 +72,47 @@ class TestTranslatePath(unittest.TestCase):
         # the path is only decoded once: `%252e` is a file named `%2e`, not a dot
         result = translate_path("/%252e%252e/etc/passwd", self.web_root)
         self.assertEqual(result, os.path.join(self.web_root, "%2e%2e", "etc", "passwd"))
+
+    def test_ms_windows_special_names_refused(self):
+        for path in (
+            # devices, in any case, with or without an extension, also as a directory:
+            "/CON", "/con", "/Con/", "/nul.txt", "/nul%20.txt", "/js/AUX.js", "/PRN",
+            "/COM1", "/com0", "/lpt9.html", "/COM%C2%B9", "/LPT%C2%B3", "/CONIN$", "/conout$",
+            # streams:
+            "/index.html::$DATA", "/index.html:stream", "/js/:$I30:$INDEX_ALLOCATION",
+            # drives, UNC and device paths:
+            "/C:", "/c:/Windows/win.ini", "/C:..", "/C%3A%5CWindows%5Cwin.ini",
+            "/%5C%5Cserver%5Cshare%5Cfile", "/%5C%5C.%5CCOM1", "/%5C%5C%3F%5CC:%5C",
+            # backslash separators:
+            "/..%5C..%5Cetc%5Cpasswd", "/js%5Cindex.html",
+            # trailing dots and spaces, which MS Windows strips:
+            "/index.html.", "/index.html%20", "/js./index.html",
+            "/..%20/etc/passwd", "/.../etc/passwd", "/....//....//etc/passwd",
+            # control characters, wildcards and the other reserved characters:
+            "/index%00.html", "/a%0d%0aSet-Cookie:x", "/a%09b", "/*.html", "/%3F",
+            "/%22x%22", "/%3Cx%3E", "/a%7Cb",
+            # the absolute form of the request target:
+            "http://localhost/index.html",
+        ):
+            with self.subTest(path=path), patch.object(handler, "WIN32", True):
+                self.assertEqual(translate_path(path, self.web_root), "")
+
+    @unittest.skipIf(handler.WIN32, "only relevant on other platforms")
+    def test_ms_windows_special_names_elsewhere(self):
+        # these are just file names on other platforms:
+        for name in ("aux.js", "CON", "index.html.", "index.html::$DATA", "..\\..\\etc\\passwd", "a b "):
+            with self.subTest(name=name):
+                self.assertEqual(translate_path("/js/" + quote(name), self.web_root),
+                                 os.path.join(self.web_root, "js", name))
+
+    def test_names_close_to_ms_windows_special_names(self):
+        for name in (
+            "connect.html", "console.js", "nullable.js", "auxiliary.css", "printer", "com10.js", "lpt.html",
+            "COM", "a.con", "jquery.min.js", "a..b.js", ".htaccess", ". x", "hello world.html", "con_x", "$DATA",
+        ):
+            with self.subTest(name=name), patch.object(handler, "WIN32", True):
+                self.assertEqual(translate_path("/js/" + quote(name), self.web_root),
+                                 os.path.join(self.web_root, "js", name))
 
     def test_url_encoded_path(self):
         result = translate_path("/hello%20world.html", self.web_root)
