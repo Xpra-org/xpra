@@ -38,6 +38,10 @@ AUTH_PASSWORD = os.environ.get("XPRA_HTTP_AUTH_PASSWORD", "")
 AUTH_DIGEST_ALGORITHM = "SHA-256"
 AUTH_DIGEST_QOP = "auth"
 AUTH_DIGEST_NONCE_TTL = envint("XPRA_HTTP_AUTH_DIGEST_NONCE_TTL", 300)
+# how many nonces we track the nonce-counts of, to detect replays:
+AUTH_DIGEST_MAX_NONCES = envint("XPRA_HTTP_AUTH_DIGEST_MAX_NONCES", 1024)
+# how far out of order concurrent requests using the same nonce may arrive:
+AUTH_DIGEST_NC_WINDOW = 64
 # how long clients have to send the request line, headers and body:
 REQUEST_TIMEOUT = envint("XPRA_HTTP_REQUEST_TIMEOUT", 10)
 # the request is read before authentication, so it must be bounded:
@@ -53,6 +57,11 @@ lock = Lock()
 AUTH_DIGEST_NONCE_KEY = os.urandom(32)
 # counted from here rather than from boot, so nonces do not reveal the host's uptime:
 AUTH_DIGEST_NONCE_EPOCH = monotonic()
+# nonce: (highest nonce-count, bitmap of the nonce-counts seen below it)
+# only requests that have authenticated add entries:
+auth_digest_nonce_counts: dict[str, tuple[int, int]] = {}
+# the state of nonces issued at or before this time has been discarded:
+auth_digest_nonce_floor = -1
 
 
 def may_reload_headers(http_headers_dirs: Iterable[str]) -> dict[str, str]:
@@ -144,6 +153,46 @@ def validate_digest_nonce(nonce: str) -> tuple[bool, bool]:
     if nonce_time() - digest_nonce_issued(nonce) >= AUTH_DIGEST_NONCE_TTL * 1000:
         return False, True
     return True, False
+
+
+def record_digest_nonce_count(nonce: str, count: int) -> bool:
+    """
+    Records a nonce-count used with a valid nonce, by a request that has authenticated.
+    Returns `False` if it may have been used with this nonce before.
+    """
+    issued = digest_nonce_issued(nonce)
+    with lock:
+        # checked again with the lock held, so we never discard the state of a nonce that is still accepted:
+        if issued <= auth_digest_nonce_floor or nonce_time() - issued >= AUTH_DIGEST_NONCE_TTL * 1000:
+            return False
+        highest, seen = auth_digest_nonce_counts.get(nonce, (0, 0))
+        if count > highest:
+            shift = count - highest
+            seen = ((seen << shift) | 1) & ((1 << AUTH_DIGEST_NC_WINDOW) - 1) if shift < AUTH_DIGEST_NC_WINDOW else 1
+            highest = count
+        else:
+            offset = highest - count
+            if offset >= AUTH_DIGEST_NC_WINDOW or seen & (1 << offset):
+                return False
+            seen |= 1 << offset
+        if nonce not in auth_digest_nonce_counts and len(auth_digest_nonce_counts) >= AUTH_DIGEST_MAX_NONCES:
+            expire_digest_nonce_counts()
+        if issued > auth_digest_nonce_floor:
+            auth_digest_nonce_counts[nonce] = (highest, seen)
+    return True
+
+
+def expire_digest_nonce_counts() -> None:
+    # called with the lock held, when the cache is full
+    global auth_digest_nonce_floor
+    now = nonce_time()
+    for nonce in tuple(auth_digest_nonce_counts):
+        if now - digest_nonce_issued(nonce) >= AUTH_DIGEST_NONCE_TTL * 1000:
+            del auth_digest_nonce_counts[nonce]
+    if len(auth_digest_nonce_counts) >= AUTH_DIGEST_MAX_NONCES:
+        # still full: start again, and make clients fetch new nonces
+        auth_digest_nonce_counts.clear()
+        auth_digest_nonce_floor = now
 
 
 def parse_digest_authorization(auth: str) -> dict[str, str]:
@@ -574,8 +623,9 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
             return False, "invalid digest authentication qop", False
         if uri != self.path:
             return False, "invalid digest authentication uri", False
+        # RFC 7616: `nc-value = 8LHEX`
         try:
-            if int(nc, 16) <= 0:
+            if len(nc) != 8 or int(nc, 16) <= 0:
                 return False, "invalid digest authentication nonce-count", False
         except ValueError:
             return False, "invalid digest authentication nonce-count", False
@@ -593,6 +643,10 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         # compare bytes: `compare_digest` raises `TypeError` for non-ascii strings
         if not hmac.compare_digest(expected.encode(), response.encode()):
             return False, "invalid credentials", False
+        # only now that the request has authenticated, so unauthenticated clients cannot add entries:
+        if not record_digest_nonce_count(nonce, int(nc, 16)):
+            # `stale` makes clients retry with a new nonce instead of prompting for the password:
+            return False, "replayed digest authentication nonce-count", True
         return True, "", False
 
     def handle_request(self) -> None:

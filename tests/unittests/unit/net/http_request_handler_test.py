@@ -6,6 +6,7 @@
 
 import base64
 import os
+import time
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -253,6 +254,96 @@ class TestHandleAuthentication(unittest.TestCase):
             result = h.handle_authentication()
         assert result is False
         h.do_AUTHHEAD.assert_called_once_with(stale=True)
+
+
+def _digest_auth(nonce, nc="00000001", password="secret"):
+    auth = _make_digest_header(nonce=nonce, nc=nc, password=password)
+    h = _make_handler(password="secret", username="user", headers={"Authorization": auth})
+    h.do_AUTHHEAD = MagicMock()
+    return h.handle_authentication(), h
+
+
+class TestDigestReplay(unittest.TestCase):
+
+    def setUp(self):
+        from xpra.net.http import handler
+        self.patches = (
+            patch.object(handler, "auth_digest_nonce_counts", {}),
+            patch.object(handler, "auth_digest_nonce_floor", -1),
+        )
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_replayed_header_returns_stale(self):
+        from xpra.net.http import handler
+        nonce = handler.make_digest_nonce()
+        assert _digest_auth(nonce)[0] is True
+        result, h = _digest_auth(nonce)
+        assert result is False
+        h.do_AUTHHEAD.assert_called_once_with(stale=True)
+
+    def test_nonce_counts_out_of_order(self):
+        from xpra.net.http import handler
+        nonce = handler.make_digest_nonce()
+        for nc in ("00000003", "00000001", "00000002"):
+            assert _digest_auth(nonce, nc)[0] is True
+        assert _digest_auth(nonce, "00000002")[0] is False
+        assert _digest_auth(nonce, "00000004")[0] is True
+
+    def test_nonce_count_outside_window(self):
+        from xpra.net.http import handler
+        nonce = handler.make_digest_nonce()
+        assert _digest_auth(nonce, "%08x" % (handler.AUTH_DIGEST_NC_WINDOW + 1))[0] is True
+        result, h = _digest_auth(nonce, "00000001")
+        assert result is False
+        h.do_AUTHHEAD.assert_called_once_with(stale=True)
+
+    def test_nonce_count_format(self):
+        from xpra.net.http import handler
+        nonce = handler.make_digest_nonce()
+        for nc in ("1", "000000001", "ffffffff" * 1000):
+            result, h = _digest_auth(nonce, nc)
+            assert result is False
+            h.do_AUTHHEAD.assert_called_once_with(stale=False)
+        assert not handler.auth_digest_nonce_counts
+
+    def test_failed_authentication_records_nothing(self):
+        from xpra.net.http import handler
+        nonce = handler.make_digest_nonce()
+        assert _digest_auth(nonce, password="wrong")[0] is False
+        assert not handler.auth_digest_nonce_counts
+        assert _digest_auth(nonce)[0] is True
+
+    def test_full_cache_makes_older_nonces_stale(self):
+        from xpra.net.http import handler
+        with patch.object(handler, "AUTH_DIGEST_MAX_NONCES", 2):
+            nonces = [handler.make_digest_nonce(issued) for issued in range(handler.nonce_time() - 2, handler.nonce_time() + 1)]
+            for nonce in nonces:
+                assert _digest_auth(nonce)[0] is True
+            # the third nonce did not fit, so all three are now stale:
+            assert len(handler.auth_digest_nonce_counts) == 0
+            for nonce in nonces:
+                result, h = _digest_auth(nonce, "00000002")
+                assert result is False
+                h.do_AUTHHEAD.assert_called_once_with(stale=True)
+            time.sleep(0.01)
+            assert _digest_auth(handler.make_digest_nonce())[0] is True
+
+    def test_full_cache_drops_expired_nonces_first(self):
+        from xpra.net.http import handler
+        with patch.object(handler, "AUTH_DIGEST_MAX_NONCES", 2):
+            old = handler.make_digest_nonce()
+            assert _digest_auth(old)[0] is True
+            epoch = handler.AUTH_DIGEST_NONCE_EPOCH - handler.AUTH_DIGEST_NONCE_TTL - 1
+            with patch.object(handler, "AUTH_DIGEST_NONCE_EPOCH", epoch):
+                for nonce in (handler.make_digest_nonce(), handler.make_digest_nonce(handler.nonce_time() - 1)):
+                    assert _digest_auth(nonce)[0] is True
+                assert old not in handler.auth_digest_nonce_counts
+                assert handler.auth_digest_nonce_floor == -1
 
 
 class TestDoAuthHead(unittest.TestCase):
