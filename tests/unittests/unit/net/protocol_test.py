@@ -498,6 +498,27 @@ class ProtocolTest(unittest.TestCase):
                         self.assertEqual(proto.process_payload(socket_handler.ReceiveState(), info, cdata), valid)
                     self.assertEqual(gibberish.called, not valid)
 
+    def test_packet_datagram_fuzzer_compressed_input(self) -> None:
+        import runpy
+        import sys
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from xpra.net import packet_encoding
+        from xpra.net.protocol.header import FLAGS_RENCODEPLUS, LZ4_FLAG, pack_header
+
+        def reject(*_args):
+            raise ValueError("invalid compressed data")
+
+        source_dir = os.environ.get("XPRA_SOURCE_DIR", os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../..")))
+        fuzzer = os.path.join(source_dir, "tests/fuzz/packet_datagram_fuzzer.py")
+        codecs = {name: SimpleNamespace(decompress=reject) for name in ("lz4", "brotli", "zstd")}
+        atheris = SimpleNamespace(instrument_imports=nullcontext)
+        with patch.dict(sys.modules, {"atheris": atheris}), \
+                patch.dict(compression.COMPRESSION, codecs), \
+                patch.dict(packet_encoding.ENCODERS, {"rencodeplus": SimpleNamespace()}):
+            namespace = runpy.run_path(fuzzer, run_name="packet_datagram_fuzzer")
+            namespace["TestOneInput"](pack_header(FLAGS_RENCODEPLUS, LZ4_FLAG | 3, 0, 0))
+
     def test_raw_chunks_not_allowed(self) -> None:
         from xpra.net.protocol.header import FLAGS_RENCODEPLUS, pack_header
         proto = self.make_memory_protocol()
