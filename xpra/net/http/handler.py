@@ -468,7 +468,12 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         if not (value.isascii() and value.isdigit()):
             self.send_error(400, "Invalid Content-Length")
             return
-        length = int(value)
+        try:
+            length = int(value)
+        except ValueError:
+            # Python limits the number of digits converted to an integer.
+            self.send_error(400, "Invalid Content-Length")
+            return
         if length > MAX_POST_SIZE:
             self.send_error(413, f"Request body exceeds the {MAX_POST_SIZE} bytes limit")
             return

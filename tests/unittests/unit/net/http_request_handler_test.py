@@ -296,6 +296,14 @@ class TestDoAuthHead(unittest.TestCase):
         assert "WWW-Authenticate" not in keys
 
 
+class TestPost(unittest.TestCase):
+
+    def test_oversized_content_length_integer(self):
+        h = _make_handler(headers={"Content-Length": "9" * 5000})
+        h.do_POST()
+        h.send_error.assert_called_once_with(400, "Invalid Content-Length")
+
+
 class TestSendHead(unittest.TestCase):
 
     def test_script_path_called(self):
