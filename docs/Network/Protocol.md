@@ -481,6 +481,9 @@ A listener or proxy may use `register` with `uuid`, session identity, display
 addresses and connection options, and MAY hand the authenticated connection to
 the selected session. Handover is an implementation action; the Xpra record
 stream continues unchanged.
+Anyone allowed to register can impersonate a registered session, so a proxy
+MUST NOT accept `register` requests unless it was configured to accept them on
+that connection: Xpra requires the `register=on` socket option.
 
 ## 6. Capability Namespaces
 
