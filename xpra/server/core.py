@@ -39,7 +39,7 @@ from xpra.common import noop, noerr, stop_asyncio_loop
 from xpra.util.objects import merge_dicts
 from xpra.util.pysystem import dump_all_frames
 from xpra.util.objects import typedict
-from xpra.util.str_fn import Ellipsizer, print_nested_dict
+from xpra.util.str_fn import Ellipsizer, csv, print_nested_dict
 from xpra.util.env import envint, envbool, restore_script_env
 from xpra.net.packet_type import HELLO, SSL_UPGRADE
 from xpra.log import Logger
@@ -54,10 +54,20 @@ netlog = Logger("network")
 main_thread = threading.current_thread()
 
 SIMULATE_SERVER_HELLO_ERROR = envbool("XPRA_SIMULATE_SERVER_HELLO_ERROR", False)
+DEFAULT_UNAUTHENTICATED_HELLO_REQUESTS = ("version", "connect_test", "id")
 UNAUTHENTICATED_HELLO_REQUESTS = tuple(
     x.strip() for x in
-    os.environ.get("XPRA_UNAUTHENTICATED_HELLO_REQUESTS", "version,connect_test,id").split(",") if x.strip()
+    os.environ.get("XPRA_UNAUTHENTICATED_HELLO_REQUESTS", ",".join(DEFAULT_UNAUTHENTICATED_HELLO_REQUESTS)).split(",")
+    if x.strip()
 )
+
+
+def warn_unauthenticated_hello_requests() -> None:
+    if UNAUTHENTICATED_HELLO_REQUESTS != DEFAULT_UNAUTHENTICATED_HELLO_REQUESTS:
+        log.warn("Warning: XPRA_UNAUTHENTICATED_HELLO_REQUESTS overrides the requests served without authentication")
+        log.warn(" %s instead of %s",
+                 csv(UNAUTHENTICATED_HELLO_REQUESTS) or "none", csv(DEFAULT_UNAUTHENTICATED_HELLO_REQUESTS))
+
 
 SYSCONFIG = envbool("XPRA_SYSCONFIG", FULL_INFO > 1)
 INIT_THREAD_TIMEOUT = envint("XPRA_INIT_THREAD_TIMEOUT", 10)
@@ -183,6 +193,7 @@ class ServerCore(GLibServer):
 
     def init(self, opts) -> None:
         log("ServerCore.init(%s)", opts)
+        warn_unauthenticated_hello_requests()
         # This shared worker must predate every filtered thread.  Otherwise the
         # first add_work_item() from one of them would create a worker which
         # inherits that thread's seccomp policy.
@@ -436,6 +447,9 @@ class ServerCore(GLibServer):
                 netlog("ignoring extra %r hello request from %s", request, proto)
                 return
             proto.hello_request_served = True
+            if request not in DEFAULT_UNAUTHENTICATED_HELLO_REQUESTS:
+                log.warn("Warning: %r request without authentication from %s", request, proto)
+                log.warn(" allowed by XPRA_UNAUTHENTICATED_HELLO_REQUESTS")
             if self.handle_hello_request(request, proto, c):
                 GLib.timeout_add(1000, self.network.send_disconnect, proto,
                                  ConnectionMessage.DONE, "request served")

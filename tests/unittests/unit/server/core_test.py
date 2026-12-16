@@ -132,6 +132,30 @@ class TestServerCore(unittest.TestCase):
         )
         timeout_add.assert_not_called()
 
+    def test_unauthenticated_request_override_warns_when_defined(self):
+        from xpra.server import core
+        with patch("xpra.server.core.log") as log:
+            core.warn_unauthenticated_hello_requests()
+            log.warn.assert_not_called()
+        with patch("xpra.server.core.UNAUTHENTICATED_HELLO_REQUESTS", ("version", "info")), \
+                patch("xpra.server.core.log") as log:
+            core.warn_unauthenticated_hello_requests()
+            log.warn.assert_called()
+            self.assertIn("XPRA_UNAUTHENTICATED_HELLO_REQUESTS", log.warn.call_args_list[0].args[0])
+
+    def test_unauthenticated_request_override_warns_when_used(self):
+        for request, warned in {"info": True, "connect_test": False}.items():
+            server, _network, proto = self.make_hello_server()
+            server.do_handle_hello_request = Mock(return_value=True)
+            packet = Packet("hello", {"protocol-version": (7, 0), "request": request})
+            with patch("xpra.server.core.UNAUTHENTICATED_HELLO_REQUESTS", ("connect_test", "info")), \
+                    patch("xpra.server.core.GLib.timeout_add"), \
+                    patch("xpra.server.core.log") as log:
+                ServerCore._process_hello(server, proto, packet)
+                # the request is still served, the warning does not change that:
+                server.do_handle_hello_request.assert_called_once()
+                self.assertEqual(log.warn.called, warned, request)
+
     def test_hello_oked_lifts_the_initial_restrictions(self):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()
