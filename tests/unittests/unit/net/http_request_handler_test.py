@@ -121,6 +121,16 @@ class TestHandleAuthentication(unittest.TestCase):
         result = h.handle_authentication()
         assert result is True
 
+    def test_basic_disabled_returns_false(self):
+        from xpra.net.http import handler
+        creds = base64.b64encode(b"user:secret").decode()
+        h = _make_handler(password="secret", username="user",
+                          headers={"Authorization": f"Basic {creds}"})
+        h.do_AUTHHEAD = MagicMock()
+        with patch.object(handler, "AUTH_BASIC", False):
+            result = h.handle_authentication()
+        assert result is False
+
     def test_wrong_password_returns_false(self):
         creds = base64.b64encode(b"user:wrong").decode()
         h = _make_handler(password="secret", username="user",
@@ -377,6 +387,19 @@ class TestDoAuthHead(unittest.TestCase):
         assert "algorithm=SHA-256" in www_authenticate[0]
         assert 'qop="auth"' in www_authenticate[0]
         assert www_authenticate[1].startswith("Basic ")
+
+    def test_sends_only_digest_when_basic_disabled(self):
+        from xpra.net.http import handler
+        h = _make_handler(password="mypwd")
+        h.end_headers = MagicMock()
+        with patch.object(handler, "AUTH_BASIC", False):
+            h.do_AUTHHEAD()
+        www_authenticate = [
+            value for key, value in (call[0] for call in h.send_header.call_args_list)
+            if key == "WWW-Authenticate"
+        ]
+        assert len(www_authenticate) == 1
+        assert www_authenticate[0].startswith("Digest ")
 
     def test_sends_stale_digest_challenge(self):
         h = _make_handler(password="mypwd")

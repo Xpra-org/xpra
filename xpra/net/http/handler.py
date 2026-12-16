@@ -35,6 +35,8 @@ DIRECTORY_LISTING = envbool("XPRA_HTTP_DIRECTORY_LISTING", False)
 AUTH_REALM = os.environ.get("XPRA_HTTP_AUTH_REALM", "Xpra")
 AUTH_USERNAME = os.environ.get("XPRA_HTTP_AUTH_USERNAME", "")
 AUTH_PASSWORD = os.environ.get("XPRA_HTTP_AUTH_PASSWORD", "")
+# basic authentication sends the password in clear, unless the connection uses TLS:
+AUTH_BASIC = envbool("XPRA_HTTP_AUTH_BASIC", True)
 AUTH_DIGEST_ALGORITHM = "SHA-256"
 AUTH_DIGEST_QOP = "auth"
 AUTH_DIGEST_NONCE_TTL = envint("XPRA_HTTP_AUTH_DIGEST_NONCE_TTL", 300)
@@ -571,6 +573,8 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
                 return True
             return auth_err(msg, stale)
         if auth.startswith("Basic "):
+            if not AUTH_BASIC:
+                return auth_err("basic authentication is disabled")
             valid, msg = self.verify_basic_authentication(auth)
             if valid:
                 authlog("http basic authentication passed")
@@ -676,7 +680,8 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         self.send_response(401)
         if self.password:
             self.send_header("WWW-Authenticate", make_digest_challenge(stale))
-            self.send_header("WWW-Authenticate", f"Basic realm=\"{AUTH_REALM}\"")
+            if AUTH_BASIC:
+                self.send_header("WWW-Authenticate", f"Basic realm=\"{AUTH_REALM}\"")
         self.send_header("Content-type", "text/html")
         self.end_headers()
 
