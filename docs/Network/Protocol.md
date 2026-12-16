@@ -321,11 +321,18 @@ govern what the other endpoint may send.
 | `datagram-packet-types` | `list<str>` | packet types the sender accepts as unreliable datagrams; only on transports that carry datagrams, see [transports](../Porting/Transports.md#quic) |
 | `uuid` | `str` | client instance identifier; when present MUST be a valid UUID string |
 | `session-id` | `str` | identifies a client session across reconnections; when present MUST be a valid UUID string |
-| `hostname`, `machine_id` | `str` | endpoint identity/advisory metadata |
+| `hostname` | `str` | endpoint identity/advisory metadata |
+| `machine_id` | `str` | identifies the sender's machine, only compared with the receiver's own value to detect peers running on the same machine, see below |
 | `client_type` | `str` | short name of the client implementation, ie: `HTML5`; informational, shown in server logs; the value `top` stops the server from forwarding files and print jobs to that client |
 | `build`, `platform`, `network` | `map` | extensible diagnostic metadata |
 
 The effective record compression level is the lowest of the two peers' levels.
+
+The `machine_id` value MUST NOT be the machine-id itself, which is confidential.
+xpra sends the application specific id derived from it, as 32 lowercase hex digits:
+`systemd-id128 machine-id --app-specific=4f639b2d39e4474ca0439c8176e8f0f0`.
+Other implementations should send the same value to be recognized as running on the same
+machine, ie: so that a client's printers are not forwarded back to it, and to detect audio loops.
 
 The `version` value is the sender's own version, ie: its release number, in any
 format: it has no requirements and is only informational. Compatibility is
