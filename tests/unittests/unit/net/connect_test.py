@@ -39,6 +39,32 @@ class ConnectToSocketTest(unittest.TestCase):
                 server.close()
 
 
+class ConnectToTCPTest(unittest.TestCase):
+
+    def test_endpoint_does_not_contain_the_password(self):
+        from xpra.net.connect import connect_to_tcp
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        conn = connect_to_tcp({
+            "type": "tcp",
+            "display_name": f"tcp://alice:secret@127.0.0.1:{port}/demo?password=secret2",
+            "host": "127.0.0.1",
+            "port": port,
+            "timeout": 5,
+            "retry": False,
+        })
+        try:
+            # the endpoint is shown in password prompts, logged, and sent in `info`:
+            for value in (str(conn.endpoint), str(conn.get_info().get("endpoint")), conn.target):
+                self.assertNotIn("secret", value)
+            self.assertIn("alice", str(conn.endpoint))
+        finally:
+            conn.close()
+            server.close()
+
+
 def main():
     unittest.main()
 
