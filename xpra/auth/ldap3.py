@@ -20,6 +20,13 @@ assert log  # tests will disable logging from here
 LDAP_CACERTFILE = os.environ.get("XPRA_LDAP_CACERTFILE", "")
 
 
+def is_nt_hash(password: str) -> bool:
+    # ldap3's NTLM client uses a password with this shape as an "LM:NT" hash pair
+    # instead of hashing it (`ldap3/utils/ntlm.py`): the same test, so nothing it would accept gets through
+    parts = password.split(":")
+    return len(parts) == 2 and len(parts[0]) == 32 and len(parts[1]) == 32
+
+
 class Authenticator(SysAuthenticatorBase):
     __slots__ = ("authentication", "cacert", "gid", "host", "port", "tls", "tls_validate", "tls_version", "uid")
     CLIENT_USERNAME = True
@@ -64,6 +71,9 @@ class Authenticator(SysAuthenticatorBase):
 
     def check_password(self, password: str) -> bool:
         log("check_password(%s)", obsc(password))
+        if self.authentication == "NTLM" and is_nt_hash(password):
+            log("ldap3 NTLM password refused: it would be used as an NT hash")
+            return False
         try:
             from ldap3 import Server, Connection, Tls, ALL, SIMPLE, SASL, NTLM
         except ImportError as e:
