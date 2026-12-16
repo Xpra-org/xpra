@@ -133,7 +133,8 @@ def set_server_features(opts, mode: str) -> None:
         features.window = opts.windows and impcheck("codecs")
         features.display = features.window or features.keyboard or features.pointer
         features.cursor = features.display and opts.cursors
-        features.rfb = b(opts.rfb_upgrade) and impcheck("server.rfb") and mode in ("desktop", "shadow")
+        features.rfb = (b(opts.rfb_upgrade) or bool(opts.bind_rfb)) and impcheck("server.rfb") \
+            and mode in ("desktop", "shadow")
         features.rdp = (b(opts.rdp_upgrade) or bool(opts.bind_rdp)) and impcheck("server.rdp")
         features.ssh = b(opts.ssh) and impcheck("net.ssh", "server.ssh") and bool(find_spec("paramiko"))
         features.ping = BACKWARDS_COMPATIBLE or b(opts.pings)

@@ -69,6 +69,8 @@ can serve both xpra and VNC clients - this is the `rfb-upgrade` option (in secon
 xpra desktop --start=xterm --bind-tcp=0.0.0.0:10000 --rfb-upgrade=5
 ```
 
+With `--rfb-upgrade=0`, VNC clients can still connect to dedicated `bind-rfb` sockets.
+
 ***
 
 <div class="docs-section-heading" markdown="1">
