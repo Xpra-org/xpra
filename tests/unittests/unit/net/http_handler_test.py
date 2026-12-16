@@ -5,9 +5,12 @@
 # later version. See the file COPYING for details.
 
 import os
+import gzip
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from xpra.net.http import handler
 from xpra.net.http.handler import translate_path, may_reload_headers, load_path
 
 
@@ -173,6 +176,109 @@ class TestLoadPath(unittest.TestCase):
             # if pre-compressed file is used, Content-Encoding should be set
             # (only if gzip is in HTTP_ACCEPT_ENCODING, which depends on env)
             self.assertIn("Content-Length", headers)
+
+
+class TestFileCache(unittest.TestCase):
+
+    def setUp(self):
+        handler.file_cache.clear()
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, "data.html")
+
+    def tearDown(self):
+        handler.file_cache.clear()
+        self.dir.cleanup()
+
+    def write(self, data: bytes, keep_mtime=False) -> None:
+        st = os.stat(self.path) if keep_mtime else None
+        # modifies the file in place, so it keeps its inode:
+        with open(self.path, "r+b" if keep_mtime else "wb") as f:
+            f.write(data)
+        if st:
+            os.utime(self.path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+    def test_cached(self):
+        self.write(b"cached data")
+        self.assertEqual(load_path([], self.path)[2], b"cached data")
+        self.assertIn((self.path, ""), handler.file_cache)
+        # same inode, size and mtime: the cache cannot tell, so this proves that it is used:
+        self.write(b"CACHED DATA", keep_mtime=True)
+        self.assertEqual(load_path([], self.path)[2], b"cached data")
+
+    def test_modified(self):
+        self.write(b"old")
+        self.assertEqual(load_path([], self.path)[2], b"old")
+        # different size:
+        self.write(b"new data")
+        self.assertEqual(load_path([], self.path)[2], b"new data")
+        # same size, different mtime:
+        st = os.stat(self.path)
+        self.write(b"NEW DATA", keep_mtime=True)
+        os.utime(self.path, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+        self.assertEqual(load_path([], self.path)[2], b"NEW DATA")
+
+    def test_replaced(self):
+        self.write(b"old data")
+        self.assertEqual(load_path([], self.path)[2], b"old data")
+        st = os.stat(self.path)
+        tmp = self.path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(b"new data")
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.rename(tmp, self.path)
+        self.assertEqual(load_path([], self.path)[2], b"new data")
+
+    def test_too_large(self):
+        self.write(b"cached data")
+        load_path([], self.path)
+        with patch.object(handler, "MAX_CACHE_FILE_SIZE", 10):
+            self.write(b"too large to cache")
+            self.assertEqual(load_path([], self.path)[2], b"too large to cache")
+        # the stale entry is removed:
+        self.assertNotIn((self.path, ""), handler.file_cache)
+
+    def test_unreadable(self):
+        if os.getuid() == 0:
+            self.skipTest("root can read any file")
+        self.write(b"cached data")
+        load_path([], self.path)
+        os.chmod(self.path, 0)
+        with self.assertRaises(PermissionError):
+            load_path([], self.path)
+
+    @patch.object(handler, "HTTP_ACCEPT_ENCODING", ["gzip"])
+    def test_gzip_cached(self):
+        data = b"compress me " * 100
+        self.write(data)
+        _, headers, content = load_path(["gzip"], self.path)
+        self.assertEqual(headers.get("Content-Encoding"), "gzip")
+        self.assertEqual(gzip.decompress(content), data)
+        self.assertIn((self.path, "gzip"), handler.file_cache)
+        with patch("zlib.compressobj", side_effect=AssertionError("compressed again")):
+            self.assertEqual(load_path(["gzip"], self.path)[2], content)
+        # clients that do not accept gzip still get the raw file:
+        self.assertEqual(load_path([], self.path)[2], data)
+
+    @patch.object(handler, "HTTP_ACCEPT_ENCODING", ["gzip"])
+    def test_gzip_not_worth_it(self):
+        data = os.urandom(512)
+        self.write(data)
+        _, headers, content = load_path(["gzip"], self.path)
+        self.assertNotIn("Content-Encoding", headers)
+        self.assertEqual(content, data)
+        with patch("zlib.compressobj", side_effect=AssertionError("compressed again")):
+            self.assertEqual(load_path(["gzip"], self.path)[2], data)
+
+    @patch.object(handler, "HTTP_ACCEPT_ENCODING", ["gzip"])
+    def test_pre_compressed_cached(self):
+        self.write(b"<html>hello</html>")
+        compressed = gzip.compress(b"<html>hello</html>")
+        with open(self.path + ".gzip", "wb") as f:
+            f.write(compressed)
+        _, headers, content = load_path(["gzip"], self.path)
+        self.assertEqual(headers.get("Content-Encoding"), "gzip")
+        self.assertEqual(content, compressed)
+        self.assertIn((self.path + ".gzip", ""), handler.file_cache)
 
 
 if __name__ == "__main__":

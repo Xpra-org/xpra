@@ -33,6 +33,8 @@ HTTP_ACCEPT_ENCODING = os.environ.get("XPRA_HTTP_ACCEPT_ENCODING", "br,gzip").sp
 DIRECTORY_LISTING = envbool("XPRA_HTTP_DIRECTORY_LISTING", False)
 # files without a pre-compressed copy are compressed on every request, so keep this cheap (0 to disable):
 GZIP_LEVEL = envint("XPRA_HTTP_GZIP_LEVEL", 1)
+# static files up to this size are kept in memory, and so is their on-the-fly compressed version:
+MAX_CACHE_FILE_SIZE = envint("XPRA_HTTP_MAX_CACHE_FILE_SIZE", 1024 * 1024)
 
 AUTH_REALM = os.environ.get("XPRA_HTTP_AUTH_REALM", "Xpra")
 AUTH_USERNAME = os.environ.get("XPRA_HTTP_AUTH_USERNAME", "")
@@ -56,6 +58,9 @@ MAX_POST_SIZE = envint("XPRA_HTTP_MAX_POST_SIZE", 64 * 1024)
 
 http_headers_cache: dict[str, str] = {}
 http_headers_time: dict[str, float] = {}
+# (path, encoding): ((inode, size, mtime), content)
+# the encoding is "gzip" for the files compressed on the fly, empty otherwise:
+file_cache: dict[tuple[str, str], tuple[tuple[int, int, int], bytes]] = {}
 lock = Lock()
 # digest nonces are stateless: they carry their issue time, authenticated with this per-process key
 AUTH_DIGEST_NONCE_KEY = os.urandom(32)
@@ -285,6 +290,36 @@ def find_background_path(fmt="png") -> str:
     return path
 
 
+def file_cache_key(st: os.stat_result) -> tuple[int, int, int]:
+    # a file that has been modified or replaced must not be served from the cache:
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def get_cached(path: str, encoding: str, st: os.stat_result) -> bytes | None:
+    entry = file_cache.get((path, encoding))
+    if entry and entry[0] == file_cache_key(st):
+        return entry[1]
+    return None
+
+
+def set_cached(path: str, encoding: str, st: os.stat_result, content: bytes) -> None:
+    if st.st_size <= MAX_CACHE_FILE_SIZE:
+        file_cache[(path, encoding)] = (file_cache_key(st), content)
+    else:
+        file_cache.pop((path, encoding), None)
+
+
+def read_file(f, path: str, st: os.stat_result) -> bytes:
+    # the file is opened even when it is cached, so that its permissions are still checked:
+    content = get_cached(path, "", st)
+    if content is None:
+        content = f.read()
+        if len(content) != st.st_size:
+            raise RuntimeError(f"expected {path!r} to contain {st.st_size} bytes but read {len(content)} bytes")
+        set_cached(path, "", st, content)
+    return content
+
+
 def load_path(accept_encoding: list[str], path: str) -> tuple[int, dict[str, Any], bytes]:
     ext = os.path.splitext(path)[1]
     extra_headers: dict[str, Any] = {}
@@ -329,14 +364,12 @@ def load_path(accept_encoding: list[str], path: str) -> tuple[int, dict[str, Any
             log("sending pre-compressed file '%s'", compressed_path)
             # read pre-gzipped file:
             with open(compressed_path, "rb") as cf:
-                content = cf.read()
+                content = read_file(cf, compressed_path, os.fstat(cf.fileno()))
             assert content, f"no data in {compressed_path!r}"
             extra_headers["Content-Encoding"] = enc
             break
         if not content:
-            content = f.read()
-            if len(content) != content_length:
-                raise RuntimeError(f"expected {path!r} to contain {content_length} bytes but read {len(content)} bytes")
+            content = read_file(f, path, fs)
             if all((
                     GZIP_LEVEL > 0,
                     content_length > 128,
@@ -344,11 +377,17 @@ def load_path(accept_encoding: list[str], path: str) -> tuple[int, dict[str, Any
                     "gzip" in HTTP_ACCEPT_ENCODING,
                     ext not in (".png",),
             )):
-                # gzip it on the fly:
-                import zlib  # pylint: disable=import-outside-toplevel
-                gzip_compress = zlib.compressobj(GZIP_LEVEL, zlib.DEFLATED, zlib.MAX_WBITS | 16)
-                compressed_content = gzip_compress.compress(content) + gzip_compress.flush()
-                if len(compressed_content) < content_length:
+                # gzip it on the fly, unless we already have:
+                compressed_content = get_cached(path, "gzip", fs)
+                if compressed_content is None:
+                    import zlib  # pylint: disable=import-outside-toplevel
+                    gzip_compress = zlib.compressobj(GZIP_LEVEL, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+                    compressed_content = gzip_compress.compress(content) + gzip_compress.flush()
+                    if len(compressed_content) >= content_length:
+                        # not worth it, cache that too:
+                        compressed_content = b""
+                    set_cached(path, "gzip", fs, compressed_content)
+                if compressed_content:
                     log("gzip compressed '%s': %i down to %i bytes", path, content_length, len(compressed_content))
                     extra_headers["Content-Encoding"] = "gzip"
                     content = compressed_content
