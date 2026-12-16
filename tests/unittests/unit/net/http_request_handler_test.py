@@ -622,6 +622,18 @@ class TestSendHead(unittest.TestCase):
             h.send_error.assert_called()
             assert h.send_error.call_args[0][0] == 403
 
+    def test_directory_listing(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "listed"))
+            h = _make_handler(path="/listed/?x=1", web_root=d)
+            h.directory_listing = True
+            h.end_headers = MagicMock()
+            body = h.send_head()
+            h.send_response.assert_called_with(200)
+            assert b"<title>Directory listing for /listed/</title>" in body
+            # the URL path, not the filesystem path:
+            assert d.encode() not in body
+
     def test_directory_index_html_served(self):
         with tempfile.TemporaryDirectory() as d:
             subdir = os.path.join(d, "sub")

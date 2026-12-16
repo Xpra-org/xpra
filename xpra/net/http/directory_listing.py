@@ -14,17 +14,19 @@ from io import BytesIO
 from urllib.parse import quote, unquote
 
 
-def list_directory(path: str) -> tuple[int, dict[str, str], bytes]:
+def list_directory(path: str, url: str) -> tuple[int, dict[str, str], bytes]:
+    """
+    List the directory `path`, titled with the `url` path that requested it:
+    never with the filesystem path, which would reveal where the web root is.
+    """
     try:
         dirlist = os.listdir(path)
     except OSError:
         return 404, {}, b"No permission to list directory"
     dirlist.sort(key=str.casefold)
     r = []
-    try:
-        displaypath = unquote(path, errors='surrogatepass')
-    except UnicodeDecodeError:
-        displaypath = unquote(path)
+    # decoded like `translate_path` does, so lone surrogates are replaced and the title can be encoded:
+    displaypath = unquote(url.split('#', 1)[0].split('?', 1)[0])
     displaypath = html.escape(displaypath, quote=False)
     enc = sys.getfilesystemencoding()
     title = f"Directory listing for {displaypath}"
