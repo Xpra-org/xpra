@@ -50,8 +50,9 @@ class Authenticator(SysAuthenticatorBase):
             default_port = 389
         self.port = int(kwargs.pop("port", default_port))
         self.authentication = kwargs.pop("authentication", "NTLM").upper()
-        assert self.authentication in ("SIMPLE", "SASL", "NTLM"), \
-            "invalid authentication mechanism '%s'" % self.authentication
+        # "SASL" is not supported: we don't have a `sasl_mechanism` to give ldap3, so it could never succeed
+        if self.authentication not in ("SIMPLE", "NTLM"):
+            raise ValueError(f"invalid ldap3 authentication mechanism {self.authentication!r}")
         super().__init__(**kwargs)
         log("ldap auth: host=%s, port=%i, tls=%s",
             self.host, self.port, self.tls)
@@ -75,14 +76,14 @@ class Authenticator(SysAuthenticatorBase):
             log("ldap3 NTLM password refused: it would be used as an NT hash")
             return False
         try:
-            from ldap3 import Server, Connection, Tls, ALL, SIMPLE, SASL, NTLM
+            from ldap3 import Server, Connection, Tls, ALL, SIMPLE, NTLM
         except ImportError as e:
             log("check_password(..)", exc_info=True)
             log.warn("Warning: cannot use ldap3 authentication:")
             log.warn(" %s", e)
             return False
         try:
-            assert self.authentication in (SIMPLE, SASL, NTLM)
+            assert self.authentication in (SIMPLE, NTLM)
             tls = None
             if self.tls:
                 tls = Tls(validate=self.tls_validate, version=self.tls_version, ca_certs_file=self.cacert)

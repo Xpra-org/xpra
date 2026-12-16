@@ -30,6 +30,13 @@ class LDAP3AuthenticatorTest(unittest.TestCase):
         with patch.dict(sys.modules, {"ldap3": ldap3}):
             return auth.check_password(password), ldap3
 
+    def test_authentication_mechanisms(self):
+        for authentication in ("simple", "NTLM"):
+            Authenticator(username="alice", authentication=authentication)
+        for authentication in ("sasl", "SASL", "anonymous", "foo"):
+            with self.assertRaises(ValueError):
+                Authenticator(username="alice", authentication=authentication)
+
     def test_ntlm_refuses_nt_hash(self):
         auth = Authenticator(username="CORP\\alice")
         for password in (NT_HASH, NT_HASH.upper(), "x" * 32 + ":" + "y" * 32):
