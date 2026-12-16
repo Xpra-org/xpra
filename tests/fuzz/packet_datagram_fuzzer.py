@@ -27,6 +27,11 @@ if missing := tuple(name for name in COMPRESSORS if name not in compression.COMP
 if "rencodeplus" not in packet_encoding.ENCODERS:
     raise RuntimeError("missing rencodeplus decoder")
 
+# Avoid constructing a full connection-backed protocol for every input, but
+# retain the state used to enforce the decompressed-size limit.
+PROTOCOL = object.__new__(SocketProtocol)
+PROTOCOL.max_decompressed_size = compression.MAX_DECOMPRESSED_SIZE
+
 EXPECTED = (
     ValueError, TypeError, IndexError,
     compression.InvalidCompressionException,
@@ -36,8 +41,7 @@ EXPECTED = (
 
 def TestOneInput(data: bytes) -> None:
     try:
-        # `parse_datagram` does not use any instance state:
-        packet = SocketProtocol.parse_datagram(None, data)
+        packet = PROTOCOL.parse_datagram(data)
     except EXPECTED:
         return
     assert isinstance(packet, Packet)
