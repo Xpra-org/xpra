@@ -571,11 +571,19 @@ xpra seamless --start=xterm --session-name=demo --register=tcp://:server-secret@
 
 Ideally, the registration socket should only be reachable from the servers' network.
 
-The proxy does not restrict which registered session a client can reach: every client that can log in to the proxy can reach every registered session.
-A session that must not be shared has to authenticate the clients itself: the server's own authentication options apply to the connections the proxy hands over to it
-(ie: `--tcp-auth` for a `tcp://` registration), so the clients then authenticate twice: with the proxy and with the server.
-
 The proxy exposes the registered sessions under the `registered` key in `xpra info`.
+
+#### Limitation: every client can reach every registered session
+
+The proxy does not restrict which registered session a client can reach:
+every client that can log in to the proxy can reach every registered session, whichever user it logged in as.
+
+A session that must not be shared has to authenticate the clients itself:
+the server's own authentication options apply to the connections the proxy hands over to it
+(ie: `--tcp-auth` for a `tcp://` registration).
+The clients then authenticate twice, first with the proxy and then with the server.
+The password from the connection string is only used for the first one, the client prompts for the second one,
+unless it is given another challenge handler, ie: `--challenge-handlers=uri --challenge-handlers=uri` sends the same password to both.
 
 #### Picking a session from the client
 
