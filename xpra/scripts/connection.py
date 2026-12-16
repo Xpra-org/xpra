@@ -165,16 +165,19 @@ def add_query(desc: dict[str, Any], parsed: parse.ParseResult, query: str, *, st
 
 
 def add_path(desc: dict[str, Any], path: str, process_query: Callable[[str], None]) -> None:
-    if path:
-        path = path.lstrip("/")
-        if path.find(",") > 0:
-            path, extra = path.split(",", 1)
-            process_query(extra)
-        elif path.find("=") > 0:
-            process_query(path)
-            return
-        # Split the option separators before decoding a session name's %2C / %3D.
-        desc["display"] = parse.unquote(path)
+    # an empty path (ie: "tcp://host:port/") does not name a display,
+    # so `?display=NAME` must still be able to:
+    path = path.lstrip("/")
+    if not path:
+        return
+    if path.find(",") > 0:
+        path, extra = path.split(",", 1)
+        process_query(extra)
+    elif path.find("=") > 0:
+        process_query(path)
+        return
+    # Split the option separators before decoding a session name's %2C / %3D.
+    desc["display"] = parse.unquote(path)
 
 
 def get_local_display_attributes(display_name: str, parsed: parse.ParseResult, socket_dirs: Sequence[str]) -> dict[str, Any]:

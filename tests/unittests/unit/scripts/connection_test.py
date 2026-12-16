@@ -81,7 +81,7 @@ class ConnectionGrammarTest(unittest.TestCase):
         self.assertEqual(desc, {"host": "host", "display": "name,with=equals", "encoding": "rgb",
                                 "params": "params", "fragment": "fragment", "tag": ["a", "b"]})
         warning.assert_called_once_with("ignoring encoding override from query string")
-        for path, expected in (("/encoding=rgb", {}), ("", {}), ("/plain", {"display": "plain"})):
+        for path, expected in (("/encoding=rgb", {}), ("", {}), ("/", {}), ("/plain", {"display": "plain"})):
             desc = {}
             callback = Mock()
             connection.add_path(desc, path, callback)

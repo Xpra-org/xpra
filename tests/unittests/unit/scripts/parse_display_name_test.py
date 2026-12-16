@@ -129,6 +129,15 @@ class TestMain(unittest.TestCase):
         # unencoded paths are unchanged:
         self.assertEqual(_test_parse_display_name("ssh://host/plain").get("display"), "plain")
 
+    def test_display_from_query_string(self):
+        # the empty path after the port does not name a display,
+        # so the query string can:
+        for uri in ("tcp://host:14500/?display=demo", "tcp://host:14500?display=demo", "tcp://host:14500/demo"):
+            self.assertEqual(_test_parse_display_name(uri).get("display"), "demo", uri)
+        self.assertNotIn("display", _test_parse_display_name("tcp://host:14500/"))
+        # but it still cannot override the one from the path:
+        self.assertEqual(_test_parse_display_name("tcp://host:14500/demo?display=other").get("display"), "demo")
+
     def test_query_string_not_strict_by_default(self):
         # by default (XPRA_PARSING_STRICT off) any query option is accepted,
         # including ones that are not in the URL allow-list:

@@ -1392,9 +1392,10 @@ proxies. The proxy only accepts registrations on sockets bound with the
 Anyone allowed to register can impersonate any registered session,
 so the clients must not have access to this socket or its credentials.
 Clients then attach via the proxy and pick a registered session
-by passing \fB\-\-display=\fP\fINAME\fP (the session-name) on the
-\fBxpra attach\fP command line; if exactly one session is registered, the
-proxy auto-selects it.
+by naming it in the connection string, ie:
+\fBxpra attach\fP \fItcp://proxy:14500/?display=NAME\fP
+(where \fINAME\fP is the session-name); if exactly one session is registered,
+the proxy auto-selects it.
 .TP
 \fB\-\-systemd\-run\fP=\fIyes\fP|\fIno\fP|\fIauto\fP
 Wrap server start commands with systemd-run.
