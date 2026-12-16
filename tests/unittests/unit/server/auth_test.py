@@ -17,7 +17,7 @@ from typing import Callable
 
 from xpra.os_util import WIN32, OSX, POSIX
 from xpra.util.env import OSEnvContext
-from xpra.util.str_fn import strtobytes
+from xpra.util.str_fn import strtobytes, hexstr
 from xpra.util.objects import typedict
 from xpra.net.digest import get_digests, get_digest_module, gendigest, get_salt
 
@@ -258,6 +258,23 @@ class TestAuth(unittest.TestCase):
                         for verify in ("whatever", None, "bad"):
                             assert not self.capsauth(a, verify, client_salt)
         return a
+
+    def test_file_des_without_client_salt(self) -> None:
+        # this is what an RFB client does: a 'des' response, without any client salt
+        if "des" not in get_digests():
+            self.skipTest("'des' is not available")
+        from xpra.net.rfb.d3des import generate_response
+        with TempFileContext(prefix="file") as context:
+            with context.file as f:
+                f.write("secret123456")
+                f.flush()
+                for password, expected in ((b"secret12", True), (b"wrong", False)):
+                    with self.subTest(password=password):
+                        a = self._init_auth("file", filename=context.filename)
+                        challenge, digest = a.get_challenge(("des", ))
+                        self.assertEqual(digest, "des")
+                        response = generate_response(password, challenge[:16])
+                        self.assertEqual(self.capsauth(a, hexstr(response)), expected)
 
     def test_file(self) -> None:
 
