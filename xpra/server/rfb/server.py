@@ -9,7 +9,7 @@ from weakref import WeakKeyDictionary
 
 from xpra.os_util import gi_import
 from xpra.util.objects import typedict
-from xpra.util.str_fn import repr_ellipsized, bytestostr
+from xpra.util.str_fn import repr_ellipsized, bytestostr, csv
 from xpra.util.system import is_X11
 from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.rfb.const import RFBEncoding, RFB_KEYNAMES
@@ -60,6 +60,25 @@ class RFBServer(StubSubsystem):
                 log.warn(" some RFB keyboard events may be missing")
         if display := self.get_subsystem("display"):
             display.connect("display-geometry-changed", self._on_display_geometry_changed)
+        self.warn_rfb_security()
+
+    def warn_rfb_security(self) -> None:
+        # RFB connections use the socket's `auth` option, or `rfb-auth`: see `handle_rfb_connection`
+        auth = self.get_subsystem("auth")
+        rfb_auth = auth.auth_classes.get("rfb", ()) if auth else ()
+        des = []
+        for listener in self.network.sockets if self.network else ():
+            if listener.socktype != "rfb" and not (listener.socktype == "tcp" and self._rfb_upgrade > 0):
+                continue
+            if listener.options.get("auth") or rfb_auth:
+                des.append(str(listener))
+                continue
+            log.warn(f"Warning: RFB connections to {listener} are not authenticated")
+            log.warn(" any VNC client that can connect gets full access to the session")
+        if des:
+            log.warn(f"Warning: VNC authentication is weak, used by {csv(des)}")
+            log.warn(" it is a DES challenge and only the first 8 characters of the password are used")
+            log.warn(" anyone who captures one exchange can brute force the password offline")
 
     def _on_display_geometry_changed(self, _display) -> None:
         display = self.get_subsystem("display")

@@ -58,7 +58,8 @@ Then connect with any VNC viewer (including xpra's own client, see below):
 vncviewer localhost:5900
 ```
 
-Secure it with the `rfb-auth` option (see [authentication](../Usage/Authentication.md)):
+Require a VNC password with the socket's `auth` option, or with `rfb-auth`
+(see [authentication](../Usage/Authentication.md), and the [security](#security) limitations below):
 ```shell
 xpra shadow --bind-rfb=0.0.0.0:5900,auth=file(filename=password.txt)
 ```
@@ -68,6 +69,24 @@ can serve both xpra and VNC clients - this is the `rfb-upgrade` option (in secon
 ```shell
 xpra desktop --start=xterm --bind-tcp=0.0.0.0:10000 --rfb-upgrade=5
 ```
+
+### Security
+
+VNC clients only support weak authentication, and xpra cannot make it any stronger:
+* VNC authentication is a DES challenge, and only the first 8 characters of the password are used
+* anyone who captures one exchange can brute force the password offline
+* the session is not encrypted unless the client uses VeNCrypt, and since plain VNC authentication is still offered,
+  an active attacker can prevent that
+
+An RFB connection without any authentication module gets full access to the session (screen, keyboard and pointer)
+as soon as the VNC client connects. RFB connections use the socket's own `auth` option, or `rfb-auth`:
+this includes `TCP` sockets when `rfb-upgrade` is enabled, which is the default for desktop and shadow servers,
+and these connections do not use `tcp-auth`.
+
+The server logs a warning at startup for each socket that accepts RFB connections without authentication,
+and whenever VNC authentication is used.
+Only expose RFB sockets to trusted networks, or through an SSH tunnel or a VPN, and use `--rfb-upgrade=0`
+if `TCP` sockets should not accept VNC clients (this also disables `bind-rfb` sockets).
 
 ***
 
