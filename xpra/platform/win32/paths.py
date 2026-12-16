@@ -12,6 +12,11 @@ from ctypes import WinDLL, create_unicode_buffer, HRESULT
 from ctypes.wintypes import MAX_PATH, HWND, INT, HANDLE, DWORD, LPWSTR
 
 from xpra.util.io import get_util_logger
+from xpra.util.env import envbool
+
+# the html5 client fetches the desktop background before authentication,
+# so this serves the system's default wallpaper instead of the user's own:
+SYSTEM_WALLPAPER = envbool("XPRA_SYSTEM_WALLPAPER", False)
 
 shell32 = WinDLL("shell32", use_last_error=True)
 SHGetFolderPath = shell32.SHGetFolderPathW
@@ -197,8 +202,25 @@ def do_get_user_conf_dirs(_uid) -> list[str]:
     return [dd]
 
 
+def use_system_wallpaper() -> bool:
+    if SYSTEM_WALLPAPER:
+        return True
+    # services have no desktop, and no wallpaper of their own:
+    from xpra.platform.win32.security import is_system_account
+    try:
+        return is_system_account()
+    except OSError:
+        get_util_logger()("is_system_account()", exc_info=True)
+        return True
+
+
 def do_get_desktop_background_paths() -> list[str]:
     log = get_util_logger()
+    if use_system_wallpaper():
+        # ie: "C:\Windows\Web\Wallpaper\Windows\img0.jpg"
+        wallpaper = os.path.join(os.environ.get("SYSTEMROOT", "C:\\Windows"), "Web", "Wallpaper", "Windows", "img0.jpg")
+        log("do_get_desktop_background_paths()=%s", [wallpaper])
+        return [wallpaper]
     wallpapers: list[str] = []
     try:
         # this is the registry value that `Win32_Desktop.Wallpaper` is derived from,

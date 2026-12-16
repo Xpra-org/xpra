@@ -29,7 +29,13 @@ LOAD_LIBRARY_SEARCH_DEFAULT_DIRS = 0x00001000
 
 TOKEN_QUERY = 0x0008
 TOKEN_ADJUST_PRIVILEGES = 0x0020
+TokenUser = 1
 TokenPrivileges = 3
+# the `WELL_KNOWN_SID_TYPE` values of the accounts that services run as:
+WinLocalSystemSid = 22
+WinLocalServiceSid = 23
+WinNetworkServiceSid = 24
+SYSTEM_ACCOUNT_SIDS = (WinLocalSystemSid, WinLocalServiceSid, WinNetworkServiceSid)
 SE_PRIVILEGE_REMOVED = 0x00000004
 ERROR_INSUFFICIENT_BUFFER = 122
 ERROR_NOT_ALL_ASSIGNED = 1300
@@ -117,6 +123,10 @@ AdjustTokenPrivileges = advapi32.AdjustTokenPrivileges
 AdjustTokenPrivileges.argtypes = [HANDLE, BOOL, LPVOID, DWORD, LPVOID, LPVOID]
 AdjustTokenPrivileges.restype = BOOL
 
+IsWellKnownSid = advapi32.IsWellKnownSid
+IsWellKnownSid.argtypes = [LPVOID, c_int]
+IsWellKnownSid.restype = BOOL
+
 LookupPrivilegeNameW = advapi32.LookupPrivilegeNameW
 LookupPrivilegeNameW.argtypes = [LPCWSTR, POINTER(LUID), LPWSTR, POINTER(DWORD)]
 LookupPrivilegeNameW.restype = BOOL
@@ -197,6 +207,29 @@ def get_token_privileges(token: HANDLE):
         raise OSError(get_last_error(), "GetTokenInformation(TokenPrivileges) failed")
     count = cast(buf, POINTER(DWORD)).contents.value
     return cast(buf, POINTER(token_privileges_struct(count))).contents
+
+
+def is_system_account() -> bool:
+    """
+    Whether this process runs as one of the accounts that services use:
+    `LocalSystem`, `LocalService` or `NetworkService`.
+    """
+    token = HANDLE()
+    if not OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, byref(token)):
+        raise OSError(get_last_error(), "OpenProcessToken failed")
+    try:
+        size = DWORD(0)
+        GetTokenInformation(token, TokenUser, None, 0, byref(size))
+        if not size.value:
+            raise OSError(get_last_error(), "GetTokenInformation(TokenUser) failed")
+        buf = create_string_buffer(size.value)
+        if not GetTokenInformation(token, TokenUser, buf, size, byref(size)):
+            raise OSError(get_last_error(), "GetTokenInformation(TokenUser) failed")
+        # `TOKEN_USER` starts with a pointer to the user's SID, which is stored in the same buffer:
+        sid = cast(buf, POINTER(LPVOID)).contents.value
+        return any(IsWellKnownSid(sid, sid_type) for sid_type in SYSTEM_ACCOUNT_SIDS)
+    finally:
+        CloseHandle(token)
 
 
 def remove_privileges(keep: frozenset[str] = KEEP_PRIVILEGES) -> list[str]:

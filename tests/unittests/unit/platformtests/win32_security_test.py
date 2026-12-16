@@ -83,6 +83,12 @@ class Win32SecurityTest(unittest.TestCase):
         self.assertIn("SeChangeNotifyPrivilege", result["remaining"])
         self.assertFalse(set(result["removed"]) & set(result["remaining"]))
 
+    def test_is_system_account(self):
+        from xpra.platform.win32.info import get_name
+        from xpra.platform.win32.security import is_system_account
+        service = get_name().upper() in ("SYSTEM", "LOCAL SERVICE", "NETWORK SERVICE")
+        self.assertEqual(is_system_account(), service)
+
     def test_clipboard_access(self):
         # the clipboard data owned by other processes must remain readable:
         # (a job object with UI restrictions breaks this)
