@@ -334,6 +334,11 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         try:
             length = int(self.headers.get('content-length'))
+        except (TypeError, ValueError):
+            # Python limits the number of digits converted to an integer.
+            self.send_error(400, "Invalid Content-Length")
+            return
+        try:
             data = self.rfile.read(length)
             log("POST data=%s (%i bytes)", data, length)
             self.handle_request()

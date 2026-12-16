@@ -9,7 +9,7 @@ import socket
 import unittest
 from threading import Thread
 from time import monotonic, sleep
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from xpra.net.websockets import handler
 from unit.test_util import silence_error
@@ -100,6 +100,18 @@ class TestRequestReader(unittest.TestCase):
             http_handler.HTTPRequestHandler.log_error(None, "Request timed out: %r", socket.timeout("test"))
         log.error.assert_not_called()
         log.assert_called_once()
+
+
+class TestPost(unittest.TestCase):
+
+    def test_content_length_conversion_error(self):
+        from xpra.net.http import http_handler
+        request = Mock()
+        with patch.object(http_handler, "int", side_effect=ValueError, create=True):
+            http_handler.HTTPRequestHandler.do_POST(request)
+        request.send_error.assert_called_once_with(400, "Invalid Content-Length")
+        request.rfile.read.assert_not_called()
+        request.handle_request.assert_not_called()
 
 
 class TestWebSocketUpgrade(unittest.TestCase):
