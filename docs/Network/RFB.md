@@ -86,7 +86,7 @@ and these connections do not use `tcp-auth`.
 The server logs a warning at startup for each socket that accepts RFB connections without authentication,
 and whenever VNC authentication is used.
 Only expose RFB sockets to trusted networks, or through an SSH tunnel or a VPN, and use `--rfb-upgrade=0`
-if `TCP` sockets should not accept VNC clients (this also disables `bind-rfb` sockets).
+if `TCP` sockets should not accept VNC clients.
 
 ***
 

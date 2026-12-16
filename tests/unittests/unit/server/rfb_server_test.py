@@ -4,12 +4,15 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from xpra.common import noop
+from xpra.config.defaults import make_defaults_struct
 from xpra.net.socket_util import SocketListener
+from xpra.server import features
 from xpra.server.rfb.server import RFBServer
 
 
@@ -51,6 +54,24 @@ class TestRFBSecurityWarnings(unittest.TestCase):
         w = self.warnings([listener("rfb", 5900), listener("tcp", 10000)], rfb_auth=(("file", None, object, {}), ))
         self.assertNotIn("are not authenticated", w)
         self.assertIn("DES", w)
+
+
+class TestRFBFeature(unittest.TestCase):
+
+    def test_bind_rfb_without_rfb_upgrade(self):
+        saved = {name: value for name, value in vars(features).items() if isinstance(value, bool)}
+        for rfb_upgrade, bind_rfb, expected in (
+            ("5", [], True),
+            ("0", [], False),
+            ("0", ["127.0.0.1:5900"], True),
+        ):
+            opts = make_defaults_struct()
+            opts.rfb_upgrade = rfb_upgrade
+            opts.bind_rfb = bind_rfb
+            with self.subTest(rfb_upgrade=rfb_upgrade, bind_rfb=bind_rfb), patch.dict(vars(features), saved), \
+                    patch.dict(os.environ, {"XPRA_ENFORCE_FEATURES": "0"}):
+                features.set_server_features(opts, "shadow")
+                self.assertEqual(features.rfb, expected)
 
 
 def main():
