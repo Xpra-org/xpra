@@ -79,9 +79,25 @@ class RFBServerProtocol(RFBProtocol):
             return 0
         authlog("parse_security_handshake: auth=%s, sending SecurityResult", auth_str)
         # Security Handshake, send SecurityResult Handshake
+        self._accept_without_challenge()
+        return 1
+
+    def _accept_without_challenge(self) -> None:
+        # modules that do not use a challenge (ie: "hosts") must still accept the connection:
+        if self._authenticator:
+            try:
+                accepted = self._authenticator.authenticate(typedict())
+            except Exception as e:
+                authlog("%r.authenticate()", self._authenticator, exc_info=True)
+                authlog.error("Error: %r authentication module failed", self._authenticator)
+                authlog.estr(e)
+                accepted = False
+            if not accepted:
+                authlog.warn("Warning: %r authentication failed for %s", self._authenticator, self._conn.target)
+                self.send_fail_challenge()
+                return
         self._packet_parser = self._parse_security_result
         self.send(struct.pack(b"!I", 0))
-        return 1
 
     def _parse_vencrypt_version(self, rfbdata) -> int:
         if len(rfbdata) < 2:
@@ -170,8 +186,7 @@ class RFBServerProtocol(RFBProtocol):
         if subtype == RFBVeNCrypt.X509VNC:
             self._send_challenge()
         else:
-            self._packet_parser = self._parse_security_result
-            self.send(struct.pack(b"!I", 0))
+            self._accept_without_challenge()
 
     def _send_challenge(self) -> None:
         self._packet_parser = self._parse_challenge
