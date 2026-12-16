@@ -70,6 +70,15 @@ class LDAPAuthenticatorTest(unittest.TestCase):
         connection = modules["ldap"].initialize.return_value
         connection.simple_bind_s.assert_called_once_with(r"cn=alice\,ou\=admins\+uid\=root, o=example.test", b"secret")
 
+    def test_bind_dn_does_not_expand_username_as_template(self):
+        modules = make_ldap_modules()
+        auth = make_authenticator(username="%domain")
+        with patch.dict(sys.modules, modules), patch("xpra.auth.ldap.socket.getfqdn", return_value="host.example.test"):
+            self.assertTrue(auth.check_password("secret"))
+
+        connection = modules["ldap"].initialize.return_value
+        connection.simple_bind_s.assert_called_once_with(r"cn=%domain, o=example.test", b"secret")
+
     def test_requires_tls(self):
         with self.assertRaises(ValueError):
             make_authenticator(username="alice", tls="0")

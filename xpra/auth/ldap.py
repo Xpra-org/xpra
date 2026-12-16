@@ -114,7 +114,7 @@ class Authenticator(SysAuthenticator):
             except Exception:
                 domain = "localdomain"
             username = escape_dn_chars(self.username)
-            user = self.username_format.replace("%username", username).replace("%domain", domain)
+            user = self.username_format.replace("%domain", domain).replace("%username", username)
             log("user=%s", user)
             try:
                 pvalue = password.encode(self.encoding)
