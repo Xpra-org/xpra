@@ -63,14 +63,14 @@ class RFBServer(StubSubsystem):
         self.warn_rfb_security()
 
     def warn_rfb_security(self) -> None:
-        # RFB connections use the socket's `auth` option, or `rfb-auth`: see `handle_rfb_connection`
+        # RFB connections use the socket's `auth` option, or the one for its socket type: see `handle_rfb_connection`
         auth = self.get_subsystem("auth")
-        rfb_auth = auth.auth_classes.get("rfb", ()) if auth else ()
+        auth_classes = auth.auth_classes if auth else {}
         des = []
         for listener in self.network.sockets if self.network else ():
             if listener.socktype != "rfb" and not (listener.socktype == "tcp" and self._rfb_upgrade > 0):
                 continue
-            if listener.options.get("auth") or rfb_auth:
+            if listener.options.get("auth") or auth_classes.get(listener.socktype):
                 des.append(str(listener))
                 continue
             log.warn(f"Warning: RFB connections to {listener} are not authenticated")
@@ -125,7 +125,9 @@ class RFBServer(StubSubsystem):
         auth_subsystem = self.get_subsystem("auth")
 
         def rfb_protocol_class(conn) -> RFBServerProtocol:
-            auths = auth_subsystem.make_authenticators("rfb", {}, conn) if auth_subsystem else ()
+            # use the authentication modules of the socket the connection came from,
+            # ie: `tcp-auth` for a `tcp` socket upgraded to rfb:
+            auths = auth_subsystem.make_authenticators(conn.socktype_wrapped, {}, conn) if auth_subsystem else ()
             assert len(auths) <= 1, "rfb does not support multiple authentication modules"
             auth = None
             if len(auths) == 1:

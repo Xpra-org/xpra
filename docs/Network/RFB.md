@@ -79,9 +79,10 @@ VNC clients only support weak authentication, and xpra cannot make it any strong
   an active attacker can prevent that
 
 An RFB connection without any authentication module gets full access to the session (screen, keyboard and pointer)
-as soon as the VNC client connects. RFB connections use the socket's own `auth` option, or `rfb-auth`:
-this includes `TCP` sockets when `rfb-upgrade` is enabled, which is the default for desktop and shadow servers,
-and these connections do not use `tcp-auth`.
+as soon as the VNC client connects. RFB connections use the socket's own `auth` option, or the modules
+for its socket type: `rfb-auth` for `bind-rfb` sockets, `tcp-auth` for `TCP` sockets, which accept VNC clients
+when `rfb-upgrade` is enabled (the default for desktop and shadow servers).
+VNC clients can only answer a DES challenge: modules that need the password itself (ie: `pam`, `ldap`) refuse them.
 
 The server logs a warning at startup for each socket that accepts RFB connections without authentication,
 and whenever VNC authentication is used.
