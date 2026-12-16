@@ -14,7 +14,7 @@ unregister-on-broker semantics.
 import unittest
 from queue import Queue
 from threading import Event, Lock
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from xpra.net.common import Packet
 from xpra.server.session_registry import Session
@@ -177,19 +177,29 @@ class TestRegisterHandover(unittest.TestCase):
         self.assertFalse(proto.is_closed())
 
     def test_disconnect_does_not_hand_off(self):
+        from xpra.net.packet_type import CONNECTION_CLOSE, CONNECTION_LOST
         from xpra.server.subsystem.register import RegPacketDispatcher
-        server = MagicMock()
-        sub = self._make_subsystem(server)
-        proto = FakeProto()
-        inbox: Queue = Queue()
-        dispatcher = RegPacketDispatcher(inbox, server)
-        inbox.put(Packet("hello", {}))
-        inbox.put(Packet("disconnect", "bye"))
+        for acked in (True, False):
+            server = MagicMock()
+            sub = self._make_subsystem(server)
+            proto = FakeProto()
+            inbox: Queue = Queue()
+            dispatcher = RegPacketDispatcher(inbox, server)
+            if acked:
+                inbox.put(Packet("hello", {}))
+            inbox.put(Packet(CONNECTION_CLOSE, "permission error", "`register` requests are not enabled on this socket"))
+            # the socket is closed right after:
+            inbox.put(Packet(CONNECTION_LOST))
 
-        ack, handed_off = sub._handle_registration_packets(proto, dispatcher, "", inbox)
-        self.assertTrue(ack)
-        self.assertFalse(handed_off)
-        self.assertFalse(dispatcher.handed_off)
+            with patch("xpra.server.subsystem.register.log") as log:
+                ack, handed_off = sub._handle_registration_packets(proto, dispatcher, "", inbox)
+            self.assertEqual(ack, acked)
+            self.assertFalse(handed_off)
+            self.assertFalse(dispatcher.handed_off)
+            # the reason the proxy gave is shown to the administrator:
+            warnings = [call.args for call in log.warn.call_args_list]
+            self.assertEqual(warnings[0][1:], (proto._conn.target, "ended" if acked else "refused"))
+            self.assertIn((" %s", "`register` requests are not enabled on this socket"), warnings)
 
 
 def main():
