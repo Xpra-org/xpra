@@ -24,7 +24,7 @@ from xpra.net.http.common import EXTENSION_TO_MIMETYPE
 from xpra.util.io import load_binary_file
 from xpra.util.objects import AdHocStruct
 from xpra.util.str_fn import std, csv, obsc, repr_ellipsized
-from xpra.util.env import envbool, envint
+from xpra.util.env import envbool, envint, first_time
 from xpra.log import Logger
 
 log = Logger("http")
@@ -305,8 +305,11 @@ def get_cached(path: str, encoding: str, st: os.stat_result) -> bytes | None:
 def set_cached(path: str, encoding: str, st: os.stat_result, content: bytes) -> None:
     if st.st_size <= MAX_CACHE_FILE_SIZE:
         file_cache[(path, encoding)] = (file_cache_key(st), content)
-    else:
-        file_cache.pop((path, encoding), None)
+        return
+    file_cache.pop((path, encoding), None)
+    if first_time(f"http-not-cached-{path}"):
+        log.warn(f"Warning: {path!r} is too large to be cached, it will be read on every request")
+        log.warn(f" {st.st_size} bytes, the limit is {MAX_CACHE_FILE_SIZE} (XPRA_HTTP_MAX_CACHE_FILE_SIZE)")
 
 
 def read_file(f, path: str, st: os.stat_result) -> bytes:

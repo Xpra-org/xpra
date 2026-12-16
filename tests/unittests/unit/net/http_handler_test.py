@@ -231,9 +231,14 @@ class TestFileCache(unittest.TestCase):
     def test_too_large(self):
         self.write(b"cached data")
         load_path([], self.path)
-        with patch.object(handler, "MAX_CACHE_FILE_SIZE", 10):
+        with patch.object(handler, "MAX_CACHE_FILE_SIZE", 10), patch.object(handler, "log") as log:
             self.write(b"too large to cache")
             self.assertEqual(load_path([], self.path)[2], b"too large to cache")
+            self.assertTrue(log.warn.called)
+            # only once:
+            log.reset_mock()
+            self.assertEqual(load_path([], self.path)[2], b"too large to cache")
+            self.assertFalse(log.warn.called)
         # the stale entry is removed:
         self.assertNotIn((self.path, ""), handler.file_cache)
 
