@@ -96,7 +96,34 @@ class TestLogMessage(unittest.TestCase):
         h.log_message('"%s" %s %s', "GET / HTTP/1.1", "200", "-")
 
 
+class TestBasicAuthenticationDefault(unittest.TestCase):
+
+    @unittest.skipIf("XPRA_HTTP_AUTH_BASIC" in os.environ, "XPRA_HTTP_AUTH_BASIC is set")
+    def test_basic_disabled_by_default(self):
+        creds = base64.b64encode(b"user:secret").decode()
+        h = _make_handler(password="secret", username="user",
+                          headers={"Authorization": f"Basic {creds}"})
+        h.do_AUTHHEAD = MagicMock()
+        assert h.handle_authentication() is False
+        h = _make_handler(password="secret")
+        h.end_headers = MagicMock()
+        h.do_AUTHHEAD()
+        www_authenticate = [
+            value for key, value in (call[0] for call in h.send_header.call_args_list)
+            if key == "WWW-Authenticate"
+        ]
+        assert www_authenticate
+        assert all(value.startswith("Digest ") for value in www_authenticate)
+
+
 class TestHandleAuthentication(unittest.TestCase):
+
+    def setUp(self):
+        # most of these tests use basic authentication, which is disabled by default:
+        from xpra.net.http import handler
+        patcher = patch.object(handler, "AUTH_BASIC", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_no_password_returns_true(self):
         h = _make_handler(password="")

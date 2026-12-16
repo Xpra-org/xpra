@@ -39,8 +39,9 @@ MAX_CACHE_FILE_SIZE = envint("XPRA_HTTP_MAX_CACHE_FILE_SIZE", 1024 * 1024)
 AUTH_REALM = os.environ.get("XPRA_HTTP_AUTH_REALM", "Xpra")
 AUTH_USERNAME = os.environ.get("XPRA_HTTP_AUTH_USERNAME", "")
 AUTH_PASSWORD = os.environ.get("XPRA_HTTP_AUTH_PASSWORD", "")
-# basic authentication sends the password in clear, unless the connection uses TLS:
-AUTH_BASIC = envbool("XPRA_HTTP_AUTH_BASIC", True)
+# basic authentication sends the password in clear, unless the connection uses TLS,
+# all browsers support digest authentication instead (Safari and iOS browsers: MD5 only):
+AUTH_BASIC = envbool("XPRA_HTTP_AUTH_BASIC", False)
 # the digest algorithms we know how to verify, and the `hashlib` name for each:
 DIGEST_HASHES: dict[str, str] = {
     "SHA-256": "sha256",
