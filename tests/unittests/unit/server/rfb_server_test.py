@@ -35,6 +35,16 @@ class TestRFBConnection(unittest.TestCase):
                 self.assertIs(protocol_class.call_args.args[1], authenticator)
                 protocol_class.return_value.send_protocol_handshake.assert_called_once_with()
 
+    def test_multiple_modules_refused(self):
+        server = SimpleNamespace(session_name="test", subsystems={
+            "auth": SimpleNamespace(make_authenticators=Mock(return_value=(object(), object()))),
+        }, do_make_protocol=Mock())
+        conn = SimpleNamespace(socktype="rfb", socktype_wrapped="rfb", options={}, close=Mock())
+        with patch.object(RFBServer, "_get_rfb_desktop_model", object), patch("xpra.server.rfb.server.log"):
+            RFBServer(server).handle_rfb_connection(conn)
+        conn.close.assert_called_once_with()
+        server.do_make_protocol.assert_not_called()
+
 
 class TestRFBFeature(unittest.TestCase):
 

@@ -127,6 +127,23 @@ class TestRFB(unittest.TestCase):
                 self.assertEqual(proto._packet_parser == proto._parse_security_result, accepted)
                 self.assertEqual(proto._closed, not accepted)
 
+    def test_rfb_server_refuses_modules_without_des(self):
+        # ie: "ldap" returns an empty challenge when it cannot use 'xor'
+        class Auth:
+            def requires_challenge(self):
+                return True
+
+            def get_challenge(self, _digests):
+                return b"", ""
+
+        proto = self._rfb_server_proto(Auth())
+        proto.handshake_complete()
+        self.assertEqual(proto.sent[0], bytes([1, RFBAuth.VNC]))
+        with patch("xpra.server.rfb.protocol.authlog"):
+            self.assertEqual(proto._parse_security_handshake(bytes([RFBAuth.VNC])), 1)
+        self.assertEqual(proto.sent[-1], struct.pack(b"!I", 1))
+        self.assertTrue(proto._closed)
+
     def test_rfb_server_vencrypt_rejects_bad_subtype(self):
         proto = self._rfb_server_proto(ssl_options={"cert": "/tmp/cert.pem"})
         proto.handshake_complete()

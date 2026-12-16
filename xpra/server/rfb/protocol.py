@@ -192,7 +192,11 @@ class RFBServerProtocol(RFBProtocol):
         self._packet_parser = self._parse_challenge
         assert self._authenticator
         challenge, digest = self._authenticator.get_challenge(("des", ))
-        assert digest == "des", "invalid digest %r, only 'des' is supported" % digest
+        if digest != "des":
+            # ie: modules that need the password itself, like "pam" or "ldap"
+            authlog.warn("Warning: %r authentication cannot be used with VNC clients", self._authenticator)
+            self.send_fail_challenge()
+            return
         self._challenge = challenge[:16]
         authlog("sending RFB challenge value: %s", hexstr(self._challenge))
         self.send(self._challenge)
