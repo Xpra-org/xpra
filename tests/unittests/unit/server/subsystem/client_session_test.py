@@ -118,7 +118,8 @@ class ClientSessionTest(unittest.TestCase):
                                        send_initial_data=calls.send_initial_data)
                 server.subsystems = {"peer": peer, session.PREFIX: session}
                 proto = object()
-                source = SimpleNamespace(uuid="source", protocol=proto, startup_complete=calls.startup_complete)
+                source = SimpleNamespace(uuid="source", protocol=proto, startup_complete=calls.startup_complete,
+                                         is_closed=lambda: False)
                 caps = typedict({"client_type": "test"})
                 auth_caps = {"cipher": "test"}
                 expected = [call.parse_hello(source, caps), call.variant_parse_hello(source, caps)]
@@ -135,6 +136,25 @@ class ClientSessionTest(unittest.TestCase):
                     ]
                 session.process_hello_ui(source, caps, auth_caps)
                 self.assertEqual(calls.mock_calls, expected)
+
+    def test_handshake_skipped_for_closed_source(self) -> None:
+        # `process_hello_ui` is scheduled with `idle_add`,
+        # the connection may have been lost and its source cleaned up before it runs:
+        calls = Mock()
+        server = VariantServer.__new__(VariantServer)
+        server.calls = calls
+        server._closing = False
+        server.send_hello = calls.send_hello
+        server.server_event = calls.server_event
+        server.notify_new_user = calls.notify_new_user
+        session = ClientSessionServer(server)
+        peer = SimpleNamespace(parse_hello=calls.parse_hello, add_new_client=calls.add_new_client,
+                               send_initial_data=calls.send_initial_data)
+        server.subsystems = {"peer": peer, session.PREFIX: session}
+        source = SimpleNamespace(uuid="source", protocol=None, startup_complete=calls.startup_complete,
+                                 is_closed=lambda: True)
+        session.process_hello_ui(source, typedict({"client_type": "test"}), {})
+        self.assertEqual(calls.mock_calls, [])
 
     def test_client_info_filtering(self) -> None:
         server = ServerBase.__new__(ServerBase)

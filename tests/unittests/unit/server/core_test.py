@@ -175,12 +175,27 @@ class TestServerCore(unittest.TestCase):
     def test_hello_oked_lifts_the_initial_restrictions(self):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()
-        proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False)
+        proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False,
+                                is_closed=lambda: False)
         ServerCore.call_hello_oked(server, proto, {}, {})
         server.hello_oked.assert_called_once_with(proto, {}, {})
         self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)
         self.assertEqual(proto.max_packet_size, MAX_PACKET_SIZE)
         self.assertTrue(proto.allow_raw_chunks)
+
+    def test_hello_oked_skipped_for_closed_connection(self):
+        # `call_hello_oked` is scheduled with `idle_add` by the authentication thread,
+        # the client may have disconnected in the meantime: the connection has been cleaned up already,
+        # so it must not be accepted (the client source would never be removed):
+        server = ServerCore.__new__(ServerCore)
+        server.hello_oked = Mock()
+        proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False,
+                                is_closed=lambda: True)
+        ServerCore.call_hello_oked(server, proto, {}, {})
+        server.hello_oked.assert_not_called()
+        self.assertEqual(proto.max_decompressed_size, 1024)
+        self.assertEqual(proto.max_packet_size, 1024)
+        self.assertFalse(proto.allow_raw_chunks)
 
     @unittest.skipUnless(POSIX and not OSX, "X11 server classes require a POSIX X11 build")
     def test_display_mode_hello(self):
