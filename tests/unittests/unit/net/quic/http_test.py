@@ -208,6 +208,19 @@ class TestHandleGetRequest(unittest.TestCase):
             # expect 403 (directory listing disabled) or 200 (listing enabled)
             assert headers[b":status"] in (b"403", b"200")
 
+    @patch("xpra.net.quic.http.DIRECTORY_LISTING", True)
+    def test_directory_listing(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "listed"))
+            h = _make_handler(www_dir=d)
+            h.handle_get_request("/listed/")
+            headers = dict(h.connection.send_headers.call_args[1]["headers"])
+            assert headers[b":status"] == b"200"
+            body = h.connection.send_data.call_args[1]["data"]
+            assert b"<title>Directory listing for /listed/</title>" in body
+            # the URL path, not the filesystem path:
+            assert d.encode() not in body
+
     def test_directory_redirect(self):
         with tempfile.TemporaryDirectory() as d:
             subdir = os.path.join(d, "subdir")

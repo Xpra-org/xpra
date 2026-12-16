@@ -690,7 +690,7 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
                     self.send_error(403, "Directory listing forbidden")
                     return b""
                 from xpra.net.http.directory_listing import list_directory
-                code, headers, body = list_directory(path)
+                code, headers, body = list_directory(path, self.path)
                 self.send_response(code)
                 self.extra_headers.update(headers)
                 self.end_headers()

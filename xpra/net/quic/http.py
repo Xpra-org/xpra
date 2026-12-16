@@ -101,7 +101,7 @@ class HttpRequestHandler:
                 if not DIRECTORY_LISTING:
                     self.send_http3_response(403, headers, body=b"Directory listing forbidden")
                     return
-                code, extra_headers, body = list_directory(path)
+                code, extra_headers, body = list_directory(path, req_path)
                 headers.update(extra_headers)
                 self.send_http3_response(code, headers, body)
                 return
