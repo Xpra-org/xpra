@@ -6,6 +6,7 @@
 
 import os
 import sys
+import socket
 import unittest
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
@@ -21,6 +22,10 @@ OPT_X_TLS_CACERTDIR = 3
 OPT_X_TLS_REQUIRE_CERT = 4
 OPT_X_TLS_DEMAND = 5
 OPT_X_TLS_NEWCTX = 6
+OPT_NETWORK_TIMEOUT = 7
+OPT_DESC = 8
+# the sockets used by the fake connections:
+SOCKETS: list[socket.socket] = []
 
 
 class LDAPError(Exception):
@@ -41,13 +46,18 @@ def make_authenticator(**kwargs) -> Authenticator:
 
 def make_ldap_modules(global_options: dict | None = None) -> dict[str, ModuleType]:
     ldap = ModuleType("ldap")
-    ldap.initialize = Mock(return_value=Mock())
+    # the connection's socket:
+    ldap.socketpair = socket.socketpair()
+    SOCKETS.extend(ldap.socketpair)
+    connection = Mock()
+    connection.get_option = Mock(side_effect=lambda option: ldap.socketpair[0].fileno() if option == OPT_DESC else None)
+    ldap.initialize = Mock(return_value=connection)
     ldap.get_option = Mock(side_effect=lambda option: (global_options or {}).get(option))
     ldap.LDAPError = LDAPError
     ldap.INVALID_CREDENTIALS = type("INVALID_CREDENTIALS", (LDAPError,), {})
     ldap.SERVER_DOWN = type("SERVER_DOWN", (LDAPError,), {})
     for name in ("OPT_REFERRALS", "OPT_X_TLS_CACERTFILE", "OPT_X_TLS_CACERTDIR",
-                 "OPT_X_TLS_REQUIRE_CERT", "OPT_X_TLS_DEMAND", "OPT_X_TLS_NEWCTX"):
+                 "OPT_X_TLS_REQUIRE_CERT", "OPT_X_TLS_DEMAND", "OPT_X_TLS_NEWCTX", "OPT_NETWORK_TIMEOUT", "OPT_DESC"):
         setattr(ldap, name, globals()[name])
     ldap.__path__ = []
 
@@ -57,6 +67,10 @@ def make_ldap_modules(global_options: dict | None = None) -> dict[str, ModuleTyp
 
 
 class LDAPAuthenticatorTest(unittest.TestCase):
+
+    def tearDown(self):
+        while SOCKETS:
+            SOCKETS.pop().close()
 
     def test_bind_dn_escapes_username(self):
         modules = make_ldap_modules()
@@ -68,7 +82,7 @@ class LDAPAuthenticatorTest(unittest.TestCase):
 
         ldap_dn.escape_dn_chars.assert_called_once_with("alice,ou=admins+uid=root")
         connection = modules["ldap"].initialize.return_value
-        connection.simple_bind_s.assert_called_once_with(r"cn=alice\,ou\=admins\+uid\=root, o=example.test", b"secret")
+        connection.simple_bind.assert_called_once_with(r"cn=alice\,ou\=admins\+uid\=root, o=example.test", b"secret")
 
     def test_bind_dn_does_not_expand_username_as_template(self):
         modules = make_ldap_modules()
@@ -77,7 +91,7 @@ class LDAPAuthenticatorTest(unittest.TestCase):
             self.assertTrue(auth.check_password("secret"))
 
         connection = modules["ldap"].initialize.return_value
-        connection.simple_bind_s.assert_called_once_with(r"cn=%domain, o=example.test", b"secret")
+        connection.simple_bind.assert_called_once_with(r"cn=%domain, o=example.test", b"secret")
 
     def test_requires_tls(self):
         with self.assertRaises(ValueError):
@@ -104,8 +118,27 @@ class LDAPAuthenticatorTest(unittest.TestCase):
             options = [c.args for c in connection.set_option.call_args_list]
             # the TLS options only apply to a new TLS context:
             self.assertEqual(options, [
-                (OPT_REFERRALS, 0), (OPT_X_TLS_REQUIRE_CERT, OPT_X_TLS_DEMAND), *cacert, (OPT_X_TLS_NEWCTX, 0),
+                (OPT_REFERRALS, 0), (OPT_NETWORK_TIMEOUT, 10),
+                (OPT_X_TLS_REQUIRE_CERT, OPT_X_TLS_DEMAND), *cacert, (OPT_X_TLS_NEWCTX, 0),
             ])
+
+    def test_timeouts(self):
+        modules = make_ldap_modules()
+        with patch.dict(sys.modules, modules), patch("xpra.auth.ldap.LDAP_TIMEOUT", 3):
+            self.assertTrue(make_authenticator(username="alice").check_password("secret"))
+        connection = modules["ldap"].initialize.return_value
+        self.assertIn((OPT_NETWORK_TIMEOUT, 3), [c.args for c in connection.set_option.call_args_list])
+        connection.result3.assert_called_once_with(connection.simple_bind.return_value, all=1, timeout=3)
+        # the response is read without blocking, so that the timeout applies:
+        fd = modules["ldap"].socketpair[0].fileno()
+        if POSIX:
+            self.assertFalse(os.get_blocking(fd))
+        # the bind times out:
+        modules = make_ldap_modules()
+        connection = modules["ldap"].initialize.return_value
+        connection.result3.side_effect = type("TIMEOUT", (LDAPError,), {})
+        with patch.dict(sys.modules, modules):
+            self.assertFalse(make_authenticator(username="alice").check_password("secret"))
 
     @unittest.skipUnless(POSIX, "no password database")
     def test_requires_local_account(self):

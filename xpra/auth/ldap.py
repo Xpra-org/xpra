@@ -20,6 +20,7 @@ from xpra.log import is_debug_enabled, consume_verbose_argv
 LDAP_REFERRALS = envint("XPRA_LDAP_REFERRALS", 0)
 LDAP_PROTOCOL_VERSION = envint("XPRA_LDAP_PROTOCOL_VERSION", 3)
 LDAP_TRACE_LEVEL = envint("XPRA_LDAP_TRACE_LEVEL")
+LDAP_TIMEOUT = envint("XPRA_LDAP_TIMEOUT", 10)
 LDAP_CACERTFILE = os.environ.get("XPRA_LDAP_CACERTFILE", "")
 LDAP_ENCODING = os.environ.get("XPRA_LDAP_ENCODING", "utf-8")
 LDAP_USERNAME_FORMAT = os.environ.get("XPRA_LDAP_USERNAME_FORMAT", "cn=%username, o=%domain")
@@ -82,7 +83,7 @@ class Authenticator(SysAuthenticator):
             from ldap import (  # pylint: disable=import-outside-toplevel
                 initialize, get_option, LDAPError,
                 INVALID_CREDENTIALS, SERVER_DOWN,
-                OPT_REFERRALS,
+                OPT_REFERRALS, OPT_NETWORK_TIMEOUT, OPT_DESC,
                 OPT_X_TLS_CACERTFILE, OPT_X_TLS_CACERTDIR, OPT_X_TLS_REQUIRE_CERT, OPT_X_TLS_DEMAND, OPT_X_TLS_NEWCTX,
             )
             from ldap.dn import escape_dn_chars
@@ -97,6 +98,9 @@ class Authenticator(SysAuthenticator):
             conn = initialize(server, trace_level=LDAP_TRACE_LEVEL or is_debug_enabled("auth"))
             conn.protocol_version = LDAP_PROTOCOL_VERSION
             conn.set_option(OPT_REFERRALS, LDAP_REFERRALS)
+            # don't let a slow or unresponsive LDAP server hold this authentication thread,
+            # this covers connecting and the TLS handshake:
+            conn.set_option(OPT_NETWORK_TIMEOUT, LDAP_TIMEOUT)
             # always verify the certificate and the host name, whatever `ldap.conf` says:
             conn.set_option(OPT_X_TLS_REQUIRE_CERT, OPT_X_TLS_DEMAND)
             if self.cacert:
@@ -121,8 +125,14 @@ class Authenticator(SysAuthenticator):
                 log(f"ldap encoded password as {self.encoding}")
             except Exception:
                 pvalue = strtobytes(password)
-            conn.simple_bind_s(user, pvalue)
-            log("simple_bind_s(%s, %s) done", user, obsc(password))
+            msgid = conn.simple_bind(user, pvalue)
+            # libldap's timeout does not interrupt its blocking reads, and once the TLS 1.3 session tickets
+            # have made the socket readable, these wait for the response: make them non-blocking
+            sock = socket.socket(fileno=conn.get_option(OPT_DESC))
+            sock.setblocking(False)
+            sock.detach()
+            conn.result3(msgid, all=1, timeout=LDAP_TIMEOUT)
+            log("simple_bind(%s, %s) done", user, obsc(password))
             return True
         except INVALID_CREDENTIALS:
             log("check(..)", exc_info=True)
