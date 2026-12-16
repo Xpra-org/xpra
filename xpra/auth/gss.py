@@ -7,6 +7,7 @@
 import sys
 from collections.abc import Sequence
 
+from xpra.os_util import POSIX, getuid
 from xpra.util.io import stderr_print
 from xpra.util.objects import typedict
 from xpra.auth.sys_auth_base import SysAuthenticatorBase, log
@@ -16,7 +17,9 @@ from xpra.net.digest import get_salt, get_digests, gendigest
 
 class Authenticator(SysAuthenticatorBase):
     __slots__ = ("gid", "service", "uid")
-    CLIENT_USERNAME = True
+    # only the system-wide proxy server authenticates the user named by the client,
+    # a server running as a user only authenticates that user:
+    CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
         self.service = kwargs.pop("service", "")

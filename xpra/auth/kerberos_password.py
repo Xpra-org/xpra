@@ -11,13 +11,15 @@ from xpra.auth.sys_auth_base import SysAuthenticatorBase, xor, log
 from xpra.auth.common import parse_uid, parse_gid
 from xpra.net.digest import get_salt, get_digests, gendigest
 from xpra.util.objects import typedict
-from xpra.os_util import WIN32
+from xpra.os_util import POSIX, WIN32, getuid
 from xpra.util.io import stderr_print
 
 
 class Authenticator(SysAuthenticatorBase):
     __slots__ = ("gid", "realm", "service", "uid")
-    CLIENT_USERNAME = True
+    # only the system-wide proxy server authenticates the user named by the client,
+    # a server running as a user only authenticates that user:
+    CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
         self.service = kwargs.pop("service", "")
