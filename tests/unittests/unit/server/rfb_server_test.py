@@ -78,6 +78,18 @@ class TestRFBConnection(unittest.TestCase):
                 rfb.handle_rfb_connection(conn)
                 self.assertEqual(requested, [socktype])
 
+    def test_multiple_modules_refused(self):
+        made = []
+        server = SimpleNamespace(session_name="test", subsystems={
+            "auth": SimpleNamespace(make_authenticators=lambda *_args: (object(), object())),
+            "network": SimpleNamespace(do_make_protocol=lambda *args: made.append(args)),
+        })
+        conn = SimpleNamespace(socktype="rfb", socktype_wrapped="rfb", options={}, close=Mock())
+        with patch.object(RFBServer, "_get_rfb_desktop_model", object), patch("xpra.server.rfb.server.log"):
+            RFBServer(server).handle_rfb_connection(conn)
+        conn.close.assert_called_once_with()
+        self.assertEqual(made, [])
+
 
 class TestRFBFeature(unittest.TestCase):
 

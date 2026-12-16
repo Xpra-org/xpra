@@ -123,15 +123,17 @@ class RFBServer(StubSubsystem):
             conn.close()
             return
         auth_subsystem = self.get_subsystem("auth")
+        # use the authentication modules of the socket the connection came from,
+        # ie: `tcp-auth` for a `tcp` socket upgraded to rfb:
+        auths = auth_subsystem.make_authenticators(conn.socktype_wrapped, {}, conn) if auth_subsystem else ()
+        if len(auths) > 1:
+            log.error("Error: RFB connections only support one authentication module")
+            log.error(" %i are configured for %s connections", len(auths), conn.socktype_wrapped)
+            conn.close()
+            return
+        auth = auths[0] if auths else None
 
         def rfb_protocol_class(conn) -> RFBServerProtocol:
-            # use the authentication modules of the socket the connection came from,
-            # ie: `tcp-auth` for a `tcp` socket upgraded to rfb:
-            auths = auth_subsystem.make_authenticators(conn.socktype_wrapped, {}, conn) if auth_subsystem else ()
-            assert len(auths) <= 1, "rfb does not support multiple authentication modules"
-            auth = None
-            if len(auths) == 1:
-                auth = auths[0]
             network = self.network
             ssl_options = network.get_ssl_socket_options(conn.options) if network else {}
             log("creating RFB protocol with authentication=%s", auth)
