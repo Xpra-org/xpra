@@ -4,11 +4,14 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import sys
 import unittest
 from types import ModuleType
 from unittest.mock import Mock, patch
 
+from xpra.os_util import POSIX
+from xpra.platform.info import get_username
 from xpra.auth.ldap import Authenticator
 
 
@@ -39,6 +42,12 @@ class LDAPAuthenticatorTest(unittest.TestCase):
 
         ldap_dn.escape_dn_chars.assert_called_once_with("alice,ou=admins+uid=root")
         connection.simple_bind_s.assert_called_once_with(r"cn=alice\,ou\=admins\+uid\=root, o=example.test", b"secret")
+
+    @unittest.skipUnless(POSIX and os.getuid() != 0, "only for servers running as a user")
+    def test_user_server_authenticates_its_owner(self):
+        self.assertEqual(Authenticator(remote={"username": "bob"}).username, get_username())
+        # unless configured otherwise:
+        self.assertEqual(Authenticator(remote={"username": "bob"}, **{"client-username": "yes"}).username, "bob")
 
 
 def main():

@@ -13,6 +13,7 @@ from xpra.util.objects import typedict
 from xpra.util.str_fn import obsc, strtobytes
 from xpra.util.env import envint
 from xpra.util.io import stderr_print
+from xpra.os_util import POSIX, getuid
 from xpra.auth.sys_auth_base import SysAuthenticatorBase, log
 from xpra.auth.common import parse_uid, parse_gid
 from xpra.log import is_debug_enabled, consume_verbose_argv
@@ -27,7 +28,9 @@ LDAP_USERNAME_FORMAT = os.environ.get("XPRA_LDAP_USERNAME_FORMAT", "cn=%username
 
 class Authenticator(SysAuthenticatorBase):
     __slots__ = ("cacert", "encoding", "gid", "host", "port", "tls", "uid", "username_format")
-    CLIENT_USERNAME = True
+    # only the system-wide proxy server authenticates the user named by the client,
+    # a server running as a user only authenticates that user:
+    CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
         self.tls = bool(int(kwargs.pop("tls", "0")))

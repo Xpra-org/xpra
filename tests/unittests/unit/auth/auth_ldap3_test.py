@@ -4,11 +4,14 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from xpra.os_util import POSIX
+from xpra.platform.info import get_username
 from xpra.auth.ldap3 import Authenticator
 
 NT_HASH = "aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0"
@@ -86,6 +89,15 @@ class LDAP3AuthenticatorTest(unittest.TestCase):
         auth = ntlm(remote={"username": "OTHER\\alice"}, **{"client-username": "yes"})
         self.assertEqual(auth.username, "OTHER\\alice")
         self.assert_no_bind(auth)
+
+    @unittest.skipUnless(POSIX and os.getuid() != 0, "only for servers running as a user")
+    def test_user_server_authenticates_its_owner(self):
+        auth = ntlm(remote={"username": "bob"})
+        self.assertEqual(auth.username, get_username())
+        self.assert_bind(auth, f"CORP\\{get_username()}")
+        # unless configured otherwise:
+        auth = ntlm(remote={"username": "bob"}, **{"client-username": "yes"})
+        self.assert_bind(auth, "CORP\\bob")
 
     def test_simple_bind_dn(self):
         dn = self.assert_bind(simple(username="alice,ou=admins"),

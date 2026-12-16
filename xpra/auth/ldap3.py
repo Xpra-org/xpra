@@ -8,6 +8,7 @@ import os
 import sys
 from collections.abc import Sequence
 
+from xpra.os_util import POSIX, getuid
 from xpra.util.io import stderr_print
 from xpra.util.objects import typedict
 from xpra.util.str_fn import obsc
@@ -34,7 +35,9 @@ class Authenticator(SysAuthenticatorBase):
         "authentication", "cacert", "domain", "gid", "host", "port", "tls", "tls_validate", "tls_version", "uid",
         "username_format",
     )
-    CLIENT_USERNAME = True
+    # only the system-wide proxy server authenticates the user named by the client,
+    # a server running as a user only authenticates that user:
+    CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
         self.tls = bool(int(kwargs.pop("tls", "0")))
