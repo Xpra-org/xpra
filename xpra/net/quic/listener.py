@@ -80,6 +80,10 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         if handler:
             handler.http_event_received(event)
 
+    def refuse(self, stream_id: int, status: int) -> None:
+        self._http.send_headers(stream_id=stream_id, headers=[(b":status", b"%i" % status)], end_stream=True)
+        self.transmit()
+
     def new_http_handler(self, event) -> Handler | None:
         authority = None
         headers = []
@@ -139,9 +143,12 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                 log.warn(" from origin %r", std(origin))
                 log.warn(" the 'http-origin' option is set to %r", std(self.http_origin))
                 log.warn(" add this origin to the 'http-origin' option to allow it")
-                self._http.send_headers(stream_id=event.stream_id,
-                                        headers=[(b":status", b"403")], end_stream=True)
-                self.transmit()
+                self.refuse(event.stream_id, 403)
+                return None
+            # refuse it before creating a protocol for it:
+            if "xpra" not in subprotocols:
+                log.warn(f"Warning: unsupported websocket subprotocols {subprotocols}")
+                self.refuse(event.stream_id, 400)
                 return None
             scope |= {
                 "subprotocols": subprotocols,
