@@ -544,7 +544,11 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         return True, ""
 
     def check_http_credentials(self, username: str, password: str) -> bool:
-        if (self.username and username != self.username) or password != self.password:
+        # compare bytes in constant time: `compare_digest` raises `TypeError` for non-ascii strings,
+        # and check both so the time taken does not reveal whether the username matched:
+        username_ok = not self.username or hmac.compare_digest(username.encode(), self.username.encode())
+        password_ok = hmac.compare_digest(password.encode(), self.password.encode())
+        if not (username_ok and password_ok):
             authlog = Logger("auth")
             authlog("http authentication: expected %s:%s but received %s:%s",
                     self.username or "", obsc(self.password), username, obsc(password))
