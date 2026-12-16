@@ -520,12 +520,18 @@ class ServerCore(GLibServer):
         GLib.idle_add(authenticate)
 
     def verify_auth(self, proto: SocketProtocol, packet, c: typedict) -> None:
+        """Verify authentication on a worker thread.
+
+        The fallback is currently unreachable because ServerCore always registers
+        AuthenticationManager. If the subsystem becomes optional, the fallback
+        still schedules hello completion on the main thread.
+        """
         try:
             if auth := self.get_subsystem("auth"):
                 auth.verify_auth(proto, packet, c)
                 return
             capabilities = packet.get_dict(1)
-            self.call_hello_oked(proto, typedict(capabilities), {})
+            GLib.idle_add(self.call_hello_oked, proto, typedict(capabilities), {})
         finally:
             # allow the next authentication round (challenge response) for this
             # connection; a flood while this thread ran was dropped above:
