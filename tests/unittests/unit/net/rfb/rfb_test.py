@@ -98,6 +98,35 @@ class TestRFB(unittest.TestCase):
         proto._parse_vencrypt_version(b"\0\2")
         self.assertEqual(proto.sent[-1], b"\1" + struct.pack(b"!I", RFBVeNCrypt.X509VNC))
 
+    def test_rfb_server_calls_authenticators_without_challenge(self):
+        # ie: "hosts", "peercred": no challenge, but they still decide
+        def auth(result):
+            class Auth:
+                calls = 0
+
+                def requires_challenge(self):
+                    return False
+
+                def authenticate(self, _caps):
+                    Auth.calls += 1
+                    if isinstance(result, Exception):
+                        raise result
+                    return result
+            return Auth()
+
+        for result, accepted in ((True, True), (False, False), (RuntimeError("boom"), False)):
+            with self.subTest(result=result):
+                authenticator = auth(result)
+                proto = self._rfb_server_proto(authenticator)
+                proto.handshake_complete()
+                self.assertEqual(proto.sent[0], bytes([1, RFBAuth.NONE]))
+                with patch("xpra.server.rfb.protocol.authlog"):
+                    self.assertEqual(proto._parse_security_handshake(bytes([RFBAuth.NONE])), 1)
+                self.assertEqual(authenticator.calls, 1)
+                self.assertEqual(proto.sent[-1], struct.pack(b"!I", 0 if accepted else 1))
+                self.assertEqual(proto._packet_parser == proto._parse_security_result, accepted)
+                self.assertEqual(proto._closed, not accepted)
+
     def test_rfb_server_vencrypt_rejects_bad_subtype(self):
         proto = self._rfb_server_proto(ssl_options={"cert": "/tmp/cert.pem"})
         proto.handshake_complete()
