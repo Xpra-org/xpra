@@ -22,7 +22,10 @@ def _make_protocol(xpra_server=None):
     """Create an HttpServerProtocol bypassing QuicConnectionProtocol.__init__."""
     from xpra.net.quic.listener import HttpServerProtocol
     protocol = HttpServerProtocol.__new__(HttpServerProtocol)
-    protocol._xpra_server = xpra_server or MagicMock()
+    if xpra_server is None:
+        xpra_server = MagicMock()
+        xpra_server.too_many_connections.return_value = False
+    protocol._xpra_server = xpra_server
     protocol.http_origin = "auto"
     protocol._handlers = {}
     protocol._http = None
@@ -150,6 +153,21 @@ class TestNewHttpHandler(unittest.TestCase):
         handler = p.new_http_handler(event)
         assert isinstance(handler, ServerWebTransportConnection)
         assert p._xpra_server.make_protocol.called
+
+    def test_too_many_connections(self):
+        # websocket and WebTransport streams count towards the connection limit:
+        for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):
+            with self.subTest(protocol=protocol):
+                p = self._make_protocol_with_http()
+                p._xpra_server.too_many_connections.return_value = True
+                event = self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra)
+                assert p.new_http_handler(event) is None
+                p._http.send_headers.assert_called_once_with(
+                    stream_id=event.stream_id,
+                    headers=[(b":status", b"503")],
+                    end_stream=True,
+                )
+                p._xpra_server.make_protocol.assert_not_called()
 
     def test_http_get_handler(self):
         from xpra.net.quic.http import HttpRequestHandler
