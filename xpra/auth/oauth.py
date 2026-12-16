@@ -141,7 +141,8 @@ class Authenticator(SysAuthenticator):
         return False
 
     def check_token(self, token: str) -> bool:
-        if hmac.compare_digest(token, self.token):
+        # compare bytes: `compare_digest` raises `TypeError` for non-ascii strings
+        if hmac.compare_digest(token.encode(), self.token.encode()):
             return True
         log.warn("Warning: oauth authentication failed")
         log.warn(" bearer token does not match")

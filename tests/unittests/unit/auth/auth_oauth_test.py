@@ -58,6 +58,15 @@ class TestOAuthAuthenticator(unittest.TestCase):
         a = Authenticator(connection=make_connection({"Authorization": "Bearer wrong"}), token="secret")
         assert a.authenticate(typedict()) is False
 
+    def test_static_token_non_ascii(self):
+        # `compare_digest` rejects non-ascii strings:
+        a = Authenticator(connection=make_connection({"Authorization": "Bearer s\xe9cret"}), token="secret")
+        assert a.authenticate(typedict()) is False
+        a = Authenticator(connection=make_connection({}), token="secret")
+        assert a.authenticate(typedict({"oauth.token": b"s\xe9cret"})) is False
+        a = Authenticator(connection=make_connection({}), token="s\xe9cret")
+        assert a.authenticate(typedict({"oauth.token": "s\xe9cret"})) is True
+
     def test_missing_configuration_fails(self):
         a = Authenticator(connection=make_connection({"Authorization": "Bearer secret"}))
         assert a.authenticate(typedict()) is False
