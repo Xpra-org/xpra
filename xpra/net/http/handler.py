@@ -580,7 +580,8 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
             expected = digest_hash(algorithm, f"{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}")
         except ValueError:
             return False, "unsupported digest authentication algorithm", False
-        if not hmac.compare_digest(expected, response):
+        # compare bytes: `compare_digest` raises `TypeError` for non-ascii strings
+        if not hmac.compare_digest(expected.encode(), response.encode()):
             return False, "invalid credentials", False
         return True, "", False
 

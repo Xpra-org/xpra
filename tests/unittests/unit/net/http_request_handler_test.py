@@ -199,6 +199,15 @@ class TestHandleAuthentication(unittest.TestCase):
         result = h.handle_authentication()
         assert result is False
 
+    def test_non_ascii_digest_response_returns_false(self):
+        # headers are decoded as latin1, and `compare_digest` rejects non-ascii strings:
+        auth = _make_digest_header(response="\xe9" * 64)
+        h = _make_handler(password="secret", username="user",
+                          headers={"Authorization": auth})
+        h.do_AUTHHEAD = MagicMock()
+        result = h.handle_authentication()
+        assert result is False
+
     def test_wrong_digest_uri_returns_false(self):
         auth = _make_digest_header(path="/other")
         h = _make_handler(path="/", password="secret", username="user",
