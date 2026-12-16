@@ -166,7 +166,8 @@ class SysAuthenticatorBase:
         server_salt = self.salt
         # make sure it does not get re-used:
         self.salt = None
-        if client_salt is None:
+        if not client_salt:
+            # ie: RFB clients never send one
             return server_salt
         salt = gendigest(self.salt_digest, client_salt, server_salt)
         if salt in SysAuthenticator.USED_SALT:
