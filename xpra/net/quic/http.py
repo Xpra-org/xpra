@@ -106,6 +106,13 @@ class HttpRequestHandler:
                 self.send_http3_response(code, headers, body)
                 return
         accept_encoding = self.scope.get("headers", {}).get("accept-encoding", "").split(",")
-        code, path_headers, body = load_path(accept_encoding, path)
+        try:
+            code, path_headers, body = load_path(accept_encoding, path)
+        except OSError as e:
+            log("handle_get_request()", exc_info=True)
+            log.error("Error reading '%s':", path)
+            log.estr(e)
+            self.send_http3_response(404, headers, body=b"File not found")
+            return
         headers.update(path_headers)
         self.send_http3_response(code, headers, body)
