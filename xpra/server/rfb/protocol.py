@@ -228,8 +228,13 @@ class RFBServerProtocol(RFBProtocol):
         return len(response)
 
     def send_fail_challenge(self) -> None:
-        self.send(struct.pack(b"!I", 1))
-        self.close()
+        # RFB 3.8: a failed `SecurityResult` is followed by a reason string
+        reason = b"authentication failed"
+        self.send(struct.pack(b"!II", 1, len(reason)) + reason)
+        # ignore anything else the client sends,
+        # and let the write thread close the connection once it has sent the failure:
+        self._packet_parser = self._parse_invalid
+        self._write_queue.put(None)
 
     def _parse_security_result(self, rfbdata) -> int:
         self.share = rfbdata != b"\0"

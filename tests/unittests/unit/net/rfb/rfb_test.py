@@ -123,9 +123,9 @@ class TestRFB(unittest.TestCase):
                 with patch("xpra.server.rfb.protocol.authlog"):
                     self.assertEqual(proto._parse_security_handshake(bytes([RFBAuth.NONE])), 1)
                 self.assertEqual(authenticator.calls, 1)
-                self.assertEqual(proto.sent[-1], struct.pack(b"!I", 0 if accepted else 1))
+                self.assertEqual(proto.sent[-1][:4], struct.pack(b"!I", 0 if accepted else 1))
                 self.assertEqual(proto._packet_parser == proto._parse_security_result, accepted)
-                self.assertEqual(proto._closed, not accepted)
+                self.assertEqual(proto._write_queue.qsize(), 0 if accepted else 1)
 
     def test_rfb_server_refuses_modules_without_des(self):
         # ie: "ldap" returns an empty challenge when it cannot use 'xor'
@@ -141,7 +141,23 @@ class TestRFB(unittest.TestCase):
         self.assertEqual(proto.sent[0], bytes([1, RFBAuth.VNC]))
         with patch("xpra.server.rfb.protocol.authlog"):
             self.assertEqual(proto._parse_security_handshake(bytes([RFBAuth.VNC])), 1)
-        self.assertEqual(proto.sent[-1], struct.pack(b"!I", 1))
+        self.assertEqual(proto.sent[-1][:4], struct.pack(b"!I", 1))
+
+    def test_rfb_server_fail_challenge_is_sent_before_closing(self):
+        written = []
+        proto = RFBServerProtocol(AdHocStruct(), None, noop, noop)
+        proto._conn.write = lambda buf: written.append(bytes(buf)) or len(buf)
+        proto._conn.close = noop
+        proto.start_write_thread = noop
+        proto.send_fail_challenge()
+        self.assertFalse(proto._closed)
+        self.assertEqual(proto._packet_parser, proto._parse_invalid)
+        # RFB 3.8: result, reason length, reason:
+        self.assertTrue(proto._write())
+        self.assertEqual(written, [struct.pack(b"!II", 1, 21) + b"authentication failed"])
+        self.assertFalse(proto._closed)
+        # then the write thread closes the connection:
+        self.assertFalse(proto._write())
         self.assertTrue(proto._closed)
 
     def test_rfb_server_vencrypt_rejects_bad_subtype(self):
