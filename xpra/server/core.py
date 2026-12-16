@@ -1777,6 +1777,13 @@ class ServerCore(GLibServer):
 
     def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
         check_main_thread()
+        # authentication runs in a thread and this is scheduled with `idle_add`,
+        # the client may have disconnected in the meantime: the connection has already
+        # been cleaned up, and a client source created now would never be removed.
+        # (once we are past this check, the `connection-lost` handler runs after us)
+        if proto.is_closed():
+            log("call_hello_oked: %s is already closed", proto)
+            return
         # the `hello` has been accepted, lift the restrictions used until now:
         proto.max_decompressed_size = MAX_DECOMPRESSED_SIZE
         proto.max_packet_size = max(proto.max_packet_size, MAX_PACKET_SIZE)

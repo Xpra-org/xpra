@@ -74,6 +74,11 @@ class ClientSessionServer(StubSubsystem):
         return True
 
     def process_hello_ui(self, ss, caps: typedict, auth_caps: dict) -> None:
+        if ss.is_closed():
+            # the connection was lost and cleaned up before this callback ran:
+            log("process_hello_ui: %s is already closed", ss)
+            return
+
         def reject(*args) -> None:
             if proto := ss.protocol:
                 self.server.disconnect_client(proto, *args)
