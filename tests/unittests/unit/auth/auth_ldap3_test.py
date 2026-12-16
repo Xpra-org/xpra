@@ -12,50 +12,101 @@ from unittest.mock import Mock, patch
 from xpra.auth.ldap3 import Authenticator
 
 NT_HASH = "aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0"
+USERNAME_FORMAT = "uid=%username,ou=people,dc=example,dc=com"
 
 
-def make_ldap3() -> SimpleNamespace:
+def make_ldap3_modules() -> dict[str, SimpleNamespace]:
     connection = Mock()
     connection.bind = Mock(return_value=True)
-    return SimpleNamespace(
+    ldap3 = SimpleNamespace(
         Server=Mock(), Connection=Mock(return_value=connection), Tls=Mock(),
-        ALL="ALL", SIMPLE="SIMPLE", SASL="SASL", NTLM="NTLM",
+        ALL="ALL", SIMPLE="SIMPLE", NTLM="NTLM",
     )
+    dn = SimpleNamespace(escape_rdn=Mock(side_effect=lambda rdn: f"escaped({rdn})"))
+    return {"ldap3": ldap3, "ldap3.utils": SimpleNamespace(dn=dn), "ldap3.utils.dn": dn}
+
+
+def ntlm(**kwargs) -> Authenticator:
+    return Authenticator(domain="CORP", **kwargs)
+
+
+def simple(**kwargs) -> Authenticator:
+    return Authenticator(authentication="simple", username_format=USERNAME_FORMAT, **kwargs)
 
 
 class LDAP3AuthenticatorTest(unittest.TestCase):
 
-    def check(self, auth: Authenticator, password: str) -> tuple[bool, SimpleNamespace]:
-        ldap3 = make_ldap3()
-        with patch.dict(sys.modules, {"ldap3": ldap3}):
-            return auth.check_password(password), ldap3
+    def check(self, auth: Authenticator, password: str) -> tuple[bool, dict[str, SimpleNamespace]]:
+        modules = make_ldap3_modules()
+        with patch.dict(sys.modules, modules):
+            return auth.check_password(password), modules
+
+    def assert_bind(self, auth: Authenticator, user: str, password="secret") -> SimpleNamespace:
+        r, modules = self.check(auth, password)
+        self.assertTrue(r)
+        kwargs = modules["ldap3"].Connection.call_args.kwargs
+        self.assertEqual(kwargs["user"], user)
+        self.assertEqual(kwargs["password"], password)
+        return modules["ldap3.utils.dn"]
+
+    def assert_no_bind(self, auth: Authenticator, password="secret") -> None:
+        r, modules = self.check(auth, password)
+        self.assertFalse(r)
+        modules["ldap3"].Connection.assert_not_called()
 
     def test_authentication_mechanisms(self):
-        for authentication in ("simple", "NTLM"):
-            Authenticator(username="alice", authentication=authentication)
+        ntlm(username="alice")
+        simple(username="alice")
         for authentication in ("sasl", "SASL", "anonymous", "foo"):
             with self.assertRaises(ValueError):
-                Authenticator(username="alice", authentication=authentication)
+                ntlm(username="alice", authentication=authentication)
+
+    def test_ntlm_requires_domain(self):
+        for kwargs in ({}, {"domain": ""}):
+            with self.assertRaises(ValueError):
+                Authenticator(username="alice", **kwargs)
+
+    def test_simple_requires_username_format(self):
+        for kwargs in ({}, {"username_format": ""}, {"username_format": "uid=alice,dc=example,dc=com"}):
+            with self.assertRaises(ValueError):
+                Authenticator(username="alice", authentication="simple", **kwargs)
+        with patch("xpra.auth.ldap3.LDAP3_USERNAME_FORMAT", USERNAME_FORMAT):
+            auth = Authenticator(username="alice", authentication="simple")
+        self.assertEqual(auth.username_format, USERNAME_FORMAT)
+
+    def test_ntlm_bind_user(self):
+        self.assert_bind(ntlm(username="alice"), "CORP\\alice")
+
+    def test_ntlm_refuses_other_principals(self):
+        for username in ("", "OTHER\\alice", "CORP\\alice", "\\alice", "alice@corp.example.com", "alice@"):
+            self.assert_no_bind(ntlm(username=username))
+
+    def test_ntlm_refuses_client_principal(self):
+        # the username comes from the client's hello:
+        auth = ntlm(remote={"username": "OTHER\\alice"}, **{"client-username": "yes"})
+        self.assertEqual(auth.username, "OTHER\\alice")
+        self.assert_no_bind(auth)
+
+    def test_simple_bind_dn(self):
+        dn = self.assert_bind(simple(username="alice,ou=admins"),
+                              "uid=escaped(alice,ou=admins),ou=people,dc=example,dc=com")
+        dn.escape_rdn.assert_called_once_with("alice,ou=admins")
+
+    def test_simple_refuses_empty_username(self):
+        self.assert_no_bind(simple(username=""))
 
     def test_ntlm_refuses_nt_hash(self):
-        auth = Authenticator(username="CORP\\alice")
+        auth = ntlm(username="alice")
         for password in (NT_HASH, NT_HASH.upper(), "x" * 32 + ":" + "y" * 32):
-            r, ldap3 = self.check(auth, password)
-            self.assertFalse(r)
-            ldap3.Connection.assert_not_called()
+            self.assert_no_bind(auth, password)
 
     def test_ntlm_password(self):
-        auth = Authenticator(username="CORP\\alice")
+        auth = ntlm(username="alice")
         for password in ("secret", NT_HASH + ":", NT_HASH[1:]):
-            r, ldap3 = self.check(auth, password)
-            self.assertTrue(r)
-            self.assertEqual(ldap3.Connection.call_args.kwargs["password"], password)
+            self.assert_bind(auth, "CORP\\alice", password)
 
     def test_simple_accepts_hash_shaped_password(self):
-        auth = Authenticator(username="uid=alice,dc=example,dc=com", authentication="simple")
-        r, ldap3 = self.check(auth, NT_HASH)
-        self.assertTrue(r)
-        self.assertEqual(ldap3.Connection.call_args.kwargs["password"], NT_HASH)
+        self.assert_bind(simple(username="alice"), "uid=escaped(alice),ou=people,dc=example,dc=com", NT_HASH)
 
 
 def main():
