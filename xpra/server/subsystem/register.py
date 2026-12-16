@@ -25,7 +25,7 @@ from xpra.net.common import Packet, FULL_INFO
 from xpra.net.connect import connect_to
 from xpra.net.digest import get_salt, gendigest, get_caps as get_digest_caps
 from xpra.net.net_util import get_network_caps
-from xpra.net.packet_type import INFO_RESPONSE
+from xpra.net.packet_type import INFO_RESPONSE, CONNECTION_CLOSE, CONNECTION_LOST
 from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.scripts.parsing import parse_display_name
 from xpra.server.subsystem.stub import StubSubsystem
@@ -264,8 +264,15 @@ class RegisterSubsystem(StubSubsystem):
                 dispatcher.hand_off(proto)
                 self._adopt_for_server(proto)
                 return True, True
-            if ptype in ("disconnect", "connection-lost"):
-                log("register: peer disconnected (%s)", packet)
+            if ptype == CONNECTION_CLOSE:
+                # ie: the proxy refused the registration, the reason is only shown here:
+                target = getattr(proto._conn, "target", proto)
+                log.warn("Warning: registration with %s %s:", target, "ended" if ack_received else "refused")
+                for reason in packet[1:]:
+                    log.warn(" %s", reason)
+                return ack_received, False
+            if ptype == CONNECTION_LOST:
+                log("register: connection lost")
                 return ack_received, False
             # everything else is ignored
         return ack_received, False
