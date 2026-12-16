@@ -31,7 +31,7 @@ def is_nt_hash(password: str) -> bool:
 
 class Authenticator(SysAuthenticator):
     __slots__ = (
-        "authentication", "cacert", "domain", "host", "port", "tls_validate", "tls_version", "username_format",
+        "authentication", "cacert", "domain", "host", "port", "username_format",
     )
     # only the system-wide proxy server authenticates the user named by the client,
     # a server running as a user only authenticates that user:
@@ -44,11 +44,6 @@ class Authenticator(SysAuthenticator):
             raise ValueError("ldap3 authentication requires TLS")
         self.host = kwargs.pop("host", "localhost")
         self.cacert = kwargs.pop("cacert", LDAP_CACERTFILE)
-        import ssl
-        tls_version = kwargs.pop("ssl-version", "TLS")
-        tls_validate = kwargs.pop("ssl-validate", "REQUIRED")
-        self.tls_version = getattr(ssl, "PROTOCOL_%s" % tls_version)
-        self.tls_validate = getattr(ssl, "CERT_%s" % tls_validate)
         self.port = int(kwargs.pop("port", 636))
         self.authentication = kwargs.pop("authentication", "NTLM").upper()
         # "SASL" is not supported: we don't have a `sasl_mechanism` to give ldap3, so it could never succeed
@@ -101,6 +96,7 @@ class Authenticator(SysAuthenticator):
             log("ldap3 NTLM password refused: it would be used as an NT hash")
             return False
         try:
+            from ssl import CERT_REQUIRED
             from ldap3 import Server, Connection, Tls, ALL, SIMPLE, NTLM
         except ImportError as e:
             log("check_password(..)", exc_info=True)
@@ -113,7 +109,8 @@ class Authenticator(SysAuthenticator):
             if not user:
                 log("ldap3 username %r refused", self.username)
                 return False
-            tls = Tls(validate=self.tls_validate, version=self.tls_version, ca_certs_file=self.cacert)
+            # always verify the certificate and the host name, with the default TLS settings (`version=None`):
+            tls = Tls(validate=CERT_REQUIRED, ca_certs_file=self.cacert)
             log("TLS=%s", tls)
             server = Server(self.host, port=self.port, tls=tls, use_ssl=True, get_info=ALL)
             log("ldap3 Server(%s)=%s", (self.host, self.port), server)

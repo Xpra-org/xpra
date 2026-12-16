@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+import ssl
 import sys
 import unittest
 from types import SimpleNamespace
@@ -87,6 +88,15 @@ class LDAP3AuthenticatorTest(unittest.TestCase):
                 server_kwargs = modules["ldap3"].Server.call_args.kwargs
                 self.assertTrue(server_kwargs["use_ssl"])
                 self.assertEqual(server_kwargs["port"], 636)
+
+    def test_verifies_certificate(self):
+        # the 'ssl-validate' and 'ssl-version' options are gone:
+        for kwargs in ({}, {"ssl-validate": "NONE", "ssl-version": "TLSv1"}, {"cacert": "/path/to/ca.pem"}):
+            r, modules = self.check(ntlm(username="alice", **kwargs), "secret")
+            self.assertTrue(r)
+            ldap3 = modules["ldap3"]
+            ldap3.Tls.assert_called_once_with(validate=ssl.CERT_REQUIRED, ca_certs_file=kwargs.get("cacert", ""))
+            self.assertIs(ldap3.Server.call_args.kwargs["tls"], ldap3.Tls.return_value)
 
     def test_ntlm_requires_domain(self):
         for kwargs in ({}, {"domain": ""}):
