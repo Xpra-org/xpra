@@ -139,6 +139,31 @@ class TestHandleAuthentication(unittest.TestCase):
         result = h.handle_authentication()
         assert result is False
 
+    def test_wrong_username_returns_false(self):
+        creds = base64.b64encode(b"other:secret").decode()
+        h = _make_handler(password="secret", username="user",
+                          headers={"Authorization": f"Basic {creds}"})
+        h.do_AUTHHEAD = MagicMock()
+        result = h.handle_authentication()
+        assert result is False
+
+    def test_password_prefix_returns_false(self):
+        creds = base64.b64encode(b"user:secre").decode()
+        h = _make_handler(password="secret", username="user",
+                          headers={"Authorization": f"Basic {creds}"})
+        h.do_AUTHHEAD = MagicMock()
+        result = h.handle_authentication()
+        assert result is False
+
+    def test_non_ascii_credentials(self):
+        for sent, ok in (("pässwörd", True), ("passwörd", False), ("password", False)):
+            creds = base64.b64encode(f"üser:{sent}".encode()).decode()
+            h = _make_handler(password="pässwörd", username="üser",
+                              headers={"Authorization": f"Basic {creds}"})
+            h.do_AUTHHEAD = MagicMock()
+            result = h.handle_authentication()
+            assert result is ok, f"expected {ok} for {sent!r}"
+
     def test_no_username_check_any_user(self):
         creds = base64.b64encode(b"anyuser:secret").decode()
         h = _make_handler(password="secret", username="",
