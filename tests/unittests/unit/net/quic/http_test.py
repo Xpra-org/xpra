@@ -7,7 +7,7 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 try:
     from xpra.net.quic import common
@@ -186,6 +186,16 @@ class TestHandleGetRequest(unittest.TestCase):
             assert all(name == name.lower() for name in headers)
         finally:
             os.unlink(path)
+
+    @patch("xpra.net.quic.http.load_path", side_effect=PermissionError("permission denied"))
+    def test_unreadable_file_404(self, _load_path):
+        with tempfile.NamedTemporaryFile() as f:
+            h = _make_handler(www_dir=os.path.dirname(f.name))
+            h.handle_get_request("/" + os.path.basename(f.name))
+        headers = dict(h.connection.send_headers.call_args[1]["headers"])
+        assert headers[b":status"] == b"404"
+        assert h.connection.send_data.call_args[1]["data"] == b"File not found"
+        h.transmit.assert_called_once()
 
     def test_directory_without_index(self):
         with tempfile.TemporaryDirectory() as d:
