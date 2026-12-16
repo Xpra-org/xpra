@@ -138,16 +138,23 @@ class TestRegisterHandover(unittest.TestCase):
         server = MagicMock()
         server._potential_protocols = []
         server._accept_timeout = 30
-        server.process_packet = MagicMock()
+        # the state of the connection when each packet reaches the server:
+        state_seen = []
+
+        def process_packet(p, _packet):
+            state_seen.append((p in server._potential_protocols, server.schedule_verify_connection_accepted.called))
+        server.process_packet = MagicMock(side_effect=process_packet)
         server.schedule_verify_connection_accepted = MagicMock()
         sub = self._make_subsystem(server)
 
         proto = FakeProto()
         inbox: Queue = Queue()
         dispatcher = RegPacketDispatcher(inbox, server)
-        # first ack the registration, then deliver handover
+        # first ack the registration, then deliver handover,
+        # immediately followed by the client's hello:
         inbox.put(Packet("hello", {}))
         inbox.put(Packet("handover"))
+        inbox.put(Packet("hello", {"client": True}))
 
         ack, handed_off = sub._handle_registration_packets(proto, dispatcher, "", inbox)
 
@@ -155,6 +162,8 @@ class TestRegisterHandover(unittest.TestCase):
         self.assertTrue(handed_off)
         # dispatcher is now in pass-through mode:
         self.assertTrue(dispatcher.handed_off)
+        # the client's hello was drained to the server, which had already adopted the connection:
+        self.assertEqual(state_seen, [(True, True)])
         # server bookkeeping:
         self.assertIn(proto, server._potential_protocols)
         server.schedule_verify_connection_accepted.assert_called_once_with(proto, 30)
