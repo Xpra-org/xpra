@@ -41,7 +41,32 @@ AUTH_USERNAME = os.environ.get("XPRA_HTTP_AUTH_USERNAME", "")
 AUTH_PASSWORD = os.environ.get("XPRA_HTTP_AUTH_PASSWORD", "")
 # basic authentication sends the password in clear, unless the connection uses TLS:
 AUTH_BASIC = envbool("XPRA_HTTP_AUTH_BASIC", True)
-AUTH_DIGEST_ALGORITHM = "SHA-256"
+# the digest algorithms we know how to verify, and the `hashlib` name for each:
+DIGEST_HASHES: dict[str, str] = {
+    "SHA-256": "sha256",
+    "MD5": "md5",
+}
+
+
+def get_digest_algorithms() -> tuple[str, ...]:
+    algorithms: list[str] = []
+    for name in os.environ.get("XPRA_HTTP_AUTH_DIGEST_ALGORITHMS", "SHA-256,MD5").split(","):
+        name = name.strip().upper()
+        if not name or name in algorithms:
+            continue
+        if name not in DIGEST_HASHES:
+            log.warn(f"Warning: unsupported HTTP digest algorithm {name!r} ignored")
+            log.warn(" use: %s", csv(DIGEST_HASHES))
+            continue
+        algorithms.append(name)
+    if not algorithms:
+        log.warn("Warning: no valid HTTP digest algorithms, digest authentication is disabled")
+    return tuple(algorithms)
+
+
+# the digest algorithms we offer and accept, in order of preference
+# (Safari and all iOS browsers only support MD5):
+AUTH_DIGEST_ALGORITHMS = get_digest_algorithms()
 AUTH_DIGEST_QOP = "auth"
 AUTH_DIGEST_NONCE_TTL = envint("XPRA_HTTP_AUTH_DIGEST_NONCE_TTL", 300)
 # how many nonces we track the nonce-counts of, to detect replays:
@@ -122,14 +147,10 @@ def locked_reload_headers(http_headers_dirs: Iterable[str]) -> dict[str, str]:
 
 
 def digest_hash(algorithm: str, value: str) -> str:
-    alg = (algorithm or "MD5").lower()
-    if alg == "sha-256":
-        alg = "sha256"
-    if alg not in ("md5", "sha256"):
+    hash_name = DIGEST_HASHES.get(algorithm.upper(), "")
+    if not hash_name:
         raise ValueError(f"unsupported HTTP digest algorithm: {algorithm!r}")
-    h = hashlib.new(alg)
-    h.update(value.encode("utf-8"))
-    return h.hexdigest()
+    return hashlib.new(hash_name, value.encode("utf-8")).hexdigest()
 
 
 def nonce_time() -> int:
@@ -213,11 +234,11 @@ def parse_digest_authorization(auth: str) -> dict[str, str]:
         return {}
 
 
-def make_digest_challenge(stale: bool = False) -> str:
+def make_digest_challenge(algorithm: str, nonce: str, stale: bool = False) -> str:
     fields = [
         f'realm="{AUTH_REALM}"',
-        f'nonce="{make_digest_nonce()}"',
-        f'algorithm={AUTH_DIGEST_ALGORITHM}',
+        f'nonce="{nonce}"',
+        f'algorithm={algorithm}',
         f'qop="{AUTH_DIGEST_QOP}"',
     ]
     if stale:
@@ -673,6 +694,8 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         algorithm = fields.get("algorithm", "MD5")
         if not all((username, realm, nonce, uri, response, qop, nc, cnonce)):
             return False, "missing digest authentication field", False
+        if algorithm.upper() not in AUTH_DIGEST_ALGORITHMS:
+            return False, "unsupported digest authentication algorithm", False
         if self.username and username != self.username:
             return False, "invalid credentials", False
         if realm != AUTH_REALM:
@@ -730,7 +753,10 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
     def do_AUTHHEAD(self, stale: bool = False) -> None:
         self.send_response(401)
         if self.password:
-            self.send_header("WWW-Authenticate", make_digest_challenge(stale))
+            # one challenge per algorithm, in order of preference (RFC 7616 section 3.7):
+            nonce = make_digest_nonce()
+            for algorithm in AUTH_DIGEST_ALGORITHMS:
+                self.send_header("WWW-Authenticate", make_digest_challenge(algorithm, nonce, stale))
             if AUTH_BASIC:
                 self.send_header("WWW-Authenticate", f"Basic realm=\"{AUTH_REALM}\"")
         self.send_header("Content-type", "text/html")

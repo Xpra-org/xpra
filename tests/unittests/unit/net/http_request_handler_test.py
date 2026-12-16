@@ -210,6 +210,26 @@ class TestHandleAuthentication(unittest.TestCase):
         result = h.handle_authentication()
         assert result is True
 
+    def test_digest_algorithm_not_offered_returns_false(self):
+        from xpra.net.http import handler
+        path = "/index.html"
+        for auth in (
+            _make_digest_header(path=path, algorithm="MD5"),
+            _make_digest_header(path=path, algorithm="MD5", include_algorithm=False),
+        ):
+            h = _make_handler(path=path, password="secret", username="user",
+                              headers={"Authorization": auth})
+            h.do_AUTHHEAD = MagicMock()
+            with patch.object(handler, "AUTH_DIGEST_ALGORITHMS", ("SHA-256", )):
+                assert h.handle_authentication() is False
+
+    def test_unknown_digest_algorithm_returns_false(self):
+        auth = _make_digest_header(algorithm="MD5").replace("algorithm=MD5", "algorithm=SHA-512-256")
+        h = _make_handler(password="secret", username="user",
+                          headers={"Authorization": auth})
+        h.do_AUTHHEAD = MagicMock()
+        assert h.handle_authentication() is False
+
     def test_wrong_digest_password_returns_false(self):
         auth = _make_digest_header(password="wrong")
         h = _make_handler(password="secret", username="user",
@@ -400,18 +420,49 @@ class TestDoAuthHead(unittest.TestCase):
         assert "WWW-Authenticate" in keys
 
     def test_sends_digest_before_basic_when_password_set(self):
+        from xpra.net.http import handler
         h = _make_handler(password="mypwd")
         h.end_headers = MagicMock()
-        h.do_AUTHHEAD()
+        with patch.object(handler, "AUTH_BASIC", True):
+            h.do_AUTHHEAD()
         www_authenticate = [
             value for key, value in (call[0] for call in h.send_header.call_args_list)
             if key == "WWW-Authenticate"
         ]
-        assert len(www_authenticate) == 2
-        assert www_authenticate[0].startswith("Digest ")
-        assert "algorithm=SHA-256" in www_authenticate[0]
-        assert 'qop="auth"' in www_authenticate[0]
-        assert www_authenticate[1].startswith("Basic ")
+        assert len(www_authenticate) == 3
+        for value, algorithm in zip(www_authenticate, ("SHA-256", "MD5")):
+            assert value.startswith("Digest ")
+            assert f"algorithm={algorithm}" in value
+            assert 'qop="auth"' in value
+        assert www_authenticate[2].startswith("Basic ")
+
+    def test_digest_challenges_use_one_valid_nonce(self):
+        from xpra.net.http import handler
+        h = _make_handler(password="mypwd")
+        h.end_headers = MagicMock()
+        h.do_AUTHHEAD()
+        nonces = set()
+        for key, value in (call[0] for call in h.send_header.call_args_list):
+            if key == "WWW-Authenticate" and value.startswith("Digest "):
+                nonces.add(handler.parse_digest_authorization(value)["nonce"])
+        assert len(nonces) == 1
+        assert handler.validate_digest_nonce(nonces.pop()) == (True, False)
+
+    def test_sends_configured_digest_algorithms(self):
+        from xpra.net.http import handler
+        for algorithms in ((), ("MD5", ), ("MD5", "SHA-256")):
+            h = _make_handler(password="mypwd")
+            h.end_headers = MagicMock()
+            with patch.object(handler, "AUTH_BASIC", False):
+                with patch.object(handler, "AUTH_DIGEST_ALGORITHMS", algorithms):
+                    h.do_AUTHHEAD()
+            www_authenticate = [
+                value for key, value in (call[0] for call in h.send_header.call_args_list)
+                if key == "WWW-Authenticate"
+            ]
+            assert len(www_authenticate) == len(algorithms)
+            for value, algorithm in zip(www_authenticate, algorithms):
+                assert f"algorithm={algorithm}" in value
 
     def test_sends_only_digest_when_basic_disabled(self):
         from xpra.net.http import handler
@@ -423,8 +474,8 @@ class TestDoAuthHead(unittest.TestCase):
             value for key, value in (call[0] for call in h.send_header.call_args_list)
             if key == "WWW-Authenticate"
         ]
-        assert len(www_authenticate) == 1
-        assert www_authenticate[0].startswith("Digest ")
+        assert len(www_authenticate) == 2
+        assert all(value.startswith("Digest ") for value in www_authenticate)
 
     def test_sends_stale_digest_challenge(self):
         h = _make_handler(password="mypwd")
@@ -443,6 +494,30 @@ class TestDoAuthHead(unittest.TestCase):
         headers_sent = [call[0] for call in h.send_header.call_args_list]
         keys = [k for k, _ in headers_sent]
         assert "WWW-Authenticate" not in keys
+
+
+class TestDigestAlgorithms(unittest.TestCase):
+
+    def get_algorithms(self, value):
+        from xpra.net.http import handler
+        with patch.dict(os.environ, {"XPRA_HTTP_AUTH_DIGEST_ALGORITHMS": value}):
+            return handler.get_digest_algorithms()
+
+    def test_default(self):
+        from xpra.net.http import handler
+        with patch.dict(os.environ):
+            os.environ.pop("XPRA_HTTP_AUTH_DIGEST_ALGORITHMS", None)
+            assert handler.get_digest_algorithms() == ("SHA-256", "MD5")
+
+    def test_order_and_case(self):
+        assert self.get_algorithms("md5, sha-256") == ("MD5", "SHA-256")
+
+    def test_unknown_and_duplicates_ignored(self):
+        assert self.get_algorithms("SHA-512-256,MD5-sess,sha-256,SHA-256,,") == ("SHA-256", )
+
+    def test_none_valid(self):
+        assert self.get_algorithms("") == ()
+        assert self.get_algorithms("SHA-1") == ()
 
 
 class TestPost(unittest.TestCase):
