@@ -785,13 +785,8 @@ class ProxyServer(ServerCore):
                 cipher_mode = auth_caps.get("cipher.mode", DEFAULT_MODE)
                 encryption_key = self.get_encryption_key(client_proto.authenticators, client_proto.keyfile)
 
-        # Signal the registered server that this connection is being
-        # repurposed before we start splicing packets through it.
-        try:
-            endpoint.send_now(Packet("handover"))
-        except Exception:
-            authlog("failed to notify %s of handover", endpoint, exc_info=True)
-
+        # the instance thread sends the `handover` packet to the registered server
+        # before splicing packets through this connection:
         from xpra.server.proxy.instance_thread import ProxyInstanceThread
         disp_desc = {"type": get_socktype(endpoint), "display": session.session_name or session.uuid}
         pit = ProxyInstanceThread(session.session_options, self.pings,
