@@ -19,6 +19,7 @@ from xpra.scripts.config import InitException, InitExit
 from xpra.util.parsing import TRUE_OPTIONS
 from xpra.scripts.picker import CONNECT_TIMEOUT
 from xpra.util.objects import typedict
+from xpra.util.str_fn import redact_uri
 
 
 def debug(msg: str, *args) -> None:
@@ -149,7 +150,9 @@ def connect_to_tcp(display_desc: dict[str, Any]):
     try:
         # use non-blocking until the connection is finalized
         sock.settimeout(0.1)
-        conn = SocketConnection(sock, sock.getsockname(), sock.getpeername(), display_name,
+        # the endpoint is shown to users, logged, and sent to the server in our `info`:
+        # it must not contain the password from the connection string
+        conn = SocketConnection(sock, sock.getsockname(), sock.getpeername(), redact_uri(display_name),
                                 dtype, socket_options=display_desc)
 
         if dtype in ("ssl", "wss"):
