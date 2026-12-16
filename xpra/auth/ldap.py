@@ -80,10 +80,10 @@ class Authenticator(SysAuthenticator):
 
         try:
             from ldap import (  # pylint: disable=import-outside-toplevel
-                initialize, LDAPError,
+                initialize, get_option, LDAPError,
                 INVALID_CREDENTIALS, SERVER_DOWN,
                 OPT_REFERRALS,
-                OPT_X_TLS_CACERTFILE,
+                OPT_X_TLS_CACERTFILE, OPT_X_TLS_CACERTDIR, OPT_X_TLS_REQUIRE_CERT, OPT_X_TLS_DEMAND, OPT_X_TLS_NEWCTX,
             )
             from ldap.dn import escape_dn_chars
         except ImportError as e:
@@ -97,8 +97,17 @@ class Authenticator(SysAuthenticator):
             conn = initialize(server, trace_level=LDAP_TRACE_LEVEL or is_debug_enabled("auth"))
             conn.protocol_version = LDAP_PROTOCOL_VERSION
             conn.set_option(OPT_REFERRALS, LDAP_REFERRALS)
+            # always verify the certificate and the host name, whatever `ldap.conf` says:
+            conn.set_option(OPT_X_TLS_REQUIRE_CERT, OPT_X_TLS_DEMAND)
             if self.cacert:
                 conn.set_option(OPT_X_TLS_CACERTFILE, self.cacert)
+            else:
+                # connections don't inherit the certificate authorities from `ldap.conf`:
+                for option in (OPT_X_TLS_CACERTFILE, OPT_X_TLS_CACERTDIR):
+                    if value := get_option(option):
+                        conn.set_option(option, value)
+            # libldap ignores the TLS options of a connection until it creates a new TLS context for it:
+            conn.set_option(OPT_X_TLS_NEWCTX, 0)
             log("ldap.open(%s)=%s", server, conn)
             try:
                 domain = socket.getfqdn().split(".", 1)[1]

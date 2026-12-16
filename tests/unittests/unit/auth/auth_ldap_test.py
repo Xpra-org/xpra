@@ -15,6 +15,14 @@ from xpra.platform.info import get_username
 from xpra.auth.ldap import Authenticator
 
 
+OPT_REFERRALS = 1
+OPT_X_TLS_CACERTFILE = 2
+OPT_X_TLS_CACERTDIR = 3
+OPT_X_TLS_REQUIRE_CERT = 4
+OPT_X_TLS_DEMAND = 5
+OPT_X_TLS_NEWCTX = 6
+
+
 class LDAPError(Exception):
     pass
 
@@ -31,14 +39,16 @@ def make_authenticator(**kwargs) -> Authenticator:
         return Authenticator(**kwargs)
 
 
-def make_ldap_modules() -> dict[str, ModuleType]:
+def make_ldap_modules(global_options: dict | None = None) -> dict[str, ModuleType]:
     ldap = ModuleType("ldap")
     ldap.initialize = Mock(return_value=Mock())
+    ldap.get_option = Mock(side_effect=lambda option: (global_options or {}).get(option))
     ldap.LDAPError = LDAPError
     ldap.INVALID_CREDENTIALS = type("INVALID_CREDENTIALS", (LDAPError,), {})
     ldap.SERVER_DOWN = type("SERVER_DOWN", (LDAPError,), {})
-    ldap.OPT_REFERRALS = 1
-    ldap.OPT_X_TLS_CACERTFILE = 2
+    for name in ("OPT_REFERRALS", "OPT_X_TLS_CACERTFILE", "OPT_X_TLS_CACERTDIR",
+                 "OPT_X_TLS_REQUIRE_CERT", "OPT_X_TLS_DEMAND", "OPT_X_TLS_NEWCTX"):
+        setattr(ldap, name, globals()[name])
     ldap.__path__ = []
 
     ldap_dn = ModuleType("ldap.dn")
@@ -69,6 +79,24 @@ class LDAPAuthenticatorTest(unittest.TestCase):
                 self.assertTrue(make_authenticator(username="alice", **kwargs).check_password("secret"))
             modules["ldap"].initialize.assert_called_once()
             self.assertEqual(modules["ldap"].initialize.call_args.args[0], "ldaps://localhost:636")
+
+    def test_verifies_certificate(self):
+        conf_cacert = {OPT_X_TLS_CACERTFILE: "/etc/ssl/ca.pem", OPT_X_TLS_CACERTDIR: "/etc/ssl/certs"}
+        for kwargs, global_options, cacert in (
+            ({}, {}, []),
+            # `ldap.conf` settings are copied to the connection:
+            ({}, conf_cacert, [(OPT_X_TLS_CACERTFILE, "/etc/ssl/ca.pem"), (OPT_X_TLS_CACERTDIR, "/etc/ssl/certs")]),
+            ({"cacert": "/path/to/ca.pem"}, conf_cacert, [(OPT_X_TLS_CACERTFILE, "/path/to/ca.pem")]),
+        ):
+            modules = make_ldap_modules(global_options)
+            with patch.dict(sys.modules, modules):
+                self.assertTrue(make_authenticator(username="alice", **kwargs).check_password("secret"))
+            connection = modules["ldap"].initialize.return_value
+            options = [c.args for c in connection.set_option.call_args_list]
+            # the TLS options only apply to a new TLS context:
+            self.assertEqual(options, [
+                (OPT_REFERRALS, 0), (OPT_X_TLS_REQUIRE_CERT, OPT_X_TLS_DEMAND), *cacert, (OPT_X_TLS_NEWCTX, 0),
+            ])
 
     @unittest.skipUnless(POSIX, "no password database")
     def test_requires_local_account(self):
