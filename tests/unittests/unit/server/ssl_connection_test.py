@@ -18,7 +18,7 @@ import tempfile
 import subprocess
 import unittest
 from functools import partial
-from threading import Thread
+from threading import Lock, Thread
 from unittest.mock import patch
 
 from xpra.net.socket_util import SocketListener, accept_connection
@@ -69,6 +69,8 @@ class ServerSSLConnectionTest(unittest.TestCase):
 
     def setUp(self) -> None:
         server = ServerCore.__new__(ServerCore)
+        server._connecting = 0
+        server._connecting_lock = Lock()
         server._socket_timeout = 5
         server._ssl_attributes = {
             "cert": self.cert,
@@ -125,7 +127,12 @@ class ServerSSLConnectionTest(unittest.TestCase):
     def handle(self, listener: SocketListener) -> None:
         conn = accept_connection(listener, self.server._socket_timeout)
         self.assertIsNotNone(conn)
+        # handle_new_connection is normally called by _new_connection,
+        # which counts the connection before dispatching it to a thread.
+        with self.server._connecting_lock:
+            self.server._connecting += 1
         self.server.handle_new_connection(listener, conn)
+        self.assertEqual(self.server._connecting, 0)
 
     def check_connection(self, socktype: str) -> None:
         listener = self.listen(socktype)
