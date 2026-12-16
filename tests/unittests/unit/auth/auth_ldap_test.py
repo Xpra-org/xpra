@@ -151,6 +151,15 @@ class LDAPAuthenticatorTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             auth.get_uid()
 
+    def test_refuses_empty_password(self):
+        # an empty password would be an unauthenticated bind, which some servers accept,
+        # this must not rely on an `assert` since `python -O` removes them:
+        modules = make_ldap_modules()
+        auth = make_authenticator(username="alice")
+        with patch.dict(sys.modules, modules):
+            self.assertFalse(auth.check_password(""))
+        modules["ldap"].initialize.assert_not_called()
+
     @unittest.skipUnless(POSIX, "no password database")
     def test_uid_gid_from_local_account(self):
         # the 'uid' and 'gid' options are gone:

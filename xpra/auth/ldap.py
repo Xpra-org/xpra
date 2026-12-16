@@ -69,6 +69,11 @@ class Authenticator(SysAuthenticator):
         if POSIX and self.pw is None:
             log("no local account for %r", self.username)
             return False
+        if not self.username or not password:
+            # a simple bind with an empty password is an unauthenticated bind (RFC 4513 section 5.1.2),
+            # which some LDAP servers report as a success:
+            log("empty username or password")
+            return False
 
         def emsg(e):
             try:
@@ -93,7 +98,6 @@ class Authenticator(SysAuthenticator):
             log.warn(" %s", e)
             return False
         try:
-            assert self.username and password
             server = "ldaps://%s:%i" % (self.host, self.port)
             conn = initialize(server, trace_level=LDAP_TRACE_LEVEL or is_debug_enabled("auth"))
             conn.protocol_version = LDAP_PROTOCOL_VERSION
