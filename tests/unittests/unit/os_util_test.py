@@ -57,6 +57,23 @@ class TestOSUtil(unittest.TestCase):
         assert get_int_uuid()!=0
         assert get_user_uuid()!=0
 
+    def test_machine_id(self):
+        from unittest.mock import patch
+        from xpra import os_util
+        # `systemd-id128 show --app-specific=4f639b2d39e4474ca0439c8176e8f0f0 0123456789abcdef0123456789abcdef`:
+        for mid, expected in {
+            "0123456789abcdef0123456789abcdef": "313a71de4ee24beba8b5549f58dc47e5",
+            "": "",
+        }.items():
+            with patch.object(os_util, "load_machine_id", return_value=mid):
+                assert os_util.get_machine_id() == expected
+        # non-hex values (ie: `uuid.getnode()` on MS Windows) also give a different id:
+        with patch.object(os_util, "load_machine_id", return_value="123"):
+            mid = os_util.get_machine_id()
+            assert len(mid) == 32 and "123" not in mid
+        if raw := os_util.load_machine_id():
+            assert raw not in os_util.get_machine_id()
+
     def test_valid_uuid(self):
         # what our own clients and the html5 / rust clients may send:
         for uuid in (get_hex_uuid(), get_user_uuid(), "a"*64, "a"*232, "0", "my-laptop", "my_laptop", "v1.2"):
