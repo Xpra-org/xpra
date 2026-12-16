@@ -9,6 +9,7 @@ import sys
 from collections.abc import Sequence
 
 from xpra.os_util import POSIX, getuid
+from xpra.util.env import envint
 from xpra.util.io import stderr_print
 from xpra.util.objects import typedict
 from xpra.util.str_fn import obsc
@@ -18,6 +19,7 @@ from xpra.log import is_debug_enabled
 assert log  # tests will disable logging from here
 
 LDAP_CACERTFILE = os.environ.get("XPRA_LDAP_CACERTFILE", "")
+LDAP_TIMEOUT = envint("XPRA_LDAP_TIMEOUT", 10)
 # a DN contains commas, which cannot be used in authentication module options:
 LDAP3_USERNAME_FORMAT = os.environ.get("XPRA_LDAP3_USERNAME_FORMAT", "")
 
@@ -112,10 +114,13 @@ class Authenticator(SysAuthenticator):
             # always verify the certificate and the host name, with the default TLS settings (`version=None`):
             tls = Tls(validate=CERT_REQUIRED, ca_certs_file=self.cacert)
             log("TLS=%s", tls)
-            server = Server(self.host, port=self.port, tls=tls, use_ssl=True, get_info=ALL)
+            # don't let a slow or unresponsive LDAP server hold this authentication thread:
+            # `connect_timeout` covers connecting, `receive_timeout` the TLS handshake and the responses
+            server = Server(self.host, port=self.port, tls=tls, use_ssl=True, get_info=ALL,
+                            connect_timeout=LDAP_TIMEOUT)
             log("ldap3 Server(%s)=%s", (self.host, self.port), server)
             conn = Connection(server, user=user, password=password,
-                              authentication=self.authentication, receive_timeout=10)
+                              authentication=self.authentication, receive_timeout=LDAP_TIMEOUT)
             log("ldap3 Connection(%s, %r, %s)=%s", server, user, self.authentication, conn)
             r = conn.bind()
             log("ldap3 %s.bind()=%s", conn, r)

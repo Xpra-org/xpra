@@ -98,6 +98,15 @@ class LDAP3AuthenticatorTest(unittest.TestCase):
             ldap3.Tls.assert_called_once_with(validate=ssl.CERT_REQUIRED, ca_certs_file=kwargs.get("cacert", ""))
             self.assertIs(ldap3.Server.call_args.kwargs["tls"], ldap3.Tls.return_value)
 
+    def test_timeouts(self):
+        for timeout in (10, 3):
+            with patch("xpra.auth.ldap3.LDAP_TIMEOUT", timeout):
+                r, modules = self.check(ntlm(username="alice"), "secret")
+            self.assertTrue(r)
+            ldap3 = modules["ldap3"]
+            self.assertEqual(ldap3.Server.call_args.kwargs["connect_timeout"], timeout)
+            self.assertEqual(ldap3.Connection.call_args.kwargs["receive_timeout"], timeout)
+
     def test_ntlm_requires_domain(self):
         for kwargs in ({}, {"domain": ""}):
             with self.assertRaises(ValueError):
