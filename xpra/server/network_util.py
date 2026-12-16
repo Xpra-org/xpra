@@ -46,6 +46,23 @@ def force_close_connection(conn) -> None:
         netlog("close_connection()", exc_info=True)
 
 
+def init_connection_state(protocol) -> None:
+    """
+    The per-connection state the server expects on every connection it accepts,
+    including the registration connections a proxy hands over to it (`subsystem/register.py`),
+    which are not created by `NetworkServer.do_make_protocol`.
+    """
+    protocol.authenticators = ()
+    # handshake flow-control, enforced in `ServerCore._process_hello`:
+    # at most one in-flight authentication, and a single unauthenticated request
+    protocol.authentication_pending = False
+    protocol.hello_request_served = False
+    # per-connection back-pressure for main-thread packet handlers,
+    # see `PacketDispatcher.queue_main_call`:
+    protocol.main_calls_queued = 0
+    protocol.main_calls_done = 0
+
+
 # noinspection PySimplifyBooleanCheck
 def parse_html_option(opts) -> tuple[bool | None, str]:
     """

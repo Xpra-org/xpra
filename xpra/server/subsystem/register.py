@@ -28,6 +28,7 @@ from xpra.net.net_util import get_network_caps
 from xpra.net.packet_type import INFO_RESPONSE, HELLO
 from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.scripts.parsing import parse_display_name
+from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.util.str_fn import redact_uri
 from xpra.util.thread import start_thread
@@ -253,14 +254,15 @@ class RegisterSubsystem(StubSubsystem):
                 continue
             if ptype == "handover":
                 # The proxy is about to splice a client onto this socket.
+                # `_adopt_for_server` registers the proto with the server's
+                # accept loop so the next hello it sees is processed as a
+                # fresh inbound client. This must be done first: then
                 # `dispatcher.hand_off()` atomically drains anything still
                 # on the inbox to the server (preserving TCP order) and
                 # flips the dispatcher so subsequent packets go straight to
-                # the server. `_adopt_for_server` then registers the proto
-                # with the server's accept loop so the next hello it sees
-                # is processed as a fresh inbound client.
-                dispatcher.hand_off(proto)
+                # the server.
                 self._adopt_for_server(proto)
+                dispatcher.hand_off(proto)
                 return True, True
             if ptype in ("disconnect", "connection-lost"):
                 log("register: peer disconnected (%s)", packet)
@@ -272,13 +274,14 @@ class RegisterSubsystem(StubSubsystem):
         """
         Re-purpose the registration protocol as a normal inbound client
         connection from the server's perspective. The proxy keeps the
-        socket alive and will forward a filtered client hello next. Packet
-        routing has already been swapped by the `RegPacketDispatcher`
-        — this method only takes care of the bookkeeping the server's
-        accept code depends on.
+        socket alive and will forward a filtered client hello next.
+        This method only takes care of the state and bookkeeping the server's
+        accept code depends on, before the `RegPacketDispatcher` routes
+        any packets to it.
         """
         network = self.network
         try:
+            init_connection_state(proto)
             if proto not in network._potential_protocols:
                 network._potential_protocols.append(proto)
             network.schedule_verify_connection_accepted(proto, network._accept_timeout)

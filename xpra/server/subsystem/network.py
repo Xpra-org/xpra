@@ -37,7 +37,7 @@ from xpra.server import network_util
 from xpra.server.network_util import (
     force_close_connection, parse_html_option, find_www_dir, get_vsock_endpoint, new_conn_err,
     peek_new_connection, log_guess_packet_type, ssl_conn_handshake, wrap_ssl_socket,
-    ssh_password_authenticate, log_connection_timeout, get_protocol_info,
+    ssh_password_authenticate, log_connection_timeout, get_protocol_info, init_connection_state,
 )
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.platform.dotxpra import DotXpra
@@ -593,15 +593,7 @@ class NetworkServer(StubSubsystem):
         protocol._pre_read = list(pre_read)
         protocol.socket_type = socktype
         self._potential_protocols.append(protocol)
-        protocol.authenticators = ()
-        # handshake flow-control, enforced in `ServerCore._process_hello`:
-        # at most one in-flight authentication, and a single unauthenticated request
-        protocol.authentication_pending = False
-        protocol.hello_request_served = False
-        # per-connection back-pressure for main-thread packet handlers,
-        # see `PacketDispatcher.queue_main_call`:
-        protocol.main_calls_queued = 0
-        protocol.main_calls_done = 0
+        init_connection_state(protocol)
         protocol.invalid_header = self.invalid_header
         if enc := self.get_subsystem("encryption"):
             enc.parse_encryption(protocol, socket_options)

@@ -372,7 +372,7 @@ class PacketDispatcher:
     # thread, `main_calls_done` only ever by the main thread. The one cross-thread read
     # (the parse thread reading `main_calls_done` to compute `pending`) tolerates a
     # momentarily stale value - it only paces a throttle. The counters are initialised
-    # where the protocol is created: `do_make_protocol` (server), `make_protocol` (client).
+    # where the protocol is created: `init_connection_state` (server), `make_protocol` (client).
 
     @staticmethod
     def queue_main_call(proto) -> int:
