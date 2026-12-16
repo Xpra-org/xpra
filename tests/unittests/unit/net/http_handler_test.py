@@ -50,7 +50,27 @@ class TestTranslatePath(unittest.TestCase):
     def test_path_traversal_blocked(self):
         result = translate_path("/../../../etc/passwd", self.web_root)
         # must remain inside web_root, not escape to the real /etc/passwd
-        self.assertTrue(result.startswith(self.web_root))
+        self.assertEqual(result, os.path.join(self.web_root, "etc", "passwd"))
+
+    def test_encoded_path_traversal_blocked(self):
+        passwd = os.path.join(self.web_root, "etc", "passwd")
+        for path in (
+            "/%2e%2e/%2e%2e/etc/passwd",
+            "/%2E%2E%2F%2E%2E%2Fetc%2Fpasswd",
+            "/..%2f..%2fetc/passwd",
+            "/js/../../etc/passwd",
+            "/js/%2e%2e/%2e%2e/etc/passwd",
+            "/./.././etc/passwd",
+            "//etc/passwd",
+            "///etc/passwd",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(translate_path(path, self.web_root), passwd)
+
+    def test_double_encoded_dots_stay_literal(self):
+        # the path is only decoded once: `%252e` is a file named `%2e`, not a dot
+        result = translate_path("/%252e%252e/etc/passwd", self.web_root)
+        self.assertEqual(result, os.path.join(self.web_root, "%2e%2e", "etc", "passwd"))
 
     def test_url_encoded_path(self):
         result = translate_path("/hello%20world.html", self.web_root)
