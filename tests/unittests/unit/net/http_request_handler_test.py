@@ -315,7 +315,7 @@ class TestDigestReplay(unittest.TestCase):
     def test_nonce_count_format(self):
         from xpra.net.http import handler
         nonce = handler.make_digest_nonce()
-        for nc in ("1", "000000001", "ffffffff" * 1000):
+        for nc in ("1", "000000001", "+0000001", "0x000001", " 0000001", "0000000g", "ffffffff" * 1000):
             result, h = _digest_auth(nonce, nc)
             assert result is False
             h.do_AUTHHEAD.assert_called_once_with(stale=False)

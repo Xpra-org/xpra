@@ -628,10 +628,7 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         if uri != self.path:
             return False, "invalid digest authentication uri", False
         # RFC 7616: `nc-value = 8LHEX`
-        try:
-            if len(nc) != 8 or int(nc, 16) <= 0:
-                return False, "invalid digest authentication nonce-count", False
-        except ValueError:
+        if len(nc) != 8 or any(c not in "0123456789abcdefABCDEF" for c in nc) or int(nc, 16) <= 0:
             return False, "invalid digest authentication nonce-count", False
         nonce_valid, stale = validate_digest_nonce(nonce)
         if not nonce_valid:
