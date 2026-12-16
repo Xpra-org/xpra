@@ -8,6 +8,7 @@ import sys
 from collections.abc import Sequence
 
 from xpra.auth.sys_auth_base import SysAuthenticator, xor, log
+from xpra.auth.common import check_kerberos_principal
 from xpra.net.digest import get_salt, get_digests, gendigest
 from xpra.util.objects import typedict
 from xpra.os_util import POSIX, WIN32, getuid
@@ -73,9 +74,8 @@ class Authenticator(SysAuthenticator):
             # response = kerberos.authGSSServerResponse(ctx)
             principal = kerberos.authGSSServerUserName(ctx)  # @UndefinedVariable
             # ie: user1@LOCALDOMAIN
-            # maybe we should validate the realm?
             log("kerberos targetname=%s, principal=%s", targetname, principal)
-            return True
+            return check_kerberos_principal(principal, self.username)
         finally:
             kerberos.authGSSServerClean(ctx)  # @UndefinedVariable
 

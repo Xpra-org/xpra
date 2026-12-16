@@ -11,6 +11,7 @@ from xpra.os_util import POSIX, getuid
 from xpra.util.io import stderr_print
 from xpra.util.objects import typedict
 from xpra.auth.sys_auth_base import SysAuthenticator, log
+from xpra.auth.common import check_kerberos_principal
 from xpra.net.digest import get_salt, get_digests, gendigest
 
 
@@ -64,7 +65,11 @@ class Authenticator(SysAuthenticator):
         server_creds = gsscreds.Credentials(usage='accept')
         server_ctx = gssctx.SecurityContext(creds=server_creds)
         server_ctx.step(token)
-        return server_ctx.complete
+        if not server_ctx.complete:
+            return False
+        principal = str(server_ctx.initiator_name)
+        log("gss principal=%s", principal)
+        return check_kerberos_principal(principal, self.username)
 
 
 def main(argv) -> int:
