@@ -62,10 +62,11 @@ class TestSendResponseHeader(unittest.TestCase):
 
     def test_custom_headers_merged(self):
         h = _make_handler()
-        h.send_response_header(301, {"Location": "/new/path"})
+        h.send_response_header(301, {"Location": "/new/path", "Content-type": "text/plain"})
         headers = dict(h.connection.send_headers.call_args[1]["headers"])
-        assert b"Location" in headers
-        assert headers[b"Location"] == b"/new/path"
+        assert headers[b"location"] == b"/new/path"
+        assert headers[b"content-type"] == b"text/plain"
+        assert all(name == name.lower() for name in headers)
 
     def test_stream_id_passed(self):
         h = _make_handler()
@@ -181,6 +182,8 @@ class TestHandleGetRequest(unittest.TestCase):
             h.handle_get_request("/" + fname)
             headers = dict(h.connection.send_headers.call_args[1]["headers"])
             assert headers[b":status"] == b"200"
+            assert headers[b"content-type"] == b"text/plain"
+            assert all(name == name.lower() for name in headers)
         finally:
             os.unlink(path)
 
@@ -204,6 +207,7 @@ class TestHandleGetRequest(unittest.TestCase):
             h.handle_get_request("/subdir")
             headers = dict(h.connection.send_headers.call_args[1]["headers"])
             assert headers[b":status"] == b"301"
+            assert headers[b"location"].endswith(b"/subdir/")
 
 
 def main():
