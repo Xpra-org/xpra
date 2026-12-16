@@ -856,6 +856,22 @@ class ServerCore(GLibServer):
         netlog("add_listen_socket(%s)", listener)
         add_listen_socket(listener, self, self._new_connection)
 
+    def too_many_connections(self, socktype: str) -> bool:
+        """
+            Limit the number of concurrent connections,
+            including the ones that are still being handled in their own thread.
+            `_new_connection` calls this with `_connecting_lock` held,
+            the QUIC listener calls it from the asyncio thread for each new stream.
+        """
+        count = len(self._potential_protocols) + self._connecting
+        limit = self._max_connections
+        if socktype == "socket":
+            limit += MAX_CONCURRENT_LOCAL_CONNECTIONS
+        if count < limit:
+            return False
+        netlog.error("Error: too many connections (%i)", count)
+        return True
+
     def _new_connection(self, listener: SocketListener) -> bool:
         """
             Accept the new connection,
@@ -879,15 +895,8 @@ class ServerCore(GLibServer):
         conn = accept_connection(listener, self._socket_timeout)
         if conn is None:
             return True
-        # limit number of concurrent connections,
-        # including the ones that are still being handled in their own thread:
         with self._connecting_lock:
-            count = len(self._potential_protocols) + self._connecting
-            limit = self._max_connections
-            if socktype == "socket":
-                limit += MAX_CONCURRENT_LOCAL_CONNECTIONS
-            if count >= limit:
-                netlog.error("Error: too many connections (%i)", count)
+            if self.too_many_connections(socktype):
                 netlog.error(" ignoring new one: %s", conn.endpoint)
                 force_close_connection(conn)
                 return True

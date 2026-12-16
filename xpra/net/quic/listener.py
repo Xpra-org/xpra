@@ -183,7 +183,7 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                 log.warn(f"Warning: unsupported websocket subprotocols {subprotocols}")
                 self.refuse(event.stream_id, 400)
                 return None
-            if self.too_many_sessions():
+            if self.too_many_sessions() or self._xpra_server.too_many_connections("quic"):
                 self.refuse(event.stream_id, 503)
                 return None
             scope |= {
@@ -199,7 +199,7 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
             return wsc
 
         if method == "CONNECT" and protocol == "webtransport":
-            if self.too_many_sessions():
+            if self.too_many_sessions() or self._xpra_server.too_many_connections("webtransport"):
                 self.refuse(event.stream_id, 503)
                 return None
             scope |= {
