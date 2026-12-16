@@ -31,29 +31,44 @@ def make_authenticator(**kwargs) -> Authenticator:
         return Authenticator(**kwargs)
 
 
+def make_ldap_modules() -> dict[str, ModuleType]:
+    ldap = ModuleType("ldap")
+    ldap.initialize = Mock(return_value=Mock())
+    ldap.LDAPError = LDAPError
+    ldap.INVALID_CREDENTIALS = type("INVALID_CREDENTIALS", (LDAPError,), {})
+    ldap.SERVER_DOWN = type("SERVER_DOWN", (LDAPError,), {})
+    ldap.OPT_REFERRALS = 1
+    ldap.OPT_X_TLS_CACERTFILE = 2
+    ldap.__path__ = []
+
+    ldap_dn = ModuleType("ldap.dn")
+    ldap_dn.escape_dn_chars = Mock(side_effect=lambda value: value)
+    return {"ldap": ldap, "ldap.dn": ldap_dn}
+
+
 class LDAPAuthenticatorTest(unittest.TestCase):
 
     def test_bind_dn_escapes_username(self):
-        connection = Mock()
-        ldap = ModuleType("ldap")
-        ldap.initialize = Mock(return_value=connection)
-        ldap.LDAPError = LDAPError
-        ldap.INVALID_CREDENTIALS = type("INVALID_CREDENTIALS", (LDAPError,), {})
-        ldap.SERVER_DOWN = type("SERVER_DOWN", (LDAPError,), {})
-        ldap.OPT_REFERRALS = 1
-        ldap.OPT_X_TLS_CACERTFILE = 2
-        ldap.__path__ = []
-
-        ldap_dn = ModuleType("ldap.dn")
+        modules = make_ldap_modules()
+        ldap_dn = modules["ldap.dn"]
         ldap_dn.escape_dn_chars = Mock(return_value=r"alice\,ou\=admins\+uid\=root")
-
-        modules = {"ldap": ldap, "ldap.dn": ldap_dn}
         auth = make_authenticator(username="alice,ou=admins+uid=root")
         with patch.dict(sys.modules, modules), patch("xpra.auth.ldap.socket.getfqdn", return_value="host.example.test"):
             self.assertTrue(auth.check_password("secret"))
 
         ldap_dn.escape_dn_chars.assert_called_once_with("alice,ou=admins+uid=root")
+        connection = modules["ldap"].initialize.return_value
         connection.simple_bind_s.assert_called_once_with(r"cn=alice\,ou\=admins\+uid\=root, o=example.test", b"secret")
+
+    def test_requires_tls(self):
+        with self.assertRaises(ValueError):
+            make_authenticator(username="alice", tls="0")
+        for kwargs in ({}, {"tls": "1"}):
+            modules = make_ldap_modules()
+            with patch.dict(sys.modules, modules):
+                self.assertTrue(make_authenticator(username="alice", **kwargs).check_password("secret"))
+            modules["ldap"].initialize.assert_called_once()
+            self.assertEqual(modules["ldap"].initialize.call_args.args[0], "ldaps://localhost:636")
 
     @unittest.skipUnless(POSIX, "no password database")
     def test_requires_local_account(self):

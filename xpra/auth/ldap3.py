@@ -31,28 +31,25 @@ def is_nt_hash(password: str) -> bool:
 
 class Authenticator(SysAuthenticator):
     __slots__ = (
-        "authentication", "cacert", "domain", "host", "port", "tls", "tls_validate", "tls_version", "username_format",
+        "authentication", "cacert", "domain", "host", "port", "tls_validate", "tls_version", "username_format",
     )
     # only the system-wide proxy server authenticates the user named by the client,
     # a server running as a user only authenticates that user:
     CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
-        self.tls = bool(int(kwargs.pop("tls", "0")))
+        # without TLS, simple binds send the password in cleartext,
+        # and anyone on the path to the LDAP server can reply that any password is valid:
+        if not bool(int(kwargs.pop("tls", "1"))):
+            raise ValueError("ldap3 authentication requires TLS")
         self.host = kwargs.pop("host", "localhost")
         self.cacert = kwargs.pop("cacert", LDAP_CACERTFILE)
-        self.tls_version = None
-        self.tls_validate = None
-        if self.tls:
-            import ssl
-            tls_version = kwargs.pop("ssl-version", "TLS")
-            tls_validate = kwargs.pop("ssl-validate", "REQUIRED")
-            self.tls_version = getattr(ssl, "PROTOCOL_%s" % tls_version)
-            self.tls_validate = getattr(ssl, "CERT_%s" % tls_validate)
-            default_port = 636
-        else:
-            default_port = 389
-        self.port = int(kwargs.pop("port", default_port))
+        import ssl
+        tls_version = kwargs.pop("ssl-version", "TLS")
+        tls_validate = kwargs.pop("ssl-validate", "REQUIRED")
+        self.tls_version = getattr(ssl, "PROTOCOL_%s" % tls_version)
+        self.tls_validate = getattr(ssl, "CERT_%s" % tls_validate)
+        self.port = int(kwargs.pop("port", 636))
         self.authentication = kwargs.pop("authentication", "NTLM").upper()
         # "SASL" is not supported: we don't have a `sasl_mechanism` to give ldap3, so it could never succeed
         if self.authentication not in ("SIMPLE", "NTLM"):
@@ -66,8 +63,7 @@ class Authenticator(SysAuthenticator):
             raise ValueError("ldap3 SIMPLE authentication requires a 'username_format' containing '%username',"
                              " ie: XPRA_LDAP3_USERNAME_FORMAT='uid=%username,ou=people,dc=example,dc=com'")
         super().__init__(**kwargs)
-        log("ldap auth: host=%s, port=%i, tls=%s",
-            self.host, self.port, self.tls)
+        log("ldap auth: host=%s, port=%i", self.host, self.port)
 
     # the uid and gid of the local account with the same username,
     # there is no password database to look it up in on MS Windows:
@@ -117,17 +113,13 @@ class Authenticator(SysAuthenticator):
             if not user:
                 log("ldap3 username %r refused", self.username)
                 return False
-            tls = None
-            if self.tls:
-                tls = Tls(validate=self.tls_validate, version=self.tls_version, ca_certs_file=self.cacert)
-                log("TLS=%s", tls)
-            server = Server(self.host, port=self.port, tls=tls, use_ssl=self.tls, get_info=ALL)
-            log("ldap3 Server(%s)=%s", (self.host, self.port, self.tls), server)
+            tls = Tls(validate=self.tls_validate, version=self.tls_version, ca_certs_file=self.cacert)
+            log("TLS=%s", tls)
+            server = Server(self.host, port=self.port, tls=tls, use_ssl=True, get_info=ALL)
+            log("ldap3 Server(%s)=%s", (self.host, self.port), server)
             conn = Connection(server, user=user, password=password,
                               authentication=self.authentication, receive_timeout=10)
             log("ldap3 Connection(%s, %r, %s)=%s", server, user, self.authentication, conn)
-            if self.tls:
-                conn.start_tls()
             r = conn.bind()
             log("ldap3 %s.bind()=%s", conn, r)
             if not r:

@@ -77,6 +77,17 @@ class LDAP3AuthenticatorTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ntlm(username="alice", authentication=authentication)
 
+    def test_requires_tls(self):
+        for make in (ntlm, simple):
+            with self.assertRaises(ValueError):
+                make(username="alice", tls="0")
+            for kwargs in ({}, {"tls": "1"}):
+                r, modules = self.check(make(username="alice", **kwargs), "secret")
+                self.assertTrue(r)
+                server_kwargs = modules["ldap3"].Server.call_args.kwargs
+                self.assertTrue(server_kwargs["use_ssl"])
+                self.assertEqual(server_kwargs["port"], 636)
+
     def test_ntlm_requires_domain(self):
         for kwargs in ({}, {"domain": ""}):
             with self.assertRaises(ValueError):

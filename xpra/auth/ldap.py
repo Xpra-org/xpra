@@ -26,26 +26,25 @@ LDAP_USERNAME_FORMAT = os.environ.get("XPRA_LDAP_USERNAME_FORMAT", "cn=%username
 
 
 class Authenticator(SysAuthenticator):
-    __slots__ = ("cacert", "encoding", "host", "port", "tls", "username_format")
+    __slots__ = ("cacert", "encoding", "host", "port", "username_format")
     # only the system-wide proxy server authenticates the user named by the client,
     # a server running as a user only authenticates that user:
     CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
-        self.tls = bool(int(kwargs.pop("tls", "0")))
+        # without TLS, the password is sent in cleartext,
+        # and anyone on the path to the LDAP server can reply that any password is valid:
+        if not bool(int(kwargs.pop("tls", "1"))):
+            raise ValueError("ldap authentication requires TLS")
         self.host = kwargs.pop("host", "localhost")
         self.cacert = kwargs.pop("cacert", LDAP_CACERTFILE)
         self.encoding = kwargs.pop("encoding", LDAP_ENCODING)
-        if self.tls:
-            default_port = 636
-        else:
-            default_port = 389
-        self.port = int(kwargs.pop("port", default_port))
+        self.port = int(kwargs.pop("port", 636))
         self.username_format = kwargs.pop("username_format", LDAP_USERNAME_FORMAT)
         # self.username_format = kwargs.pop("username_format", "%username@%domain")
         super().__init__(**kwargs)
-        log("ldap auth: host=%s, port=%i, tls=%s, username_format=%s, cacert=%s, encoding=%s",
-            self.host, self.port, self.tls, self.username_format, self.cacert, self.encoding)
+        log("ldap auth: host=%s, port=%i, username_format=%s, cacert=%s, encoding=%s",
+            self.host, self.port, self.username_format, self.cacert, self.encoding)
 
     # the uid and gid of the local account with the same username,
     # there is no password database to look it up in on MS Windows:
@@ -94,11 +93,7 @@ class Authenticator(SysAuthenticator):
             return False
         try:
             assert self.username and password
-            if self.tls:
-                protocol = "ldaps"
-            else:
-                protocol = "ldap"
-            server = "%s://%s:%i" % (protocol, self.host, self.port)
+            server = "ldaps://%s:%i" % (self.host, self.port)
             conn = initialize(server, trace_level=LDAP_TRACE_LEVEL or is_debug_enabled("auth"))
             conn.protocol_version = LDAP_PROTOCOL_VERSION
             conn.set_option(OPT_REFERRALS, LDAP_REFERRALS)
@@ -124,7 +119,7 @@ class Authenticator(SysAuthenticator):
             log("check(..)", exc_info=True)
         except SERVER_DOWN as e:
             log("check(..)", exc_info=True)
-            log.warn("Warning: LDAP %sserver at %s:%i is unreachable", ["", "TLS "][self.tls], self.host, self.port)
+            log.warn("Warning: LDAP server at %s:%i is unreachable", self.host, self.port)
             emsg(e)
         except LDAPError as e:
             log("check(..)", exc_info=True)
