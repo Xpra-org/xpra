@@ -106,7 +106,8 @@ class RFBServer(StubSubsystem):
         auth_subsystem = self.get_subsystem("auth")
 
         def rfb_protocol_class(conn) -> RFBServerProtocol:
-            auths = auth_subsystem.make_authenticators("rfb", {}, conn) if auth_subsystem else ()
+            # Use the listener's authentication policy, including for upgraded TCP connections.
+            auths = auth_subsystem.make_authenticators(conn.socktype_wrapped, {}, conn) if auth_subsystem else ()
             assert len(auths) <= 1, "rfb does not support multiple authentication modules"
             auth = None
             if len(auths) == 1:

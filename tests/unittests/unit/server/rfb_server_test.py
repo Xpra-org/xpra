@@ -6,10 +6,34 @@
 
 import os
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from xpra.scripts.config import make_defaults_struct
 from xpra.server import features
+from xpra.server.rfb.server import RFBServer
+
+
+class TestRFBConnection(unittest.TestCase):
+
+    def test_socket_type_auth(self):
+        def do_make_protocol(_socktype, conn, _options, protocol_class):
+            return protocol_class(conn)
+
+        for socktype in ("tcp", "rfb"):
+            authenticator = object()
+            make_authenticators = Mock(return_value=(authenticator,))
+            server = SimpleNamespace(session_name="test", subsystems={
+                "auth": SimpleNamespace(make_authenticators=make_authenticators),
+            }, do_make_protocol=do_make_protocol)
+            rfb = RFBServer(server)
+            conn = SimpleNamespace(socktype=socktype, socktype_wrapped=socktype, options={}, target="test")
+            with self.subTest(socktype=socktype), patch.object(RFBServer, "_get_rfb_desktop_model", object), \
+                    patch("xpra.server.rfb.server.RFBServerProtocol") as protocol_class:
+                rfb.handle_rfb_connection(conn)
+                make_authenticators.assert_called_once_with(socktype, {}, conn)
+                self.assertIs(protocol_class.call_args.args[1], authenticator)
+                protocol_class.return_value.send_protocol_handshake.assert_called_once_with()
 
 
 class TestRFBFeature(unittest.TestCase):

@@ -71,6 +71,9 @@ xpra desktop --start=xterm --bind-tcp=0.0.0.0:10000 --rfb-upgrade=5
 
 With `--rfb-upgrade=0`, VNC clients can still connect to dedicated `bind-rfb` sockets.
 
+RFB connections use the socket's `auth` option when set. Otherwise, they use `tcp-auth`
+for upgraded TCP connections and `rfb-auth` for dedicated `bind-rfb` sockets.
+
 ***
 
 <div class="docs-section-heading" markdown="1">
