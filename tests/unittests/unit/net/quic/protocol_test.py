@@ -7,6 +7,8 @@
 import asyncio
 import importlib.util
 import unittest
+from queue import SimpleQueue
+from threading import Event, Thread
 from unittest.mock import AsyncMock, MagicMock, patch
 
 try:
@@ -183,6 +185,32 @@ class WebTransportWithoutDatagramsTest(unittest.TestCase):
                                     client_class=client.WebTransportClient)
         assert cm.exception.status == ExitCode.UNSUPPORTED
         assert "XPRA_MAX_DATAGRAM_FRAME_SIZE" in str(cm.exception)
+
+
+@unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
+class QuicConnectionTest(unittest.TestCase):
+
+    def test_close_wakes_reader(self):
+        from xpra.net.quic.connection import XpraQuicConnection
+        waiting = Event()
+
+        class ReadQueue(SimpleQueue):
+            def get(self) -> bytes:
+                waiting.set()
+                return super().get()
+
+        conn = XpraQuicConnection(MagicMock(), 0, MagicMock(), "localhost", 443)
+        conn.read_queue = ReadQueue()
+        result = []
+        reader = Thread(target=lambda: result.append(conn.read(65536)), daemon=True)
+        reader.start()
+        self.addCleanup(reader.join, 5)
+        self.addCleanup(conn.read_queue.put, b"")
+        self.assertTrue(waiting.wait(5), "the reader did not reach the queue")
+        conn.close()
+        reader.join(5)
+        self.assertFalse(reader.is_alive(), "the reader is still blocked after close()")
+        self.assertEqual(result, [b""])
 
 
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")

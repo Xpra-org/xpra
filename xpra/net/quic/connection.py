@@ -90,6 +90,8 @@ class XpraQuicConnection(Connection):
                 self.send_close(code, reason)
             finally:
                 self.closed = True
+                # wake up the thread blocked in `read()`, it gets EOF:
+                self.read_queue.put(b"")
         Connection.close(self)
 
     def send_close(self, code=QuicErrorCode.NO_ERROR, reason="") -> None:
