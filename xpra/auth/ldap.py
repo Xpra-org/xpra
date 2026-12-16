@@ -14,8 +14,7 @@ from xpra.util.str_fn import obsc, strtobytes
 from xpra.util.env import envint
 from xpra.util.io import stderr_print
 from xpra.os_util import POSIX, getuid
-from xpra.auth.sys_auth_base import SysAuthenticatorBase, log
-from xpra.auth.common import parse_uid, parse_gid
+from xpra.auth.sys_auth_base import SysAuthenticator, log
 from xpra.log import is_debug_enabled, consume_verbose_argv
 
 LDAP_REFERRALS = envint("XPRA_LDAP_REFERRALS", 0)
@@ -26,8 +25,8 @@ LDAP_ENCODING = os.environ.get("XPRA_LDAP_ENCODING", "utf-8")
 LDAP_USERNAME_FORMAT = os.environ.get("XPRA_LDAP_USERNAME_FORMAT", "cn=%username, o=%domain")
 
 
-class Authenticator(SysAuthenticatorBase):
-    __slots__ = ("cacert", "encoding", "gid", "host", "port", "tls", "uid", "username_format")
+class Authenticator(SysAuthenticator):
+    __slots__ = ("cacert", "encoding", "host", "port", "tls", "username_format")
     # only the system-wide proxy server authenticates the user named by the client,
     # a server running as a user only authenticates that user:
     CLIENT_USERNAME = POSIX and getuid() == 0
@@ -37,8 +36,6 @@ class Authenticator(SysAuthenticatorBase):
         self.host = kwargs.pop("host", "localhost")
         self.cacert = kwargs.pop("cacert", LDAP_CACERTFILE)
         self.encoding = kwargs.pop("encoding", LDAP_ENCODING)
-        self.uid = parse_uid(kwargs.pop("uid", None))
-        self.gid = parse_gid(kwargs.pop("gid", None))
         if self.tls:
             default_port = 636
         else:
@@ -50,11 +47,13 @@ class Authenticator(SysAuthenticatorBase):
         log("ldap auth: host=%s, port=%i, tls=%s, username_format=%s, cacert=%s, encoding=%s",
             self.host, self.port, self.tls, self.username_format, self.cacert, self.encoding)
 
+    # the uid and gid of the local account with the same username,
+    # there is no password database to look it up in on MS Windows:
     def get_uid(self) -> int:
-        return self.uid
+        return super().get_uid() if POSIX else -1
 
     def get_gid(self) -> int:
-        return self.gid
+        return super().get_gid() if POSIX else -1
 
     def __repr__(self):
         return "ldap"
@@ -67,6 +66,9 @@ class Authenticator(SysAuthenticatorBase):
 
     def check_password(self, password: str) -> bool:
         log("check_password(%s)", obsc(password))
+        if POSIX and self.pw is None:
+            log("no local account for %r", self.username)
+            return False
 
         def emsg(e):
             try:

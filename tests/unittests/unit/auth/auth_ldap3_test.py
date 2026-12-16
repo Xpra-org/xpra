@@ -29,12 +29,25 @@ def make_ldap3_modules() -> dict[str, SimpleNamespace]:
     return {"ldap3": ldap3, "ldap3.utils": SimpleNamespace(dn=dn), "ldap3.utils.dn": dn}
 
 
+def getpwnam(name: str) -> SimpleNamespace:
+    # every username has a local account, except "mallory":
+    if not name or name == "mallory":
+        raise KeyError(name)
+    uid = {"alice": 1001, "bob": 1002}.get(name, 1999)
+    return SimpleNamespace(pw_name=name, pw_uid=uid, pw_gid=uid + 1000)
+
+
+def make_authenticator(**kwargs) -> Authenticator:
+    with patch("pwd.getpwnam", getpwnam):
+        return Authenticator(**kwargs)
+
+
 def ntlm(**kwargs) -> Authenticator:
-    return Authenticator(domain="CORP", **kwargs)
+    return make_authenticator(domain="CORP", **kwargs)
 
 
 def simple(**kwargs) -> Authenticator:
-    return Authenticator(authentication="simple", username_format=USERNAME_FORMAT, **kwargs)
+    return make_authenticator(authentication="simple", username_format=USERNAME_FORMAT, **kwargs)
 
 
 class LDAP3AuthenticatorTest(unittest.TestCase):
@@ -98,6 +111,21 @@ class LDAP3AuthenticatorTest(unittest.TestCase):
         # unless configured otherwise:
         auth = ntlm(remote={"username": "bob"}, **{"client-username": "yes"})
         self.assert_bind(auth, "CORP\\bob")
+
+    @unittest.skipUnless(POSIX, "no password database")
+    def test_requires_local_account(self):
+        for auth in (ntlm(username="mallory"), simple(username="mallory")):
+            self.assert_no_bind(auth)
+            with self.assertRaises(RuntimeError):
+                auth.get_uid()
+
+    @unittest.skipUnless(POSIX, "no password database")
+    def test_uid_gid_from_local_account(self):
+        for auth in (ntlm(username="alice"), simple(username="alice")):
+            self.assertEqual((auth.get_uid(), auth.get_gid()), (1001, 2001))
+        # the 'uid' and 'gid' options are gone:
+        auth = ntlm(username="bob", uid=0, gid=0)
+        self.assertEqual((auth.get_uid(), auth.get_gid()), (1002, 2002))
 
     def test_simple_bind_dn(self):
         dn = self.assert_bind(simple(username="alice,ou=admins"),

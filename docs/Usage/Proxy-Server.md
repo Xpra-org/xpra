@@ -150,7 +150,8 @@ This type of proxy server usually runs as root to be able to access the sessions
 
 This mode of operation cannot be used with the `sqlite` or `multifile` authentication modules since those modules specify the list of sessions explicitly.
 
-For some authentication modules the uid and gid can be derived from the username automatically using the password database (ie: `pam`, others allow for it to be specified as a module option (ie: `--tcp-auth=ldap(uid=xpraproxy,gid=xpraproxy)`) which makes it possible for non-local accounts to execute the proxy process instance as a non-root user.
+For some authentication modules the uid and gid are those of the local account with the same username, from the password database (ie: `pam`, `ldap` and `ldap3`: users without a local account are refused).
+Others allow for it to be specified as a module option (ie: `--tcp-auth=kerberos-password(uid=xpraproxy,gid=xpraproxy)`) which makes it possible for non-local accounts to execute the proxy process instance as a non-root user - all of these accounts then share the same sessions.
 The default value of `nobody` uid and `nobody` gid may or may not have sufficient privileges for executing a proxy process instance.
 
 You should not use the `file`, `env` or `exec` authentication modules, as those would allow access to all usernames with the same password value.

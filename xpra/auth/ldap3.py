@@ -12,8 +12,7 @@ from xpra.os_util import POSIX, getuid
 from xpra.util.io import stderr_print
 from xpra.util.objects import typedict
 from xpra.util.str_fn import obsc
-from xpra.auth.sys_auth_base import SysAuthenticatorBase, log
-from xpra.auth.common import parse_uid, parse_gid
+from xpra.auth.sys_auth_base import SysAuthenticator, log
 from xpra.log import is_debug_enabled
 
 assert log  # tests will disable logging from here
@@ -30,10 +29,9 @@ def is_nt_hash(password: str) -> bool:
     return len(parts) == 2 and len(parts[0]) == 32 and len(parts[1]) == 32
 
 
-class Authenticator(SysAuthenticatorBase):
+class Authenticator(SysAuthenticator):
     __slots__ = (
-        "authentication", "cacert", "domain", "gid", "host", "port", "tls", "tls_validate", "tls_version", "uid",
-        "username_format",
+        "authentication", "cacert", "domain", "host", "port", "tls", "tls_validate", "tls_version", "username_format",
     )
     # only the system-wide proxy server authenticates the user named by the client,
     # a server running as a user only authenticates that user:
@@ -43,8 +41,6 @@ class Authenticator(SysAuthenticatorBase):
         self.tls = bool(int(kwargs.pop("tls", "0")))
         self.host = kwargs.pop("host", "localhost")
         self.cacert = kwargs.pop("cacert", LDAP_CACERTFILE)
-        self.uid = parse_uid(kwargs.pop("uid", None))
-        self.gid = parse_gid(kwargs.pop("gid", None))
         self.tls_version = None
         self.tls_validate = None
         if self.tls:
@@ -73,11 +69,13 @@ class Authenticator(SysAuthenticatorBase):
         log("ldap auth: host=%s, port=%i, tls=%s",
             self.host, self.port, self.tls)
 
+    # the uid and gid of the local account with the same username,
+    # there is no password database to look it up in on MS Windows:
     def get_uid(self) -> int:
-        return self.uid
+        return super().get_uid() if POSIX else -1
 
     def get_gid(self) -> int:
-        return self.gid
+        return super().get_gid() if POSIX else -1
 
     def __repr__(self):
         return "ldap3"
@@ -100,6 +98,9 @@ class Authenticator(SysAuthenticatorBase):
 
     def check_password(self, password: str) -> bool:
         log("check_password(%s)", obsc(password))
+        if POSIX and self.pw is None:
+            log("no local account for %r", self.username)
+            return False
         if self.authentication == "NTLM" and is_nt_hash(password):
             log("ldap3 NTLM password refused: it would be used as an NT hash")
             return False

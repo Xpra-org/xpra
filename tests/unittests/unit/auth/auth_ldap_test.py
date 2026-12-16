@@ -7,7 +7,7 @@
 import os
 import sys
 import unittest
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.os_util import POSIX
@@ -17,6 +17,18 @@ from xpra.auth.ldap import Authenticator
 
 class LDAPError(Exception):
     pass
+
+
+def getpwnam(name: str) -> SimpleNamespace:
+    # every username has a local account, except "mallory":
+    if not name or name == "mallory":
+        raise KeyError(name)
+    return SimpleNamespace(pw_name=name, pw_uid=1001, pw_gid=2001)
+
+
+def make_authenticator(**kwargs) -> Authenticator:
+    with patch("pwd.getpwnam", getpwnam):
+        return Authenticator(**kwargs)
 
 
 class LDAPAuthenticatorTest(unittest.TestCase):
@@ -36,12 +48,29 @@ class LDAPAuthenticatorTest(unittest.TestCase):
         ldap_dn.escape_dn_chars = Mock(return_value=r"alice\,ou\=admins\+uid\=root")
 
         modules = {"ldap": ldap, "ldap.dn": ldap_dn}
-        auth = Authenticator(username="alice,ou=admins+uid=root")
+        auth = make_authenticator(username="alice,ou=admins+uid=root")
         with patch.dict(sys.modules, modules), patch("xpra.auth.ldap.socket.getfqdn", return_value="host.example.test"):
             self.assertTrue(auth.check_password("secret"))
 
         ldap_dn.escape_dn_chars.assert_called_once_with("alice,ou=admins+uid=root")
         connection.simple_bind_s.assert_called_once_with(r"cn=alice\,ou\=admins\+uid\=root, o=example.test", b"secret")
+
+    @unittest.skipUnless(POSIX, "no password database")
+    def test_requires_local_account(self):
+        auth = make_authenticator(username="mallory", uid=0, gid=0)
+        ldap = ModuleType("ldap")
+        ldap.initialize = Mock()
+        with patch.dict(sys.modules, {"ldap": ldap}):
+            self.assertFalse(auth.check_password("secret"))
+        ldap.initialize.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            auth.get_uid()
+
+    @unittest.skipUnless(POSIX, "no password database")
+    def test_uid_gid_from_local_account(self):
+        # the 'uid' and 'gid' options are gone:
+        auth = make_authenticator(username="alice", uid=0, gid=0)
+        self.assertEqual((auth.get_uid(), auth.get_gid()), (1001, 2001))
 
     @unittest.skipUnless(POSIX and os.getuid() != 0, "only for servers running as a user")
     def test_user_server_authenticates_its_owner(self):
