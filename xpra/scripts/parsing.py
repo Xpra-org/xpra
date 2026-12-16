@@ -1280,6 +1280,7 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
                      help="register this server with a proxy at startup."
                           " URI is a connection string like"
                           " tcp://[user[:password]@]host:port/?session-name=NAME."
+                          " The proxy socket must be bound with `register=on`."
                           " May be specified multiple times to register with multiple proxies.")
     legacy_bool_parse("dbus")
     group.add_option("--dbus", action="store", metavar="yes|no|keep|wait",

@@ -496,13 +496,22 @@ Registry modules live under [`xpra/server/session_registry/`](https://github.com
 
 A server can announce itself to a proxy at startup with the `--register=URI` option (repeatable). For each URI the server dials the proxy, authenticates as a client, and sends a hello packet carrying `request=register` along with its `uuid`, `session-name` and `display`.
 
+The proxy refuses `register` requests unless the socket they arrive on was bound with `register=on`.
+Anyone who can register can impersonate any registered session: the clients that ask for it are connected to the impersonator instead,
+which then receives everything they send (keystrokes, clipboard, files, etc.) and can show them any window it likes.
+So the servers must have their own socket, with credentials the clients do not have, and `register` must not be enabled on the sockets the clients use:
+
 ```shell
-# proxy side:
-xpra proxy --bind-tcp=0.0.0.0:14500 --session-registry=live --auth=password(value=secret)
+# proxy side: clients connect to port 14500, servers register on port 14501 using their own password:
+xpra proxy --session-registry=live \
+    --bind-tcp=0.0.0.0:14500,auth=pam \
+    "--bind-tcp=0.0.0.0:14501,auth=password(value=server-secret),register=on"
 
 # server side (--session-name names the registered session):
-xpra seamless --start=xterm --session-name=demo --register=tcp://:secret@proxy.example.com:14500/
+xpra seamless --start=xterm --session-name=demo --register=tcp://:server-secret@proxy.example.com:14501/
 ```
+
+Ideally, the registration socket should only be reachable from the servers' network.
 
 The proxy exposes the registered sessions under the `registered` key in `xpra info`.
 

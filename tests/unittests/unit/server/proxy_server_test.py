@@ -37,6 +37,38 @@ class ProxySystemDirectoryTest(unittest.TestCase):
 
 class ProxyFixTest(unittest.TestCase):
 
+    def test_register_request_requires_socket_option(self):
+        from xpra.net.constants import ConnectionMessage
+        from xpra.server.proxy.server import ProxyServer
+        from xpra.server.session_registry.live import Registry
+
+        def registered(options: dict) -> bool:
+            server = ProxyServer.__new__(ProxyServer)
+            network = Mock()
+            server.subsystems = {"network": network}
+            server.session_registry = Registry()
+            server._registered_protos = {}
+            server.make_hello = Mock(return_value={})
+            proto = Mock(authenticators=())
+            proto._conn.options = options
+            caps = typedict({"uuid": "0123456789abcdef", "session-name": "demo", "display": ":100"})
+            self.assertTrue(server._handle_hello_request_register(proto, caps))
+            sessions = server.session_registry.list_sessions()
+            if not sessions:
+                network.send_disconnect.assert_called_once()
+                self.assertEqual(network.send_disconnect.call_args.args[:2], (proto, ConnectionMessage.PERMISSION_ERROR))
+                self.assertNotIn(proto, server._registered_protos)
+                return False
+            network.send_disconnect.assert_not_called()
+            self.assertEqual([s.session_name for s in sessions], ["demo"])
+            return True
+
+        self.assertFalse(registered({}))
+        self.assertFalse(registered({"register": "off"}))
+        self.assertFalse(registered({"auth": "allow"}))
+        self.assertTrue(registered({"register": "on"}))
+        self.assertTrue(registered({"register": "yes"}))
+
     def test_hello_oked_keeps_short_socket_timeout(self):
         # the parse thread only notices `steal_connection` when its `recv` times out,
         # a recv already in progress keeps the timeout it started with, so it must

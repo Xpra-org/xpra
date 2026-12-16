@@ -368,6 +368,14 @@ class ProxyServer(ServerCore):
         return True
 
     def _handle_hello_request_register(self, proto, caps: typedict) -> bool:
+        # anyone allowed to register can impersonate any registered session,
+        # so this must be enabled explicitly on the sockets used by the servers:
+        if not is_request_allowed(proto, "register", False):
+            authlog.error("Error: rejecting register request from %s", proto)
+            authlog.error(" `register` requests are only accepted on sockets bound with `register=on`")
+            self.network.send_disconnect(proto, ConnectionMessage.PERMISSION_ERROR,
+                                         "`register` requests are not enabled on this socket")
+            return True
         if not (registry := self.session_registry) or registry.NAME != "live":
             authlog.error("Error: rejecting register request from %s", proto)
             authlog.error(" the session registry is %r, register requires 'live'",
