@@ -179,6 +179,28 @@ class TestNewHttpHandler(unittest.TestCase):
         headers = handler.scope.get("headers", [])
         assert any(h[0] == b"x-custom-header" for h in headers)
 
+    def test_invalid_utf8(self):
+        from aioquic.h3.events import HeadersReceived
+        valid = {
+            b":method": b"CONNECT",
+            b":protocol": b"websocket",
+            b":path": b"/",
+            b"sec-websocket-protocol": b"xpra",
+        }
+        for name in valid:
+            with self.subTest(header=name):
+                p = self._make_protocol_with_http()
+                headers = [(b":authority", b"localhost")]
+                headers += [(k, v + b"\xff" if k == name else v) for k, v in valid.items()]
+                p.http_event_received(HeadersReceived(headers=headers, stream_id=1, stream_ended=False))
+                p._http.send_headers.assert_called_once_with(
+                    stream_id=1,
+                    headers=[(b":status", b"400")],
+                    end_stream=True,
+                )
+                p._xpra_server.make_protocol.assert_not_called()
+                assert p._handlers == {1: None}
+
 
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
 class TestDoListen(unittest.TestCase):

@@ -71,7 +71,13 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         handler = self._handlers.get(hid)
         log(f"hsp:http_event_received(%s) handler {hid}: {handler}", Ellipsizer(event))
         if isinstance(event, HeadersReceived) and not handler:
-            handler = self.new_http_handler(event)
+            try:
+                handler = self.new_http_handler(event)
+            except UnicodeDecodeError:
+                # raised before anything is created for the request:
+                log("new_http_handler(%s)", Ellipsizer(event), exc_info=True)
+                log.warn("Warning: refused an HTTP/3 request, its headers are not valid UTF-8")
+                self.refuse(event.stream_id, 400)
             self._handlers[event.stream_id] = handler
         elif isinstance(event, WebTransportStreamDataReceived):
             handler = self._handlers[event.session_id]
