@@ -42,7 +42,6 @@ def query_ibus() -> dict[str, Any]:
     bus = IBus.Bus()
     info = {
         "address": IBus.get_address(),
-        "machine-id": IBus.get_local_machine_id(),
         "socket": IBus.get_socket_path(),
         "connected": bus.is_connected(),
     }

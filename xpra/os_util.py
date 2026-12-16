@@ -225,9 +225,32 @@ def valid_uuid(uuid: str) -> bool:
     return all(c in UUID_CHARS for c in uuid)
 
 
+# the application id used for deriving `get_machine_id()`, never change it:
+MACHINE_APP_ID = bytes.fromhex("4f639b2d39e4474ca0439c8176e8f0f0")
+
+
 def get_machine_id() -> str:
     """
+        An id which uniquely identifies this machine and which can be sent to peers.
+        systemd documents the machine-id as confidential, so this derives an application specific id from it,
+        the same way as `sd_id128_get_machine_app_specific()`:
+        `systemd-id128 machine-id --app-specific=4f639b2d39e4474ca0439c8176e8f0f0`
+    """
+    import hmac
+    import uuid
+    if not (mid := load_machine_id()):
+        return ""
+    try:
+        key = bytes.fromhex(mid)
+    except ValueError:
+        key = mid.encode("latin1")
+    return uuid.UUID(bytes=hmac.digest(key, MACHINE_APP_ID, "sha256")[:16], version=4).hex
+
+
+def load_machine_id() -> str:
+    """
         Try to get uuid string which uniquely identifies this machine.
+        This value must not be sent to peers, use `get_machine_id()` instead.
         Warning: only works on posix!
         (which is ok since we only used it on posix at present)
     """
@@ -259,7 +282,7 @@ def get_machine_id() -> str:
 def get_user_uuid() -> str:
     """
         Try to generate an uuid string which is unique to this user.
-        (relies on get_machine_id to uniquely identify a machine)
+        (relies on load_machine_id to uniquely identify a machine)
     """
     if user_uuid := os.environ.get("XPRA_USER_UUID", ""):
         return user_uuid
@@ -268,7 +291,7 @@ def get_user_uuid() -> str:
 
     def uupdate(val: int | str) -> None:
         u.update(str(val).encode("utf-8"))
-    uupdate(get_machine_id())
+    uupdate(load_machine_id())
     if POSIX:
         uupdate("/")
         uupdate(os.getuid())
