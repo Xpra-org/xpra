@@ -178,11 +178,14 @@ class TestHandleGetRequest(unittest.TestCase):
         try:
             www_dir = os.path.dirname(path)
             fname = os.path.basename(path)
+            os.utime(path, (784111777, 784111777))
             h = _make_handler(www_dir=www_dir)
             h.handle_get_request("/" + fname)
             headers = dict(h.connection.send_headers.call_args[1]["headers"])
             assert headers[b":status"] == b"200"
             assert headers[b"content-type"] == b"text/plain"
+            # an HTTP date, not a raw timestamp:
+            assert headers[b"last-modified"] == b"Sun, 06 Nov 1994 08:49:37 GMT"
             assert all(name == name.lower() for name in headers)
         finally:
             os.unlink(path)
