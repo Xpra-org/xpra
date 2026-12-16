@@ -5,14 +5,11 @@
 
 import struct
 
-from xpra.os_util import gi_import
 from xpra.util.objects import typedict
 from xpra.util.str_fn import strtobytes, hexstr, csv
 from xpra.net.rfb.protocol import RFBProtocol, READ_BUFFER_SIZE
 from xpra.net.rfb.const import RFBAuth, RFBVeNCrypt, AUTH_STR, VENCRYPT_STR, CLIENT_INIT
 from xpra.log import Logger
-
-GLib = gi_import("GLib")
 
 log = Logger("network", "protocol", "rfb")
 authlog = Logger("auth")
@@ -213,7 +210,7 @@ class RFBServerProtocol(RFBProtocol):
             authlog("parse_challenge(%s)", hexstr(response), exc_info=True)
             authlog.error("Error: authentication challenge failure:")
             authlog.estr(e)
-        GLib.timeout_add(1000, self.send_fail_challenge)
+        self.timeout_add(1000, self.send_fail_challenge)
         return len(response)
 
     def send_fail_challenge(self) -> None:

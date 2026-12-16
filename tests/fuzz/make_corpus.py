@@ -20,6 +20,12 @@ from xpra.net.rencodeplus.rencodeplus import dumps
 from xpra.net.protocol.header import pack_header, FLAGS_RENCODEPLUS, FLAGS_FLUSH
 from xpra.net.websockets.header import encode_hybi_header
 from xpra.net.websockets.common import OPCODE
+from xpra.net.rfb.const import RFBAuth, RFBClientMessage, RFBVeNCrypt
+from xpra.net.rdp.const import SecurityProtocol, RDPNegFailure
+from xpra.net.rdp.protocol import (
+    build_connection_request, build_connection_confirm,
+    format_rdp_neg_rsp, format_rdp_neg_failure,
+)
 
 PACKETS = (
     ("hello", {"version": "6.5", "uuid": "0123456789abcdef", "encodings": ("rgb", "png", "jpeg")}),
@@ -85,12 +91,51 @@ def websocket_seeds() -> Iterable[bytes]:
     yield encode_hybi_header(OPCODE.BINARY, 70000) + b"\0" * 70000
 
 
+def http_request_seeds() -> Iterable[bytes]:
+    yield b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    yield b"HEAD /index.html?echo-headers HTTP/1.0\r\nAccept-Language: en-US\r\n\r\n"
+    yield b"POST /Status HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ntest"
+    yield b"POST /Status HTTP/1.1\r\nContent-Length: " + b"9" * 5000 + b"\r\n\r\n"
+    yield b"OPTIONS * HTTP/1.1\r\nHost: localhost\r\n\r\n"
+
+
+def rfb_seeds() -> Iterable[bytes]:
+    # the first byte selects the parser, see `rfb_fuzzer.py`:
+    yield b"\0RFB 003.008\n"
+    yield bytes((1, RFBAuth.NONE))
+    yield b"\2\0\2"
+    yield b"\3" + struct.pack(b"!I", RFBVeNCrypt.X509NONE)
+    yield b"\4" + b"0123456789abcdef"
+    yield b"\5\0"
+    yield b"\6" + struct.pack(b"!BBHH", RFBClientMessage.PointerEvent, 0, 100, 200)
+    yield b"\6" + struct.pack(b"!BBHii", RFBClientMessage.SetEncodings, 0, 2, 0, -223)
+    text = b"clipboard text"
+    yield b"\6" + struct.pack(b"!BBBBi", RFBClientMessage.ClientCutText, 0, 0, 0, len(text)) + text
+
+
+def rdp_seeds() -> Iterable[bytes]:
+    yield build_connection_request(SecurityProtocol.SSL | SecurityProtocol.HYBRID, b"mstshash=fuzzer")
+    yield build_connection_confirm(format_rdp_neg_rsp(SecurityProtocol.SSL))
+    yield build_connection_confirm(format_rdp_neg_failure(RDPNegFailure.SSL_REQUIRED_BY_SERVER))
+
+
+def ssh_seeds() -> Iterable[bytes]:
+    # the first byte selects the banner or binary packet parser, see `ssh_fuzzer.py`:
+    yield b"\0SSH-2.0-OpenSSH_10.0\r\n"
+    # packet length, padding length, SSH_MSG_KEXINIT and ten bytes of padding:
+    yield b"\1" + struct.pack(b">IBB", 12, 10, 20) + b"\0" * 10
+
+
 SEEDS = {
     "rencodeplus_fuzzer": rencodeplus_seeds,
     "decompress_fuzzer": decompress_seeds,
     "packet_datagram_fuzzer": datagram_seeds,
     "packet_header_fuzzer": header_seeds,
     "websocket_header_fuzzer": websocket_seeds,
+    "http_request_fuzzer": http_request_seeds,
+    "rfb_fuzzer": rfb_seeds,
+    "rdp_fuzzer": rdp_seeds,
+    "ssh_fuzzer": ssh_seeds,
 }
 
 

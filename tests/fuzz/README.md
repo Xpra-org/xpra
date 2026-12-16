@@ -10,6 +10,10 @@ run continuously by [OSS-Fuzz](https://github.com/google/oss-fuzz/tree/master/pr
 | `decompress_fuzzer.py` | the `lz4`, `brotli` and `zstd` decompressors |
 | `packet_datagram_fuzzer.py` | a whole packet: header, decompression and decoding |
 | `websocket_header_fuzzer.py` | websocket frames, including the native unmasking code |
+| `http_request_fuzzer.py` | the bounded HTTP request reader, request line and headers |
+| `rfb_fuzzer.py` | the RFB server handshake and client message parsers |
+| `rdp_fuzzer.py` | RDP TPKT framing and X.224 connection handshakes |
+| `ssh_fuzzer.py` | Paramiko's SSH banner and binary packet parsers |
 
 `make_corpus.py` generates the seed corpus from valid packets.
 
@@ -17,7 +21,7 @@ run continuously by [OSS-Fuzz](https://github.com/google/oss-fuzz/tree/master/pr
 
 Against the working tree, using a build with the Cython extensions compiled in place:
 ```sh
-pip install atheris
+pip install atheris paramiko
 python3 setup.py build_ext --inplace
 PYTHONPATH=. python3 tests/fuzz/make_corpus.py /tmp/corpus
 PYTHONPATH=. python3 tests/fuzz/rencodeplus_fuzzer.py -max_total_time=60 /tmp/corpus/rencodeplus_fuzzer
