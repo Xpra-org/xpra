@@ -12,7 +12,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 from xpra.net.http import handler
-from xpra.net.http.handler import translate_path, may_reload_headers, load_path
+from xpra.net.http.handler import translate_path, directory_location, may_reload_headers, load_path
 
 
 class TestTranslatePath(unittest.TestCase):
@@ -117,6 +117,23 @@ class TestTranslatePath(unittest.TestCase):
     def test_url_encoded_path(self):
         result = translate_path("/hello%20world.html", self.web_root)
         self.assertEqual(result, os.path.join(self.web_root, "hello world.html"))
+
+
+class TestDirectoryLocation(unittest.TestCase):
+
+    def test_location(self):
+        for url, location in {
+            "/js": "/js/",
+            "/a/b": "/a/b/",
+            "/js?x=1&y=2": "/js/?x=1&y=2",
+            "/js%20x": "/js%20x/",
+            "/js#top": "/js/",
+            # never a network-path reference to another host:
+            "//example.com/js": "/example.com/js/",
+            "///example.com": "/example.com/",
+        }.items():
+            with self.subTest(url=url):
+                self.assertEqual(directory_location(url), location)
 
 
 class TestMayReloadHeaders(unittest.TestCase):

@@ -603,11 +603,13 @@ class TestSendHead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             subdir = os.path.join(d, "mydir")
             os.makedirs(subdir)
-            h = _make_handler(path="/mydir", web_root=d)
+            h = _make_handler(path="/mydir?x=1", web_root=d)
             h.end_headers = MagicMock()
             body = h.send_head()
             assert body == b""
             h.send_response.assert_called_with(301)
+            # the URL path, not the filesystem path:
+            h.send_header.assert_called_with("Location", "/mydir/?x=1")
 
     def test_directory_listing_forbidden(self):
         with tempfile.TemporaryDirectory() as d:
