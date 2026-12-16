@@ -6,6 +6,7 @@
 from typing import Any
 
 from xpra.util.objects import typedict
+from xpra.net.common import Packet
 from xpra.net.protocol.factory import get_server_protocol_class
 from xpra.server.proxy.instance_base import ProxyInstance
 from xpra.util.glib_scheduler import GLibScheduler
@@ -40,6 +41,11 @@ class ProxyInstanceThread(ProxyInstance, GLibScheduler):
         log("ProxyInstanceThread.run() adopted=%s", self._adopted_server_protocol is not None)
         if self._adopted_server_protocol is not None:
             self.server_protocol = self._adopted_server_protocol
+            # tell the registered server that this connection is being handed over to a client.
+            # This goes through our packet queue, ahead of the client's hello:
+            # `start_network_threads` replaces the protocol's packet source,
+            # which would drop a packet given to `send_now` that has not been sent yet.
+            self.server_packets.put(Packet("handover"))
         else:
             server_protocol_class = get_server_protocol_class(self.server_conn.socktype)
             self.server_protocol = server_protocol_class(self.server_conn,

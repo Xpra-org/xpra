@@ -177,6 +177,24 @@ class TestRegisterHandover(unittest.TestCase):
         self.assertFalse(dispatcher.handed_off)
 
 
+class TestBrokerHandover(unittest.TestCase):
+
+    def test_handover_is_sent_before_the_client_hello(self):
+        # the proxy instance replaces the adopted protocol's packet source,
+        # so the `handover` packet must come from that source, ahead of the client's hello:
+        from xpra.util.objects import typedict
+        from xpra.server.proxy.instance_thread import ProxyInstanceThread
+        client = MagicMock(compression_level=1, large_packets=[])
+        server = MagicMock(large_packets=[])
+        pit = ProxyInstanceThread({}, 0, client, server._conn, {"type": "tcp", "display": "demo"},
+                                  "", "", b"", typedict({"uuid": "client-uuid"}), server_protocol=server)
+        pit.run()
+        server.set_packet_source.assert_called_once_with(pit.get_server_packet)
+        server.send_now.assert_not_called()
+        packet_types = [pit.get_server_packet()[0].get_type() for _ in range(2)]
+        self.assertEqual(packet_types, ["handover", "hello"])
+
+
 def main():
     unittest.main()
 
