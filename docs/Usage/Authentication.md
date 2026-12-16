@@ -86,6 +86,37 @@ Some of these modules require extra [dependencies](../Build/Dependencies.md).
 | [http-header](https://github.com/Xpra-org/xpra/blob/master/xpra/auth/http_header.py)             | validate websocket http headers                                                         | [#4438](https://github.com/Xpra-org/xpra/issues/4438)                               |
 </details>
 
+### Exec authentication commands
+
+The `exec` module splits its configured `command` into arguments before expanding these substitutions:
+
+| Substitution | Value |
+|--------------|-------|
+| `${auth_dialog}` | Path to Xpra's authentication dialog |
+| `${info}` | Description of the connection |
+| `${timeout}` | Configured authentication timeout |
+| `${username}` | Username, preserved verbatim |
+| `${prompt}` | Authentication prompt |
+| `${display}` | Configured display |
+| `${http_headers}` | WebSocket HTTP headers, JSON-encoded and then base64-encoded |
+| `${password}` | Client's decoded challenge response, when `require-challenge=yes` |
+
+The expanded command is passed to `subprocess.Popen` as an argument sequence with `shell=False`. A substitution
+therefore remains one argument: whitespace, quotes and shell metacharacters in a username or password do not create
+new arguments and are not interpreted by a shell. In particular, `${username}` is not filtered or normalized;
+helpers receive the same username that Xpra is authenticating.
+
+This protection does not extend to an interpreter selected by the administrator or to the helper's own argument
+grammar. Do not interpolate peer-controlled values into `sh -c`, `cmd /c`, PowerShell code, `eval`, or an equivalent
+interpreter. When a helper treats leading hyphens as options, use its end-of-options marker before a positional
+substitution where supported, for example `helper -- ${username}`. Avoid putting `${password}` on a command line when
+the helper can read it through a less exposed channel.
+
+On MS Windows, do not use a `.bat` or `.cmd` file as the helper when it receives peer-controlled substitutions.
+Windows may run batch files through the command processor even though Xpra uses `shell=False`, and Python may not
+escape those arguments for command-processor syntax. Use a native `.exe` helper instead. See Python's
+[`subprocess` security considerations](https://docs.python.org/3/library/subprocess.html#security-considerations).
+
 ### Trusted reverse-proxy header authentication
 
 The `http-header` module is intended for use behind an authenticating reverse proxy. It treats the configured
