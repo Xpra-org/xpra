@@ -25,6 +25,8 @@ log = Logger("http")
 
 HTTP_ACCEPT_ENCODING = os.environ.get("XPRA_HTTP_ACCEPT_ENCODING", "br,gzip").split(",")
 DIRECTORY_LISTING = envbool("XPRA_HTTP_DIRECTORY_LISTING", False)
+# Compress files without a pre-compressed copy on every request. Use 0 to disable this.
+GZIP_LEVEL = envint("XPRA_HTTP_GZIP_LEVEL", 1)
 
 AUTH_REALM = os.environ.get("XPRA_HTTP_AUTH_REALM", "Xpra")
 AUTH_USERNAME = os.environ.get("XPRA_HTTP_AUTH_USERNAME", "")
@@ -193,13 +195,12 @@ def load_path(headers:Dict[str,Any], path:str) -> Tuple[int,Dict[str,Any],bytes]
             if len(content)!=content_length:
                 raise RuntimeError(f"expected {path!r} to contain {content_length} bytes"+
                                    f" but read {len(content)} bytes")
-            if content_length>128 and \
-            ("gzip" in accept) and \
-            ("gzip" in HTTP_ACCEPT_ENCODING) \
-            and (ext not in (".png", )):
+            if (GZIP_LEVEL > 0 and content_length > 128
+                    and "gzip" in accept and "gzip" in HTTP_ACCEPT_ENCODING
+                    and ext != ".png"):
                 #gzip it on the fly:
                 import zlib  # pylint: disable=import-outside-toplevel
-                gzip_compress = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+                gzip_compress = zlib.compressobj(GZIP_LEVEL, zlib.DEFLATED, zlib.MAX_WBITS | 16)
                 compressed_content = gzip_compress.compress(content) + gzip_compress.flush()
                 if len(compressed_content)<content_length:
                     log("gzip compressed '%s': %i down to %i bytes", path, content_length, len(compressed_content))
