@@ -23,6 +23,8 @@ log = Logger("websocket")
 MAX_WRITE_TIME = 5
 MAX_READ_TIME = 5
 READ_CHUNK_SIZE = 4096
+# the upgrade response headers must fit in this many bytes (same as the server's request limit):
+MAX_RESPONSE_SIZE = 64 * 1024
 
 HEADERS_MODULES = os.environ.get("XPRA_WEBSOCKET_HEADERS_MODULES", "default").split(",")
 
@@ -118,20 +120,27 @@ def write_request(write: Callable, http_request) -> None:
 
 def read_server_upgrade(read: Callable) -> dict[str, str]:
     now = monotonic()
-    response = b""
+    buf = bytearray()
     # read until the end of the headers, whatever the response is:
-    while b"\r\n\r\n" not in response:
+    while True:
         elapsed = monotonic() - now
         if elapsed >= MAX_READ_TIME:
             raise TimeoutError(f"http read timeout, the websocket upgrade response is incomplete after {elapsed:.1f} seconds")
         try:
             data = read(READ_CHUNK_SIZE)
         except TimeoutError:
-            what = "incomplete" if response else "no"
+            what = "incomplete" if buf else "no"
             raise TimeoutError(f"http read timeout, {what} websocket upgrade response after {monotonic() - now:.1f} seconds") from None
         if not data:
             raise ConnectionClosedException("the server closed the connection during the websocket upgrade")
-        response += data
+        # only search the new data, and the end of the previous read in case the separator spans both:
+        start = max(0, len(buf) - 3)
+        buf += data
+        if buf.find(b"\r\n\r\n", start) >= 0:
+            break
+        if len(buf) > MAX_RESPONSE_SIZE:
+            raise ValueError(f"the websocket upgrade response headers are larger than {MAX_RESPONSE_SIZE} bytes")
+    response = bytes(buf)
     headers = parse_response_header(response)
     status = response.split(b"\r\n", 1)[0].decode("latin1")
     parts = status.split(" ", 2)
