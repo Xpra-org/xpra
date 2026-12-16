@@ -20,6 +20,7 @@ import random
 import datetime
 import unittest
 from queue import SimpleQueue, Empty
+from threading import Thread
 from unittest.mock import patch
 
 try:
@@ -377,6 +378,17 @@ class QuicDatagramTest(unittest.TestCase):
         assert sender.output_writecount == 0
         pair.drain_link()
         assert self.received(pair) == (b"", [])
+
+    def test_close_wakes_reader(self):
+        # the protocol's read thread is blocked in `read()`, closing must not leave it there forever:
+        pair, _sender = self.make_pair()
+        result = []
+        reader = Thread(target=lambda: result.append(pair.receiver.read(65536)), daemon=True)
+        reader.start()
+        pair.receiver.close()
+        reader.join(5)
+        assert not reader.is_alive(), "the reader is still blocked after close()"
+        assert result == [b""]
 
     def test_write_on_stopped_stream(self):
         # other errors are not hidden:
