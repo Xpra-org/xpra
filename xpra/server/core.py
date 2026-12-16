@@ -6,6 +6,7 @@
 # later version. See the file COPYING for details.
 
 import os
+import re
 import sys
 import socket
 import signal
@@ -583,7 +584,10 @@ class ServerCore(GLibServer):
         return True
 
     def _handle_hello_request_connect_test(self, proto, caps: typedict) -> bool:
-        ctr = caps.strget("connect_test_request")
+        ctr = caps.get("connect_test_request")
+        # ConnectTestXpraClient sends uuid.uuid4().hex.
+        if not isinstance(ctr, str) or not re.fullmatch(r"[0-9a-f]{32}", ctr):
+            return False
         response = {"connect_test_response": ctr}
         proto.send_now(Packet(HELLO, response))
         return True

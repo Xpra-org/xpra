@@ -16,11 +16,12 @@ from xpra.net.common import Packet
 from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
 from xpra.net.socket_util import SocketListener
-from xpra.os_util import OSX, POSIX
+from xpra.os_util import OSX, POSIX, get_hex_uuid
 from xpra.server import ServerExitMode
 from xpra.server.base import ServerBase
 from xpra.server.core import ServerCore
 from xpra.server.subsystem.network import NetworkServer
+from xpra.util.objects import typedict
 
 
 class TestServerCore(unittest.TestCase):
@@ -131,6 +132,21 @@ class TestServerCore(unittest.TestCase):
             proto, ConnectionMessage.PERMISSION_ERROR, "'connect_test' requests are not enabled for this connection",
         )
         timeout_add.assert_not_called()
+
+    def test_connect_test_only_echoes_hex_tokens(self):
+        server = ServerCore.__new__(ServerCore)
+        proto = Mock()
+        token = get_hex_uuid()
+        self.assertTrue(server._handle_hello_request_connect_test(proto, typedict({"connect_test_request": token})))
+        proto.send_now.assert_called_once()
+        self.assertEqual(proto.send_now.call_args.args[0].get_dict(1), {"connect_test_response": token})
+
+        proto.reset_mock()
+        for value in (None, token[:-1], token + "\n", "A" + token[1:], token.encode("ascii"), int("1" * 32)):
+            with self.subTest(value=value):
+                caps = typedict({"connect_test_request": value})
+                self.assertFalse(server._handle_hello_request_connect_test(proto, caps))
+                proto.send_now.assert_not_called()
 
     def test_unauthenticated_request_override_warns_when_defined(self):
         from xpra.server import core
