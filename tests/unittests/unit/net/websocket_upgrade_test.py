@@ -243,6 +243,39 @@ class WebsocketUpgradeTest(unittest.TestCase):
         self.check_fails("auth", ValueError, "requires authentication", max_time=MAX_TIME)
 
 
+class ReadServerUpgradeTest(unittest.TestCase):
+
+    RESPONSE = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n"
+
+    @staticmethod
+    def reader(chunks):
+        chunks = iter(chunks)
+        return lambda _size: next(chunks)
+
+    def test_headers_split(self) -> None:
+        # the end of the headers can span two reads, or arrive one byte at a time:
+        for split in (len(self.RESPONSE) - 2, len(self.RESPONSE) - 1):
+            chunks = [self.RESPONSE[:split], self.RESPONSE[split:]]
+            headers = common.read_server_upgrade(self.reader(chunks))
+            self.assertEqual(headers.get("upgrade"), "websocket")
+        headers = common.read_server_upgrade(self.reader(self.RESPONSE[i:i + 1] for i in range(len(self.RESPONSE))))
+        self.assertEqual(headers.get("upgrade"), "websocket")
+
+    def test_too_large(self) -> None:
+        # a server that never ends its headers is cut off by size, not just by the time limit:
+        reads = []
+
+        def read(size: int) -> bytes:
+            reads.append(size)
+            return b"X" * size
+        start = monotonic()
+        with self.assertRaises(ValueError) as cm:
+            common.read_server_upgrade(read)
+        self.assertIn("larger than", str(cm.exception))
+        self.assertLessEqual(len(reads) * common.READ_CHUNK_SIZE, common.MAX_RESPONSE_SIZE + common.READ_CHUNK_SIZE)
+        self.assertLess(monotonic() - start, 1)
+
+
 class WriteRequestTest(unittest.TestCase):
 
     def test_closed_connection(self) -> None:
