@@ -6,7 +6,6 @@
 
 import base64
 import os
-import time
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -208,6 +207,17 @@ class TestHandleAuthentication(unittest.TestCase):
         result = h.handle_authentication()
         assert result is False
 
+    def test_forged_digest_nonce_returns_false(self):
+        from xpra.net.http import handler
+        value = handler.make_digest_nonce().rsplit("-", 1)[0]
+        for nonce in (value + "-" + "0" * 64, "0x" + handler.make_digest_nonce(), "\xe9-\xe9", "-", "x"):
+            auth = _make_digest_header(nonce=nonce)
+            h = _make_handler(password="secret", username="user",
+                              headers={"Authorization": auth})
+            h.do_AUTHHEAD = MagicMock()
+            assert h.handle_authentication() is False
+            h.do_AUTHHEAD.assert_called_once_with(stale=False)
+
     def test_wrong_digest_uri_returns_false(self):
         auth = _make_digest_header(path="/other")
         h = _make_handler(path="/", password="secret", username="user",
@@ -233,14 +243,14 @@ class TestHandleAuthentication(unittest.TestCase):
 
     def test_expired_digest_nonce_returns_stale_challenge(self):
         from xpra.net.http import handler
-        nonce = handler.make_digest_nonce()
-        auth = _make_digest_header(nonce=nonce)
-        with handler.lock:
-            handler.auth_digest_nonces[nonce] = time.monotonic() - 1
+        auth = _make_digest_header()
         h = _make_handler(password="secret", username="user",
                           headers={"Authorization": auth})
         h.do_AUTHHEAD = MagicMock()
-        result = h.handle_authentication()
+        # validate as if the nonce had been issued longer ago than the TTL:
+        epoch = handler.AUTH_DIGEST_NONCE_EPOCH - handler.AUTH_DIGEST_NONCE_TTL - 1
+        with patch.object(handler, "AUTH_DIGEST_NONCE_EPOCH", epoch):
+            result = h.handle_authentication()
         assert result is False
         h.do_AUTHHEAD.assert_called_once_with(stale=True)
 

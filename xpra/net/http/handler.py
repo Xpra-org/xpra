@@ -8,7 +8,6 @@ import os
 import sys
 import glob
 import hmac
-import time
 from time import monotonic
 import hashlib
 import posixpath
@@ -49,8 +48,11 @@ MAX_POST_SIZE = envint("XPRA_HTTP_MAX_POST_SIZE", 64 * 1024)
 
 http_headers_cache: dict[str, str] = {}
 http_headers_time: dict[str, float] = {}
-auth_digest_nonces: dict[str, float] = {}
 lock = Lock()
+# digest nonces are stateless: they carry their issue time, authenticated with this per-process key
+AUTH_DIGEST_NONCE_KEY = os.urandom(32)
+# counted from here rather than from boot, so nonces do not reveal the host's uptime:
+AUTH_DIGEST_NONCE_EPOCH = monotonic()
 
 
 def may_reload_headers(http_headers_dirs: Iterable[str]) -> dict[str, str]:
@@ -112,28 +114,36 @@ def digest_hash(algorithm: str, value: str) -> str:
     return h.hexdigest()
 
 
-def make_digest_nonce() -> str:
-    now = time.monotonic()
-    nonce = os.urandom(24).hex()
-    with lock:
-        # opportunistic cleanup avoids unbounded cache growth
-        for value, expires in tuple(auth_digest_nonces.items()):
-            if expires <= now:
-                auth_digest_nonces.pop(value, None)
-        auth_digest_nonces[nonce] = now + AUTH_DIGEST_NONCE_TTL
-    return nonce
+def nonce_time() -> int:
+    # in milliseconds
+    return int((monotonic() - AUTH_DIGEST_NONCE_EPOCH) * 1000)
+
+
+def sign_digest_nonce(value: str) -> str:
+    return value + "-" + hmac.new(AUTH_DIGEST_NONCE_KEY, value.encode(), hashlib.sha256).hexdigest()
+
+
+def make_digest_nonce(issued: int | None = None) -> str:
+    # RFC 7616 section 3.3: "time-stamp H(time-stamp ":" secret-data)",
+    # so unauthenticated clients cannot make us store anything,
+    # plus a random part so that clients never share a nonce:
+    if issued is None:
+        issued = nonce_time()
+    return sign_digest_nonce("%x.%s" % (issued, os.urandom(8).hex()))
+
+
+def digest_nonce_issued(nonce: str) -> int:
+    # only for nonces that `validate_digest_nonce` has accepted
+    return int(nonce.split(".", 1)[0], 16)
 
 
 def validate_digest_nonce(nonce: str) -> tuple[bool, bool]:
-    now = time.monotonic()
-    with lock:
-        expires = auth_digest_nonces.get(nonce, 0)
-        if expires > now:
-            return True, False
-        if nonce in auth_digest_nonces:
-            auth_digest_nonces.pop(nonce, None)
-            return False, True
-    return False, False
+    # compare bytes: `compare_digest` raises `TypeError` for non-ascii strings
+    if not hmac.compare_digest(sign_digest_nonce(nonce.rsplit("-", 1)[0]).encode(), nonce.encode()):
+        return False, False
+    if nonce_time() - digest_nonce_issued(nonce) >= AUTH_DIGEST_NONCE_TTL * 1000:
+        return False, True
+    return True, False
 
 
 def parse_digest_authorization(auth: str) -> dict[str, str]:
