@@ -199,6 +199,16 @@ def translate_path(path: str, web_root: str = "/usr/share/xpra/www") -> str:
     return path
 
 
+def directory_location(url: str) -> str:
+    """
+    Where to redirect a request for a directory without its trailing slash:
+    the request's own path with the slash appended, and its query string.
+    Leading slashes are collapsed, so this is never a network-path reference to another host (`//host/dir/`).
+    """
+    path, sep, query = url.split("#", 1)[0].partition("?")
+    return "/" + path.lstrip("/") + "/" + sep + query
+
+
 def find_background_path(fmt="png") -> str:
     assert fmt in ("png", "jpg"), f"unsupported background image type: {fmt!r}"
     from xpra.platform.paths import get_desktop_background_paths
@@ -683,7 +693,7 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
             if not path.endswith('/'):
                 # redirect browser - doing basically what apache does
                 self.send_response(301)
-                self.send_header("Location", path + "/")
+                self.send_header("Location", directory_location(self.path))
                 self.end_headers()
                 return b""
             for index in "index.html", "index.htm":

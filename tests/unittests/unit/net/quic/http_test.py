@@ -233,7 +233,8 @@ class TestHandleGetRequest(unittest.TestCase):
             h.handle_get_request("/subdir")
             headers = dict(h.connection.send_headers.call_args[1]["headers"])
             assert headers[b":status"] == b"301"
-            assert headers[b"location"].endswith(b"/subdir/")
+            # the URL path, not the filesystem path:
+            assert headers[b"location"] == b"/subdir/"
 
 
 def main():
