@@ -219,9 +219,10 @@ class TestLoadPath(unittest.TestCase):
             f.write(b"data")
             path = f.name
         try:
+            os.utime(path, (784111777.5, 784111777.5))
             code, headers, content = load_path([], path)
             self.assertEqual(code, 200)
-            self.assertIn("Last-Modified", headers)
+            self.assertEqual(headers["Last-Modified"], "Sun, 06 Nov 1994 08:49:37 GMT")
         finally:
             os.unlink(path)
 

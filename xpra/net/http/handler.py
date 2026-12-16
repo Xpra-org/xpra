@@ -12,6 +12,7 @@ from time import monotonic
 import hashlib
 import posixpath
 from urllib.parse import unquote
+from email.utils import formatdate
 from urllib.request import parse_http_list, parse_keqv_list
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler
@@ -452,7 +453,8 @@ def load_path(accept_encoding: list[str], path: str) -> tuple[int, dict[str, Any
                     content = compressed_content
         extra_headers |= {
             "Content-Length": len(content),
-            "Last-Modified": fs.st_mtime,
+            # ie: "Sun, 06 Nov 1994 08:49:37 GMT", the "IMF-fixdate" format of RFC 9110:
+            "Last-Modified": formatdate(fs.st_mtime, usegmt=True),
         }
         return 200, extra_headers, content
 
@@ -864,8 +866,6 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         try:
             accept_encoding = self.headers.get("accept-encoding", "").split(",")
             code, extra_headers, content = load_path(accept_encoding, path)
-            if lm := extra_headers.get("Last-Modified"):
-                extra_headers["Last-Modified"] = self.date_time_string(lm)
             self.send_response(code)
             self.extra_headers.update(extra_headers)
             self.end_headers()
