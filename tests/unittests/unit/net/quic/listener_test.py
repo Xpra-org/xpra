@@ -227,7 +227,67 @@ class TestNewHttpHandler(unittest.TestCase):
                     end_stream=True,
                 )
                 p._xpra_server.make_protocol.assert_not_called()
-                assert p._handlers == {1: None}
+                assert p._handlers == {}
+
+
+@unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
+class TestStreamHandlers(unittest.TestCase):
+    """ handlers are only kept while their stream is open """
+
+    def setUp(self):
+        self.p = _make_protocol()
+        self.p._http = MagicMock()
+        self.p.quic_connection.get_peer_address.return_value = ("127.0.0.1", 9999)
+
+    @staticmethod
+    def headers(method="GET", protocol=b"", extra=()):
+        headers = [(b":method", method.encode()), (b":path", b"/"), (b":authority", b"localhost")]
+        if protocol:
+            headers.append((b":protocol", protocol))
+        return headers + list(extra)
+
+    def send(self, event):
+        self.p.http_event_received(event)
+
+    def test_request(self):
+        from aioquic.h3.events import HeadersReceived
+        from xpra.net.quic.http import HttpRequestHandler
+        with patch.object(HttpRequestHandler, "http_event_received") as handle:
+            for stream_id in range(0, 400, 4):
+                self.send(HeadersReceived(headers=self.headers(), stream_id=stream_id, stream_ended=True))
+        assert handle.call_count == 100
+        assert self.p._handlers == {}
+
+    def test_refused(self):
+        from aioquic.h3.events import HeadersReceived
+        self.send(HeadersReceived(headers=self.headers("CONNECT", b"websocket"), stream_id=0, stream_ended=False))
+        self.p._http.send_headers.assert_called_once()
+        assert self.p._handlers == {}
+
+    def test_session_ended(self):
+        from aioquic.h3.events import HeadersReceived, DataReceived, ResetReceived
+        from xpra.net.quic.websocket import ServerWebSocketConnection
+        for end in (DataReceived(data=b"last", stream_id=0, stream_ended=True),
+                    ResetReceived(error_code=0, stream_id=0)):
+            with self.subTest(end=type(end).__name__):
+                self.setUp()
+                event = HeadersReceived(headers=self.headers("CONNECT", b"websocket", [XPRA_SUBPROTOCOL]),
+                                        stream_id=0, stream_ended=False)
+                with patch.object(ServerWebSocketConnection, "close") as close:
+                    self.send(event)
+                    handler = self.p._handlers[0]
+                    assert isinstance(handler, ServerWebSocketConnection)
+                    self.send(end)
+                close.assert_called_once()
+                assert self.p._handlers == {}
+                if isinstance(end, DataReceived):
+                    # the last data is still delivered:
+                    assert handler.read_queue.get_nowait() == b"last"
+
+    def test_unknown_webtransport_session(self):
+        from aioquic.h3.events import WebTransportStreamDataReceived
+        self.send(WebTransportStreamDataReceived(data=b"x", stream_id=3, stream_ended=False, session_id=8))
+        assert self.p._handlers == {}
 
 
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")

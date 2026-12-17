@@ -13,6 +13,7 @@ from aioquic.h3.connection import H3_ALPN, H3Connection
 from aioquic.h3.events import (
     H3Event,
     HeadersReceived,
+    ResetReceived,
     WebTransportStreamDataReceived,
 )
 from aioquic.quic.events import ProtocolNegotiated, QuicEvent
@@ -73,6 +74,10 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
 
     def http_event_received(self, event: H3Event) -> None:
         hid = event.stream_id
+        if isinstance(event, ResetReceived):
+            # the peer abandoned the stream:
+            self.stream_ended(hid)
+            return
         handler = self._handlers.get(hid)
         log(f"hsp:http_event_received(%s) handler {hid}: {handler}", Ellipsizer(event))
         if isinstance(event, HeadersReceived) and not handler:
@@ -83,12 +88,23 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                 log("new_http_handler(%s)", Ellipsizer(event), exc_info=True)
                 log.warn("Warning: refused an HTTP/3 request, its headers are not valid UTF-8")
                 self.refuse(event.stream_id, 400)
-            self._handlers[event.stream_id] = handler
+            if handler:
+                self._handlers[event.stream_id] = handler
         elif isinstance(event, WebTransportStreamDataReceived):
-            handler = self._handlers[event.session_id]
+            handler = self._handlers.get(event.session_id)
         log(f"handler for {event} = {handler}")
         if handler:
             handler.http_event_received(event)
+        if getattr(event, "stream_ended", False) and hid in self._handlers:
+            # nothing more will be received on this stream:
+            self.stream_ended(hid)
+
+    def stream_ended(self, stream_id: int) -> None:
+        handler = self._handlers.pop(stream_id, None)
+        log("stream_ended(%i) handler=%s", stream_id, handler)
+        if isinstance(handler, XpraQuicConnection):
+            # the peer has ended its session:
+            handler.close()
 
     def too_many_sessions(self) -> bool:
         sessions = sum(1 for h in self._handlers.values() if isinstance(h, XpraQuicConnection) and not h.closed)
