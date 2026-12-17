@@ -119,9 +119,9 @@ class ClientWindowBase(ClientWidgetBase):
         self._been_mapped = False
         def wn(w):
             return WORKSPACE_NAMES.get(w, w)
-        workspace = typedict(self._client_properties).intget("workspace", None)
+        workspace = typedict(self._client_properties).intget("workspace", WORKSPACE_UNSET)
         workspacelog("init_window(..) workspace from client properties %s: %s", self._client_properties, wn(workspace))
-        if workspace is not None:
+        if 0 <= workspace != WORKSPACE_UNSET:
             #client properties override application specified workspace value on init only:
             metadata["workspace"] = workspace
         self._window_workspace = WORKSPACE_UNSET        #will get set in set_metadata if present
@@ -130,7 +130,6 @@ class ClientWindowBase(ClientWidgetBase):
                      wn(self._window_workspace), wn(self._desktop_workspace))
         if self.max_window_size and "size-constraints" not in metadata:
             #this ensures that we will set size-constraints and honour max_window_size:
-            metadata.pop("workspace", None)
             metadata["size-constraints"] = {}
         #initialize gravity early:
         sc = typedict(metadata.dictget("size-constraints", {}))
