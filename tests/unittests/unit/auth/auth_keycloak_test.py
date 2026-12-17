@@ -24,6 +24,7 @@ class FakeKeycloakError(Exception):
 
 class FakeKeycloakOpenID:
     token_calls = []
+    user_info = {"preferred_username": "alice"}
 
     def __init__(self, **kwargs):
         self.options = kwargs
@@ -39,7 +40,7 @@ class FakeKeycloakOpenID:
         return {"active": True}
 
     def userinfo(self, access_token):
-        return {"preferred_username": "alice"}
+        return self.user_info
 
 
 def fake_modules():
@@ -64,11 +65,13 @@ class TestKeycloakAuthenticator(unittest.TestCase):
 
     def setUp(self):
         FakeKeycloakOpenID.token_calls = []
+        FakeKeycloakOpenID.user_info = {"preferred_username": "alice"}
         FakeWebApplicationClient.request = {}
 
     def make_authenticator(self, **kwargs):
         from xpra.auth.keycloak import Authenticator
-        return Authenticator(username="alice", **kwargs)
+        kwargs["username"] = kwargs.get("username", "alice")
+        return Authenticator(**kwargs)
 
     def test_state_and_pkce_bind_authorization_response(self):
         with patch.dict(sys.modules, fake_modules()):
@@ -94,6 +97,36 @@ class TestKeycloakAuthenticator(unittest.TestCase):
                 "redirect_uri": authenticator.redirect_uri,
                 "code_verifier": authenticator.code_verifier,
             }])
+
+    def authenticate(self, username="mallory", **kwargs):
+        authenticator = self.make_authenticator(username=username, **kwargs)
+        authenticator.get_challenge(("keycloak",))
+        response = json.dumps({"code": "code", "state": authenticator.state}).encode()
+        return authenticator, authenticator.check(response)
+
+    def test_keycloak_username_replaces_requested_username_by_default(self):
+        with patch.dict(sys.modules, fake_modules()):
+            authenticator, result = self.authenticate()
+        self.assertTrue(result)
+        self.assertEqual(authenticator.username, "alice")
+
+    def test_match_username(self):
+        with patch.dict(sys.modules, fake_modules()):
+            authenticator, result = self.authenticate(**{"match-username": "yes"})
+            self.assertFalse(result)
+            self.assertEqual(authenticator.username, "mallory")
+            authenticator, result = self.authenticate(username="alice", **{"match-username": "yes"})
+        self.assertTrue(result)
+        self.assertEqual(authenticator.username, "alice")
+
+    def test_invalid_keycloak_username(self):
+        with patch.dict(sys.modules, fake_modules()):
+            for username in (None, "", 42):
+                with self.subTest(username=username):
+                    FakeKeycloakOpenID.user_info = {"preferred_username": username}
+                    authenticator, result = self.authenticate()
+                    self.assertFalse(result)
+                    self.assertEqual(authenticator.username, "mallory")
 
 
 if __name__ == "__main__":

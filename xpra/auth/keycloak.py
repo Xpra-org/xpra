@@ -14,6 +14,8 @@ from collections.abc import Sequence
 from hashlib import sha256
 
 from xpra.auth.sys_auth_base import SysAuthenticator, log
+from xpra.util.env import envbool
+from xpra.util.parsing import TRUE_OPTIONS
 
 KEYCLOAK_SERVER_URL = os.environ.get("XPRA_KEYCLOAK_SERVER_URL", "https://localhost:8080/auth/")
 KEYCLOAK_REALM_NAME = os.environ.get("XPRA_KEYCLOAK_REALM_NAME", "example_realm")
@@ -25,13 +27,14 @@ KEYCLOAK_AUTH_GROUPS = os.environ.get("XPRA_KEYCLOAK_AUTH_GROUPS", "")  # author
 KEYCLOAK_AUTH_CONDITION = os.environ.get("XPRA_KEYCLOAK_AUTH_CONDITION", "and")  # authentication condition
 KEYCLOAK_SCOPE = os.environ.get("XPRA_KEYCLOAK_SCOPE", "openid")
 KEYCLOAK_GRANT_TYPE = os.environ.get("XPRA_KEYCLOAK_GRANT_TYPE", "authorization_code")
+KEYCLOAK_MATCH_USERNAME = envbool("XPRA_KEYCLOAK_MATCH_USERNAME", False)
 
 
 class Authenticator(SysAuthenticator):
 
     __slots__ = (
         "auth_condition", "auth_groups", "claim_field", "client_id", "client_secret_key", "code_verifier", "grant_type",
-        "realm_name", "redirect_uri", "scope", "server_url", "state",
+        "match_username", "realm_name", "redirect_uri", "scope", "server_url", "state",
     )
 
     def __init__(self, **kwargs):
@@ -45,6 +48,7 @@ class Authenticator(SysAuthenticator):
         self.auth_condition = kwargs.pop("auth_condition", KEYCLOAK_AUTH_CONDITION)
         self.scope = kwargs.pop("scope", KEYCLOAK_SCOPE)
         self.grant_type = kwargs.pop("grant_type", KEYCLOAK_GRANT_TYPE)
+        self.match_username = str(kwargs.pop("match-username", KEYCLOAK_MATCH_USERNAME)).lower() in TRUE_OPTIONS
 
         # use keycloak as default prompt
         kwargs["prompt"] = kwargs.pop("prompt", "keycloak")
@@ -195,6 +199,15 @@ class Authenticator(SysAuthenticator):
 
             user_info = keycloak_openid.userinfo(access_token)
             log("user_info: %r", user_info)
+
+            keycloak_username = user_info.get("preferred_username")
+            if not isinstance(keycloak_username, str) or not keycloak_username:
+                log.error("Error: keycloak authentication failed as preferred_username is missing or invalid")
+                return False
+            if self.match_username and keycloak_username != self.username:
+                log.error("Error: keycloak authentication failed as username does not match")
+                return False
+            self.username = keycloak_username
 
             log("claim_field: %r", self.claim_field)
             log("auth_groups: %r", self.auth_groups)
