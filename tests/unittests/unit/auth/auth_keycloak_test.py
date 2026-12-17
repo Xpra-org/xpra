@@ -128,6 +128,17 @@ class TestKeycloakAuthenticator(unittest.TestCase):
                     self.assertFalse(result)
                     self.assertEqual(authenticator.username, "mallory")
 
+    def test_error_log_control_characters_are_filtered(self):
+        with patch.dict(sys.modules, fake_modules()), patch("xpra.auth.keycloak.log") as log:
+            authenticator = self.make_authenticator()
+            authenticator.get_challenge(("keycloak",))
+            response = json.dumps({
+                "error": "bad\nerror\u202e",
+                "error_description": "oops\r\n\x1b[31m",
+            }).encode()
+            self.assertFalse(authenticator.check(response))
+        log.error.assert_any_call("%s: %s", "bad error", "oops  [31m")
+
 
 if __name__ == "__main__":
     unittest.main()

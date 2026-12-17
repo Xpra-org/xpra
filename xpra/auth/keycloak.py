@@ -16,6 +16,7 @@ from hashlib import sha256
 from xpra.auth.sys_auth_base import SysAuthenticator, log
 from xpra.util.env import envbool
 from xpra.util.parsing import TRUE_OPTIONS
+from xpra.util.str_fn import single_line
 
 KEYCLOAK_SERVER_URL = os.environ.get("XPRA_KEYCLOAK_SERVER_URL", "https://localhost:8080/auth/")
 KEYCLOAK_REALM_NAME = os.environ.get("XPRA_KEYCLOAK_REALM_NAME", "example_realm")
@@ -125,7 +126,7 @@ class Authenticator(SysAuthenticator):
 
         if error:
             log.error("Error: keycloak authentication failed")
-            log.error("%s: %s", error, response.get("error_description"))
+            log.error("%s: %s", single_line(str(error)), single_line(str(response.get("error_description"))))
             return False
 
         state = response.get("state")
