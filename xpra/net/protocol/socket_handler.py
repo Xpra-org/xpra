@@ -310,6 +310,9 @@ class SocketProtocol:
     def is_closed(self) -> bool:
         return self._closed
 
+    def is_transport_encrypted(self) -> bool:
+        return bool(self._conn and self._conn.socktype in ("ssl", "wss", "ssh", "quic", "wsl"))
+
     def is_sending_encrypted(self) -> bool:
         options = getattr(self._conn, "options", {})
         trusted = options.get("trusted")
@@ -322,7 +325,7 @@ class SocketProtocol:
             log(f"is_sending_encrypted() trust-proxy-headers={trust_proxy_headers}, http-headers={http_headers}")
             if forwarded_proto and trust_proxy_headers.lower() in TRUE_OPTIONS:
                 return forwarded_proto == "https"
-        return bool(self.cipher_out_name) or self._conn.socktype in ("ssl", "wss", "ssh", "quic", "wsl")
+        return bool(self.cipher_out_name) or self.is_transport_encrypted()
 
     def wait_for_io_threads_exit(self, timeout=None) -> bool:
         io_threads = (self._write_thread, self._read_parser_thread, self._write_format_thread)

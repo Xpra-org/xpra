@@ -269,6 +269,9 @@ class Challenge(StubClientSubsystem):
         if not p:
             return False
         digest = packet.get_str(3).split(":", 1)[0]
+        if digest == "keycloak" and not p.is_transport_encrypted():
+            self.auth_error(ExitCode.ENCRYPTION, "keycloak authentication requires a secure transport", "invalid digest")
+            return False
         # don't send XORed password unencrypted:
         if digest in ("xor", "des"):
             # verify that the connection is already encrypted,

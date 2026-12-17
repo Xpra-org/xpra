@@ -300,6 +300,8 @@ class AuthenticationManager(StubSubsystem):
                 f" sending challenge using {actual_digest!r} digest over {conn.socktype_wrapped} connection")
             if actual_digest not in digest_modes:
                 return fail(f"cannot proceed without {actual_digest!r} digest support")
+            if actual_digest == "keycloak" and not proto.is_transport_encrypted():
+                return fail("keycloak authentication requires a secure transport")
             salt_digest: str = authenticator.choose_salt_digest(salt_digest_modes)
             log(f"{authenticator}.choose_salt_digest({salt_digest_modes})={salt_digest!r}")
             if salt_digest in ("xor", "des"):

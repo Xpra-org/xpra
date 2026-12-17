@@ -256,6 +256,9 @@ class SysAuthenticator(SysAuthenticatorBase):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self.load_user_record()
+
+    def load_user_record(self) -> None:
         self.pw = None
         if POSIX:
             try:
