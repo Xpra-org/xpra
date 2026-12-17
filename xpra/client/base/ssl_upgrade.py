@@ -64,23 +64,31 @@ def confirm_ssl_upgrade_pin(server_hostname: str, port: int, server_cert_data: b
     return server_cert_data
 
 
+def load_ssl_upgrade_pin(server_hostname: str, port: int) -> bytes:
+    """Return the certificate accepted previously for this server, or empty bytes if there isn't one."""
+    from xpra.net.tls.file import find_ssl_config_file, validate_certificates
+    from xpra.util.io import load_binary_file
+
+    cert_file = find_ssl_config_file(server_hostname, port)
+    if not cert_file:
+        return b""
+    try:
+        return validate_certificates(load_binary_file(cert_file), MAX_CERT_DATA_SIZE, MAX_CERTIFICATES)
+    except ValueError as e:
+        raise ValueError(f"invalid certificate pin for {server_hostname}:{port}: {e}") from e
+
+
 def get_ssl_upgrade_pin(conn, server_cert_data: bytes, confirm: bool = False) -> bytes:
     """Return the matching host pin, optionally confirming a new or changed pin."""
     from hmac import compare_digest
-    from xpra.net.tls.file import certificate_digest, find_ssl_config_file, validate_certificates
-    from xpra.util.io import load_binary_file
+    from xpra.net.tls.file import certificate_digest
 
     server_hostname, port = get_ssl_upgrade_target(conn)
-    cert_file = find_ssl_config_file(server_hostname, port)
-    if not cert_file:
+    pin_data = load_ssl_upgrade_pin(server_hostname, port)
+    if not pin_data:
         if confirm:
             return confirm_ssl_upgrade_pin(server_hostname, port, server_cert_data)
         raise ValueError(f"no certificate has been accepted for {server_hostname}:{port}")
-    pin_data = load_binary_file(cert_file)
-    try:
-        pin_data = validate_certificates(pin_data, MAX_CERT_DATA_SIZE, MAX_CERTIFICATES)
-    except ValueError as e:
-        raise ValueError(f"invalid certificate pin for {server_hostname}:{port}: {e}") from e
     if not compare_digest(certificate_digest(server_cert_data), certificate_digest(pin_data)):
         if confirm:
             return confirm_ssl_upgrade_pin(server_hostname, port, server_cert_data, pin_data)

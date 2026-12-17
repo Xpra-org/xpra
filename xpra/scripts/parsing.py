@@ -18,7 +18,7 @@ from importlib.util import find_spec
 from xpra.util.str_fn import csv
 from xpra.util.version import full_version_str
 from xpra.util.parsing import (
-    FALSE_OPTIONS, SYNC_SUBSYSTEMS,
+    FALSE_OPTIONS, TRUE_OPTIONS, SYNC_SUBSYSTEMS,
     str_to_bool, parse_bool_or, parse_number, print_number,
 )
 from xpra.util.env import envbool
@@ -346,7 +346,16 @@ def parse_display_name(opts, display_name: str, cmdline=(),
                 # ie: `--ssl=no` blocks the `xpra.net.tls` modules, so there is no ssl upgrade to configure
                 pass
             else:
-                desc["ssl-options"] = get_ssl_options(desc, opts, cmdline, SSL_UPGRADE_DEFAULTS)
+                desc["ssl-options"] = ssl_options = get_ssl_options(desc, opts, cmdline, SSL_UPGRADE_DEFAULTS)
+                if protocol == "tcp" and str(opts.ssl_upgrade).lower() in TRUE_OPTIONS:
+                    from xpra.net.tls.file import find_ssl_config_file
+                    if find_ssl_config_file(ssl_options["server-hostname"], desc["port"]):
+                        # we have accepted a certificate for this server before,
+                        # so connect with ssl straight away instead of waiting for the server's upgrade offer,
+                        # verified against that certificate only (see `connect_to_tcp`).
+                        # There is no fallback to plain tcp: that would let anyone in the path strip the encryption.
+                        desc["type"] = "ssl"
+                        desc["ssl-upgrade-pin"] = True
         if protocol != "wt" and desc.get("proxy") == "auto":
             alt_scheme = "https" if protocol in ("ssl", "wss", "quic") else "http"
             for scheme in (protocol, alt_scheme):

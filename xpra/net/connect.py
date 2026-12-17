@@ -165,6 +165,22 @@ def connect_to_tcp(display_desc: dict[str, Any]):
             # can tell from the `ClientHello` that this is a websocket connection,
             # instead of having to wait for our http upgrade request after the handshake:
             alpn_protocols = ("http/1.1", ) if dtype == "wss" else ()
+            pin_data = b""
+            if display_desc.get("ssl-upgrade-pin"):
+                # a `tcp` connection to a server whose ssl upgrade certificate we have accepted before,
+                # see `parse_display_name`: only trust that certificate, re-loaded in case it has just been replaced
+                from xpra.client.base.ssl_upgrade import (
+                    get_ssl_upgrade_target, load_ssl_upgrade_pin, get_ssl_upgrade_options,
+                )
+                try:
+                    server_hostname, port = get_ssl_upgrade_target(conn)
+                    pin_data = load_ssl_upgrade_pin(server_hostname, port)
+                    if not pin_data:
+                        raise ValueError(f"no certificate has been accepted for {server_hostname}:{port}")
+                    ssl_options = get_ssl_upgrade_options(display_desc, pin_data)
+                except ValueError as e:
+                    raise InitExit(ExitCode.SSL_FAILURE, f"ssl setup failed: {e}") from None
+                debug("connecting with ssl using the certificate accepted for %s:%s", server_hostname, port)
             try:
                 sock = ssl_wrap_socket(sock, alpn_protocols, **ssl_options)
             except ValueError as e:
@@ -172,7 +188,20 @@ def connect_to_tcp(display_desc: dict[str, Any]):
             if not sock:
                 raw_sock.close()
                 raise RuntimeError(f"failed to wrap socket {raw_sock} as {dtype!r}")
-            ssl_handshake(sock, timeout, True)
+            if pin_data:
+                from xpra.client.base.ssl_upgrade import verify_ssl_upgrade_socket
+                from xpra.net.tls.common import SSLVerifyFailure
+                try:
+                    ssl_handshake(sock, timeout, True)
+                except SSLVerifyFailure:
+                    raise
+                except InitExit as e:
+                    raise InitExit(e.status, f"{e}, a certificate has been accepted for this server before"
+                                             " so SSL is required, use `--ssl-upgrade=no` to connect without it"
+                                   ) from None
+                verify_ssl_upgrade_socket(sock, pin_data)
+            else:
+                ssl_handshake(sock, timeout, True)
             # The read and write threads share this single OpenSSL object, which is not
             # safe for concurrent use. Wrap it in an `SSLSocketConnection`, which serializes
             # the SSL calls (issue #4918): a plain `SocketConnection` lets the two threads

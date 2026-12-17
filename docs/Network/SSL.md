@@ -99,6 +99,15 @@ TLS and is therefore unverified: first-use acceptance is trust on first use and
 does not prove that the initial connection was not intercepted. The TLS
 handshake is verified against the exact accepted certificate.
 
+Once a certificate has been accepted for that hostname and port, the Python client
+connecting to `tcp://` with `--ssl-upgrade=yes` skips the negotiation and starts the
+TLS handshake straight away, which the server's TCP sockets accept when SSL upgrades
+are enabled. The connection is verified against the accepted certificate only,
+and the user is asked to confirm if the certificate has changed.
+There is no fallback to plain TCP: a server that no longer supports SSL, or anything in the path
+interfering with the handshake, causes the connection to fail.
+Use `--ssl-upgrade=no`, or remove the saved certificate, to connect without SSL.
+
 <div class="docs-section-heading" markdown="1">
 
 ## SSL options

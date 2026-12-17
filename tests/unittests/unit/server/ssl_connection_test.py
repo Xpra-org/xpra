@@ -17,7 +17,6 @@ import socket
 import tempfile
 import subprocess
 import unittest
-from functools import partial
 from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -98,7 +97,11 @@ class ServerSSLConnectionTest(unittest.TestCase):
             ssl_sock = do_wrap_socket(*args, **kwargs)
             self.ssl_sockets.append(ssl_sock)
             return ssl_sock
-        handshake = partial(tls_socket.ssl_handshake, timeout=HANDSHAKE_TIMEOUT)
+        ssl_handshake = tls_socket.ssl_handshake
+
+        def handshake(ssl_sock, timeout=HANDSHAKE_TIMEOUT, logit=False) -> None:
+            # the server uses the default timeout, clients may specify their own:
+            ssl_handshake(ssl_sock, timeout, logit)
         for patcher in (
             patch.object(tls_socket, "do_wrap_socket", record_wrap_socket),
             patch.object(tls_socket, "ssl_handshake", handshake),
@@ -166,6 +169,62 @@ class ServerSSLConnectionTest(unittest.TestCase):
 
     def test_tcp_upgraded_to_ssl(self) -> None:
         self.check_connection("tcp")
+
+    def check_pinned_client(self, ssl_mode: str) -> None:
+        # a client connecting to `tcp://` with `--ssl-upgrade=yes`, which has accepted the server's certificate before,
+        # goes straight to TLS (see `parse_display_name` and `connect_to_tcp`):
+        from xpra.net.connect import connect_to_tcp
+        from xpra.net.tls.common import CERT_FILENAME
+        from xpra.net.tls.file import save_ssl_config_file
+        hosts_dir = os.path.join(tempfile.mkdtemp(prefix="xpra-ssl-hosts-"), "ssl", "hosts")
+        self.addCleanup(shutil.rmtree, os.path.dirname(os.path.dirname(hosts_dir)), True)
+        env = patch.dict(os.environ, {"XPRA_SSL_HOSTS_CONFIG_DIRS": hosts_dir})
+        env.start()
+        self.addCleanup(env.stop)
+        self.server.ssl_mode = ssl_mode
+        listener = self.listen("tcp")
+        port = listener.address[1]
+        with open(self.cert, "rb") as f:
+            self.assertTrue(save_ssl_config_file("localhost", port, CERT_FILENAME, "certificate", f.read()))
+        result = {}
+
+        def connect() -> None:
+            try:
+                conn = connect_to_tcp({
+                    "type": "ssl",
+                    "display_name": f"tcp://127.0.0.1:{port}/",
+                    "host": "127.0.0.1",
+                    "port": port,
+                    "timeout": 5,
+                    "retry": False,
+                    "ssl-options": {"server-hostname": "localhost"},
+                    "ssl-upgrade-pin": True,
+                })
+                self.conns.append(conn)
+                # the xpra client talks first, which is what the server's peek waits for:
+                conn.write(b"hello")
+                result["conn"] = conn
+            except Exception as e:
+                result["error"] = e
+        client_thread = Thread(target=connect, daemon=True)
+        client_thread.start()
+        self.handle(listener)
+        client_thread.join(10)
+        self.assertNotIn("error", result)
+        self.assertEqual(len(self.protocols), 1, "the connection was not handed over to a protocol")
+        proto_socktype, conn = self.protocols[0]
+        self.conns.append(conn)
+        self.assertEqual(proto_socktype, "tcp")
+        self.assertEqual(conn.socktype, "ssl")
+        self.assertEqual(conn.read(1024), b"hello")
+        conn.write(b"world")
+        self.assertEqual(result["conn"].read(1024), b"world")
+
+    def test_pinned_client_tcp_mode(self) -> None:
+        self.check_pinned_client("tcp")
+
+    def test_pinned_client_auto_mode(self) -> None:
+        self.check_pinned_client("auto")
 
     def assert_closed(self) -> None:
         self.assertEqual(self.protocols, [], "the connection should not have been handed over to a protocol")

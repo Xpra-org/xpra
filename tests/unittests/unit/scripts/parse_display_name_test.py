@@ -8,6 +8,7 @@
 import os
 import tempfile
 import unittest
+import unittest.mock
 
 from xpra.os_util import WIN32, POSIX
 from xpra.util.objects import AdHocStruct
@@ -157,6 +158,36 @@ class TestMain(unittest.TestCase):
         self.assertNotIn("proxy-port", r)
         # allow-listed options still pass through:
         self.assertEqual(r.get("encoding"), "rgb")
+
+    def test_tcp_with_accepted_ssl_upgrade_certificate(self):
+        from xpra.net.tls.common import CERT_FILENAME
+        from xpra.net.tls.file import save_ssl_config_file
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = {"XPRA_SSL_HOSTS_CONFIG_DIRS": os.path.join(tmpdir, "ssl", "hosts")}
+            with unittest.mock.patch.dict(os.environ, env):
+
+                def parse(s, ssl_upgrade="yes"):
+                    opts = _test_opts()
+                    opts.ssl_upgrade = ssl_upgrade
+                    return parse_display_name(opts, s)
+
+                # nothing accepted yet: wait for the server's upgrade offer
+                r = parse("tcp://localhost:14500/")
+                self.assertEqual(r["type"], "tcp")
+                self.assertNotIn("ssl-upgrade-pin", r)
+                self.assertTrue(save_ssl_config_file("localhost", 14500, CERT_FILENAME, "certificate", b"cert"))
+                r = parse("tcp://localhost:14500/")
+                self.assertEqual(r["type"], "ssl")
+                self.assertTrue(r["ssl-upgrade-pin"])
+                # the certificate is specific to the host and port:
+                self.assertEqual(parse("tcp://localhost:14501/")["type"], "tcp")
+                self.assertEqual(parse("tcp://otherhost:14500/")["type"], "tcp")
+                # only when ssl upgrades are enabled:
+                for ssl_upgrade in (None, "no", False):
+                    self.assertEqual(parse("tcp://localhost:14500/", ssl_upgrade)["type"], "tcp")
+                # and only for tcp:
+                for socktype in ("ws", "ssl"):
+                    self.assertNotIn("ssl-upgrade-pin", parse(f"{socktype}://localhost:14500/"))
 
 
 def main():

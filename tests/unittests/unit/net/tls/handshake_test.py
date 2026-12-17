@@ -378,6 +378,96 @@ class TestSSLVerifyFailure(unittest.TestCase):
         # and errors other than certificate verification failures are not retried:
         self.assertFalse(apply_ssl_retry(InitExit(ExitCode.SSL_FAILURE, "test"), self.display_desc))
 
+    def pinned_desc(self, port: int = 0) -> dict:
+        # what `parse_display_name` gives us for `tcp://` with `--ssl-upgrade=yes` and a saved certificate:
+        port = port or self.port
+        return dict(self.display_desc, **{
+            "port": port,
+            "display_name": f"tcp://127.0.0.1:{port}/",
+            "timeout": 5,
+            "retry": False,
+            "ssl-upgrade-pin": True,
+        })
+
+    def save_pin(self, cert: str, port: int = 0) -> None:
+        from xpra.net.tls.common import CERT_FILENAME
+        from xpra.net.tls.file import save_ssl_config_file
+        with open(cert, "rb") as f:
+            self.assertTrue(save_ssl_config_file("localhost", port or self.port, CERT_FILENAME, "certificate", f.read()))
+
+    def test_pinned_tcp_connection(self) -> None:
+        from xpra.net.connect import connect_to_tcp
+        self.save_pin(self.cert)
+        conn = connect_to_tcp(self.pinned_desc())
+        try:
+            self.assertEqual(conn.socktype, "ssl")
+        finally:
+            conn.close()
+
+    def test_pinned_tcp_connection_without_pin(self) -> None:
+        from xpra.net.connect import connect_to_tcp
+        with self.assertRaises(InitExit) as cm:
+            connect_to_tcp(self.pinned_desc())
+        self.assertEqual(cm.exception.status, ExitCode.SSL_FAILURE)
+
+    def test_pinned_tcp_connection_ignores_system_cas(self) -> None:
+        # the pin replaces the `ca-certs`, even if they would trust the server:
+        from xpra.net.connect import connect_to_tcp
+        self.save_pin(self.new_cert)
+        desc = self.pinned_desc()
+        desc["ssl-options"] = dict(desc["ssl-options"], **{"ca-certs": self.cert})
+        with self.assertRaises(SSLVerifyFailure):
+            connect_to_tcp(desc)
+
+    def test_pinned_tcp_connection_certificate_changed(self) -> None:
+        from xpra.net.connect import connect_to_tcp
+        from xpra.scripts.clients import apply_ssl_retry
+        for accept in (False, True):
+            with self.subTest(accept=accept):
+                self.save_pin(self.new_cert)
+                desc = self.pinned_desc()
+                with self.assertRaises(SSLVerifyFailure) as cm:
+                    connect_to_tcp(desc)
+                with patch("xpra.scripts.pinentry.confirm", return_value=accept) as confirm:
+                    self.assertEqual(apply_ssl_retry(cm.exception, desc), accept)
+                confirm.assert_called_once()
+                if not accept:
+                    continue
+                # the replaced certificate becomes the new pin:
+                conn = connect_to_tcp(desc)
+                conn.close()
+                # and the old one is no longer trusted:
+                self.use_certificate(self.new_cert, self.new_key)
+                try:
+                    with self.assertRaises(SSLVerifyFailure):
+                        connect_to_tcp(self.pinned_desc())
+                finally:
+                    self.use_certificate(self.cert, self.key)
+
+    def test_pinned_tcp_connection_no_plain_fallback(self) -> None:
+        # a server (or anything in the path) that does not speak TLS:
+        from xpra.net.connect import connect_to_tcp
+        plain = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(plain.close)
+        plain.bind(("127.0.0.1", 0))
+        plain.listen(1)
+        plain.settimeout(10)
+        port = plain.getsockname()[1]
+
+        def reject() -> None:
+            try:
+                conn, _ = plain.accept()
+            except OSError:
+                return
+            conn.close()
+        Thread(target=reject, daemon=True).start()
+        self.save_pin(self.cert, port)
+        with self.assertRaises(InitExit) as cm:
+            connect_to_tcp(self.pinned_desc(port))
+        self.assertNotIsInstance(cm.exception, SSLVerifyFailure)
+        self.assertEqual(cm.exception.status, ExitCode.SSL_FAILURE)
+        self.assertIn("--ssl-upgrade=no", str(cm.exception))
+
 
 def main():
     unittest.main()
