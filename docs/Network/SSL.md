@@ -33,6 +33,9 @@ You can:
 ```
    xpra attach ssl://host:10000/ --ssl-ca-certs=./cert.pem
 ```
+The certificates given with `ssl-ca-certs` or `ssl-ca-data` are the only ones trusted:
+they replace the system's certificate authorities, so they can be used to pin a server certificate.
+Use `ssl-ca-certs=default` (the default) to trust the system's certificate authorities.
 
 ### Generating a self-signed certificate
 ```

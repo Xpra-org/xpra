@@ -231,32 +231,36 @@ def get_ssl_wrap_socket_context(cert: str = "", key: str = "", key_password: str
         purpose = ssl.Purpose.CLIENT_AUTH if server_side else ssl.Purpose.SERVER_AUTH
         if not server_side and context.check_hostname and not server_hostname:
             raise InitException("ssl error: check-hostname is set but server-hostname is not")
-        log(" load_default_certs(%s)", purpose)
-        context.load_default_certs(purpose)
-
         # ca-certs:
-        if ca_certs == "default":
+        ca_certs = ca_certs or ""
+        if ca_certs.lower() == "default":
             ca_certs = ""
         elif ca_certs == "auto":
             ca_certs = find_ssl_cert("ca-cert.pem")
         log(" ca-certs=%s", ca_certs)
-
-        if not ca_certs or ca_certs.lower() == "default":
-            log(" using default certs")
-            # load_default_certs already calls set_default_verify_paths()
-        elif not os.path.exists(ca_certs):
-            raise InitException(f"invalid ssl-ca-certs file or directory: {ca_certs}")
-        elif os.path.isdir(ca_certs):
-            log(" loading ca certs from directory '%s'", ca_certs)
-            context.load_verify_locations(capath=ca_certs)
-        else:
-            log(" loading ca certs from file '%s'", ca_certs)
-            if not os.path.isfile(ca_certs):
-                raise InitException(f"{ca_certs!r} is not a valid ca file")
-            context.load_verify_locations(cafile=ca_certs)
         # ca_data may be hex encoded:
         parsed_ca_data = parse_encoded_bin_data(ca_data or "")
         log(" cadata=%s", Ellipsizer(parsed_ca_data))
+
+        if not ca_certs and not parsed_ca_data:
+            # no trust anchors specified, use the system store:
+            log(" load_default_certs(%s)", purpose)
+            context.load_default_certs(purpose)
+        else:
+            # the trust anchors specified replace the system store, so they can be used to pin a certificate.
+            # They may be intermediate or leaf certificates, ie: the server certificate accepted by the user:
+            context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+        if ca_certs:
+            if not os.path.exists(ca_certs):
+                raise InitException(f"invalid ssl-ca-certs file or directory: {ca_certs}")
+            if os.path.isdir(ca_certs):
+                log(" loading ca certs from directory '%s'", ca_certs)
+                context.load_verify_locations(capath=ca_certs)
+            else:
+                log(" loading ca certs from file '%s'", ca_certs)
+                if not os.path.isfile(ca_certs):
+                    raise InitException(f"{ca_certs!r} is not a valid ca file")
+                context.load_verify_locations(cafile=ca_certs)
         if parsed_ca_data:
             context.load_verify_locations(cadata=parsed_ca_data)
     elif check_hostname and not server_side:

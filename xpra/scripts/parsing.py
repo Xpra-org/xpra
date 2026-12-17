@@ -1608,6 +1608,7 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
                      dest="ssl_ca_certs", default=defaults.ssl_ca_certs,
                      help="The ca_certs file contains a set of concatenated 'certification authority' certificates,"
                           " or you can set this to a directory containing CAs files."
+                          " These replace the system's certificate authorities, use 'default' to trust those."
                           " Default: '%default'.")
     group.add_option("--ssl-ca-data", action="store",
                      dest="ssl_ca_data", default=defaults.ssl_ca_data,
