@@ -100,6 +100,20 @@ class TestServerCore(unittest.TestCase):
             ServerCore._process_hello(server, proto, packet)
             idle_add.assert_called_once()
 
+    def test_queued_authentication_skipped_for_closed_connection(self):
+        server, _network, proto = self.make_hello_server()
+        proto.is_closed.return_value = False
+        packet = Packet("hello", {"protocol-version": (7, 0)})
+        with patch("xpra.server.core.GLib.idle_add") as idle_add, patch("xpra.server.core.start_thread") as start_thread:
+            ServerCore._process_hello(server, proto, packet)
+            idle_add.assert_called_once()
+            self.assertTrue(proto.authentication_pending)
+            proto.is_closed.return_value = True
+            authenticate, = idle_add.call_args.args
+            self.assertFalse(authenticate())
+            start_thread.assert_not_called()
+            self.assertFalse(proto.authentication_pending)
+
     def test_unauthenticated_request_served_once_then_dropped(self):
         # unauthenticated hello requests are one-shot probes: serve exactly one
         # per connection, schedule a disconnect, and drop any further ones

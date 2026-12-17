@@ -136,6 +136,8 @@ class AuthenticationManager(StubSubsystem):
                     callback()
 
     def auth_failed(self, proto: SocketProtocol, msg: str | ConnectionMessage, authenticator=None) -> None:
+        if proto.is_closed():
+            return
         log.warn("Warning: authentication failed")
         wmsg = str(msg)
         if authenticator:
@@ -169,7 +171,7 @@ class AuthenticationManager(StubSubsystem):
                 log.estr(e)
                 self.auth_failed(proto, str(e))
                 return False
-        return True
+        return not proto.is_closed()
 
     def setup_encryption(self, proto: SocketProtocol, c: typedict) -> dict[str, Any] | None:
         try:
@@ -198,6 +200,8 @@ class AuthenticationManager(StubSubsystem):
             proto.authenticators, remaining_authenticators, digest_modes, salt_digest_modes)
         # verify each remaining authenticator:
         for index, authenticator in enumerate(proto.authenticators):
+            if proto.is_closed():
+                return
             if authenticator not in remaining_authenticators:
                 log(f"authenticator[{index}]={authenticator} (already passed)")
                 continue
@@ -205,6 +209,8 @@ class AuthenticationManager(StubSubsystem):
                                          auth_caps, digest_modes, salt_digest_modes):
                 # a challenge was sent or authentication failed
                 return
+        if proto.is_closed():
+            return
         client_expects_challenge = c.strget("challenge")
         if client_expects_challenge:
             log.warn("Warning: client expects an authentication challenge,")
@@ -233,9 +239,11 @@ class AuthenticationManager(StubSubsystem):
 
     def verify_authenticator(self, proto: SocketProtocol, c: typedict, index: int, authenticator,
                              auth_caps: dict, digest_modes, salt_digest_modes) -> bool:
-        # returns True if `verify_auth` should stop (a challenge was sent or authentication failed),
+        # returns True if `verify_auth` should stop (disconnected, challenged, or failed),
         # False if this authenticator passed and verification can move on to the next one
         conn = proto._conn
+        if not conn or proto.is_closed():
+            return True
 
         def fail(msg: str | ConnectionMessage) -> bool:
             self.auth_failed(proto, msg, authenticator)
@@ -251,6 +259,8 @@ class AuthenticationManager(StubSubsystem):
                 return False
 
         req = authenticator.requires_challenge()
+        if proto.is_closed():
+            return True
         csent = authenticator.challenge_sent
         log(f"authenticator[{index}]={authenticator}, requires-challenge={req}, challenge-sent={csent}")
         if not req:
@@ -272,6 +282,8 @@ class AuthenticationManager(StubSubsystem):
                 log.warn("Warning: unable to generate an authentication challenge")
                 log.warn(" %s", e)
                 return fail("authentication challenge processing error")
+            if proto.is_closed():
+                return True
             if not (salt or digest):
                 if authenticator.requires_challenge():
                     return fail("invalid state, unexpected challenge response")
@@ -302,7 +314,12 @@ class AuthenticationManager(StubSubsystem):
             return True
         if not authenticate():
             return fail(ConnectionMessage.AUTHENTICATION_FAILED)
-        if next_challenge := authenticator.get_next_challenge():
+        if proto.is_closed():
+            return True
+        next_challenge = authenticator.get_next_challenge()
+        if proto.is_closed():
+            return True
+        if next_challenge:
             salt, digest, prompt = next_challenge
             if salt and digest:
                 actual_digest = digest.split(":", 1)[0]

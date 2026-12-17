@@ -515,6 +515,9 @@ class ServerCore(GLibServer):
         proto.authentication_pending = True
 
         def authenticate() -> bool:
+            if proto.is_closed():
+                proto.authentication_pending = False
+                return False
             start_thread(self.verify_auth, "authenticate connection", daemon=True, args=(proto, packet, c))
             return False
         GLib.idle_add(authenticate)
