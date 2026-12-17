@@ -542,9 +542,19 @@ class QuicDatagramProtocolTest(unittest.TestCase):
         assert protocol.datagram_stats["invalid"] == len(invalid)
         assert not protocol.is_closed()
 
-    def test_unwanted_packet_type_dropped(self):
+    def test_datagrams_disabled_skip_parsing(self):
         protocol, received = self.receiver()
         protocol.datagram_packet_types = ()
+        record = self.encode(protocol, self.audio_packet())[0]
+        with patch.object(protocol, "parse_datagram") as parse_datagram:
+            protocol._conn.datagram_received(record)
+        parse_datagram.assert_not_called()
+        assert not received
+        assert protocol.datagram_stats["dropped"] == 1
+
+    def test_unwanted_packet_type_dropped(self):
+        protocol, received = self.receiver()
+        protocol.datagram_packet_types = (STREAM_TYPE, )
         protocol.process_datagram(self.encode(protocol, self.audio_packet())[0])
         assert not received
         assert protocol.datagram_stats["dropped"] == 1

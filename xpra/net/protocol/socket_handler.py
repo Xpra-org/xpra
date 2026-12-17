@@ -1182,6 +1182,9 @@ class SocketProtocol:
         """
         if self._closed:
             return
+        if not self.datagram_packet_types:
+            self.datagram_stats["dropped"] += 1
+            return
         try:
             packet = self.parse_datagram(record)
         except Exception as e:
