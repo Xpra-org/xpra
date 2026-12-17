@@ -9,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from xpra.auth.oauth import Authenticator, get_bearer_token, get_header
+from xpra.auth.oauth import Authenticator, OAuthRedirectHandler, get_bearer_token, get_header
 from xpra.util.objects import typedict
 
 
@@ -19,7 +19,7 @@ def make_connection(headers: dict[str, str]):
 
 class FakeResponse:
 
-    def __init__(self, data: dict):
+    def __init__(self, data: dict | bytes):
         self.data = data
 
     def __enter__(self):
@@ -28,8 +28,9 @@ class FakeResponse:
     def __exit__(self, _exc_type, _exc_val, _exc_tb):
         return False
 
-    def read(self):
-        return json.dumps(self.data).encode("utf-8")
+    def read(self, size=-1):
+        data = self.data if isinstance(self.data, bytes) else json.dumps(self.data).encode("utf-8")
+        return data if size < 0 else data[:size]
 
 
 class TestOAuthAuthenticator(unittest.TestCase):
@@ -93,28 +94,79 @@ class TestOAuthAuthenticator(unittest.TestCase):
                 "username": "alice",
             })
 
-        with patch("xpra.auth.oauth.urlopen", fake_urlopen):
+        with patch("xpra.auth.oauth.oauth_urlopen", fake_urlopen):
             assert a.authenticate(typedict()) is True
         assert a.username == "alice"
 
     def test_introspection_inactive_token(self):
         a = Authenticator(connection=make_connection({"Authorization": "Bearer secret"}),
-                          introspection_url="https://idp.example/introspect")
-        with patch("xpra.auth.oauth.urlopen", lambda request, timeout=0: FakeResponse({"active": False})):
+                          introspection_url="https://idp.example/introspect", audience="xpra")
+        with patch("xpra.auth.oauth.oauth_urlopen", lambda request, timeout=0: FakeResponse({"active": False})):
             assert a.authenticate(typedict()) is False
 
     def test_introspection_scope_mismatch(self):
         a = Authenticator(connection=make_connection({"Authorization": "Bearer secret"}),
-                          introspection_url="https://idp.example/introspect", scope="xpra")
-        with patch("xpra.auth.oauth.urlopen",
+                          introspection_url="https://idp.example/introspect", scope="xpra", audience="xpra")
+        with patch("xpra.auth.oauth.oauth_urlopen",
                    lambda request, timeout=0: FakeResponse({"active": True, "scope": "openid"})):
             assert a.authenticate(typedict()) is False
 
     def test_introspection_audience_mismatch(self):
         a = Authenticator(connection=make_connection({"Authorization": "Bearer secret"}),
                           introspection_url="https://idp.example/introspect", audience="xpra")
-        with patch("xpra.auth.oauth.urlopen",
+        with patch("xpra.auth.oauth.oauth_urlopen",
                    lambda request, timeout=0: FakeResponse({"active": True, "aud": "other"})):
+            assert a.authenticate(typedict()) is False
+        for audience in (1, {"xpra": True}, ["other", 1]):
+            with self.subTest(audience=audience):
+                assert a.check_token_info({"active": True, "aud": audience, "username": "alice"}) is False
+
+    def test_introspection_requires_audience(self):
+        with self.assertRaisesRegex(ValueError, "audience is required"):
+            Authenticator(connection=make_connection({}), introspection_url="https://idp.example/introspect")
+
+    def test_introspection_token_type(self):
+        a = Authenticator(connection=make_connection({}), introspection_url="https://idp.example/introspect", audience="xpra")
+        base = {"active": True, "aud": "xpra", "username": "alice"}
+        assert a.check_token_info(base) is True
+        assert a.check_token_info(base | {"token_type": "bearer"}) is True
+        assert a.check_token_info(base | {"token_type": "mac"}) is False
+        assert a.check_token_info(base | {"token_type": 1}) is False
+
+    def test_introspection_requires_username_claim(self):
+        a = Authenticator(connection=make_connection({}), introspection_url="https://idp.example/introspect", audience="xpra")
+        base = {"active": True, "aud": "xpra"}
+        assert a.check_token_info(base) is False
+        assert a.check_token_info(base | {"username": 1}) is False
+        assert a.check_token_info(base | {"username": "alice"}) is True
+        a = Authenticator(connection=make_connection({}), introspection_url="https://idp.example/introspect",
+                          audience="xpra", username_claim="")
+        assert a.check_token_info(base) is True
+
+    def test_introspection_url_security(self):
+        with self.assertRaisesRegex(ValueError, "absolute http or https"):
+            Authenticator(connection=make_connection({}), introspection_url="file:///tmp/token", audience="xpra")
+        with self.assertRaisesRegex(ValueError, "XPRA_OAUTH_ALLOW_HTTP"):
+            Authenticator(connection=make_connection({}), introspection_url="http://idp.example/introspect", audience="xpra")
+        with patch("xpra.auth.oauth.OAUTH_ALLOW_HTTP", True):
+            Authenticator(connection=make_connection({}), introspection_url="http://idp.example/introspect", audience="xpra")
+
+    def test_introspection_redirects(self):
+        from urllib.request import Request
+        request = Request("https://idp.example/introspect", data=b"token=secret")
+        handler = OAuthRedirectHandler()
+        assert handler.redirect_request(request, None, 302, "Found", {}, "https://idp.example/other") is not None
+        assert handler.redirect_request(request, None, 302, "Found", {}, "https://idp.example:443/other") is not None
+        assert handler.redirect_request(request, None, 302, "Found", {}, "https://other.example/collect") is None
+        assert handler.redirect_request(request, None, 302, "Found", {}, "http://idp.example/collect") is None
+        with patch("xpra.auth.oauth.OAUTH_ALLOW_UNSAFE_REDIRECTS", True):
+            assert handler.redirect_request(request, None, 302, "Found", {}, "https://other.example/collect") is not None
+
+    def test_introspection_response_limit(self):
+        a = Authenticator(connection=make_connection({"Authorization": "Bearer secret"}),
+                          introspection_url="https://idp.example/introspect", audience="xpra")
+        with patch("xpra.auth.oauth.OAUTH_MAX_RESPONSE_SIZE", 8), \
+                patch("xpra.auth.oauth.oauth_urlopen", lambda request, timeout=0: FakeResponse(b"0123456789")):
             assert a.authenticate(typedict()) is False
 
 

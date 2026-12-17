@@ -74,6 +74,22 @@ class TestGetAuthModules(unittest.TestCase):
         with self.assertRaises(Exception):
             get_auth_modules("tcp", ["does-not-exist-xpra-test-module"])
 
+    def test_authenticator_info_redacts_options(self):
+        s = make_server()
+        s.auth_classes["tcp"] = get_auth_modules("tcp", ["oauth(token=secret)"])
+        for full_info in (0, 1, 2):
+            with self.subTest(full_info=full_info), patch("xpra.server.auth.FULL_INFO", full_info):
+                info = {}
+                s.get_authenticator_info(info)
+            name, options = info["tcp"]["authenticator"][0]
+            assert name == "oauth"
+            assert set(options) == {"token", "exec_cwd"}
+            if full_info > 1:
+                assert options["token"] == "secret"
+            else:
+                assert set(options.values()) == {"<redacted>"}
+                assert "secret" not in repr(info)
+
 
 class TestMakeAuthenticators(unittest.TestCase):
 
