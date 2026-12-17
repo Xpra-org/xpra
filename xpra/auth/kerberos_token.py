@@ -7,31 +7,33 @@
 import sys
 from collections.abc import Sequence
 
-from xpra.auth.sys_auth_base import SysAuthenticatorBase, xor, log
-from xpra.auth.common import parse_uid, parse_gid
+from xpra.auth.sys_auth_base import SysAuthenticator, xor, log
+from xpra.auth.common import check_kerberos_principal
 from xpra.net.digest import get_salt, get_digests, gendigest
 from xpra.util.objects import typedict
-from xpra.os_util import WIN32
+from xpra.os_util import POSIX, WIN32, getuid
 from xpra.util.io import stderr_print
 
 
-class Authenticator(SysAuthenticatorBase):
-    __slots__ = ("gid", "service", "uid")
-    CLIENT_USERNAME = True
+class Authenticator(SysAuthenticator):
+    __slots__ = ("service", )
+    # only the system-wide proxy server authenticates the user named by the client,
+    # a server running as a user only authenticates that user:
+    CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
         self.service = kwargs.pop("service", "")
-        self.uid = parse_uid(kwargs.pop("uid", None))
-        self.gid = parse_gid(kwargs.pop("gid", None))
         kwargs["prompt"] = kwargs.pop("prompt", "kerberos token")
         super().__init__(**kwargs)
         log("kerberos-token auth: service=%r, username=%r", self.service, kwargs.get("username"))
 
+    # the uid and gid of the local account with the same username,
+    # there is no password database to look it up in on MS Windows:
     def get_uid(self) -> int:
-        return self.uid
+        return super().get_uid() if POSIX else -1
 
     def get_gid(self) -> int:
-        return self.gid
+        return super().get_gid() if POSIX else -1
 
     def __repr__(self):
         return "kerberos-token"
@@ -46,6 +48,9 @@ class Authenticator(SysAuthenticatorBase):
     def check_password(self, token: str) -> bool:
         log("check(%r)", token)
         assert self.challenge_sent
+        if POSIX and self.pw is None:
+            log("no local account for %r", self.username)
+            return False
         try:
             if WIN32:
                 import winkerberos as kerberos
@@ -69,9 +74,8 @@ class Authenticator(SysAuthenticatorBase):
             # response = kerberos.authGSSServerResponse(ctx)
             principal = kerberos.authGSSServerUserName(ctx)  # @UndefinedVariable
             # ie: user1@LOCALDOMAIN
-            # maybe we should validate the realm?
             log("kerberos targetname=%s, principal=%s", targetname, principal)
-            return True
+            return check_kerberos_principal(principal, self.username)
         finally:
             kerberos.authGSSServerClean(ctx)  # @UndefinedVariable
 
