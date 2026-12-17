@@ -1721,6 +1721,8 @@ class ServerCore(GLibServer):
         # thread spawned by the parse thread would inherit its seccomp filter
         # (see `docs/Usage/Seccomp.md`).
         def authenticate() -> bool:
+            if proto.is_closed():
+                return False
             start_thread(self.verify_auth, "authenticate connection", daemon=True, args=(proto, packet, c))
             return False
         GLib.idle_add(authenticate)

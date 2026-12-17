@@ -153,6 +153,29 @@ class TestMakeAuthenticators(unittest.TestCase):
 
 class TestVerifyAuth(unittest.TestCase):
 
+    def test_disconnect_during_authentication_stops_before_next_challenge(self):
+        manager = make_server()
+        proto = MagicMock()
+        proto.is_closed.return_value = False
+        authenticator = MagicMock(passed=False, challenge_sent=True)
+        authenticator.requires_challenge.return_value = True
+        following = MagicMock(passed=False)
+        proto.authenticators = (authenticator, following)
+
+        def authenticate(_caps):
+            proto.is_closed.return_value = True
+            return True
+
+        authenticator.authenticate.side_effect = authenticate
+        caps = typedict()
+        with patch.object(type(manager), "setup_encryption", return_value={}), \
+                patch("xpra.server.auth.GLib.idle_add") as idle_add:
+            manager.verify_auth(proto, Packet("hello", caps), caps)
+        authenticator.authenticate.assert_called_once_with(caps)
+        authenticator.get_next_challenge.assert_not_called()
+        following.requires_challenge.assert_not_called()
+        idle_add.assert_not_called()
+
     def test_authentication_exception_fails_connection(self):
         for requires_challenge in (False, True):
             with self.subTest(requires_challenge=requires_challenge):
@@ -200,6 +223,7 @@ class TestNotifyAuthenticators(unittest.TestCase):
 
     def _make_proto(self, *authenticators):
         proto = MagicMock()
+        proto.is_closed.return_value = False
         proto.authenticators = authenticators
         return proto
 

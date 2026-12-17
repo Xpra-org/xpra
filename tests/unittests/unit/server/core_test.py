@@ -157,6 +157,22 @@ class TestServerCore(unittest.TestCase):
                     server.do_handle_hello_request.assert_called_once()
                     server.send_disconnect.assert_not_called()
 
+    def test_queued_authentication_skipped_for_closed_connection(self):
+        server = ServerCore.__new__(ServerCore)
+        server.compression_level = 0
+        server.ssl_upgrade = False
+        proto = Mock(_conn=None)
+        proto.enable_encoder_from_caps.return_value = True
+        proto.is_closed.return_value = False
+        packet = Packet("hello", {"protocol-version": (7, 0)})
+        with patch("xpra.server.core.GLib.idle_add") as idle_add, patch("xpra.server.core.start_thread") as start_thread:
+            server._process_hello(proto, packet)
+            idle_add.assert_called_once()
+            proto.is_closed.return_value = True
+            authenticate, = idle_add.call_args.args
+            self.assertFalse(authenticate())
+            start_thread.assert_not_called()
+
     def check_ssl_upgrade(self, caps, expected, *, socktype="tcp", options=None, enabled=True, cert="cert.pem"):
         server = ServerCore.__new__(ServerCore)
         server.compression_level = 0
@@ -165,6 +181,7 @@ class TestServerCore(unittest.TestCase):
         conn = SimpleNamespace(socktype=socktype, options=options or {}, disable_peek=Mock())
         proto = Mock(_conn=conn)
         proto.enable_encoder_from_caps.return_value = True
+        proto.is_closed.return_value = False
         capabilities = {"version": "7.0", "protocol-version": (7, 0)}
         capabilities.update(caps)
         hello = Packet("hello", capabilities)
@@ -331,7 +348,7 @@ class TestServerCore(unittest.TestCase):
     def test_hello_oked_lifts_the_initial_restrictions(self):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()
-        proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False)
+        proto = SimpleNamespace(is_closed=lambda: False, max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False)
         ServerCore.call_hello_oked(server, proto, {}, {})
         server.hello_oked.assert_called_once_with(proto, {}, {})
         self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)
