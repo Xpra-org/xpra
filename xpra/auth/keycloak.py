@@ -12,9 +12,11 @@ import secrets
 from base64 import urlsafe_b64encode
 from collections.abc import Sequence
 from hashlib import sha256
+from threading import BoundedSemaphore
+from time import monotonic
 
 from xpra.auth.sys_auth_base import SysAuthenticator, log
-from xpra.util.env import envbool
+from xpra.util.env import envbool, envint
 from xpra.util.parsing import TRUE_OPTIONS
 from xpra.util.str_fn import single_line
 
@@ -29,13 +31,17 @@ KEYCLOAK_AUTH_CONDITION = os.environ.get("XPRA_KEYCLOAK_AUTH_CONDITION", "and") 
 KEYCLOAK_SCOPE = os.environ.get("XPRA_KEYCLOAK_SCOPE", "openid")
 KEYCLOAK_GRANT_TYPE = os.environ.get("XPRA_KEYCLOAK_GRANT_TYPE", "authorization_code")
 KEYCLOAK_MATCH_USERNAME = envbool("XPRA_KEYCLOAK_MATCH_USERNAME", False)
+KEYCLOAK_TIMEOUT = max(1, envint("XPRA_KEYCLOAK_TIMEOUT", 10))
+KEYCLOAK_MAX_RETRIES = max(0, envint("XPRA_KEYCLOAK_MAX_RETRIES", 0))
+KEYCLOAK_MAX_CONCURRENT_REQUESTS = max(1, envint("XPRA_KEYCLOAK_MAX_CONCURRENT_REQUESTS", 10))
+KEYCLOAK_REQUEST_SEMAPHORE = BoundedSemaphore(KEYCLOAK_MAX_CONCURRENT_REQUESTS)
 
 
 class Authenticator(SysAuthenticator):
 
     __slots__ = (
         "auth_condition", "auth_groups", "claim_field", "client_id", "client_secret_key", "code_verifier", "grant_type",
-        "match_username", "realm_name", "redirect_uri", "scope", "server_url", "state",
+        "match_username", "max_retries", "realm_name", "redirect_uri", "scope", "server_url", "state", "timeout",
     )
 
     def __init__(self, **kwargs):
@@ -50,6 +56,8 @@ class Authenticator(SysAuthenticator):
         self.scope = kwargs.pop("scope", KEYCLOAK_SCOPE)
         self.grant_type = kwargs.pop("grant_type", KEYCLOAK_GRANT_TYPE)
         self.match_username = str(kwargs.pop("match-username", KEYCLOAK_MATCH_USERNAME)).lower() in TRUE_OPTIONS
+        self.timeout = max(1, int(kwargs.pop("timeout", KEYCLOAK_TIMEOUT)))
+        self.max_retries = max(0, int(kwargs.pop("max-retries", KEYCLOAK_MAX_RETRIES)))
 
         # use keycloak as default prompt
         kwargs["prompt"] = kwargs.pop("prompt", "keycloak")
@@ -142,6 +150,15 @@ class Authenticator(SysAuthenticator):
         # A state value belongs to one authorization attempt and must not be replayed.
         self.state = ""
 
+        if not KEYCLOAK_REQUEST_SEMAPHORE.acquire(blocking=False):
+            log.error("Error: keycloak authentication failed as the provider request limit has been reached")
+            return False
+        try:
+            return self.check_provider(auth_code)
+        finally:
+            KEYCLOAK_REQUEST_SEMAPHORE.release()
+
+    def check_provider(self, auth_code: str) -> bool:
         try:
             # pylint: disable=import-outside-toplevel
             from keycloak import KeycloakOpenID
@@ -152,14 +169,25 @@ class Authenticator(SysAuthenticator):
             log.warn(" %s", e)
             return False
 
+        deadline = monotonic() + self.timeout
         try:
             # Configure client
             keycloak_openid = KeycloakOpenID(server_url=self.server_url,
                                              client_id=self.client_id,
                                              realm_name=self.realm_name,
-                                             client_secret_key=self.client_secret_key)
+                                             client_secret_key=self.client_secret_key,
+                                             timeout=self.timeout,
+                                             max_retries=self.max_retries)
 
+            def time_remaining() -> float:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"keycloak provider exchange exceeded {self.timeout} seconds")
+                return remaining
+
+            # Give each synchronous HTTP call only the time left in this exchange.
             # Get well_known
+            keycloak_openid.connection.timeout = time_remaining()
             if hasattr(keycloak_openid, "well_known"):
                 # version 1.8 and later:
                 # https://github.com/marcospereirampj/python-keycloak/commit/6bfbd0d15fa5981f35e5a6866b3efd62ef0dc968
@@ -169,6 +197,7 @@ class Authenticator(SysAuthenticator):
             log("well_known: %r", config_well_known)
 
             # Get token
+            keycloak_openid.connection.timeout = time_remaining()
             token = keycloak_openid.token(code=auth_code,
                                           grant_type=self.grant_type,
                                           redirect_uri=self.redirect_uri,
@@ -180,6 +209,7 @@ class Authenticator(SysAuthenticator):
                 log.error("Error: keycloak authentication failed as access token is missing")
                 return False
 
+            keycloak_openid.connection.timeout = time_remaining()
             token_info = keycloak_openid.introspect(access_token)
             log("token_info: %r", token_info)
 
@@ -198,7 +228,10 @@ class Authenticator(SysAuthenticator):
 
             log("keycloak: token is active")
 
+            keycloak_openid.connection.timeout = time_remaining()
             user_info = keycloak_openid.userinfo(access_token)
+            # A socket timeout does not guarantee a wall-clock limit.
+            time_remaining()
             log("user_info: %r", user_info)
 
             keycloak_username = user_info.get("preferred_username")
@@ -273,6 +306,10 @@ class Authenticator(SysAuthenticator):
         except KeycloakError as e:
             log.error("Error: keycloak authentication failed")
             log.error(" error code %s: %s", e.response_code, e.error_message)
+            return False
+        except TimeoutError as e:
+            log.error("Error: keycloak authentication failed")
+            log.error(" %s", e)
             return False
 
 

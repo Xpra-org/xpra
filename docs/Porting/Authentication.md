@@ -68,7 +68,9 @@ servers refuse to use `xor` or `des` to combine salts.
 A client MUST NOT send a response computed with `xor`, `des`, `kerberos`, `gss` or
 `keycloak` over a connection that is not encrypted (TLS, WebSocket over TLS, SSH, QUIC,
 or the AES layer), except to a local socket: the secret can be recovered from the
-response. The reference client refuses to. The server does not check this.
+response. The reference client checks this for `xor` and `des`. For `keycloak`,
+both the client and the server require an encrypted transport such as TLS, WSS,
+SSH or QUIC. The Xpra AES packet layer alone is insufficient.
 
 <div class="docs-section-heading" markdown="1">
 

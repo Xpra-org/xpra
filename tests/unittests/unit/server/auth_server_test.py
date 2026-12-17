@@ -180,6 +180,33 @@ class TestMakeAuthenticators(unittest.TestCase):
 
 class TestVerifyAuth(unittest.TestCase):
 
+    def test_keycloak_requires_secure_transport_not_aes(self):
+        manager = make_server()
+        conn = MagicMock(socktype_wrapped="tcp")
+        proto = MagicMock(_conn=conn)
+        proto.is_closed.return_value = False
+        # Application-layer AES is deprecated and must not satisfy this check.
+        proto.is_sending_encrypted.return_value = True
+        proto.is_transport_encrypted.return_value = False
+        authenticator = MagicMock(passed=False, challenge_sent=False, prompt="keycloak")
+        authenticator.requires_challenge.return_value = True
+        authenticator.get_challenge.return_value = (b"https://keycloak.example/authorize", "keycloak")
+        authenticator.choose_salt_digest.return_value = "hmac+sha256"
+        with patch("xpra.server.auth.GLib.timeout_add") as timeout_add:
+            result = manager.verify_authenticator(
+                proto, typedict(), 0, authenticator, {}, ("keycloak",), ("hmac+sha256",))
+        self.assertIsNone(result)
+        proto.is_transport_encrypted.assert_called_once_with()
+        proto.is_sending_encrypted.assert_not_called()
+        timeout_add.assert_called_once()
+
+        proto.is_transport_encrypted.return_value = True
+        with patch("xpra.server.auth.GLib.timeout_add") as timeout_add:
+            result = manager.verify_authenticator(
+                proto, typedict(), 0, authenticator, {}, ("keycloak",), ("hmac+sha256",))
+        self.assertIsInstance(result, Packet)
+        timeout_add.assert_not_called()
+
     def test_disconnect_during_authentication_stops_before_next_challenge(self):
         manager = make_server()
         proto = MagicMock()
