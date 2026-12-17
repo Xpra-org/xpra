@@ -507,8 +507,8 @@ class ServerCore(GLibServer):
         # `verify_auth` threads, each running the full (deliberately expensive)
         # authenticator stack - see hello-flood-DoS-client.py.
         # the flag is set here on the parse thread so the flood is rejected
-        # immediately, and cleared when `verify_auth` returns; challenge rounds
-        # are sequential, so each legitimate follow-up `hello` finds it clear:
+        # immediately, and cleared on the main thread before sending the challenge
+        # so each legitimate follow-up `hello` finds it clear:
         if proto.authentication_pending:
             netlog("ignoring hello packet, authentication already in progress for %s", proto)
             return
@@ -529,16 +529,20 @@ class ServerCore(GLibServer):
         AuthenticationManager. If the subsystem becomes optional, the fallback
         still schedules hello completion on the main thread.
         """
+        challenge = None
         try:
             if auth := self.get_subsystem("auth"):
-                auth.verify_auth(proto, packet, c)
+                challenge = auth.verify_auth(proto, packet, c)
                 return
             capabilities = packet.get_dict(1)
             GLib.idle_add(self.call_hello_oked, proto, typedict(capabilities), {})
         finally:
-            # allow the next authentication round (challenge response) for this
-            # connection; a flood while this thread ran was dropped above:
-            proto.authentication_pending = False
+            GLib.idle_add(self.authentication_done, proto, challenge)
+
+    def authentication_done(self, proto: SocketProtocol, challenge: Packet | None) -> None:
+        proto.authentication_pending = False
+        if challenge is not None and (auth := self.get_subsystem("auth")):
+            auth.send_challenge(proto, challenge)
 
     def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
         check_main_thread()

@@ -592,8 +592,6 @@ class EmailAuthTest(unittest.TestCase):
         proto._conn = SimpleNamespace(socktype="ssl", socktype_wrapped="ssl", options={}, remote=("192.0.2.1", 1))
         proto.is_closed.return_value = False
         proto.authenticators = ()
-        packets = []
-        proto.send_now.side_effect = packets.append
         caps = typedict({"username": "alice", "digest": get_digests(), "salt-digest": get_salt_digests()})
         answers = iter((password, "bob@example.com", code))
 
@@ -606,16 +604,15 @@ class EmailAuthTest(unittest.TestCase):
         states = []
         with patch.object(AuthenticationManager, "setup_encryption", return_value={}), \
                 patch("xpra.server.auth.GLib.idle_add") as accepted, patch("xpra.server.auth.GLib.timeout_add") as failed:
-            manager.verify_auth(proto, Packet("hello", dict(caps)), caps)
-            while packets:
+            challenge = manager.verify_auth(proto, Packet("hello", dict(caps)), caps)
+            while challenge is not None:
                 self.assertLess(len(captured), 3)
-                packet = packets.pop(0)
-                self.assertTrue(client.validate_challenge_packet(packet))
-                client.do_process_challenge(packet)
+                self.assertTrue(client.validate_challenge_packet(challenge))
+                client.do_process_challenge(challenge)
                 self.assertFalse(errors)
                 response, client_salt = captured[-1]
                 caps.update({"challenge_response": response, "challenge_client_salt": client_salt})
-                manager.verify_auth(proto, Packet("hello", dict(caps)), caps)
+                challenge = manager.verify_auth(proto, Packet("hello", dict(caps)), caps)
                 states.append((tuple(auth.passed for auth in proto.authenticators), self.smtp.send_message.call_count))
             for auth in proto.authenticators:
                 self.addCleanup(auth.cleanup)

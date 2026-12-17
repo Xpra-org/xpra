@@ -18,6 +18,7 @@ from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
 from xpra.net.socket_util import SocketListener
 from xpra.os_util import OSX, POSIX, get_hex_uuid
 from xpra.server import ServerExitMode
+from xpra.server.auth import CHALLENGE_TIMEOUT, AuthenticationManager
 from xpra.server.base import ServerBase
 from xpra.server.core import ServerCore
 from xpra.server.subsystem.network import NetworkServer
@@ -113,6 +114,44 @@ class TestServerCore(unittest.TestCase):
             self.assertFalse(authenticate())
             start_thread.assert_not_called()
             self.assertFalse(proto.authentication_pending)
+
+    def test_authentication_completion_arms_timer_only_for_live_connection(self):
+        challenge = Packet("challenge", b"salt", {}, "hmac", "hmac", "password")
+        for closed in (False, True):
+            with self.subTest(closed=closed):
+                server, _network, proto = self.make_hello_server()
+                network = NetworkServer(server)
+                network._potential_protocols.append(proto)
+                server.subsystems.update(network=network, auth=AuthenticationManager(server))
+                proto.authentication_pending = True
+                proto.is_closed.return_value = False
+
+                def send(packet):
+                    self.assertIs(packet, challenge)
+                    self.assertFalse(proto.authentication_pending)
+                    self.assertEqual(network.socket_verify_timer[proto], 42)
+
+                proto.send_now.side_effect = send
+                with patch.object(AuthenticationManager, "verify_auth", return_value=challenge), \
+                        patch("xpra.server.core.GLib.idle_add") as idle_add, \
+                        patch("xpra.server.subsystem.network.GLib.timeout_add", return_value=42) as timeout_add:
+                    server.verify_auth(proto, Packet("hello", {}), typedict())
+                    self.assertTrue(proto.authentication_pending)
+                    proto.send_now.assert_not_called()
+                    timeout_add.assert_not_called()
+                    if closed:
+                        proto.is_closed.return_value = True
+                        network._process_connection_lost(proto, Packet("connection-lost"))
+                    finish, *args = idle_add.call_args.args
+                    finish(*args)
+                self.assertFalse(proto.authentication_pending)
+                if closed:
+                    proto.send_now.assert_not_called()
+                    timeout_add.assert_not_called()
+                    self.assertNotIn(proto, network.socket_verify_timer)
+                else:
+                    proto.send_now.assert_called_once_with(challenge)
+                    timeout_add.assert_called_once_with(CHALLENGE_TIMEOUT * 1000, network.verify_connection_accepted, proto)
 
     def test_unauthenticated_request_served_once_then_dropped(self):
         # unauthenticated hello requests are one-shot probes: serve exactly one

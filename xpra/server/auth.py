@@ -3,7 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-from typing import Any
+from typing import Any, Literal
 from collections.abc import Sequence, Iterable
 
 from xpra.net.common import Packet, FULL_INFO
@@ -119,10 +119,14 @@ class AuthenticationManager(StubSubsystem):
                 i += 1
         return tuple(authenticators)
 
-    def send_challenge(self, proto: SocketProtocol, salt: bytes, auth_caps: dict, digest: str, salt_digest: str,
-                       prompt: str = "password") -> None:
-        proto.send_now(Packet(CHALLENGE, salt, auth_caps, digest, salt_digest, prompt))
-        self.network.schedule_verify_connection_accepted(proto, CHALLENGE_TIMEOUT)
+    def send_challenge(self, proto: SocketProtocol, challenge: Packet) -> None:
+        # Runs on the GLib thread, which also handles CONNECTION_LOST.
+        network = self.network
+        if not network.is_timedout(proto):
+            return
+        network.cancel_verify_connection_accepted(proto)
+        network.schedule_verify_connection_accepted(proto, CHALLENGE_TIMEOUT)
+        proto.send_now(challenge)
 
     def notify_authenticators(self, proto: SocketProtocol, event: str) -> None:
         # optional hook: an authentication module only ever sees its own result,
@@ -185,14 +189,14 @@ class AuthenticationManager(StubSubsystem):
             log(f"unable to call setup_encryption: {e}")
             return {}
 
-    def verify_auth(self, proto: SocketProtocol, packet, c: typedict) -> None:
+    def verify_auth(self, proto: SocketProtocol, packet, c: typedict) -> Packet | None:
         if not self.init_authenticators(proto, c):
-            return
+            return None
         digest_modes = c.strtupleget("digest", ("hmac",))
         salt_digest_modes = c.strtupleget("salt-digest", ("xor",))
         auth_caps: dict[str, Any] | None = self.setup_encryption(proto, c)
         if auth_caps is None:
-            return
+            return None
 
         # skip the authentication module we have "passed" already:
         remaining_authenticators = tuple(x for x in proto.authenticators if not x.passed)
@@ -201,22 +205,20 @@ class AuthenticationManager(StubSubsystem):
         # verify each remaining authenticator:
         for index, authenticator in enumerate(proto.authenticators):
             if proto.is_closed():
-                return
+                return None
             if authenticator not in remaining_authenticators:
                 log(f"authenticator[{index}]={authenticator} (already passed)")
                 continue
-            if self.verify_authenticator(proto, c, index, authenticator,
-                                         auth_caps, digest_modes, salt_digest_modes):
-                # a challenge was sent or authentication failed
-                return
+            result = self.verify_authenticator(proto, c, index, authenticator, auth_caps, digest_modes, salt_digest_modes)
+            if result is not False:
+                return result
         if proto.is_closed():
-            return
+            return None
         client_expects_challenge = c.strget("challenge")
         if client_expects_challenge:
             log.warn("Warning: client expects an authentication challenge,")
             log.warn(" sending a fake one")
-            self.send_fake_challenge(proto, auth_caps, digest_modes, salt_digest_modes)
-            return
+            return self.get_fake_challenge(proto, auth_caps, digest_modes, salt_digest_modes)
         log(f"all {len(proto.authenticators)} authentication modules passed")
         capabilities = packet.get_dict(1)
         c = typedict(capabilities)
@@ -224,9 +226,10 @@ class AuthenticationManager(StubSubsystem):
         proto.clean_authenticators()
         # continue processing hello packet in UI thread:
         GLib.idle_add(self.server.call_hello_oked, proto, c, auth_caps)
+        return None
 
-    def send_fake_challenge(self, proto: SocketProtocol, auth_caps: dict,
-                            digest_modes, salt_digest_modes) -> None:
+    def get_fake_challenge(self, proto: SocketProtocol, auth_caps: dict,
+                           digest_modes, salt_digest_modes) -> Packet | None:
         # fake challenge so the client will send the real hello:
         salt: bytes = get_salt()
         try:
@@ -234,20 +237,18 @@ class AuthenticationManager(StubSubsystem):
             salt_digest: str = choose_digest(salt_digest_modes)
         except ValueError as e:
             self.auth_failed(proto, str(e))
-            return
-        self.send_challenge(proto, salt, auth_caps, digest, salt_digest)
+            return None
+        return Packet(CHALLENGE, salt, auth_caps, digest, salt_digest, "password")
 
     def verify_authenticator(self, proto: SocketProtocol, c: typedict, index: int, authenticator,
-                             auth_caps: dict, digest_modes, salt_digest_modes) -> bool:
-        # returns True if `verify_auth` should stop (disconnected, challenged, or failed),
-        # False if this authenticator passed and verification can move on to the next one
+                             auth_caps: dict, digest_modes, salt_digest_modes) -> Packet | Literal[False] | None:
+        # Return a challenge or None to end the round, or False to try the next module.
         conn = proto._conn
         if not conn or proto.is_closed():
-            return True
+            return None
 
-        def fail(msg: str | ConnectionMessage) -> bool:
+        def fail(msg: str | ConnectionMessage) -> None:
             self.auth_failed(proto, msg, authenticator)
-            return True
 
         def authenticate() -> bool:
             try:
@@ -260,7 +261,7 @@ class AuthenticationManager(StubSubsystem):
 
         req = authenticator.requires_challenge()
         if proto.is_closed():
-            return True
+            return None
         csent = authenticator.challenge_sent
         log(f"authenticator[{index}]={authenticator}, requires-challenge={req}, challenge-sent={csent}")
         if not req:
@@ -283,15 +284,14 @@ class AuthenticationManager(StubSubsystem):
                 log.warn(" %s", e)
                 return fail("authentication challenge processing error")
             if proto.is_closed():
-                return True
+                return None
             if not (salt or digest):
                 if authenticator.requires_challenge():
                     return fail("invalid state, unexpected challenge response")
                 log.warn(f"Warning: authentication module {authenticator!r} does not require any credentials")
                 log.warn(f" but the client {proto} supplied them")
                 # fake challenge so the client will send the real hello:
-                self.send_fake_challenge(proto, auth_caps, digest_modes, salt_digest_modes)
-                return True
+                return self.get_fake_challenge(proto, auth_caps, digest_modes, salt_digest_modes)
             actual_digest = digest.split(":", 1)[0]
             log(f"get_challenge({digest_modes})={hexstr(salt)}, {digest}")
             countinfo = ""
@@ -310,15 +310,14 @@ class AuthenticationManager(StubSubsystem):
             if salt_digest in ("xor", "des"):
                 return fail(f"insecure salt digest {salt_digest!r} rejected")
             log(f"{authenticator!r} sending challenge {authenticator.prompt!r}")
-            self.send_challenge(proto, salt, auth_caps, digest, salt_digest, authenticator.prompt)
-            return True
+            return Packet(CHALLENGE, salt, auth_caps, digest, salt_digest, authenticator.prompt)
         if not authenticate():
             return fail(ConnectionMessage.AUTHENTICATION_FAILED)
         if proto.is_closed():
-            return True
+            return None
         next_challenge = authenticator.get_next_challenge()
         if proto.is_closed():
-            return True
+            return None
         if next_challenge:
             salt, digest, prompt = next_challenge
             if salt and digest:
@@ -331,9 +330,7 @@ class AuthenticationManager(StubSubsystem):
                     return fail(str(e))
                 if salt_digest in ("xor", "des"):
                     return fail(f"insecure salt digest {salt_digest!r} rejected")
-                self.network.cancel_verify_connection_accepted(proto)
-                self.send_challenge(proto, salt, auth_caps, digest, salt_digest, prompt)
-                return True
+                return Packet(CHALLENGE, salt, auth_caps, digest, salt_digest, prompt)
         return False
 
     def get_authenticator_info(self, si: dict) -> None:
