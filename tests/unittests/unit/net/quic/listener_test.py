@@ -151,6 +151,34 @@ class TestNewHttpHandler(unittest.TestCase):
         assert isinstance(handler, ServerWebTransportConnection)
         assert p._xpra_server.make_protocol.called
 
+    @patch("xpra.net.quic.listener.MAX_SESSIONS", 2)
+    def test_too_many_sessions(self):
+        from aioquic.h3.events import HeadersReceived
+        from xpra.net.quic.websocket import ServerWebSocketConnection
+        from xpra.net.quic.webtransport import ServerWebTransportConnection
+        for protocol, extra, connection_class in (
+            ("websocket", [XPRA_SUBPROTOCOL], ServerWebSocketConnection),
+            ("webtransport", [], ServerWebTransportConnection),
+        ):
+            with self.subTest(protocol=protocol):
+                p = self._make_protocol_with_http()
+                websocket = MagicMock(spec=ServerWebSocketConnection, closed=False)
+                webtransport = MagicMock(spec=ServerWebTransportConnection, closed=False)
+                p._handlers = {8: websocket, 12: webtransport}
+                headers = self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra).headers
+                p.http_event_received(HeadersReceived(headers, stream_id=4, stream_ended=False))
+                p._http.send_headers.assert_called_once_with(
+                    stream_id=4,
+                    headers=[(b":status", b"503")],
+                    end_stream=True,
+                )
+                p._xpra_server.make_protocol.assert_not_called()
+
+                websocket.closed = True
+                p.http_event_received(HeadersReceived(headers, stream_id=0, stream_ended=False))
+                assert isinstance(p._handlers[0], connection_class)
+                p._xpra_server.make_protocol.assert_called_once()
+
     def test_http_get_handler(self):
         from xpra.net.quic.http import HttpRequestHandler
         p = self._make_protocol_with_http()
