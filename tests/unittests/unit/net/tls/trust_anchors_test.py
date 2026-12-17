@@ -74,13 +74,28 @@ class TrustAnchorsTest(unittest.TestCase):
         cls.private_leaf = cls.make_leaf("private-server", cls.private_ca)
         # anyone with a certificate for the same address from a CA in the system store:
         cls.public_leaf = cls.make_leaf("public-server", cls.public_ca)
+        # a server with a valid certificate for its name, which the user connects to by IP address:
+        cls.named_leaf = cls.make_leaf("server.example", cls.public_ca, "DNS:server.example")
+        # and anyone with a valid certificate for another name:
+        cls.other_leaf = cls.make_leaf("other.example", cls.public_ca, "DNS:other.example")
+        # a self-signed certificate, which is not valid for the IP address either:
+        cls.self_signed = (os.path.join(cls.tmpdir, "self-signed.pem"), os.path.join(cls.tmpdir, "self-signed.key"))
+        cls.run_openssl("req", "-new", "-x509", "-days", "1", "-nodes", "-newkey", "rsa:2048",
+                        "-keyout", cls.self_signed[1], "-out", cls.self_signed[0], "-subj", "/CN=localhost")
 
     @classmethod
     def tearDownClass(cls) -> None:
         shutil.rmtree(cls.tmpdir, ignore_errors=True)
 
     def setUp(self) -> None:
-        env = patch.dict(os.environ, {"SSL_CERT_FILE": self.public_ca[0], "SSL_CERT_DIR": self.tmpdir})
+        # don't touch the user's ssl host config:
+        self.hosts_dir = os.path.join(tempfile.mkdtemp(prefix="xpra-ssl-hosts-"), "ssl", "hosts")
+        self.addCleanup(shutil.rmtree, os.path.dirname(os.path.dirname(self.hosts_dir)), True)
+        env = patch.dict(os.environ, {
+            "SSL_CERT_FILE": self.public_ca[0],
+            "SSL_CERT_DIR": self.tmpdir,
+            "XPRA_SSL_HOSTS_CONFIG_DIRS": self.hosts_dir,
+        })
         env.start()
         self.addCleanup(env.stop)
 
@@ -169,6 +184,138 @@ class TrustAnchorsTest(unittest.TestCase):
                     self.assertIsNone(self.server_error)
                 else:
                     self.assertIsNotNone(self.server_error)
+
+    # the client's "connect anyway" choice, from `parse_display_name` to `connect_to_tcp` and `apply_ssl_retry`:
+    def serve_many(self, server_cert: tuple[str, str]) -> int:
+        # a server which accepts any number of connections, and whose certificate can be changed:
+        self.current_cert = server_cert
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(5)
+
+        def accept() -> None:
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.load_cert_chain(*self.current_cert)
+                try:
+                    with context.wrap_socket(conn, server_side=True) as ssl_conn:
+                        ssl_conn.recv(1)
+                except OSError:
+                    pass
+                finally:
+                    conn.close()
+        Thread(target=accept, daemon=True).start()
+        return listener.getsockname()[1]
+
+    def parse(self, port: int, *cmdline: str) -> dict:
+        from xpra.config.defaults import get_defaults
+        from xpra.scripts.parsing import parse_display_name
+        from xpra.util.objects import AdHocStruct
+        opts = AdHocStruct()
+        for k, v in get_defaults().items():
+            setattr(opts, k.replace("-", "_"), v)
+        for arg in cmdline:
+            k, v = arg[2:].split("=", 1)
+            setattr(opts, k.replace("-", "_"), v)
+        desc = parse_display_name(opts, f"ssl://127.0.0.1:{port}/", ["xpra", "attach"] + list(cmdline))
+        return dict(desc, timeout=5, retry=False)
+
+    def connect_desc(self, desc: dict) -> None:
+        from xpra.net.connect import connect_to_tcp
+        connect_to_tcp(desc).close()
+
+    def retry(self, desc: dict, accept=True) -> bool:
+        # connect, which must fail, and let the user choose:
+        from xpra.scripts.clients import apply_ssl_retry
+        with self.assertRaises(SSLVerifyFailure) as cm:
+            self.connect_desc(desc)
+        with patch("xpra.scripts.pinentry.confirm", return_value=accept) as confirm:
+            retry = apply_ssl_retry(cm.exception, desc)
+        self.prompts = confirm.call_count
+        return retry
+
+    def test_connect_anyway_pins_the_certificate(self) -> None:
+        port = self.serve_many(self.named_leaf)
+        desc = self.parse(port)
+        self.assertTrue(self.retry(desc))
+        self.assertEqual(self.prompts, 1)
+        self.assertFalse(desc["ssl-options"]["check-hostname"])
+        self.connect_desc(desc)
+        # the next session uses the saved options:
+        self.connect_desc(self.parse(port))
+
+    def test_connect_anyway_rejects_other_certificates(self) -> None:
+        port = self.serve_many(self.named_leaf)
+        self.assertTrue(self.retry(self.parse(port)))
+        # later, someone else answers with a valid certificate for another name:
+        self.current_cert = self.other_leaf
+        desc = self.parse(port)
+        self.assertFalse(desc["ssl-options"]["check-hostname"])
+        # it is not accepted silently: the user is warned that the certificate has changed
+        self.check_changed(desc)
+
+    def check_changed(self, desc: dict) -> None:
+        from xpra.scripts.clients import apply_ssl_retry
+        with self.assertRaises(SSLVerifyFailure) as cm:
+            self.connect_desc(desc)
+        with patch("xpra.scripts.pinentry.confirm", return_value=False) as confirm:
+            self.assertFalse(apply_ssl_retry(cm.exception, desc))
+        confirm.assert_called_once()
+        self.assertEqual(confirm.call_args.args[1], "SSL Certificate Changed")
+        # and declining keeps the certificate accepted previously:
+        with self.assertRaises(SSLVerifyFailure):
+            self.connect_desc(self.parse(desc["port"]))
+
+    def test_connect_anyway_declined(self) -> None:
+        port = self.serve_many(self.named_leaf)
+        self.assertFalse(self.retry(self.parse(port), accept=False))
+        self.assertEqual(self.prompts, 1)
+        self.assertFalse(os.path.exists(self.hosts_dir))
+        self.assertTrue(self.parse(port)["ssl-options"]["check-hostname"])
+
+    def test_connect_anyway_not_offered_with_explicit_ca_certs(self) -> None:
+        # the user chose the certificate authorities to trust, and the name does not match:
+        port = self.serve_many(self.named_leaf)
+        self.assertFalse(self.retry(self.parse(port, f"--ssl-ca-certs={self.public_ca[0]}")))
+        self.assertEqual(self.prompts, 0)
+
+    def test_self_signed_then_connect_anyway(self) -> None:
+        port = self.serve_many(self.self_signed)
+        desc = self.parse(port)
+        # accept the self-signed certificate, then connect anyway with the IP address:
+        self.assertTrue(self.retry(desc))
+        self.assertTrue(self.retry(desc))
+        self.assertFalse(desc["ssl-options"]["check-hostname"])
+        self.connect_desc(desc)
+        self.connect_desc(self.parse(port))
+        # a public certificate for another name is not accepted either:
+        self.current_cert = self.other_leaf
+        self.check_changed(self.parse(port))
+
+    def test_legacy_check_hostname_ignored(self) -> None:
+        from xpra.net.tls.file import save_ssl_options
+        port = self.serve_many(self.other_leaf)
+        # what "connect anyway" used to save:
+        save_ssl_options("127.0.0.1", port, {"check-hostname": False})
+        desc = self.parse(port)
+        self.assertTrue(desc["ssl-options"]["check-hostname"])
+        with self.assertRaises(SSLVerifyFailure):
+            self.connect_desc(desc)
+
+    def test_saved_check_hostname_ignored_with_cmdline_ca_certs(self) -> None:
+        from xpra.net.tls.file import save_ssl_options
+        port = self.serve_many(self.other_leaf)
+        save_ssl_options("127.0.0.1", port, {"check-hostname": False, "ca-certs": self.named_leaf[0]})
+        self.assertFalse(self.parse(port)["ssl-options"]["check-hostname"])
+        desc = self.parse(port, f"--ssl-ca-certs={self.public_ca[0]}")
+        self.assertTrue(desc["ssl-options"]["check-hostname"])
+        with self.assertRaises(SSLVerifyFailure):
+            self.connect_desc(desc)
 
 
 def main():
