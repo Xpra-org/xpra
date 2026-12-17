@@ -7,7 +7,11 @@
 import os
 import sys
 import json
+import hmac
+import secrets
+from base64 import urlsafe_b64encode
 from collections.abc import Sequence
+from hashlib import sha256
 
 from xpra.auth.sys_auth_base import SysAuthenticator, log
 
@@ -26,8 +30,8 @@ KEYCLOAK_GRANT_TYPE = os.environ.get("XPRA_KEYCLOAK_GRANT_TYPE", "authorization_
 class Authenticator(SysAuthenticator):
 
     __slots__ = (
-        "auth_condition", "auth_groups", "claim_field", "client_id", "client_secret_key", "grant_type", "realm_name",
-        "redirect_uri", "scope", "server_url",
+        "auth_condition", "auth_groups", "claim_field", "client_id", "client_secret_key", "code_verifier", "grant_type",
+        "realm_name", "redirect_uri", "scope", "server_url", "state",
     )
 
     def __init__(self, **kwargs):
@@ -57,10 +61,16 @@ class Authenticator(SysAuthenticator):
             from oauthlib.oauth2 import WebApplicationClient
             # Get authorization code
             client = WebApplicationClient(self.client_id)
+            self.state = secrets.token_urlsafe(32)
+            self.code_verifier = secrets.token_urlsafe(64)
+            code_challenge = urlsafe_b64encode(sha256(self.code_verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
             authorization_url = self.server_url + 'realms/' + self.realm_name + '/protocol/openid-connect/auth'
             client_uri = client.prepare_request_uri(authorization_url,
                                                     redirect_uri=self.redirect_uri,
                                                     scope=[self.scope],
+                                                    state=self.state,
+                                                    code_challenge=code_challenge,
+                                                    code_challenge_method="S256",
                                                     )
             self.salt = client_uri.encode("utf8")
         except ImportError as e:  # pragma: no cover
@@ -114,10 +124,18 @@ class Authenticator(SysAuthenticator):
             log.error("%s: %s", error, response.get("error_description"))
             return False
 
+        state = response.get("state")
+        if not isinstance(state, str) or not hmac.compare_digest(state, self.state):
+            log.error("Error: keycloak authentication failed")
+            log.error(" authorization response state does not match")
+            return False
+
         if not auth_code:
             log.error("Error: keycloak authentication failed")
             log.error(" invalid response received from authorization endpoint")
             return False
+        # A state value belongs to one authorization attempt and must not be replayed.
+        self.state = ""
 
         try:
             # pylint: disable=import-outside-toplevel
@@ -147,8 +165,9 @@ class Authenticator(SysAuthenticator):
 
             # Get token
             token = keycloak_openid.token(code=auth_code,
-                                          grant_type=[self.grant_type],
-                                          redirect_uri=self.redirect_uri)
+                                          grant_type=self.grant_type,
+                                          redirect_uri=self.redirect_uri,
+                                          code_verifier=self.code_verifier)
 
             # Verify token
             access_token = token.get("access_token")
