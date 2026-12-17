@@ -241,8 +241,6 @@ class Authenticator(SysAuthenticator):
             if self.match_username and keycloak_username != self.username:
                 log.error("Error: keycloak authentication failed as username does not match")
                 return False
-            self.username = keycloak_username
-
             log("claim_field: %r", self.claim_field)
             log("auth_groups: %r", self.auth_groups)
 
@@ -301,6 +299,9 @@ class Authenticator(SysAuthenticator):
                     log.error("Error: keycloak authentication failed as auth_condition is invalid")
                     return False
 
+            if self.username != keycloak_username:
+                self.username = keycloak_username
+                self.load_user_record()
             log("keycloak authentication succeeded")
             return True
         except KeycloakError as e:

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 from xpra.net.common import Packet
 from xpra.net.protocol.socket_handler import SocketProtocol
+from xpra.os_util import POSIX
 
 
 class FakeWebApplicationClient:
@@ -122,6 +123,24 @@ class TestKeycloakAuthenticator(unittest.TestCase):
             authenticator, result = self.authenticate()
         self.assertTrue(result)
         self.assertEqual(authenticator.username, "alice")
+
+    @unittest.skipUnless(POSIX, "requires the POSIX user database")
+    def test_keycloak_username_replaces_cached_local_identity(self):
+        users = {
+            "mallory": SimpleNamespace(pw_uid=1001, pw_gid=1002),
+            "alice": SimpleNamespace(pw_uid=2001, pw_gid=2002),
+        }
+        with patch.dict(sys.modules, fake_modules()), patch("pwd.getpwnam", side_effect=users.__getitem__):
+            authenticator, result = self.authenticate()
+            self.assertTrue(result)
+            self.assertEqual(authenticator.get_uid(), 2001)
+            self.assertEqual(authenticator.get_gid(), 2002)
+
+            del users["alice"]
+            authenticator, result = self.authenticate()
+            self.assertTrue(result)
+            with self.assertRaisesRegex(RuntimeError, "alice"):
+                authenticator.get_uid()
 
     def test_match_username(self):
         with patch.dict(sys.modules, fake_modules()):
