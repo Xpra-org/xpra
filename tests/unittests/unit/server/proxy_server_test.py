@@ -46,6 +46,7 @@ class ProxyFixTest(unittest.TestCase):
             server = ProxyServer.__new__(ProxyServer)
             network = Mock()
             server.subsystems = {"network": network}
+            server.network = network
             server.session_registry = Registry()
             server._registered_protos = {}
             server.make_hello = Mock(return_value={})
