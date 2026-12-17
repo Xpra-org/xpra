@@ -516,9 +516,13 @@ class ServerCore(GLibServer):
 
         def authenticate() -> bool:
             if proto.is_closed():
-                proto.authentication_pending = False
+                self.authentication_done(proto, None)
                 return False
-            start_thread(self.verify_auth, "authenticate connection", daemon=True, args=(proto, packet, c))
+            try:
+                start_thread(self.verify_auth, "authenticate connection", daemon=True, args=(proto, packet, c))
+            except Exception:
+                self.authentication_done(proto, None)
+                raise
             return False
         GLib.idle_add(authenticate)
 
@@ -541,6 +545,9 @@ class ServerCore(GLibServer):
 
     def authentication_done(self, proto: SocketProtocol, challenge: Packet | None) -> None:
         proto.authentication_pending = False
+        if proto.is_closed():
+            proto.clean_closed_authenticators()
+            return
         if challenge is not None and (auth := self.get_subsystem("auth")):
             auth.send_challenge(proto, challenge)
 

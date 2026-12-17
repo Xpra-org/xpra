@@ -9,12 +9,17 @@ import signal
 import sys
 import tempfile
 from base64 import b64encode
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, current_thread, main_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+from xpra.net import compression, packet_encoding
 from xpra.net.common import Packet
 from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
+from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.socket_util import SocketListener
 from xpra.os_util import OSX, POSIX, get_hex_uuid
 from xpra.server import ServerExitMode
@@ -152,6 +157,66 @@ class TestServerCore(unittest.TestCase):
                 else:
                     proto.send_now.assert_called_once_with(challenge)
                     timeout_add.assert_called_once_with(CHALLENGE_TIMEOUT * 1000, network.verify_connection_accepted, proto)
+
+    def test_disconnect_defers_cleanup_until_authentication_returns(self):
+        packet_encoding.init_encoders("none")
+        compression.init_compressors("none")
+        for phase in ("constructor", "challenge"):
+            with self.subTest(phase=phase):
+                server = ServerCore.__new__(ServerCore)
+                manager = AuthenticationManager(server)
+                server.subsystems = {"auth": manager, "network": NetworkServer(server)}
+                callbacks = deque()
+
+                def idle_add(callback, *args):
+                    callbacks.append((callback, args))
+
+                def drain_callbacks():
+                    while callbacks:
+                        callback, args = callbacks.popleft()
+                        callback(*args)
+
+                conn = Mock(socktype="tcp", socktype_wrapped="tcp", options={})
+                proto = SocketProtocol(conn, Mock(), scheduler=SimpleNamespace(idle_add=idle_add, timeout_add=Mock()))
+                proto.authentication_pending = True
+                authenticator = Mock(passed=False, challenge_sent=False)
+                authenticator.requires_challenge.return_value = True
+                started, proceed = Event(), Event()
+                cleanup_threads = []
+                authenticator.cleanup.side_effect = lambda: cleanup_threads.append(current_thread())
+
+                def wait_for_close():
+                    started.set()
+                    if not proceed.wait(5):
+                        raise TimeoutError("test did not close the connection")
+
+                def make_authenticator(**_options):
+                    if phase == "constructor":
+                        wait_for_close()
+                    return authenticator
+
+                def get_challenge(_digests):
+                    wait_for_close()
+                    return b"salt", "hmac"
+
+                authenticator.get_challenge.side_effect = get_challenge
+                manager.auth_classes["tcp"] = (("test", None, make_authenticator, {}),)
+                with patch.object(AuthenticationManager, "setup_encryption", return_value={}), \
+                        patch("xpra.server.core.GLib.idle_add", side_effect=idle_add), ThreadPoolExecutor() as executor:
+                    work = executor.submit(server.verify_auth, proto, Packet("hello", {}), typedict())
+                    try:
+                        self.assertTrue(started.wait(5))
+                        proto.close()
+                        drain_callbacks()
+                        conn.close.assert_called_once_with()
+                        authenticator.cleanup.assert_not_called()
+                    finally:
+                        proceed.set()
+                    work.result(timeout=5)
+                    drain_callbacks()
+                authenticator.cleanup.assert_called_once_with()
+                self.assertEqual(cleanup_threads, [main_thread()])
+                self.assertEqual(proto.authenticators, ())
 
     def test_unauthenticated_request_served_once_then_dropped(self):
         # unauthenticated hello requests are one-shot probes: serve exactly one

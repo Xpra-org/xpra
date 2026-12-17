@@ -141,6 +141,17 @@ class TestMakeAuthenticators(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             s.make_authenticators("unknown-type", {}, conn)
 
+    def test_constructor_failure_cleans_up_earlier_authenticator(self):
+        manager = make_server()
+        authenticator = MagicMock()
+        manager.auth_classes["tcp"] = (
+            ("first", None, MagicMock(return_value=authenticator), {}),
+            ("second", None, MagicMock(side_effect=RuntimeError("test constructor failure")), {}),
+        )
+        with self.assertRaisesRegex(RuntimeError, "test constructor failure"):
+            manager.make_authenticators("tcp", {}, self._make_conn())
+        authenticator.cleanup.assert_called_once_with()
+
     def test_illegal_option_self_raises(self):
         s = make_server()
         conn = self._make_conn("tcp")
@@ -248,6 +259,16 @@ class TestNotifyAuthenticators(unittest.TestCase):
         r = Recorder()
         s.auth_failed(self._make_proto(r), "authentication failed")
         assert r.events == ["auth_failed"]
+
+    def test_auth_failed_notifies_after_close_without_scheduling_disconnect(self):
+        manager = make_server()
+        recorder = Recorder()
+        proto = self._make_proto(recorder)
+        proto.is_closed.return_value = True
+        with patch("xpra.server.auth.GLib.timeout_add") as timeout_add:
+            manager.auth_failed(proto, "authentication failed")
+        self.assertEqual(recorder.events, ["auth_failed"])
+        timeout_add.assert_not_called()
 
     def test_auth_succeeded_notifies(self):
         s = make_server()

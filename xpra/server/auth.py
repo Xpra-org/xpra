@@ -10,7 +10,7 @@ from xpra.net.common import Packet, FULL_INFO
 from xpra.net.constants import SOCKET_TYPES, ConnectionMessage
 from xpra.net.packet_type import CHALLENGE
 from xpra.net.digest import get_salt, choose_digest
-from xpra.net.protocol.socket_handler import SocketProtocol
+from xpra.net.protocol.socket_handler import SocketProtocol, cleanup_authenticators
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.auth.auth_helper import get_auth_module, AuthDef
 from xpra.auth.option import AUTH_OPTION_KEYS
@@ -113,6 +113,7 @@ class AuthenticationManager(StubSubsystem):
                     authenticator = aclass(**opts)
                 except Exception:
                     log(f"{aclass}({opts})", exc_info=True)
+                    cleanup_authenticators(authenticators)
                     raise
                 log(f"authenticator {i}={authenticator}")
                 authenticators.append(authenticator)
@@ -140,15 +141,14 @@ class AuthenticationManager(StubSubsystem):
                     callback()
 
     def auth_failed(self, proto: SocketProtocol, msg: str | ConnectionMessage, authenticator=None) -> None:
-        if proto.is_closed():
-            return
         log.warn("Warning: authentication failed")
         wmsg = str(msg)
         if authenticator:
             wmsg = f"{authenticator!r}: "+wmsg
         log.warn(f" {wmsg}")
         self.notify_authenticators(proto, "auth_failed")
-        GLib.timeout_add(1000, self.network.disconnect_client, proto, msg)
+        if not proto.is_closed():
+            GLib.timeout_add(1000, self.network.disconnect_client, proto, msg)
 
     def init_authenticators(self, proto: SocketProtocol, c: typedict) -> bool:
         # returns True if the connection is ready for authentication,

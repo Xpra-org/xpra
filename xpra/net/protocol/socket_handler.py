@@ -97,6 +97,12 @@ PACKET_HEADER_CHAR = ord("P")
 LOCAL_PACKET_TYPES: frozenset[str] = frozenset((CONNECTION_LOST, GIBBERISH, INVALID))
 
 
+def cleanup_authenticators(authenticators: Iterable) -> None:
+    for authenticator in authenticators:
+        with log.trap_error("Error cleaning up authenticator %s", authenticator):
+            getattr(authenticator, "cleanup", noop)()
+
+
 def exit_queue() -> SimpleQueue[tuple[Sequence, str, bool, bool] | None]:
     queue: SimpleQueue[tuple[Sequence, str, bool, bool] | None] = SimpleQueue()
     for _ in range(10):  # just 2 should be enough!
@@ -257,6 +263,7 @@ class SocketProtocol:
         self.compression_level = 0
         self.chunks = True
         self.authenticators = ()
+        self._auth_cleanup_pending = False
         self.encryption = ""
         self.keyfile = ""
         self.keydata = b""
@@ -1517,16 +1524,27 @@ class SocketProtocol:
                 eventlog("Protocol.close(%s) calling %s", message, c.close)
                 c.close()
         # The connection-lost handler may quit the main loop, so close the transport first.
+        self._auth_cleanup_pending = True
+        if is_main_thread():
+            self.clean_closed_authenticators()
+        else:
+            self.idle_add(self.clean_closed_authenticators)
         self.idle_add(self._process_packet_cb, self, Packet(CONNECTION_LOST, *packet_data))
-        self.clean_authenticators()
         self.terminate_queue_threads()
         self.idle_add(self.clean)
         eventlog("Protocol.close(%s) done", message)
 
-    def clean_authenticators(self):
-        for c in self.authenticators:
-            clean = getattr(c, "cleanup", noop)
-            clean()
+    def clean_authenticators(self) -> None:
+        cleanup_authenticators(self.authenticators)
+
+    def clean_closed_authenticators(self) -> None:
+        # Called on the main thread. A queued or running authentication round
+        # can still be using or creating these objects.
+        if not self._auth_cleanup_pending or getattr(self, "authentication_pending", False):
+            return
+        self._auth_cleanup_pending = False
+        authenticators, self.authenticators = self.authenticators, ()
+        cleanup_authenticators(authenticators)
 
     def may_log_stats(self, log_fn: Callable = log.info) -> None:
         # noinspection PySimplifyBooleanCheck
@@ -1576,7 +1594,6 @@ class SocketProtocol:
 
     def clean(self) -> None:
         # clear all references to ensure we can get garbage collected quickly:
-        self.authenticators = ()
         self._get_packet_cb = no_packet
         self._encoder = noop
         self._write_thread = None
