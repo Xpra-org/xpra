@@ -12,14 +12,15 @@ from xpra.exit_codes import ExitCode, ExitValue
 from xpra.scripts.config import InitExit
 
 SSL_VERIFY_EXPIRED = 10
-SSL_VERIFY_WRONG_HOST = 20
+# ie: a self-signed certificate that is not a root, or one from a certificate authority we don't have:
+SSL_VERIFY_UNKNOWN_ISSUER = 20
 SSL_VERIFY_SELF_SIGNED = 18
 SSL_VERIFY_UNTRUSTED_ROOT = 19
 SSL_VERIFY_IP_MISMATCH = 64
 SSL_VERIFY_HOSTNAME_MISMATCH = 62
 SSL_VERIFY_CODES: dict[int, str] = {
     SSL_VERIFY_EXPIRED: "expired",  # also revoked!
-    SSL_VERIFY_WRONG_HOST: "wrong host",
+    SSL_VERIFY_UNKNOWN_ISSUER: "unknown-issuer",
     SSL_VERIFY_SELF_SIGNED: "self-signed",
     SSL_VERIFY_UNTRUSTED_ROOT: "untrusted-root",
     SSL_VERIFY_IP_MISMATCH: "ip-mismatch",

@@ -659,10 +659,17 @@ def get_ssl_options(desc, opts, cmdline, defaults: dict[str, Any] | None = None)
     ssl_host = opts.ssl_server_hostname or desc["host"]
     # load the host+port specific options from file:
     ssl_options = load_ssl_options(ssl_host, port)
+
+    def in_cmdline(k: str) -> bool:
+        x = f"ssl-{k}"
+        return f"--{x}" in cmdline or f"--no-{x}" in cmdline or any(c.startswith(f"--{x}=") for c in cmdline)
+
+    if ssl_options.get("check-hostname") is False and (in_cmdline("ca-certs") or in_cmdline("ca-data")):
+        # a saved `check-hostname=False` only applies to the certificate it was saved with:
+        ssl_options.pop("check-hostname")
     # only override these options via the command line and not configuration files:
     for k, v in get_ssl_attributes(opts, server_side=False, overrides=desc).items():
-        x = f"ssl-{k}"
-        incmdline = (f"--{x}" in cmdline or f"--no-{x}" in cmdline or any(c.startswith(f"--{x}=") for c in cmdline))
+        incmdline = in_cmdline(k)
         if incmdline or k not in ssl_options:
             # `defaults` replace the config values, but not the ones given explicitly:
             explicit = incmdline or desc.get(k) is not None
@@ -1922,6 +1929,7 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
                      dest="ssl_ca_certs", default=defaults.ssl_ca_certs,
                      help="The ca_certs file contains a set of concatenated 'certification authority' certificates,"
                           " or you can set this to a directory containing CAs files."
+                          " These replace the system's certificate authorities, use 'default' to trust those."
                           " Default: '%default'.")
     group.add_option("--ssl-ca-data", action="store",
                      dest="ssl_ca_data", default=defaults.ssl_ca_data,

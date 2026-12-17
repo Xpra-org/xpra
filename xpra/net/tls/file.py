@@ -104,6 +104,13 @@ def load_ssl_options(server_hostname: str, port: int) -> dict[str, bool | str]:
                     options[k] = (v.lower() in TRUE_OPTIONS) if k in ("check-hostname",) else v
         except OSError as e:
             log.warn("Warning: failed to read %r: %s", f, e)
+    if options.get("check-hostname") is False and options.get("ca-certs", "default") in ("", "default") \
+            and not options.get("ca-data"):
+        # older versions saved `check-hostname=False` on its own when the user chose to "connect anyway",
+        # which accepted any certificate from the system's certificate authorities, for any name.
+        # It now comes with the certificate accepted, so the user will be asked again:
+        log.warn("Warning: ignoring 'check-hostname=False' without a certificate in %r", f)
+        options.pop("check-hostname")
     log("load_ssl_options%s=%s (from %r)", (server_hostname, port), options, f)
     return options
 
