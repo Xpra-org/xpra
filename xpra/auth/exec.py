@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from xpra.auth.common import get_auth_exec_env
 from xpra.util.objects import typedict
-from xpra.util.str_fn import std, alnum, bytestostr
+from xpra.util.str_fn import std, bytestostr
 from xpra.util.env import envint, shellsub, first_time
 from xpra.os_util import gi_import, WIN32
 from xpra.util.parsing import TRUE_OPTIONS
@@ -83,7 +83,7 @@ class Authenticator(SysAuthenticator):
             "auth_dialog": get_default_auth_dialog(),
             "info": info,
             "timeout": self.timeout,
-            "username": alnum(self.username),
+            "username": self.username,
             "prompt": std(self.prompt),
             "display": self.display,
         }

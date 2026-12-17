@@ -427,6 +427,15 @@ class TestAuth(unittest.TestCase):
         exec_cmd(shutil.which("true"), True)
         exec_cmd(shutil.which("false"), False)
 
+    def test_exec_username_substitution(self) -> None:
+        import shlex
+
+        username = r"DOMAIN\first.last+tag@example.com; $(not-a-command) --"
+        code = f"import sys; raise SystemExit(sys.argv[1:] != [{username!r}])"
+        command = shlex.join((sys.executable, "-c", code, "${username}"))
+        auth = self._init_auth("exec", command=command, timeout=0, username=username, **{"verify-username": "no"})
+        self.assertTrue(self.capsauth(auth))
+
     @unittest.skipUnless(POSIX and hasattr(os, "waitid"), "requires POSIX waitid for synchronization")
     def test_exec_reaper_fallback(self) -> None:
         import shlex
