@@ -169,6 +169,30 @@ class TestNewHttpHandler(unittest.TestCase):
                 )
                 p._xpra_server.make_protocol.assert_not_called()
 
+    def test_too_many_sessions(self):
+        # a single QUIC connection can only have `MAX_SESSIONS` open at the same time:
+        from xpra.net.quic.listener import MAX_SESSIONS
+        from xpra.net.quic.websocket import ServerWebSocketConnection
+        from xpra.net.quic.webtransport import ServerWebTransportConnection
+        for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):
+            with self.subTest(protocol=protocol):
+                p = self._make_protocol_with_http()
+                sessions = [MagicMock(spec=ServerWebSocketConnection, closed=False) for _ in range(MAX_SESSIONS)]
+                p._handlers = {100 + i: session for i, session in enumerate(sessions)}
+                event = self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra)
+                assert p.new_http_handler(event) is None
+                p._http.send_headers.assert_called_once_with(
+                    stream_id=event.stream_id,
+                    headers=[(b":status", b"503")],
+                    end_stream=True,
+                )
+                p._xpra_server.make_protocol.assert_not_called()
+                # once a session is closed, there is room for another one:
+                sessions[0].closed = True
+                handler = p.new_http_handler(event)
+                assert isinstance(handler, (ServerWebSocketConnection, ServerWebTransportConnection))
+                p._xpra_server.make_protocol.assert_called_once()
+
     def test_http_get_handler(self):
         from xpra.net.quic.http import HttpRequestHandler
         p = self._make_protocol_with_http()

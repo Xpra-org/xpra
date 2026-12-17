@@ -20,6 +20,7 @@ from aioquic.quic.events import ProtocolNegotiated, QuicEvent
 from xpra.net.http.common import check_origin
 from xpra.net.quic.common import MAX_DATAGRAM_FRAME_SIZE
 from xpra.net.quic.congestion import CONGESTION_CONTROL_ALGORITHM
+from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.protocol import XpraQuicConnectionProtocol
 from xpra.net.quic.http import HttpRequestHandler
 from xpra.net.quic.websocket import ServerWebSocketConnection
@@ -31,11 +32,15 @@ from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.util.str_fn import Ellipsizer, std
+from xpra.util.env import envint
 from xpra.log import Logger
 
 log = Logger("quic")
 
 quic_logger = QuicLogger()
+
+# how many xpra sessions (websocket or WebTransport) a single QUIC connection can have open at the same time:
+MAX_SESSIONS = envint("XPRA_QUIC_MAX_SESSIONS", 2)
 
 Handler = HttpRequestHandler | ServerWebSocketConnection | ServerWebTransportConnection
 
@@ -85,6 +90,13 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         log(f"handler for {event} = {handler}")
         if handler:
             handler.http_event_received(event)
+
+    def too_many_sessions(self) -> bool:
+        sessions = sum(1 for h in self._handlers.values() if isinstance(h, XpraQuicConnection) and not h.closed)
+        if sessions < MAX_SESSIONS:
+            return False
+        log.warn("Warning: refused a new session, this QUIC connection already has %i", sessions)
+        return True
 
     def refuse(self, stream_id: int, status: int) -> None:
         self._http.send_headers(stream_id=stream_id, headers=[(b":status", b"%i" % status)], end_stream=True)
@@ -156,7 +168,7 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                 log.warn(f"Warning: unsupported websocket subprotocols {subprotocols}")
                 self.refuse(event.stream_id, 400)
                 return None
-            if self._xpra_server.too_many_connections("quic"):
+            if self.too_many_sessions() or self._xpra_server.too_many_connections("quic"):
                 self.refuse(event.stream_id, 503)
                 return None
             scope |= {
@@ -172,7 +184,7 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
             return wsc
 
         if method == "CONNECT" and protocol == "webtransport":
-            if self._xpra_server.too_many_connections("webtransport"):
+            if self.too_many_sessions() or self._xpra_server.too_many_connections("webtransport"):
                 self.refuse(event.stream_id, 503)
                 return None
             scope |= {
