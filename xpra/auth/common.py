@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+from functools import cache
 from typing import TypeAlias
 
 from xpra.util.env import get_saved_env
@@ -48,6 +49,84 @@ def parse_gid(v) -> int:
             log.error(f"Error: cannot find gid of {v!r}: {e}")
         return os.getgid()
     return -1
+
+
+@cache
+def load_krb5():
+    # only once: `find_library` may run `ldconfig`
+    # pylint: disable=import-outside-toplevel
+    from ctypes import CDLL, POINTER, c_char_p, c_int32, c_size_t, c_void_p
+    from ctypes.util import find_library
+    libname = find_library("krb5")
+    try:
+        if not libname:
+            raise OSError("library not found")
+        lib = CDLL(libname)
+    except OSError as e:
+        log("load_krb5()", exc_info=True)
+        log.warn("Warning: cannot map kerberos principals to local users")
+        log.warn(" no krb5 library: %s", e)
+        return None
+    lib.krb5_init_context.argtypes = (POINTER(c_void_p), )
+    lib.krb5_init_context.restype = c_int32
+    lib.krb5_free_context.argtypes = (c_void_p, )
+    lib.krb5_free_context.restype = None
+    lib.krb5_parse_name.argtypes = (c_void_p, c_char_p, POINTER(c_void_p))
+    lib.krb5_parse_name.restype = c_int32
+    lib.krb5_free_principal.argtypes = (c_void_p, c_void_p)
+    lib.krb5_free_principal.restype = None
+    # MIT declares the size as an `int`, Heimdal as a `size_t`: `size_t` is safe for both
+    lib.krb5_aname_to_localname.argtypes = (c_void_p, c_void_p, c_size_t, c_char_p)
+    lib.krb5_aname_to_localname.restype = c_int32
+    return lib
+
+
+def kerberos_localname(principal: str) -> str:
+    """
+    The local username that the Kerberos library maps this principal to,
+    using the `auth_to_local` rules of the default realm (`krb5_aname_to_localname`),
+    or an empty string if it does not map to any.
+    Without any rules, only `user@DEFAULT.REALM` maps to `user`.
+    """
+    if not POSIX or not principal or "\0" in principal:
+        return ""
+    lib = load_krb5()
+    if not lib:
+        return ""
+    # pylint: disable=import-outside-toplevel
+    from ctypes import byref, c_void_p, create_string_buffer
+    context = c_void_p()
+    if r := lib.krb5_init_context(byref(context)):
+        log("krb5_init_context()=%i", r)
+        return ""
+    try:
+        aname = c_void_p()
+        if r := lib.krb5_parse_name(context, principal.encode("utf8"), byref(aname)):
+            log("krb5_parse_name(%r)=%i", principal, r)
+            return ""
+        try:
+            localname = create_string_buffer(256)
+            if r := lib.krb5_aname_to_localname(context, aname, len(localname), localname):
+                log("krb5_aname_to_localname(%r)=%i", principal, r)
+                return ""
+            return localname.value.decode("utf8")
+        finally:
+            lib.krb5_free_principal(context, aname)
+    finally:
+        lib.krb5_free_context(context)
+
+
+def check_kerberos_principal(principal: str, username: str) -> bool:
+    """
+    Whether this authenticated Kerberos principal can log in as this local user:
+    the Kerberos library must map it to exactly this username, see `kerberos_localname`.
+    """
+    localname = kerberos_localname(principal)
+    log("kerberos principal %r maps to local user %r", principal, localname)
+    if not localname or localname != username:
+        log.warn("Warning: kerberos principal %r cannot log in as %r", principal, username)
+        return False
+    return True
 
 
 def get_auth_exec_env(display="auto") -> dict[str, str]:

@@ -7,30 +7,33 @@
 import sys
 from collections.abc import Sequence
 
+from xpra.os_util import POSIX, getuid
 from xpra.util.io import stderr_print
 from xpra.util.objects import typedict
-from xpra.auth.sys_auth_base import SysAuthenticatorBase, log
-from xpra.auth.common import parse_uid, parse_gid
+from xpra.auth.sys_auth_base import SysAuthenticator, log
+from xpra.auth.common import check_kerberos_principal
 from xpra.net.digest import get_salt, get_digests, gendigest
 
 
-class Authenticator(SysAuthenticatorBase):
-    __slots__ = ("gid", "service", "uid")
-    CLIENT_USERNAME = True
+class Authenticator(SysAuthenticator):
+    __slots__ = ("service", )
+    # only the system-wide proxy server authenticates the user named by the client,
+    # a server running as a user only authenticates that user:
+    CLIENT_USERNAME = POSIX and getuid() == 0
 
     def __init__(self, **kwargs):
         self.service = kwargs.pop("service", "")
-        self.uid = parse_uid(kwargs.pop("uid", None))
-        self.gid = parse_gid(kwargs.pop("gid", None))
         kwargs["prompt"] = kwargs.pop("prompt", "GSS token")
         super().__init__(**kwargs)
         log("gss auth: service=%r, username=%r", self.service, kwargs.get("username"))
 
+    # the uid and gid of the local account with the same username,
+    # there is no password database to look it up in on MS Windows:
     def get_uid(self) -> int:
-        return self.uid
+        return super().get_uid() if POSIX else -1
 
     def get_gid(self) -> int:
-        return self.gid
+        return super().get_gid() if POSIX else -1
 
     def __repr__(self):
         return "gss"
@@ -47,6 +50,9 @@ class Authenticator(SysAuthenticatorBase):
     def check(self, token: bytes) -> bool:
         log("check(%s)", repr(token))
         assert self.challenge_sent
+        if POSIX and self.pw is None:
+            log("no local account for %r", self.username)
+            return False
         try:
             # pylint: disable=import-outside-toplevel
             from gssapi import creds as gsscreds
@@ -59,7 +65,11 @@ class Authenticator(SysAuthenticatorBase):
         server_creds = gsscreds.Credentials(usage='accept')
         server_ctx = gssctx.SecurityContext(creds=server_creds)
         server_ctx.step(token)
-        return server_ctx.complete
+        if not server_ctx.complete:
+            return False
+        principal = str(server_ctx.initiator_name)
+        log("gss principal=%s", principal)
+        return check_kerberos_principal(principal, self.username)
 
 
 def main(argv) -> int:
