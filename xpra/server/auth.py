@@ -6,7 +6,7 @@
 from typing import Any
 from collections.abc import Sequence, Iterable
 
-from xpra.net.common import Packet
+from xpra.net.common import Packet, FULL_INFO
 from xpra.net.constants import SOCKET_TYPES, ConnectionMessage
 from xpra.net.packet_type import CHALLENGE
 from xpra.net.digest import get_salt, choose_digest
@@ -333,4 +333,7 @@ class AuthenticationManager(StubSubsystem):
             if auth_classes:
                 authenticators = si.setdefault(socktype, {}).setdefault("authenticator", {})
                 for i, auth_class in enumerate(auth_classes):
-                    authenticators[i] = auth_class[0], auth_class[3]
+                    options = dict(auth_class[3])
+                    if FULL_INFO <= 1:
+                        options = dict.fromkeys(options, "<redacted>")
+                    authenticators[i] = auth_class[0], options
