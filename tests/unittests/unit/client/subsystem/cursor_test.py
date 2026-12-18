@@ -61,6 +61,27 @@ class CursorClientTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeds"):
             decompress_cursor_data("png", png(MAX_CURSOR_DIMENSION + 1, MAX_CURSOR_DIMENSION, "RGB"), 1)
 
+    def test_png_cursor_packet_uses_decoded_size_limit(self):
+        from xpra.client.subsystem import cursor as cursor_module
+        from unit.client.subsystem.notification_icons_test import FakeClient, FakeEncodings, png
+
+        cursor = self.make_cursor()
+        cursor.client = FakeClient()
+        cursor.client.subsystems["encoding"] = FakeEncodings()
+        with patch.object(cursor_module, "MAX_CURSOR_DIMENSION", 2), patch.object(cursor, "idle_add") as idle_add:
+            cursor._process_data(Packet("cursor-data", "png", 2, 2, 0, 0, 1, png(2, 2), "left_ptr"))
+            decode, *args = cursor.queued
+            decode(*args)
+            idle_add.assert_called_once()
+            self.assertEqual(len(idle_add.call_args.args[1][8]), 16)
+
+            idle_add.reset_mock()
+            cursor._process_data(Packet("cursor-data", "png", 2, 2, 0, 0, 1, png(3, 2), "left_ptr"))
+            decode, *args = cursor.queued
+            with self.assertRaisesRegex(ValueError, "exceeds the 4 pixels limit"):
+                decode(*args)
+            idle_add.assert_not_called()
+
     def test_cursor_hotspot_is_clamped(self):
         cursor = self.make_cursor()
         pixels = b"\0" * 8

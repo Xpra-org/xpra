@@ -192,6 +192,18 @@ class WebSocketProtocolTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.parse_ws_frame((frame(OPCODE.PONG) * (MAX_SMALL_FRAMES // 2) + frame(OPCODE.BINARY, b"x" * 8)) * 3)
 
+    def test_initial_small_frame_budget(self):
+        p = protocol()
+        p.input_packetcount = 0
+        with patch("xpra.net.websockets.protocol.MAX_SMALL_FRAMES", 2):
+            p.parse_ws_frame(frame(OPCODE.PING))
+            p.parse_ws_frame(frame(OPCODE.PING))
+            self.assertEqual(len(p.writes), 2)
+            with self.assertRaisesRegex(ValueError, "too many small websocket frames"):
+                p.parse_ws_frame(frame(OPCODE.PING))
+        self.assertEqual(len(p.writes), 2)
+        self.assertEqual(p.ws_xpra_data, [])
+
     def test_partial_small_frame_counted_once(self):
         p = protocol()
         data = frame(OPCODE.PING, b"x" * 125)
@@ -223,6 +235,16 @@ class WebSocketProtocolTest(unittest.TestCase):
         p.parse_ws_frame(header[:1])
         with self.assertRaises(ValueError):
             p.parse_ws_frame(header[1:] + b"x" * 100)
+
+    def test_frame_size_is_checked_before_payload_decode(self):
+        p = protocol()
+        header = encode_hybi_header(OPCODE.BINARY, p.max_packet_size + 1)
+        p.parse_ws_frame(header[:1])
+        with patch("xpra.net.websockets.protocol.decode_hybi") as decode, \
+                self.assertRaisesRegex(ValueError, "exceeds the .* bytes limit"):
+            p.parse_ws_frame(header[1:])
+        decode.assert_not_called()
+        self.assertEqual(p.ws_xpra_data, [])
 
     def test_fragmented_message_size_limit(self):
         p = protocol()

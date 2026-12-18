@@ -339,6 +339,23 @@ class TestSSHServerUnit(unittest.TestCase):
 # 2. xpra/net/ssh/paramiko/util.py  –  unit tests
 # ---------------------------------------------------------------------------
 
+class TestSSHPreAuthSocket(unittest.TestCase):
+
+    def test_receive_budget_is_cumulative(self):
+        from xpra.server import ssh
+
+        sock = MagicMock()
+        sock.recv.side_effect = (b"abc", b"de", b"f")
+        connection = ssh.PreAuthSocket(sock, timeout=5, max_size=5)
+
+        with patch.object(ssh, "monotonic", return_value=connection.deadline - 1), silence_warn(ssh):
+            self.assertEqual(connection.recv(3), b"abc")
+            self.assertEqual(connection.recv(2), b"de")
+            with self.assertRaises(EOFError):
+                connection.recv(1)
+        self.assertTrue(connection.failed)
+
+
 class TestSSHParamikoUtil(unittest.TestCase):
 
     def test_keymd5(self):

@@ -6,6 +6,7 @@
 
 import unittest
 from io import BytesIO
+from unittest.mock import patch
 
 from xpra.net.common import Packet
 from xpra.client.subsystem.notification import NotificationClient
@@ -141,6 +142,16 @@ class NotificationIconsTest(unittest.TestCase):
         self.show(icon=("png", 8, 8, png(1025, 1024, "RGB")))
         _nid, _hints, icon = self.notifier.shown[0]
         self.assertIsNone(icon)
+
+    def test_images_over_the_pixel_limit_are_dropped(self):
+        oversized = ("png", 2, 2, png(3, 2))
+        with patch("xpra.notification.common.MAX_ICON_PIXELS", 4):
+            self.show(icon=oversized, hints={"image-data": oversized, "app-icon-data": oversized, "urgency": 2})
+        _nid, hints, icon = self.notifier.shown[0]
+        self.assertIsNone(icon)
+        self.assertNotIn("image-data", hints)
+        self.assertNotIn("app-icon-data", hints)
+        self.assertEqual(hints["urgency"], 2)
 
     def test_undecodable_icon_is_dropped(self):
         self.show(icon=("png", 8, 8, b"<not an image>"))

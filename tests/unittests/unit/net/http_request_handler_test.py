@@ -102,6 +102,82 @@ class TestRequestHost(unittest.TestCase):
                         assert handler.rfile.read() == b"data"
 
 
+class TestRequestLimits(unittest.TestCase):
+
+    @staticmethod
+    def make_socket(read):
+        def recv_into(buf):
+            data = read(len(buf))
+            buf[:len(data)] = data
+            return len(data)
+
+        sock = MagicMock()
+        sock.gettimeout.return_value = None
+        sock.makefile.return_value = BytesIO()
+        sock.recv_into.side_effect = recv_into
+        return sock
+
+    def test_post_body_uses_the_request_deadline(self):
+        from xpra.net.http import handler
+
+        headers = b"POST /Status HTTP/1.0\r\nHost: localhost\r\nContent-Length: 4\r\n\r\n"
+        for completion_time in (4, 5):
+            with self.subTest(completion_time=completion_time):
+                # The headers and the first body byte arrive in separate reads.
+                # Advance the clock after each successful read.
+                now = 0
+                chunks = iter(((headers, 2), (b"d", completion_time), (b"ata", completion_time)))
+
+                def read(_size):
+                    nonlocal now
+                    data, now = next(chunks)
+                    return data
+
+                sock = self.make_socket(read)
+                script = MagicMock(return_value=(200, {}, b"ok"))
+                with patch.object(handler, "REQUEST_TIMEOUT", 5), patch.object(handler, "monotonic", lambda: now):
+                    request = handler.HTTPRequestHandler(
+                        sock, ("127.0.0.1", 0), http_headers_dirs=(), script_paths={"/Status": script},
+                        password="", http_hosts=frozenset({"localhost"}),
+                    )
+                if completion_time < 5:
+                    script.assert_called_once_with("/Status", b"data")
+                    self.assertEqual(sock.recv_into.call_count, 3)
+                    self.assertIsNone(sock.settimeout.call_args.args[0])
+                else:
+                    script.assert_not_called()
+                    self.assertEqual(sock.recv_into.call_count, 2)
+                    self.assertTrue(request.close_connection)
+                    self.assertEqual(request.post_data, b"")
+                    sock.sendall.assert_not_called()
+
+    def test_websocket_upgrade_header_budget(self):
+        from xpra.net.http import handler
+        from xpra.net.websockets.handler import WebSocketRequestHandler
+
+        request = (
+            b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+            b"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            b"Sec-WebSocket-Protocol: binary\r\n\r\n"
+        )
+        for limit, status in ((len(request), b"101"), (len(request) - 1, b"431")):
+            with self.subTest(limit=limit):
+                sock = self.make_socket(BytesIO(request).read)
+                upgraded = MagicMock()
+                with patch.object(handler, "MAX_HEADER_SIZE", limit):
+                    WebSocketRequestHandler(
+                        sock, ("127.0.0.1", 0), upgraded, http_headers_dirs=(), origin="none",
+                        password="", http_hosts=frozenset({"localhost"}),
+                    )
+                response = b"".join(call.args[0] for call in sock.sendall.call_args_list)
+                self.assertEqual(response.split(b" ", 2)[1], status, response)
+                if status == b"101":
+                    upgraded.assert_called_once()
+                else:
+                    upgraded.assert_not_called()
+                    sock.close.assert_called_once()
+
+
 class TestLogError(unittest.TestCase):
 
     def test_404_logged_at_debug(self):

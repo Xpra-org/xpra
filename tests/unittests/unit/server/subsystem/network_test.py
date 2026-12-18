@@ -71,6 +71,30 @@ class NetworkServerTest(unittest.TestCase):
         self.assertEqual(proto.max_packet_size, INITIAL_DECOMPRESSED_SIZE)
         self.assertFalse(proto.allow_raw_chunks)
 
+    def test_compressed_input_uses_the_server_initial_limit(self):
+        from xpra.net import compression, packet_encoding
+        from xpra.net.protocol import socket_handler
+        from xpra.net.protocol.header import BROTLI_FLAG, FLAGS_RENCODEPLUS
+
+        compression.init_compressors("none")
+        packet_encoding.init_encoders("none")
+        process_packet = Mock()
+        network = NetworkServer(SimpleNamespace(process_packet=process_packet, subsystems={}))
+        conn = Mock()
+        data = b"compressed input"
+        info = socket_handler.PacketReadInfo(FLAGS_RENCODEPLUS, BROTLI_FLAG | 1, 0, len(data), 0, len(data))
+
+        with patch.object(socket_handler.SocketProtocol, "start"), \
+                patch.object(NetworkServer, "schedule_verify_connection_accepted"):
+            proto = network.make_protocol("tcp", conn, {})
+
+        with patch.object(socket_handler, "decompress", side_effect=ValueError("decompressed size limit")) as decompress, \
+                patch.object(proto, "gibberish") as gibberish:
+            self.assertFalse(proto.process_payload(socket_handler.ReceiveState(), info, data))
+        decompress.assert_called_once_with(data, info.compression_level, INITIAL_DECOMPRESSED_SIZE)
+        gibberish.assert_called_once()
+        process_packet.assert_not_called()
+
     def test_connections_being_handled_count_towards_the_limit(self):
         from xpra.server.subsystem import network
         server = NetworkServer(SimpleNamespace(_closing=False))
