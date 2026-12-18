@@ -724,9 +724,9 @@ class ServerCore(GLibServer):
             return info.get_server_info(full)
         return {}
 
-    def get_session_id_info(self) -> dict[str, Any]:
+    def get_session_id_info(self, proto: SocketProtocol | None = None) -> dict[str, Any]:
         if id_subsystem := self.get_subsystem("id"):
-            return id_subsystem.get_session_id_info()
+            return id_subsystem.get_session_id_info(proto)
         return {}
 
     def get_minimal_server_info(self) -> dict[str, Any]:

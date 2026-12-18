@@ -26,6 +26,7 @@ from xpra.server import ServerExitMode
 from xpra.server.auth import CHALLENGE_TIMEOUT, AuthenticationManager
 from xpra.server.base import ServerBase
 from xpra.server.core import ServerCore
+from xpra.server.subsystem.id import IDServer
 from xpra.server.subsystem.network import NetworkServer
 from xpra.util.objects import typedict
 
@@ -239,17 +240,45 @@ class TestServerCore(unittest.TestCase):
             timeout_add.assert_called_once()
 
     def test_unauthenticated_request_obeys_socket_options(self):
-        server, network, proto = self.make_hello_server()
-        proto._conn.options["connect_test"] = "no"
-        server.do_handle_hello_request = Mock(return_value=True)
-        packet = Packet("hello", {"protocol-version": (7, 0), "request": "connect_test"})
-        with patch("xpra.server.core.GLib.timeout_add") as timeout_add:
-            ServerCore._process_hello(server, proto, packet)
-        server.do_handle_hello_request.assert_not_called()
-        network.send_disconnect.assert_called_once_with(
-            proto, ConnectionMessage.PERMISSION_ERROR, "'connect_test' requests are not enabled for this connection",
-        )
-        timeout_add.assert_not_called()
+        for request in ("connect_test", "id"):
+            with self.subTest(request=request):
+                server, network, proto = self.make_hello_server()
+                proto._conn.options[request] = "no"
+                server.do_handle_hello_request = Mock(return_value=True)
+                packet = Packet("hello", {"protocol-version": (7, 0), "request": request})
+                with patch("xpra.server.core.GLib.timeout_add") as timeout_add:
+                    ServerCore._process_hello(server, proto, packet)
+                server.do_handle_hello_request.assert_not_called()
+                proto.send_now.assert_not_called()
+                network.send_disconnect.assert_called_once_with(
+                    proto, ConnectionMessage.PERMISSION_ERROR, f"{request!r} requests are not enabled for this connection",
+                )
+                timeout_add.assert_not_called()
+
+    def test_id_request_only_exposes_pid_on_local_connections(self):
+        packet = Packet("hello", {"request": "id"})
+        for socktype in ("socket", "named-pipe", "tcp", "ssl", "ws", "wss", "ssh", "vsock", "quic"):
+            with self.subTest(socktype=socktype):
+                server, _network, proto = self.make_hello_server()
+                server.hello_request_handlers = {}
+                server.session_type = "seamless"
+                server.session_name = "test-session"
+                id_subsystem = IDServer(server)
+                id_subsystem.uuid = "test-uuid"
+                proto._conn.socktype = socktype
+                with patch("xpra.server.core.GLib.timeout_add"), \
+                        patch("xpra.server.subsystem.id.get_machine_id", return_value="derived-machine-id"), \
+                        patch("xpra.server.subsystem.id.os.getpid", return_value=1234):
+                    ServerCore._process_hello(server, proto, packet)
+                proto.send_now.assert_called_once()
+                info = proto.send_now.call_args.args[0].get_dict(1)
+                self.assertEqual(info["uuid"], "test-uuid")
+                self.assertEqual(info["session-name"], "test-session")
+                self.assertEqual(info["machine-id"], "derived-machine-id")
+                if socktype in ("socket", "named-pipe"):
+                    self.assertEqual(info["pid"], 1234)
+                else:
+                    self.assertNotIn("pid", info)
 
     def test_connect_test_only_echoes_hex_tokens(self):
         server = ServerCore.__new__(ServerCore)

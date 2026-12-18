@@ -354,7 +354,7 @@ class ProxyServer(ServerCore):
 
     # override the default hello info request handler:
     def _handle_hello_request_info(self, proto, _caps: typedict) -> bool:
-        info = self.get_session_id_info()
+        info = self.get_session_id_info(proto)
         log_file = os.environ.get("XPRA_SERVER_LOG", "")
         info["log-file"] = log_file
         self.do_send_info(proto, info)

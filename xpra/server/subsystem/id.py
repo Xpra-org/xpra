@@ -67,19 +67,21 @@ class IDServer(StubSubsystem):
     def send_id_info(self, proto: SocketProtocol) -> None:
         log("id info request from %s", proto._conn)
         proto._log_stats = False
-        proto.send_now(Packet(HELLO, self.get_session_id_info()))
+        proto.send_now(Packet(HELLO, self.get_session_id_info(proto)))
 
-    def get_session_id_info(self) -> dict[str, Any]:
+    def get_session_id_info(self, proto: SocketProtocol | None = None) -> dict[str, Any]:
         # minimal information for identifying the session
         id_info = {
             "session-type": self.server.session_type,
             "session-name": self.server.session_name,
             "uuid": self.uuid,
             "platform": sys.platform,
-            "pid": os.getpid(),
             "machine-id": get_machine_id(),
             "version": XPRA_NUMERIC_VERSION[:FULL_INFO+1],
         }
+        conn = proto._conn if proto else None
+        if conn and conn.socktype in ("socket", "named-pipe"):
+            id_info["pid"] = os.getpid()
         if display := os.environ.get("DISPLAY", ""):
             id_info["display"] = display
         return id_info

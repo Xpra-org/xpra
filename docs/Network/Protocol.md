@@ -447,6 +447,11 @@ answers with `hello` and closes after delivering the result.
 Authorization is profile-specific. A server MUST NOT grant a request merely
 because its name is recognized. Unknown requests MUST be rejected.
 
+The unauthenticated `id` reply can include the session name, display, UUID and
+the application-specific machine identifier (`machine-id`). It includes the
+server PID only on Unix domain sockets and Windows named pipes. Set `id=no`
+on a server listener to disable the request there.
+
 A `print` request only announces the size of the file, which would not fit in
 the hello packet. If the server accepts the job, it raises its packet size limit
 to fit a file of that size and replies with `printer: {"ready": true}`. The client
