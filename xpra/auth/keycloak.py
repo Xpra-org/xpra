@@ -14,6 +14,9 @@ the freshly exchanged access token and skip the separate token activity check.
 Set it to ``introspection`` to get all claims from the active-token response.
 For that mode, expose ``preferred_username`` and any required groups in the
 realm's token introspection mappers.
+Set it to ``id-token`` to verify the RS256-signed ID token locally using the
+realm's cached public keys. Expose ``preferred_username`` and any required
+groups in the ID token. This mode skips live token activity checks.
 """
 
 import os
@@ -25,8 +28,10 @@ from base64 import urlsafe_b64encode
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from hashlib import sha256
+from math import inf
 from threading import BoundedSemaphore, Lock
-from time import monotonic
+from time import monotonic, time
+from urllib.parse import urlsplit
 
 from xpra.auth.sys_auth_base import SysAuthenticator, log
 from xpra.util.env import envbool, envint
@@ -52,6 +57,9 @@ KEYCLOAK_REQUEST_SEMAPHORE = BoundedSemaphore(KEYCLOAK_MAX_CONCURRENT_REQUESTS)
 DISCOVERY_TTL = 300
 DISCOVERY_CACHE: OrderedDict[tuple[str, str, str], tuple[float, str]] = OrderedDict()
 DISCOVERY_LOCK = Lock()
+SIGNING_KEYS_TTL = 300
+SIGNING_KEYS_CACHE: OrderedDict = OrderedDict()
+SIGNING_KEYS_LOCK = Lock()
 
 
 def discover_issuer(provider, cache_key: tuple[str, str, str], started: float, time_remaining: Callable[[], float]) -> str:
@@ -75,11 +83,36 @@ def discover_issuer(provider, cache_key: tuple[str, str, str], started: float, t
     return issuer
 
 
+def get_signing_keys(provider, cache_key: tuple[str, str, str], started: float, time_remaining: Callable[[], float]):
+    from jwcrypto.common import JWException  # pylint: disable=import-outside-toplevel
+    from jwcrypto.jwk import JWKSet  # pylint: disable=import-outside-toplevel
+    with SIGNING_KEYS_LOCK:
+        cached = SIGNING_KEYS_CACHE.get(cache_key)
+        if cached and started < cached[0]:
+            SIGNING_KEYS_CACHE.move_to_end(cache_key)
+            return cached[1]
+
+    provider.connection.timeout = time_remaining()
+    response = provider.certs()
+    if not isinstance(response, dict) or not isinstance(response.get("keys"), list) or not response["keys"]:
+        raise ValueError("missing Keycloak signing keys")
+    try:
+        keys = JWKSet.from_json(json.dumps(response))
+    except (JWException, TypeError, ValueError) as e:
+        raise ValueError("invalid Keycloak signing keys") from e
+    with SIGNING_KEYS_LOCK:
+        SIGNING_KEYS_CACHE[cache_key] = started + SIGNING_KEYS_TTL, keys
+        SIGNING_KEYS_CACHE.move_to_end(cache_key)
+        if len(SIGNING_KEYS_CACHE) > 64:
+            SIGNING_KEYS_CACHE.popitem(last=False)
+    return keys
+
+
 class Authenticator(SysAuthenticator):
 
     __slots__ = (
         "auth_condition", "auth_groups", "claim_field", "claims_source", "client_id", "client_secret_key", "code_verifier", "grant_type",
-        "issuer", "match_username", "max_retries", "realm_name", "redirect_uri", "scope", "server_url", "state", "timeout",
+        "issuer", "match_username", "max_retries", "nonce", "realm_name", "redirect_uri", "scope", "server_url", "state", "timeout",
     )
 
     def __init__(self, **kwargs):
@@ -94,7 +127,7 @@ class Authenticator(SysAuthenticator):
         self.redirect_uri = kwargs.pop("redirect_uri", KEYCLOAK_REDIRECT_URI)
         self.claim_field = kwargs.pop("claim_field", KEYCLOAK_CLAIM_FIELD)
         self.claims_source = kwargs.pop("claims-source", KEYCLOAK_CLAIMS_SOURCE)
-        if self.claims_source not in ("introspection+userinfo", "userinfo", "introspection"):
+        if self.claims_source not in ("introspection+userinfo", "userinfo", "introspection", "id-token"):
             raise ValueError(f"invalid keycloak claims-source {self.claims_source!r}")
         self.auth_groups = set(kwargs.pop("auth_groups", KEYCLOAK_AUTH_GROUPS).split())
         self.auth_condition = kwargs.pop("auth_condition", KEYCLOAK_AUTH_CONDITION)
@@ -103,6 +136,13 @@ class Authenticator(SysAuthenticator):
         self.match_username = str(kwargs.pop("match-username", KEYCLOAK_MATCH_USERNAME)).lower() in TRUE_OPTIONS
         self.timeout = max(1, int(kwargs.pop("timeout", KEYCLOAK_TIMEOUT)))
         self.max_retries = max(0, int(kwargs.pop("max-retries", KEYCLOAK_MAX_RETRIES)))
+        self.nonce = ""
+        if self.claims_source == "id-token":
+            if urlsplit(self.server_url).scheme != "https" or urlsplit(self.issuer).scheme != "https":
+                raise ValueError("keycloak id-token mode requires an HTTPS provider and issuer")
+            if "openid" not in self.scope.split():
+                raise ValueError("keycloak id-token mode requires the openid scope")
+            self.nonce = secrets.token_urlsafe(32)
 
         # use keycloak as default prompt
         kwargs["prompt"] = kwargs.pop("prompt", "keycloak")
@@ -129,6 +169,7 @@ class Authenticator(SysAuthenticator):
                                                     state=self.state,
                                                     code_challenge=code_challenge,
                                                     code_challenge_method="S256",
+                                                    **({"nonce": self.nonce} if self.nonce else {}),
                                                     )
             self.salt = client_uri.encode("utf8")
         except ImportError as e:  # pragma: no cover
@@ -183,12 +224,12 @@ class Authenticator(SysAuthenticator):
             return False
 
         state = response.get("state")
-        if not isinstance(state, str) or not hmac.compare_digest(state, self.state):
+        if not self.state or not isinstance(state, str) or not state.isascii() or not hmac.compare_digest(state, self.state):
             log.error("Error: keycloak authentication failed")
             log.error(" authorization response state does not match")
             return False
 
-        if not auth_code:
+        if not isinstance(auth_code, str) or not auth_code:
             log.error("Error: keycloak authentication failed")
             log.error(" invalid response received from authorization endpoint")
             return False
@@ -232,7 +273,7 @@ class Authenticator(SysAuthenticator):
                 return remaining
 
             cache_key = self.server_url, self.realm_name, self.issuer
-            discover_issuer(keycloak_openid, cache_key, started, time_remaining)
+            issuer = discover_issuer(keycloak_openid, cache_key, started, time_remaining)
 
             # Give each synchronous HTTP call only the time left in this exchange.
             keycloak_openid.connection.timeout = time_remaining()
@@ -241,26 +282,14 @@ class Authenticator(SysAuthenticator):
                                           redirect_uri=self.redirect_uri,
                                           code_verifier=self.code_verifier)
 
-            access_token = token.get("access_token")
-            if not isinstance(access_token, str) or not access_token:
-                log.error("Error: keycloak authentication failed as access token is missing")
-                return False
-
-            user_info = None
-            if self.claims_source != "userinfo":
-                keycloak_openid.connection.timeout = time_remaining()
-                token_info = keycloak_openid.introspect(access_token)
-                if not isinstance(token_info, dict) or token_info.get("active") is not True:
-                    log.error("Error: keycloak authentication failed as token activity was not confirmed")
-                    return False
-                if self.claims_source == "introspection":
-                    user_info = token_info
-
-            if user_info is None:
-                keycloak_openid.connection.timeout = time_remaining()
-                user_info = keycloak_openid.userinfo(access_token)
-                if not isinstance(user_info, dict):
-                    raise ValueError("invalid Keycloak UserInfo response")
+            if self.claims_source == "id-token":
+                raw_token = token.get("id_token")
+                if not isinstance(raw_token, str) or raw_token.count(".") != 2:
+                    raise ValueError("missing or invalid Keycloak ID token")
+                keys = get_signing_keys(keycloak_openid, cache_key, started, time_remaining)
+                user_info = self.verify_id_token(raw_token, issuer, keys)
+            else:
+                user_info = self.get_access_token_claims(keycloak_openid, token.get("access_token"), time_remaining)
 
             # A socket timeout does not guarantee a wall-clock limit.
             time_remaining()
@@ -311,10 +340,50 @@ class Authenticator(SysAuthenticator):
             log.error("Error: keycloak authentication failed")
             log.error(" error code %s: %s", e.response_code, e.error_message)
             return False
-        except (TimeoutError, ValueError) as e:
+        except (TimeoutError, ValueError, ImportError) as e:
             log.error("Error: keycloak authentication failed")
             log.error(" %s", single_line(str(e)))
             return False
+
+    def get_access_token_claims(self, provider, access_token, time_remaining: Callable[[], float]) -> dict:
+        if not isinstance(access_token, str) or not access_token:
+            raise ValueError("missing Keycloak access token")
+        if self.claims_source != "userinfo":
+            provider.connection.timeout = time_remaining()
+            token_info = provider.introspect(access_token)
+            if not isinstance(token_info, dict) or token_info.get("active") is not True:
+                raise ValueError("Keycloak token activity was not confirmed")
+            if self.claims_source == "introspection":
+                return token_info
+        provider.connection.timeout = time_remaining()
+        user_info = provider.userinfo(access_token)
+        if not isinstance(user_info, dict):
+            raise ValueError("invalid Keycloak UserInfo response")
+        return user_info
+
+    def verify_id_token(self, raw_token: str, issuer: str, keys) -> dict:
+        from jwcrypto.common import JWException  # pylint: disable=import-outside-toplevel
+        from jwcrypto.jwt import JWT  # pylint: disable=import-outside-toplevel
+        check_claims = {"iss": issuer, "aud": self.client_id, "sub": None, "nonce": self.nonce}
+        try:
+            token = JWT(jwt=raw_token, algs=["RS256"], expected_type="JWS", check_claims=check_claims)
+            token.validate(keys)
+            claims = json.loads(token.claims)
+        except (JWException, TypeError, ValueError) as e:
+            raise ValueError("Keycloak ID token verification failed") from e
+
+        # Accept only the audience configured for this client.
+        if claims["aud"] not in (self.client_id, [self.client_id]) or claims.get("azp", self.client_id) != self.client_id:
+            raise ValueError("invalid Keycloak ID token audience or authorized party")
+        if not claims["sub"]:
+            raise ValueError("missing Keycloak ID token subject")
+
+        now = time()
+        expiry, issued_at, not_before = claims.get("exp"), claims.get("iat"), claims.get("nbf", 0)
+        if (any(type(value) not in (int, float) or not -inf < value < inf for value in (expiry, issued_at, not_before))
+                or not issued_at <= now < expiry or not not_before <= now):
+            raise ValueError("invalid Keycloak ID token timestamps")
+        return claims
 
 
 def main(args) -> int:  # pragma: no cover

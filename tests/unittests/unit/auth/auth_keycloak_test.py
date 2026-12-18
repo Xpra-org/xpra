@@ -4,8 +4,10 @@ import json
 import sys
 import unittest
 from collections import OrderedDict
+from time import time
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from xpra.net.common import Packet
 from xpra.net.protocol.socket_handler import SocketProtocol
@@ -34,6 +36,8 @@ class FakeKeycloakOpenID:
     provider_calls = []
     discovery = None
     token_info = {"active": True}
+    token_response = {"access_token": "access-token"}
+    signing_keys = {}
     user_info = {"preferred_username": "alice"}
 
     def __init__(self, **kwargs):
@@ -52,7 +56,7 @@ class FakeKeycloakOpenID:
         self.__class__.provider_calls.append("token")
         self.__class__.request_timeouts.append(self.connection.timeout)
         self.__class__.token_calls.append(kwargs)
-        return {"access_token": "access-token"}
+        return self.token_response
 
     def introspect(self, access_token):
         self.__class__.provider_calls.append("introspect")
@@ -63,6 +67,11 @@ class FakeKeycloakOpenID:
         self.__class__.provider_calls.append("userinfo")
         self.__class__.request_timeouts.append(self.connection.timeout)
         return self.user_info
+
+    def certs(self):
+        self.__class__.provider_calls.append("certs")
+        self.__class__.request_timeouts.append(self.connection.timeout)
+        return self.signing_keys
 
 
 def fake_modules():
@@ -87,7 +96,7 @@ class TestKeycloakAuthenticator(unittest.TestCase):
 
     def setUp(self):
         from xpra.auth import keycloak
-        cache = patch.object(keycloak, "DISCOVERY_CACHE", OrderedDict())
+        cache = patch.multiple(keycloak, DISCOVERY_CACHE=OrderedDict(), SIGNING_KEYS_CACHE=OrderedDict())
         cache.start()
         self.addCleanup(cache.stop)
         FakeKeycloakOpenID.init_options = {}
@@ -97,6 +106,8 @@ class TestKeycloakAuthenticator(unittest.TestCase):
         FakeKeycloakOpenID.user_info = {"preferred_username": "alice"}
         FakeKeycloakOpenID.discovery = None
         FakeKeycloakOpenID.token_info = {"active": True}
+        FakeKeycloakOpenID.token_response = {"access_token": "access-token"}
+        FakeKeycloakOpenID.signing_keys = {}
         FakeWebApplicationClient.request = {}
 
     def make_authenticator(self, **kwargs):
@@ -122,6 +133,8 @@ class TestKeycloakAuthenticator(unittest.TestCase):
             state = authenticator.state
             self.assertTrue(authenticator.check(json.dumps({"code": "code", "state": state}).encode()))
             self.assertEqual(authenticator.state, "")
+            self.assertFalse(authenticator.check(json.dumps({"code": "code", "state": ""}).encode()))
+            self.assertFalse(authenticator.check(json.dumps({"code": "code", "state": state}).encode()))
             self.assertEqual(FakeKeycloakOpenID.token_calls, [{
                 "code": "code",
                 "grant_type": "authorization_code",
@@ -181,6 +194,104 @@ class TestKeycloakAuthenticator(unittest.TestCase):
                     FakeKeycloakOpenID.token_info = claims
                     self.assertFalse(self.authenticate(claim_field="groups", auth_groups="users", **{"claims-source": "introspection"})[1])
         self.assertNotIn("userinfo", FakeKeycloakOpenID.provider_calls)
+
+    def make_id_token(self, authenticator, signing_key, overrides=None, algorithm="RS256"):
+        from jwcrypto.jwt import JWT
+        now = int(time())
+        claims = {
+            "iss": authenticator.issuer, "sub": "account-id", "aud": authenticator.client_id, "iat": now,
+            "exp": now + 60, "nonce": authenticator.nonce, "preferred_username": "alice", "groups": ["users"],
+        }
+        claims.update(overrides or {})
+        token = JWT(header={"alg": algorithm, "kid": signing_key["kid"]}, claims=claims)
+        token.make_signed_token(signing_key)
+        FakeKeycloakOpenID.token_response = {"id_token": token.serialize()}
+        response = json.dumps({"code": "code", "state": authenticator.state}).encode()
+        return authenticator.check(response)
+
+    def id_token_authenticator(self, **kwargs):
+        authenticator = self.make_authenticator(**{"claims-source": "id-token"}, **kwargs)
+        authenticator.get_challenge(("keycloak",))
+        return authenticator
+
+    def jwk_module(self):
+        try:
+            from jwcrypto import jwk
+        except ImportError:
+            self.skipTest("jwcrypto is needed for signed ID token tests")
+        return jwk
+
+    def test_id_token_validates_and_reuses_cached_discovery_and_keys(self):
+        key = self.jwk_module().JWK.generate(kty="RSA", size=2048, kid="signer")
+        FakeKeycloakOpenID.signing_keys = {"keys": [key.export_public(as_dict=True)]}
+        with patch.dict(sys.modules, fake_modules()):
+            auth = self.id_token_authenticator(username="mallory", claim_field="groups", auth_groups="users")
+            self.assertEqual(FakeWebApplicationClient.request["nonce"], auth.nonce)
+            self.assertTrue(self.make_id_token(auth, key))
+            self.assertEqual(auth.username, "alice")
+            second = self.id_token_authenticator()
+            self.assertNotEqual(second.nonce, auth.nonce)
+            self.assertTrue(self.make_id_token(second, key, {"aud": [second.client_id]}))
+        self.assertEqual(FakeKeycloakOpenID.provider_calls, ["discovery", "token", "certs", "token"])
+
+    def test_id_token_requires_valid_signature_and_claims(self):
+        jwk = self.jwk_module()
+        key = jwk.JWK.generate(kty="RSA", size=2048, kid="signer")
+        other_key = jwk.JWK.generate(kty="RSA", size=2048, kid="signer")
+        FakeKeycloakOpenID.signing_keys = {"keys": [key.export_public(as_dict=True)]}
+        bad_claims = (
+            {"iss": "https://other.example/realms/xpra"}, {"sub": ""}, {"aud": "other-client"},
+            {"aud": ["example_client", "other-client"]}, {"azp": "other-client"}, {"nonce": "other-nonce"},
+            {"exp": 1}, {"exp": None}, {"exp": True}, {"iat": None},
+            {"nbf": int(time()) + 600}, {"preferred_username": ""}, {"groups": []},
+        )
+        with patch.dict(sys.modules, fake_modules()):
+            self.assertFalse(self.make_id_token(self.id_token_authenticator(), other_key))
+            self.assertFalse(self.make_id_token(self.id_token_authenticator(), key, algorithm="RS512"))
+            for claims in bad_claims:
+                with self.subTest(claims=claims):
+                    auth = self.id_token_authenticator(claim_field="groups", auth_groups="users")
+                    self.assertFalse(self.make_id_token(auth, key, claims))
+
+    def test_id_token_refetches_signing_keys_after_expiry(self):
+        from xpra.auth import keycloak
+        jwk = self.jwk_module()
+        first = jwk.JWK.generate(kty="RSA", size=2048, kid="first")
+        second = jwk.JWK.generate(kty="RSA", size=2048, kid="second")
+        FakeKeycloakOpenID.signing_keys = {"keys": [first.export_public(as_dict=True)]}
+        with patch.dict(sys.modules, fake_modules()), patch.object(keycloak, "monotonic", return_value=100) as clock:
+            self.assertTrue(self.make_id_token(self.id_token_authenticator(), first))
+            FakeKeycloakOpenID.signing_keys = {"keys": [second.export_public(as_dict=True)]}
+            clock.return_value += keycloak.SIGNING_KEYS_TTL
+            self.assertTrue(self.make_id_token(self.id_token_authenticator(), second))
+            self.assertFalse(self.make_id_token(self.id_token_authenticator(), first))
+        self.assertEqual(FakeKeycloakOpenID.provider_calls.count("certs"), 2)
+
+    def test_id_token_with_real_sdk_and_mocked_http(self):
+        try:
+            import oauthlib.oauth2  # noqa: F401
+            from keycloak.connection import ConnectionManager
+        except ImportError:
+            self.skipTest("oauthlib and python-keycloak are needed for the provider SDK test")
+        key = self.jwk_module().JWK.generate(kty="RSA", size=2048, kid="signer")
+        auth = self.make_authenticator(server_url="https://keycloak.example", realm_name="xpra", **{"claims-source": "id-token"})
+        challenge, _digest = auth.get_challenge(("keycloak",))
+        params = parse_qs(urlsplit(challenge.decode()).query)
+        self.assertEqual(params["nonce"], [auth.nonce])
+        self.assertEqual(params["state"], [auth.state])
+
+        def response(data):
+            return MagicMock(status_code=200, json=lambda: data)
+
+        metadata = response({"issuer": auth.issuer})
+        jwks = response({"keys": [key.export_public(as_dict=True)]})
+        prefix = "realms/xpra/protocol/openid-connect"
+        with patch.object(ConnectionManager, "raw_get", side_effect=(metadata, jwks)) as get, \
+                patch.object(ConnectionManager, "raw_post", side_effect=lambda *a, **kw: response(FakeKeycloakOpenID.token_response)) as post:
+            self.assertTrue(self.make_id_token(auth, key))
+        self.assertEqual([call.args[0] for call in get.call_args_list], ["realms/xpra/.well-known/openid-configuration", f"{prefix}/certs"])
+        self.assertEqual(post.call_args.args[0], f"{prefix}/token")
+        self.assertEqual(post.call_args.kwargs["data"]["code_verifier"], auth.code_verifier)
 
     @unittest.skipUnless(POSIX, "requires the POSIX user database")
     def test_keycloak_username_replaces_cached_local_identity(self):
