@@ -33,6 +33,7 @@ class FakeKeycloakOpenID:
     request_timeouts = []
     provider_calls = []
     discovery = None
+    token_info = {"active": True}
     user_info = {"preferred_username": "alice"}
 
     def __init__(self, **kwargs):
@@ -56,7 +57,7 @@ class FakeKeycloakOpenID:
     def introspect(self, access_token):
         self.__class__.provider_calls.append("introspect")
         self.__class__.request_timeouts.append(self.connection.timeout)
-        return {"active": True}
+        return self.token_info
 
     def userinfo(self, access_token):
         self.__class__.provider_calls.append("userinfo")
@@ -95,6 +96,7 @@ class TestKeycloakAuthenticator(unittest.TestCase):
         FakeKeycloakOpenID.provider_calls = []
         FakeKeycloakOpenID.user_info = {"preferred_username": "alice"}
         FakeKeycloakOpenID.discovery = None
+        FakeKeycloakOpenID.token_info = {"active": True}
         FakeWebApplicationClient.request = {}
 
     def make_authenticator(self, **kwargs):
@@ -154,6 +156,31 @@ class TestKeycloakAuthenticator(unittest.TestCase):
         with patch.dict(sys.modules, fake_modules()):
             self.assertFalse(self.authenticate(**{"claims-source": "userinfo"})[1])
         self.assertEqual(FakeKeycloakOpenID.provider_calls, ["discovery", "token", "userinfo"])
+
+    def test_introspection_only_reads_username_and_groups(self):
+        FakeKeycloakOpenID.token_info = {
+            "active": True, "preferred_username": "bob", "xpra": {"groups": ["users"]},
+        }
+        with patch.dict(sys.modules, fake_modules()):
+            authenticator, result = self.authenticate(claim_field="xpra.groups", auth_groups="users", **{"claims-source": "introspection"})
+        self.assertTrue(result)
+        self.assertEqual(authenticator.username, "bob")
+        self.assertEqual(FakeKeycloakOpenID.provider_calls, ["discovery", "token", "introspect"])
+
+    def test_introspection_only_rejects_missing_or_invalid_claims(self):
+        with patch.dict(sys.modules, fake_modules()):
+            for claims in (
+                {"active": 1, "preferred_username": "bob", "groups": ["users"]},
+                {"active": False, "preferred_username": "bob", "groups": ["users"]},
+                {"active": True, "groups": ["users"]},
+                {"active": True, "preferred_username": "bob"},
+                {"active": True, "preferred_username": "bob", "groups": {"users": False}},
+                {"active": True, "preferred_username": "bob", "groups": ["other"]},
+            ):
+                with self.subTest(claims=claims):
+                    FakeKeycloakOpenID.token_info = claims
+                    self.assertFalse(self.authenticate(claim_field="groups", auth_groups="users", **{"claims-source": "introspection"})[1])
+        self.assertNotIn("userinfo", FakeKeycloakOpenID.provider_calls)
 
     @unittest.skipUnless(POSIX, "requires the POSIX user database")
     def test_keycloak_username_replaces_cached_local_identity(self):

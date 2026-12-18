@@ -11,6 +11,9 @@ realm issuer when it differs from the realm URL built from ``server_url``.
 The ``claims-source`` option (or ``XPRA_KEYCLOAK_CLAIMS_SOURCE``) defaults to
 ``introspection+userinfo``. Set it to ``userinfo`` to rely on UserInfo accepting
 the freshly exchanged access token and skip the separate token activity check.
+Set it to ``introspection`` to get all claims from the active-token response.
+For that mode, expose ``preferred_username`` and any required groups in the
+realm's token introspection mappers.
 """
 
 import os
@@ -91,7 +94,7 @@ class Authenticator(SysAuthenticator):
         self.redirect_uri = kwargs.pop("redirect_uri", KEYCLOAK_REDIRECT_URI)
         self.claim_field = kwargs.pop("claim_field", KEYCLOAK_CLAIM_FIELD)
         self.claims_source = kwargs.pop("claims-source", KEYCLOAK_CLAIMS_SOURCE)
-        if self.claims_source not in ("introspection+userinfo", "userinfo"):
+        if self.claims_source not in ("introspection+userinfo", "userinfo", "introspection"):
             raise ValueError(f"invalid keycloak claims-source {self.claims_source!r}")
         self.auth_groups = set(kwargs.pop("auth_groups", KEYCLOAK_AUTH_GROUPS).split())
         self.auth_condition = kwargs.pop("auth_condition", KEYCLOAK_AUTH_CONDITION)
@@ -243,20 +246,24 @@ class Authenticator(SysAuthenticator):
                 log.error("Error: keycloak authentication failed as access token is missing")
                 return False
 
+            user_info = None
             if self.claims_source != "userinfo":
                 keycloak_openid.connection.timeout = time_remaining()
                 token_info = keycloak_openid.introspect(access_token)
                 if not isinstance(token_info, dict) or token_info.get("active") is not True:
                     log.error("Error: keycloak authentication failed as token activity was not confirmed")
                     return False
+                if self.claims_source == "introspection":
+                    user_info = token_info
 
-            keycloak_openid.connection.timeout = time_remaining()
-            user_info = keycloak_openid.userinfo(access_token)
+            if user_info is None:
+                keycloak_openid.connection.timeout = time_remaining()
+                user_info = keycloak_openid.userinfo(access_token)
+                if not isinstance(user_info, dict):
+                    raise ValueError("invalid Keycloak UserInfo response")
+
             # A socket timeout does not guarantee a wall-clock limit.
             time_remaining()
-            if not isinstance(user_info, dict):
-                raise ValueError("invalid Keycloak UserInfo response")
-            log("user_info: %r", user_info)
 
             keycloak_username = user_info.get("preferred_username")
             if not isinstance(keycloak_username, str) or not keycloak_username:
@@ -274,41 +281,13 @@ class Authenticator(SysAuthenticator):
                     log.error("Error: keycloak authentication failed as auth_groups is invalid")
                     return False
 
-                def extract_groups_claim(data_dict, keys):
-
-                    """
-                    Extracts a nested value from a dictionary using a list of keys.
-
-                    This function is specifically designed to handle nested dictionaries,
-                    such as the ones provided by Keycloak userinfo.
-
-                    For example, userinfo could contain the following structure:
-
-                    "resource_access": {
-                        "roles": {
-                            "group": [
-                                "client-group-1",
-                                "client-group-2"
-                            ]
-                        }
-                    }
-
-                    In this scenario, the function traverses the dictionary using the keys
-                    ['resource_access', 'roles', 'group'] to extract the list of groups
-                    ['client-group-1', 'client-group-2'].
-
-                    Args:
-                        data_dict (dict): The dictionary from which to extract the nested value.
-                        keys (list): A list of keys that represents the path to the desired value
-                                     in the nested dictionary.
-
-                    Returns:
-                        The nested value extracted from the dictionary. If the sequence of keys is
-                        exhausted, it returns the portion of the dictionary that it has navigated to.
-                    """
-                    return extract_groups_claim(data_dict[keys.pop(0)], keys) if len(keys) else data_dict
-
-                groups_claim = set(extract_groups_claim(user_info, self.claim_field.split('.')))
+                claim = user_info
+                for field in self.claim_field.split("."):
+                    claim = claim.get(field) if isinstance(claim, dict) else None
+                if not isinstance(claim, list) or not all(isinstance(group, str) for group in claim):
+                    log.error("Error: keycloak authentication failed as the groups claim is missing or invalid")
+                    return False
+                groups_claim = set(claim)
                 log("groups_claim: %r", groups_claim)
 
                 if self.auth_condition == "or":
