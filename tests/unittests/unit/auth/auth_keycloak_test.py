@@ -31,6 +31,7 @@ class FakeKeycloakOpenID:
     init_options = {}
     token_calls = []
     request_timeouts = []
+    provider_calls = []
     discovery = None
     user_info = {"preferred_username": "alice"}
 
@@ -40,21 +41,25 @@ class FakeKeycloakOpenID:
         self.connection = SimpleNamespace(timeout=kwargs.get("timeout"))
 
     def well_known(self):
+        self.__class__.provider_calls.append("discovery")
         self.__class__.request_timeouts.append(self.connection.timeout)
         if self.discovery is not None:
             return self.discovery
         return {"issuer": f"{self.options['server_url']}realms/{self.options['realm_name']}"}
 
     def token(self, **kwargs):
+        self.__class__.provider_calls.append("token")
         self.__class__.request_timeouts.append(self.connection.timeout)
         self.__class__.token_calls.append(kwargs)
         return {"access_token": "access-token"}
 
     def introspect(self, access_token):
+        self.__class__.provider_calls.append("introspect")
         self.__class__.request_timeouts.append(self.connection.timeout)
         return {"active": True}
 
     def userinfo(self, access_token):
+        self.__class__.provider_calls.append("userinfo")
         self.__class__.request_timeouts.append(self.connection.timeout)
         return self.user_info
 
@@ -87,6 +92,7 @@ class TestKeycloakAuthenticator(unittest.TestCase):
         FakeKeycloakOpenID.init_options = {}
         FakeKeycloakOpenID.token_calls = []
         FakeKeycloakOpenID.request_timeouts = []
+        FakeKeycloakOpenID.provider_calls = []
         FakeKeycloakOpenID.user_info = {"preferred_username": "alice"}
         FakeKeycloakOpenID.discovery = None
         FakeWebApplicationClient.request = {}
@@ -132,6 +138,22 @@ class TestKeycloakAuthenticator(unittest.TestCase):
             authenticator, result = self.authenticate()
         self.assertTrue(result)
         self.assertEqual(authenticator.username, "alice")
+        self.assertEqual(FakeKeycloakOpenID.provider_calls, ["discovery", "token", "introspect", "userinfo"])
+
+    def test_userinfo_only_uses_the_freshly_exchanged_access_token(self):
+        with patch.dict(sys.modules, fake_modules()), patch.object(FakeKeycloakOpenID, "userinfo",
+                                                                   return_value={"preferred_username": "alice"}) as userinfo:
+            authenticator, result = self.authenticate(**{"claims-source": "userinfo"})
+        self.assertTrue(result)
+        self.assertEqual(authenticator.username, "alice")
+        userinfo.assert_called_once_with("access-token")
+        self.assertEqual(FakeKeycloakOpenID.provider_calls, ["discovery", "token"])
+
+    def test_userinfo_only_requires_identity_claims(self):
+        FakeKeycloakOpenID.user_info = {}
+        with patch.dict(sys.modules, fake_modules()):
+            self.assertFalse(self.authenticate(**{"claims-source": "userinfo"})[1])
+        self.assertEqual(FakeKeycloakOpenID.provider_calls, ["discovery", "token", "userinfo"])
 
     @unittest.skipUnless(POSIX, "requires the POSIX user database")
     def test_keycloak_username_replaces_cached_local_identity(self):

@@ -8,6 +8,9 @@
 
 The ``issuer`` option (or ``XPRA_KEYCLOAK_ISSUER``) pins the advertised
 realm issuer when it differs from the realm URL built from ``server_url``.
+The ``claims-source`` option (or ``XPRA_KEYCLOAK_CLAIMS_SOURCE``) defaults to
+``introspection+userinfo``. Set it to ``userinfo`` to rely on UserInfo accepting
+the freshly exchanged access token and skip the separate token activity check.
 """
 
 import os
@@ -38,6 +41,7 @@ KEYCLOAK_AUTH_CONDITION = os.environ.get("XPRA_KEYCLOAK_AUTH_CONDITION", "and") 
 KEYCLOAK_SCOPE = os.environ.get("XPRA_KEYCLOAK_SCOPE", "openid")
 KEYCLOAK_GRANT_TYPE = os.environ.get("XPRA_KEYCLOAK_GRANT_TYPE", "authorization_code")
 KEYCLOAK_MATCH_USERNAME = envbool("XPRA_KEYCLOAK_MATCH_USERNAME", False)
+KEYCLOAK_CLAIMS_SOURCE = os.environ.get("XPRA_KEYCLOAK_CLAIMS_SOURCE", "introspection+userinfo")
 KEYCLOAK_TIMEOUT = max(1, envint("XPRA_KEYCLOAK_TIMEOUT", 10))
 KEYCLOAK_MAX_RETRIES = max(0, envint("XPRA_KEYCLOAK_MAX_RETRIES", 0))
 KEYCLOAK_MAX_CONCURRENT_REQUESTS = max(1, envint("XPRA_KEYCLOAK_MAX_CONCURRENT_REQUESTS", 10))
@@ -71,7 +75,7 @@ def discover_issuer(provider, cache_key: tuple[str, str, str], started: float, t
 class Authenticator(SysAuthenticator):
 
     __slots__ = (
-        "auth_condition", "auth_groups", "claim_field", "client_id", "client_secret_key", "code_verifier", "grant_type",
+        "auth_condition", "auth_groups", "claim_field", "claims_source", "client_id", "client_secret_key", "code_verifier", "grant_type",
         "issuer", "match_username", "max_retries", "realm_name", "redirect_uri", "scope", "server_url", "state", "timeout",
     )
 
@@ -86,6 +90,9 @@ class Authenticator(SysAuthenticator):
         self.client_secret_key = kwargs.pop("client_secret_key", KEYCLOAK_CLIENT_SECRET_KEY)
         self.redirect_uri = kwargs.pop("redirect_uri", KEYCLOAK_REDIRECT_URI)
         self.claim_field = kwargs.pop("claim_field", KEYCLOAK_CLAIM_FIELD)
+        self.claims_source = kwargs.pop("claims-source", KEYCLOAK_CLAIMS_SOURCE)
+        if self.claims_source not in ("introspection+userinfo", "userinfo"):
+            raise ValueError(f"invalid keycloak claims-source {self.claims_source!r}")
         self.auth_groups = set(kwargs.pop("auth_groups", KEYCLOAK_AUTH_GROUPS).split())
         self.auth_condition = kwargs.pop("auth_condition", KEYCLOAK_AUTH_CONDITION)
         self.scope = kwargs.pop("scope", KEYCLOAK_SCOPE)
@@ -231,35 +238,24 @@ class Authenticator(SysAuthenticator):
                                           redirect_uri=self.redirect_uri,
                                           code_verifier=self.code_verifier)
 
-            # Verify token
             access_token = token.get("access_token")
-            if not access_token:
+            if not isinstance(access_token, str) or not access_token:
                 log.error("Error: keycloak authentication failed as access token is missing")
                 return False
 
-            keycloak_openid.connection.timeout = time_remaining()
-            token_info = keycloak_openid.introspect(access_token)
-            log("token_info: %r", token_info)
-
-            token_state = token_info.get("active")
-            if token_state is None:
-                log.error("Error: keycloak authentication failed as token state is missing")
-                return False
-
-            if token_state is False:
-                log.error("Error: keycloak authentication failed as token state not active")
-                return False
-
-            if token_state is not True:
-                log.error("Error: keycloak authentication failed as token state is invalid")
-                return False
-
-            log("keycloak: token is active")
+            if self.claims_source != "userinfo":
+                keycloak_openid.connection.timeout = time_remaining()
+                token_info = keycloak_openid.introspect(access_token)
+                if not isinstance(token_info, dict) or token_info.get("active") is not True:
+                    log.error("Error: keycloak authentication failed as token activity was not confirmed")
+                    return False
 
             keycloak_openid.connection.timeout = time_remaining()
             user_info = keycloak_openid.userinfo(access_token)
             # A socket timeout does not guarantee a wall-clock limit.
             time_remaining()
+            if not isinstance(user_info, dict):
+                raise ValueError("invalid Keycloak UserInfo response")
             log("user_info: %r", user_info)
 
             keycloak_username = user_info.get("preferred_username")
