@@ -4,15 +4,22 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+"""Keycloak authorization-code authentication.
+
+The ``issuer`` option (or ``XPRA_KEYCLOAK_ISSUER``) pins the advertised
+realm issuer when it differs from the realm URL built from ``server_url``.
+"""
+
 import os
 import sys
 import json
 import hmac
 import secrets
 from base64 import urlsafe_b64encode
-from collections.abc import Sequence
+from collections import OrderedDict
+from collections.abc import Callable, Sequence
 from hashlib import sha256
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 
 from xpra.auth.sys_auth_base import SysAuthenticator, log
@@ -35,18 +42,46 @@ KEYCLOAK_TIMEOUT = max(1, envint("XPRA_KEYCLOAK_TIMEOUT", 10))
 KEYCLOAK_MAX_RETRIES = max(0, envint("XPRA_KEYCLOAK_MAX_RETRIES", 0))
 KEYCLOAK_MAX_CONCURRENT_REQUESTS = max(1, envint("XPRA_KEYCLOAK_MAX_CONCURRENT_REQUESTS", 10))
 KEYCLOAK_REQUEST_SEMAPHORE = BoundedSemaphore(KEYCLOAK_MAX_CONCURRENT_REQUESTS)
+DISCOVERY_TTL = 300
+DISCOVERY_CACHE: OrderedDict[tuple[str, str, str], tuple[float, str]] = OrderedDict()
+DISCOVERY_LOCK = Lock()
+
+
+def discover_issuer(provider, cache_key: tuple[str, str, str], started: float, time_remaining: Callable[[], float]) -> str:
+    with DISCOVERY_LOCK:
+        cached = DISCOVERY_CACHE.get(cache_key)
+        if cached and started < cached[0]:
+            DISCOVERY_CACHE.move_to_end(cache_key)
+            return cached[1]
+
+    provider.connection.timeout = time_remaining()
+    metadata = provider.well_known()
+    issuer = metadata.get("issuer") if isinstance(metadata, dict) else None
+    if issuer != cache_key[2]:
+        raise ValueError("provider discovery issuer does not match the configured realm issuer")
+
+    with DISCOVERY_LOCK:
+        DISCOVERY_CACHE[cache_key] = started + DISCOVERY_TTL, issuer
+        DISCOVERY_CACHE.move_to_end(cache_key)
+        if len(DISCOVERY_CACHE) > 64:
+            DISCOVERY_CACHE.popitem(last=False)
+    return issuer
 
 
 class Authenticator(SysAuthenticator):
 
     __slots__ = (
         "auth_condition", "auth_groups", "claim_field", "client_id", "client_secret_key", "code_verifier", "grant_type",
-        "match_username", "max_retries", "realm_name", "redirect_uri", "scope", "server_url", "state", "timeout",
+        "issuer", "match_username", "max_retries", "realm_name", "redirect_uri", "scope", "server_url", "state", "timeout",
     )
 
     def __init__(self, **kwargs):
-        self.server_url = kwargs.pop("server_url", KEYCLOAK_SERVER_URL)
+        self.server_url = kwargs.pop("server_url", KEYCLOAK_SERVER_URL).rstrip("/") + "/"
         self.realm_name = kwargs.pop("realm_name", KEYCLOAK_REALM_NAME)
+        realm_url = f"{self.server_url}realms/{self.realm_name}"
+        self.issuer = kwargs.pop("issuer", os.environ.get("XPRA_KEYCLOAK_ISSUER", realm_url))
+        if not self.issuer:
+            raise ValueError("keycloak issuer cannot be empty")
         self.client_id = kwargs.pop("client_id", KEYCLOAK_CLIENT_ID)
         self.client_secret_key = kwargs.pop("client_secret_key", KEYCLOAK_CLIENT_SECRET_KEY)
         self.redirect_uri = kwargs.pop("redirect_uri", KEYCLOAK_REDIRECT_URI)
@@ -77,7 +112,7 @@ class Authenticator(SysAuthenticator):
             self.state = secrets.token_urlsafe(32)
             self.code_verifier = secrets.token_urlsafe(64)
             code_challenge = urlsafe_b64encode(sha256(self.code_verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
-            authorization_url = self.server_url + 'realms/' + self.realm_name + '/protocol/openid-connect/auth'
+            authorization_url = realm_url + "/protocol/openid-connect/auth"
             client_uri = client.prepare_request_uri(authorization_url,
                                                     redirect_uri=self.redirect_uri,
                                                     scope=[self.scope],
@@ -169,7 +204,8 @@ class Authenticator(SysAuthenticator):
             log.warn(" %s", e)
             return False
 
-        deadline = monotonic() + self.timeout
+        started = monotonic()
+        deadline = started + self.timeout
         try:
             # Configure client
             keycloak_openid = KeycloakOpenID(server_url=self.server_url,
@@ -185,18 +221,10 @@ class Authenticator(SysAuthenticator):
                     raise TimeoutError(f"keycloak provider exchange exceeded {self.timeout} seconds")
                 return remaining
 
-            # Give each synchronous HTTP call only the time left in this exchange.
-            # Get well_known
-            keycloak_openid.connection.timeout = time_remaining()
-            if hasattr(keycloak_openid, "well_known"):
-                # version 1.8 and later:
-                # https://github.com/marcospereirampj/python-keycloak/commit/6bfbd0d15fa5981f35e5a6866b3efd62ef0dc968
-                config_well_known = keycloak_openid.well_known()
-            else:
-                config_well_known = keycloak_openid.well_know()
-            log("well_known: %r", config_well_known)
+            cache_key = self.server_url, self.realm_name, self.issuer
+            discover_issuer(keycloak_openid, cache_key, started, time_remaining)
 
-            # Get token
+            # Give each synchronous HTTP call only the time left in this exchange.
             keycloak_openid.connection.timeout = time_remaining()
             token = keycloak_openid.token(code=auth_code,
                                           grant_type=self.grant_type,
@@ -308,9 +336,9 @@ class Authenticator(SysAuthenticator):
             log.error("Error: keycloak authentication failed")
             log.error(" error code %s: %s", e.response_code, e.error_message)
             return False
-        except TimeoutError as e:
+        except (TimeoutError, ValueError) as e:
             log.error("Error: keycloak authentication failed")
-            log.error(" %s", e)
+            log.error(" %s", single_line(str(e)))
             return False
 
 

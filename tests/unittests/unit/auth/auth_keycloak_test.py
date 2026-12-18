@@ -3,6 +3,7 @@
 import json
 import sys
 import unittest
+from collections import OrderedDict
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -30,6 +31,7 @@ class FakeKeycloakOpenID:
     init_options = {}
     token_calls = []
     request_timeouts = []
+    discovery = None
     user_info = {"preferred_username": "alice"}
 
     def __init__(self, **kwargs):
@@ -39,7 +41,9 @@ class FakeKeycloakOpenID:
 
     def well_known(self):
         self.__class__.request_timeouts.append(self.connection.timeout)
-        return {}
+        if self.discovery is not None:
+            return self.discovery
+        return {"issuer": f"{self.options['server_url']}realms/{self.options['realm_name']}"}
 
     def token(self, **kwargs):
         self.__class__.request_timeouts.append(self.connection.timeout)
@@ -76,10 +80,15 @@ def fake_modules():
 class TestKeycloakAuthenticator(unittest.TestCase):
 
     def setUp(self):
+        from xpra.auth import keycloak
+        cache = patch.object(keycloak, "DISCOVERY_CACHE", OrderedDict())
+        cache.start()
+        self.addCleanup(cache.stop)
         FakeKeycloakOpenID.init_options = {}
         FakeKeycloakOpenID.token_calls = []
         FakeKeycloakOpenID.request_timeouts = []
         FakeKeycloakOpenID.user_info = {"preferred_username": "alice"}
+        FakeKeycloakOpenID.discovery = None
         FakeWebApplicationClient.request = {}
 
     def make_authenticator(self, **kwargs):
@@ -186,6 +195,28 @@ class TestKeycloakAuthenticator(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(FakeKeycloakOpenID.request_timeouts, [9])
         self.assertEqual(FakeKeycloakOpenID.token_calls, [])
+
+    def test_discovery_issuer_is_checked_before_token_exchange(self):
+        with patch.dict(sys.modules, fake_modules()):
+            for discovery in ({}, {"issuer": "https://wrong.example/realms/xpra"}):
+                with self.subTest(discovery=discovery):
+                    FakeKeycloakOpenID.discovery = discovery
+                    self.assertFalse(self.authenticate()[1])
+                    self.assertEqual(FakeKeycloakOpenID.token_calls, [])
+            issuer = "https://keycloak.example/realms/xpra"
+            FakeKeycloakOpenID.discovery = {"issuer": issuer}
+            self.assertTrue(self.authenticate(issuer=issuer)[1])
+
+    def test_discovery_cache_expires(self):
+        from xpra.auth import keycloak
+        with patch.dict(sys.modules, fake_modules()), patch.object(keycloak, "monotonic", return_value=100) as clock:
+            self.assertTrue(self.authenticate()[1])
+            self.assertEqual(len(FakeKeycloakOpenID.request_timeouts), 4)
+            self.assertTrue(self.authenticate()[1])
+            self.assertEqual(len(FakeKeycloakOpenID.request_timeouts), 7)
+            clock.return_value += keycloak.DISCOVERY_TTL
+            self.assertTrue(self.authenticate()[1])
+            self.assertEqual(len(FakeKeycloakOpenID.request_timeouts), 11)
 
     def test_provider_success_after_deadline_is_rejected(self):
         clock = (100, 101, 102, 103, 104, 111)
