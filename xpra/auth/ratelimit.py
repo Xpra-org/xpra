@@ -77,7 +77,6 @@ class Authenticator(SysAuthenticator):
     )
     # a new authenticator is instantiated for each connection,
     # so the failures have to be recorded at the class level
-    # (just like `SysAuthenticatorBase.USED_SALT`)
     FAILURES: OrderedDict[str, deque[float]] = OrderedDict()
     LOCK = Lock()
 

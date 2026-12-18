@@ -4,7 +4,6 @@
 # later version. See the file COPYING for details.
 
 import os
-from collections import deque
 from collections.abc import Callable, Sequence
 
 from xpra.net.constants import SocketState
@@ -13,7 +12,6 @@ from xpra.platform.dotxpra import DotXpra
 from xpra.platform.paths import get_socket_dirs
 from xpra.util.objects import typedict
 from xpra.util.str_fn import std, obsc, hexstr
-from xpra.util.env import envint
 from xpra.util.parsing import TRUE_OPTIONS
 from xpra.net.digest import get_salt, choose_digest, verify_digest, gendigest
 from xpra.auth.option import warn_unused_auth_options
@@ -22,7 +20,6 @@ from xpra.log import Logger
 
 log = Logger("auth")
 
-USED_SALT_CACHE_SIZE = envint("XPRA_USED_SALT_CACHE_SIZE", 1024 * 1024)
 DEFAULT_UID = os.environ.get("XPRA_AUTHENTICATION_DEFAULT_UID", "nobody")
 DEFAULT_GID = os.environ.get("XPRA_AUTHENTICATION_DEFAULT_GID", "nobody")
 
@@ -39,7 +36,6 @@ class SysAuthenticatorBase:
         "__weakref__", "authenticate_check", "challenge_sent", "digest", "passed", "password_used", "prompt", "salt",
         "salt_digest", "socket_dirs", "username",
     )
-    USED_SALT: deque[bytes] = deque(maxlen=USED_SALT_CACHE_SIZE)
     DEFAULT_PROMPT = "password for user '{username}'"
     CLIENT_USERNAME = False
 
@@ -170,11 +166,8 @@ class SysAuthenticatorBase:
             # ie: RFB clients never send one
             return server_salt
         salt = gendigest(self.salt_digest, client_salt, server_salt)
-        if salt in SysAuthenticator.USED_SALT:
-            raise RuntimeError("danger: an attempt was made to re-use the same computed salt")
         log("combined salt using %r: (%s, %s)=%r", self.salt_digest, hexstr(server_salt), hexstr(client_salt), salt)
         log("salt=%r", salt)
-        SysAuthenticator.USED_SALT.append(salt)
         return salt
 
     def unxor_response(self, caps: typedict) -> bytes:
