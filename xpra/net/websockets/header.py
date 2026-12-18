@@ -5,27 +5,35 @@
 # Copyright (C) 2016 Pierre Ossman
 # Licensed under LGPL version 3 (see docs/LICENSE.LGPL-3)
 
+import os
 import struct
 
 from xpra.common import SizedBuffer
 from xpra.net.websockets.common import OPCODE
-from xpra.net.websockets.mask import hybi_unmask
+from xpra.net.websockets.mask import hybi_mask, hybi_unmask
 
 
 # RFC 6455 section 5.5:
 MAX_CONTROL_FRAME_SIZE = 125
 
 
-def close_packet(code: int = 1000, reason: str = "") -> bytes:
-    data = struct.pack("!H", code)
-    if reason:
+def close_packet(code: int | None = 1000, reason: str = "", *, masked=False) -> bytes:
+    data = b"" if code is None else struct.pack("!H", code)
+    if code is not None and reason:
         # control frames are limited to 125 bytes, including the 2 bytes code:
         encoded = reason.encode("utf-8")
         if len(encoded) > MAX_CONTROL_FRAME_SIZE - 2:
             encoded = encoded[:MAX_CONTROL_FRAME_SIZE - 2].decode("utf-8", "ignore").encode("utf-8")
         data += encoded
-    header = encode_hybi_header(OPCODE.CLOSE, len(data), has_mask=False, fin=True)
-    return header + data
+    return control_frame(OPCODE.CLOSE, data, masked=masked)
+
+
+def control_frame(opcode: OPCODE, payload: bytes, *, masked=False) -> bytes:
+    header = encode_hybi_header(opcode, len(payload), has_mask=masked)
+    if masked:
+        mask = os.urandom(4)
+        return header + mask + (bytes(hybi_mask(mask, payload)) if payload else b"")
+    return header + payload
 
 
 def encode_hybi_header(opcode: OPCODE, payload_len: int, has_mask: bool = False, fin: bool = True) -> bytes:

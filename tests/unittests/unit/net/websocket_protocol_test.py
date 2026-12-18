@@ -13,7 +13,7 @@ from unittest.mock import patch
 from xpra.net.websockets.common import OPCODE
 from xpra.net.websockets.header import encode_hybi_header
 from xpra.net.protocol.socket_handler import SocketProtocol
-from xpra.net.websockets.protocol import WebSocketProtocol, MAX_SMALL_FRAMES
+from xpra.net.websockets.protocol import WebSocketProtocol, ClosePhase, MAX_SMALL_FRAMES
 
 
 def frame(opcode, payload=b"", fin=True):
@@ -33,7 +33,10 @@ def protocol():
     p.max_packet_size = 1024
     p._closed = False
     p._conn = "test"
+    p._threading_lock = threading.RLock()
     p._write_lock = threading.Lock()
+    p._close_phase = ClosePhase.OPEN
+    p._close_message = ""
     p.writes = []
     p.losses = []
 
@@ -43,7 +46,14 @@ def protocol():
         p.writes.append((bound.get("packet_type", ""), bound["items"]))
 
     p.raw_write = raw_write
-    p._connection_lost = p.losses.append
+
+    def close():
+        p._closed = True
+        p.losses.append(p._close_message)
+
+    p.close = close
+    p.idle_add = lambda fn: fn()
+    p._queue_close = lambda data: p.writes.append(("ws-close", (data,)))
     return p
 
 
@@ -115,8 +125,10 @@ class WebSocketProtocolTest(unittest.TestCase):
         p.parse_ws_frame(frame(OPCODE.CONTINUE, b"third"))
         self.assertEqual(p.ws_xpra_data, [b"firstsecondthird"])
         self.assertEqual(p.ws_payload_opcode, 0)
+        p.ws_xpra_data.clear()
         p.parse_ws_frame(frame(OPCODE.TEXT, b"partial", fin=False))
         p.parse_ws_frame(frame(OPCODE.CLOSE, struct.pack("!H", 1001) + b"going away"))
+        p._close_written()
         self.assertEqual(p.losses, ["code 1001: going away"])
 
     def test_invalid_fragment_sequences(self):
@@ -133,10 +145,13 @@ class WebSocketProtocolTest(unittest.TestCase):
         self.assertEqual(p.writes[0][0], "ws-ping")
         self.assertEqual(p.writes[0][1][0], frame(OPCODE.PONG, b"hello"))
         p.parse_ws_frame(frame(OPCODE.CLOSE, struct.pack("!H", 1001) + b"going away"))
+        self.assertEqual(p.losses, [])
+        self.assertEqual(p.writes[1][1][0], frame(OPCODE.CLOSE, struct.pack("!H", 1001)))
+        p._close_written()
         self.assertEqual(p.losses, ["code 1001: going away"])
         p = protocol()
         p.parse_ws_frame(frame(OPCODE.CLOSE, b""))
-        self.assertEqual(p.losses, ["unknown reason"])
+        self.assertEqual(p.writes[0][1][0], frame(OPCODE.CLOSE))
         # the protocol has been cleaned up, there is no one to reply to:
         p = protocol()
         p._write_lock = None
@@ -149,7 +164,7 @@ class WebSocketProtocolTest(unittest.TestCase):
         p.parse_ws_frame(b"\r\n" + frame(OPCODE.BINARY) + frame(OPCODE.PONG, b"pong") + frame(3, b"unknown"))
         self.assertEqual(p.ws_xpra_data, [])
         p.parse_ws_frame(frame(OPCODE.CLOSE, struct.pack("!H", 1002) + b"\xff"))
-        self.assertIn("code 1002:", p.losses[0])
+        self.assertEqual(p.writes[0][1][0], frame(OPCODE.CLOSE, struct.pack("!H", 1007)))
 
     def test_empty_frames_are_not_logged(self):
         # a peer must not be able to make us log a warning for every 2 bytes it sends:

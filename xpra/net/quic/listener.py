@@ -77,7 +77,7 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         hid = event.stream_id
         if isinstance(event, ResetReceived):
             # the peer abandoned the stream:
-            self.stream_ended(hid)
+            self.stream_ended(hid, reset=True)
             return
         handler = self._handlers.get(hid)
         log(f"hsp:http_event_received(%s) handler {hid}: {handler}", Ellipsizer(event))
@@ -100,10 +100,10 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
             # nothing more will be received on this stream:
             self.stream_ended(hid)
 
-    def stream_ended(self, stream_id: int) -> None:
+    def stream_ended(self, stream_id: int, reset=False) -> None:
         handler = self._handlers.pop(stream_id, None)
         log("stream_ended(%i) handler=%s", stream_id, handler)
-        if isinstance(handler, XpraQuicConnection):
+        if isinstance(handler, XpraQuicConnection) and (reset or not isinstance(handler, ServerWebSocketConnection)):
             # the peer has ended its session:
             handler.close()
 

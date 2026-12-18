@@ -9,6 +9,7 @@ import asyncio
 import socket
 import ipaddress
 from queue import SimpleQueue
+from threading import Lock
 from typing import cast
 from collections.abc import Callable
 
@@ -38,6 +39,7 @@ from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.common import USER_AGENT, MAX_DATAGRAM_FRAME_SIZE, binary_headers
 from xpra.net.quic.congestion import CONGESTION_CONTROL_ALGORITHM
 from xpra.net.quic.protocol import XpraQuicConnectionProtocol
+from xpra.net.quic.websocket import WebSocketConnection
 from xpra.util.str_fn import csv, Ellipsizer
 from xpra.util.env import envbool
 from xpra.log import Logger
@@ -66,28 +68,35 @@ WT_HEADERS: dict[str, str] = {
 }
 
 
-class ClientWebSocketConnection(XpraQuicConnection):
+class ClientWebSocketConnection(WebSocketConnection):
+    CLIENT = True
 
     def __init__(self, connection: H3Connection, stream_id: int, transmit: Callable[[], None],
                  host: str, port: int, info=None, options=None):
         super().__init__(connection, stream_id, transmit, host, port, "wss", info, options)
-        self.write_buffer = SimpleQueue()
+        self.write_buffer: SimpleQueue | None = SimpleQueue()
+        self.write_buffer_lock = Lock()
 
     def flush_writes(self) -> None:
-        # flush the buffered writes:
-        try:
-            while self.write_buffer.qsize():
-                self.stream_write(*self.write_buffer.get())
-        finally:
-            self.write_buffer = None
+        with self.write_buffer_lock:
+            buffer, self.write_buffer = self.write_buffer, None
+            if buffer is not None:
+                while not buffer.empty():
+                    self.stream_write(*buffer.get_nowait())
 
     def write(self, buf, packet_type: str = "") -> int:
         log(f"write(%s, %s) {len(buf)} bytes", Ellipsizer(buf), packet_type)
-        if self.write_buffer is not None:
-            # buffer it until we are connected and call flush_writes()
-            self.write_buffer.put((buf, packet_type))
-            return len(buf)
-        return super().write(buf, packet_type)
+        return self.buffered_write(buf, packet_type)
+
+    def write_with_callback(self, buf: bytes, packet_type: str, on_written: Callable[[], None]) -> None:
+        self.buffered_write(buf, packet_type, on_written)
+
+    def buffered_write(self, buf, packet_type: str, on_written: Callable[[], None] | None = None) -> int:
+        with self.write_buffer_lock:
+            if self.write_buffer is not None:
+                self.write_buffer.put((buf, packet_type, on_written))
+                return len(buf)
+        return self.stream_write(buf, packet_type, on_written)
 
     def http_event_received(self, event: H3Event) -> None:
         log("http_event_received(%s)", Ellipsizer(event))
@@ -98,9 +107,6 @@ class ClientWebSocketConnection(XpraQuicConnection):
                     if "xpra" not in subprotocols:
                         message = f"unsupported websocket subprotocols {subprotocols}"
                         log.warn(f"Warning: {message}")
-                        if not self.accepted:
-                            self.send_headers(self.stream_id, headers={":status": 501})
-                            self.transmit()
                         self.close(QuicErrorCode.APPLICATION_ERROR, message)
                         return
                     self.accepted = True

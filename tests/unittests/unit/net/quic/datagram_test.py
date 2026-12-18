@@ -379,6 +379,18 @@ class QuicDatagramTest(unittest.TestCase):
         pair.drain_link()
         assert self.received(pair) == (b"", [])
 
+    def test_write_completion_follows_reliable_stream_write(self):
+        pair, sender = self.make_pair()
+        pending = []
+        completed = []
+        with patch.object(self.loop, "call", side_effect=pending.append):
+            sender.write_with_callback(b"final", DATAGRAM_TYPE, lambda: completed.append(True))
+        assert completed == []
+        pending[0]()
+        assert completed == [True]
+        pair.drain_link()
+        assert self.received(pair) == (b"final", [])
+
     def test_close_wakes_reader(self):
         # the protocol's read thread is blocked in `read()`, closing must not leave it there forever:
         pair, _sender = self.make_pair()

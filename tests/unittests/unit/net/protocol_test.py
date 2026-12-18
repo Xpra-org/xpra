@@ -754,10 +754,85 @@ class ProtocolTest(unittest.TestCase):
 
 
 try:
-    from xpra.net.websockets.protocol import WebSocketProtocol
+    from xpra.net.websockets.protocol import ClientWebSocketProtocol, WebSocketProtocol
+    from xpra.net.websockets.common import OPCODE
+    from xpra.net.websockets.header import close_packet, decode_hybi
 
     class WebsocketProtocolTest(ProtocolTest):
         protocol_class = WebSocketProtocol
+
+        def test_local_close_waits_for_both_sides(self) -> None:
+            for completion in ("peer-first", "write-first", "timeout"):
+                with self.subTest(completion=completion):
+                    proto = self.make_memory_protocol()
+                    conn = proto._conn
+                    completed = []
+
+                    def write(buf, _packet_type) -> int:
+                        chunk = bytes(buf[:3])
+                        conn.write_data.append(chunk)
+                        return len(chunk)
+
+                    with patch.object(proto, "idle_add", side_effect=lambda fn, *args: fn(*args)), \
+                            patch.object(proto, "timeout_add") as timer, patch.object(proto, "start_write_thread"), \
+                            patch.object(conn, "write", side_effect=write):
+                        proto.send_disconnect(("done", ), lambda: completed.append(True))
+                        if completion == "peer-first":
+                            proto.parse_ws_frame(close_packet())
+                        self.assertTrue(conn.active)
+                        proto._write()
+                        if completion in ("write-first", "timeout"):
+                            self.assertTrue(conn.active)
+                        if completion == "write-first":
+                            proto.parse_ws_frame(close_packet())
+                        timer.assert_called_once()
+                        if completion != "timeout":
+                            self.assertFalse(conn.active)
+                        timer.call_args.args[1]()
+                        self.assertFalse(conn.active)
+                    self.assertEqual(completed, [True])
+                    wire = b"".join(conn.write_data)
+                    opcode, _, consumed, _ = decode_hybi(wire)
+                    self.assertEqual(opcode, OPCODE.BINARY)
+                    self.assertEqual(wire[consumed:], close_packet())
+
+        def test_peer_close_after_xpra_packet_in_same_read(self) -> None:
+            packets = []
+            proto = self.make_memory_protocol(read_buffer_size=8192, process_packet_cb=lambda _proto, packet: packets.append(packet))
+            conn = proto._conn
+            packet = Packet(CONNECTION_CLOSE, "done")
+            disconnect = b"".join(proto.format_chunks(CONNECTION_CLOSE, proto.encode(packet)))
+            conn.read_buffers = [disconnect + close_packet() + disconnect]
+            with patch.object(proto, "idle_add", side_effect=lambda fn, *args: fn(*args)), \
+                    patch.object(proto, "timeout_add"), patch.object(proto, "start_write_thread"):
+                proto.do_read_parse_thread_loop()
+                self.assertEqual([p.get_type() for p in packets], [CONNECTION_CLOSE])
+                self.assertTrue(conn.active)
+                proto._write()
+            self.assertEqual(b"".join(conn.write_data), close_packet())
+            self.assertEqual([p.get_type() for p in packets], [CONNECTION_CLOSE, CONNECTION_LOST])
+
+        def test_client_replies_before_delivering_disconnect(self) -> None:
+            server = self.make_memory_protocol()
+            packet = Packet(CONNECTION_CLOSE, "done")
+            data = b"".join(server.format_chunks(CONNECTION_CLOSE, server.encode(packet))) + close_packet()
+            conn = FastMemoryConnection([data])
+            packets = []
+            proto = ClientWebSocketProtocol(conn, lambda _proto, p: packets.append(p))
+            proto.enable_default_encoder()
+            with patch.object(proto, "idle_add", side_effect=lambda fn, *args: fn(*args)), \
+                    patch.object(proto, "timeout_add"), patch.object(proto, "start_write_thread"):
+                proto.do_read_parse_thread_loop()
+                self.assertEqual(packets, [])
+                self.assertTrue(conn.active)
+                proto._write()
+            wire = b"".join(conn.write_data)
+            self.assertTrue(wire[1] & 0x80)
+            opcode, _, consumed, _ = decode_hybi(wire)
+            self.assertEqual(opcode, OPCODE.CLOSE)
+            self.assertEqual(consumed, len(wire))
+            self.assertFalse(conn.active)
+            self.assertEqual([p.get_type() for p in packets], [CONNECTION_CLOSE, CONNECTION_LOST])
 except ImportError as e:
     log.warn("Warning: skipped websocket test")
     log.warn(" %s", e)

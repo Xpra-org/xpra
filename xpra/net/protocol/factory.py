@@ -8,8 +8,8 @@
 
 def get_client_protocol_class(socktype: str):
     if socktype in ("ws", "wss", "quic"):
-        from xpra.net.websockets.protocol import WebSocketProtocol
-        return WebSocketProtocol
+        from xpra.net.websockets.protocol import ClientWebSocketProtocol
+        return ClientWebSocketProtocol
     if socktype == "vnc":
         from xpra.client.base.rfb_protocol import RFBClientProtocol
         return RFBClientProtocol

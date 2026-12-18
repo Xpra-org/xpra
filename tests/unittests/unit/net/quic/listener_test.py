@@ -98,6 +98,20 @@ class TestNewHttpHandler(unittest.TestCase):
         assert isinstance(handler, ServerWebSocketConnection)
         assert p._xpra_server.make_protocol.called
 
+    def test_websocket_close_ends_only_its_stream(self):
+        p = self._make_protocol_with_http()
+        p._http.quic_connection = p.quic_connection
+        p.quic_connection.is_closing.return_value = False
+        event = self._make_headers_event("CONNECT", "/", protocol="websocket", extra=[XPRA_SUBPROTOCOL])
+        handler = p.new_http_handler(event)
+        handler.accepted = True
+        with patch("xpra.net.quic.websocket.get_threaded_loop") as loop:
+            handler.close()
+            p._http.send_data.assert_not_called()
+            loop.return_value.call.call_args.args[0]()
+        p._http.send_data.assert_called_once_with(event.stream_id, b"", end_stream=True)
+        p.quic_connection.close.assert_not_called()
+
     def test_websocket_subprotocols(self):
         from xpra.net.quic.websocket import ServerWebSocketConnection
         for value in (b"binary, xpra", b"xpra,binary"):
@@ -292,11 +306,14 @@ class TestStreamHandlers(unittest.TestCase):
                     handler = self.p._handlers[0]
                     assert isinstance(handler, ServerWebSocketConnection)
                     self.send(end)
-                close.assert_called_once()
                 assert self.p._handlers == {}
                 if isinstance(end, DataReceived):
                     # the last data is still delivered:
+                    close.assert_not_called()
                     assert handler.read_queue.get_nowait() == b"last"
+                    assert handler.read_queue.get_nowait() == b""
+                else:
+                    close.assert_called_once()
 
     def test_unknown_webtransport_session(self):
         from aioquic.h3.events import WebTransportStreamDataReceived

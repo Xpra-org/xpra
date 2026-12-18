@@ -144,7 +144,10 @@ class XpraQuicConnection(Connection):
         log("quic.write(%s, %r)", Ellipsizer(buf), packet_type)
         return self.stream_write(buf, packet_type)
 
-    def stream_write(self, buf, packet_type: str) -> int:
+    def write_with_callback(self, buf: bytes, packet_type: str, on_written: Callable[[], None]) -> None:
+        self.stream_write(buf, packet_type, on_written)
+
+    def stream_write(self, buf, packet_type: str, on_written: Callable[[], None] | None = None) -> int:
         data = memoryview_to_bytes(buf)
         if not packet_type:
             log.warn(f"Warning: missing packet type for {data}")
@@ -158,7 +161,7 @@ class XpraQuicConnection(Connection):
                 return
             try:
                 # decide here, so the datagram capacity cannot change before it is used:
-                if self.use_datagram(data, packet_type):
+                if on_written is None and self.use_datagram(data, packet_type):
                     self.do_write_datagram(data)
                 else:
                     self.do_write(stream_id, data)
@@ -168,6 +171,8 @@ class XpraQuicConnection(Connection):
                     log(f"connection is already closed, packet {packet_type} dropped")
                     return
                 raise
+            if on_written:
+                on_written()
 
         get_threaded_loop().call(do_write)
         return len(buf)

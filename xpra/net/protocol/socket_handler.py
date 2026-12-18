@@ -103,8 +103,11 @@ def cleanup_authenticators(authenticators: Iterable) -> None:
             getattr(authenticator, "cleanup", noop)()
 
 
-def exit_queue() -> SimpleQueue[tuple[Sequence, str, bool, bool] | None]:
-    queue: SimpleQueue[tuple[Sequence, str, bool, bool] | None] = SimpleQueue()
+WriteRequest = tuple[Sequence, str | int, bool, bool, Callable[[], None] | None]
+
+
+def exit_queue() -> SimpleQueue[WriteRequest | None]:
+    queue: SimpleQueue[WriteRequest | None] = SimpleQueue()
     for _ in range(10):  # just 2 should be enough!
         queue.put(None)
     return queue
@@ -221,7 +224,7 @@ class SocketProtocol:
         self._process_packet_cb: Callable[[Any, Packet], None] = process_packet_cb
         self.make_chunk_header: Callable[[str | int, int, int, int, int], bytes] = self.make_xpra_header
         self.make_frame_header: Callable[[str | int, list[SizedBuffer]], SizedBuffer] = self.noframe_header
-        self._write_queue: Queue[tuple[Sequence, str, bool, bool] | None] = Queue(1)
+        self._write_queue: Queue[WriteRequest | None] = Queue(1)
         self._pre_read: list[SizedBuffer] = []
         self._get_packet_cb: Callable[[], tuple[Packet, bool, bool]] = get_packet_cb
         # counters:
@@ -665,7 +668,7 @@ class SocketProtocol:
             return
         chunks: tuple[NetPacketType, ...] = tuple(self.encode(packet))
         with self._write_lock:
-            if self._closed:
+            if not self.application_data_allowed():
                 return
             try:
                 self._add_chunks_to_queue(packet_type, chunks, synchronous, more)
@@ -678,6 +681,11 @@ class SocketProtocol:
                              chunks: Iterable[NetPacketType],
                              synchronous=True, more=False) -> None:
         """ the write_lock must be held when calling this function """
+        items = self.format_chunks(packet_type, chunks, more)
+        self.raw_write(items, packet_type, synchronous, more)
+
+    def format_chunks(self, packet_type: str | int, chunks: Iterable[NetPacketType], more=False) -> list[SizedBuffer]:
+        """Build the wire representation under the write lock."""
         items = []
         for proto_flags, index, level, data in chunks:
             if not data:
@@ -715,7 +723,7 @@ class SocketProtocol:
                 items[0] = frame_header + item0
             else:
                 items.insert(0, frame_header)
-        self.raw_write(items, packet_type, synchronous, more)
+        return items
 
     @staticmethod
     def make_xpra_header(_packet_type: str | int,
@@ -728,15 +736,28 @@ class SocketProtocol:
 
     def start_write_thread(self) -> None:
         with self._threading_lock:
-            assert not self._write_thread, "write thread already started"
-            self._write_thread = start_thread(self._write_thread_loop, "write", daemon=True)
+            if not self._closed and self._write_thread is None:
+                self._write_thread = start_thread(self._write_thread_loop, "write", daemon=True)
 
-    def raw_write(self, items: Sequence, packet_type="", synchronous=True, more=False) -> None:
+    def raw_write(self, items: Sequence, packet_type="", synchronous=True, more=False,
+                  on_written: Callable[[], None] | None = None, block=True) -> None:
         """ Warning: this bypasses the compression and packet encoder! """
+        if self._closed:
+            return
         if self._write_thread is None:
             log("raw_write for %s, starting write thread", packet_type)
             self.start_write_thread()
-        self._write_queue.put((items, packet_type, synchronous, more))
+        request = (items, packet_type, synchronous, more, on_written)
+        queue = self._write_queue
+        if not block:
+            queue.put_nowait(request)
+            return
+        while not self._closed:
+            try:
+                queue.put(request, timeout=0.1)
+                return
+            except Full:
+                continue
 
     def enable_default_encoder(self) -> None:
         opts = packet_encoding.get_enabled_encoders()
@@ -974,9 +995,23 @@ class SocketProtocol:
             log("write thread: empty marker, exiting")
             self.close()
             return False
-        return self.write_items(*items)
+        buffers, packet_type, synchronous, more, on_written = items
+        if on_written:
+            conn = self._conn
+            if write_with_callback := getattr(conn, "write_with_callback", None):
+                write_with_callback(b"".join(buffers), packet_type, on_written)
+                self.output_packetcount += 1
+                self.output_raw_packetcount += 1
+                return True
+        written = self.write_items(buffers, packet_type, synchronous, more)
+        if on_written:
+            if written:
+                on_written()
+            elif not self._closed:
+                self.close("final write failed")
+        return not self._closed
 
-    def write_items(self, buf_data, packet_type: str = "", synchronous: bool = True, more: bool = False) -> bool:
+    def write_items(self, buf_data, packet_type: str | int = "", synchronous: bool = True, more: bool = False) -> bool:
         conn = self._conn
         if not conn:
             return False
@@ -989,8 +1024,9 @@ class SocketProtocol:
             log("write_items(..)", exc_info=True)
             if not self._closed:
                 raise
+        written = False
         try:
-            self.write_buffers(buf_data, packet_type, synchronous)
+            written = self.write_buffers(buf_data, packet_type, synchronous)
         except TypeError:
             log("%s%s", self.write_buffers, (buf_data, packet_type, synchronous), exc_info=True)
             log.error(f"Error writing {packet_type!r} packet to {conn!r}")
@@ -1004,12 +1040,12 @@ class SocketProtocol:
             log("write_items(..)", exc_info=True)
             if not self._closed:
                 raise
-        return True
+        return written
 
-    def write_buffers(self, buf_data, packet_type: str, _synchronous: bool) -> None:
+    def write_buffers(self, buf_data, packet_type: str | int, _synchronous: bool) -> bool:
         con = self._conn
         if not con:
-            return
+            return False
         if len(buf_data) > 1 and packet_type in getattr(con, "datagram_packet_types", ()):
             # the connection decides whether to send a datagram or use the stream for each write,
             # so all the items of the packet must be written in one go:
@@ -1024,7 +1060,10 @@ class SocketProtocol:
                 if written:
                     buf = buf[written:]
                     self.output_raw_packetcount += 1
+            if buf:
+                return False
         self.output_packetcount += 1
+        return True
 
     def recv_into(self, buf) -> int:
         if self._pre_read:
@@ -1103,6 +1142,12 @@ class SocketProtocol:
         self.close(message)
         return False
 
+    def read_eof(self) -> None:
+        self.idle_add(self.close)
+
+    def application_data_allowed(self) -> bool:
+        return not self._closed
+
     def invalid(self, msg: str, data: SizedBuffer) -> None:
         eventlog("invalid(%r, %r)", msg, data)
         self.idle_add(self._process_packet_cb, self, Packet(INVALID, msg, data))
@@ -1163,7 +1208,7 @@ class SocketProtocol:
             header = self.read_header()
             if not header:
                 eventlog("parse thread: eof marker, exiting")
-                self.idle_add(self.close)
+                self.read_eof()
                 return
             if header[0] != PACKET_HEADER_CHAR:
                 self.invalid_header(self, header, f"invalid packet header byte {hex(header[0])}")
@@ -1174,7 +1219,7 @@ class SocketProtocol:
             payload = self.read_exact(info.payload_size)
             if payload is None:
                 eventlog("parse thread: eof during payload, exiting")
-                self.idle_add(self.close)
+                self.read_eof()
                 return
             if not self.process_payload(state, info, payload):
                 return
@@ -1185,7 +1230,7 @@ class SocketProtocol:
         Invalid or unwanted datagrams are dropped without closing the connection.
         This is called from the thread that receives the datagrams (ie: the asyncio loop thread).
         """
-        if self._closed:
+        if not self.application_data_allowed():
             return
         if not self.datagram_packet_types:
             self.datagram_stats["dropped"] += 1
@@ -1202,6 +1247,8 @@ class SocketProtocol:
         if packet_type not in self.datagram_packet_types:
             self.datagram_stats["dropped"] += 1
             log("datagram %r dropped, accepted packet types: %s", packet_type, self.datagram_packet_types)
+            return
+        if not self.application_data_allowed():
             return
         self.datagram_stats["received"] += 1
         self.input_stats[packet_type] = self.input_stats.get(packet_type, 0) + 1
@@ -1386,6 +1433,8 @@ class SocketProtocol:
         if packet_type in LOCAL_PACKET_TYPES:
             self.invalid(f"invalid packet type {packet_type!r}", data)
             return False
+        if not self.application_data_allowed():
+            return False
         self.input_stats[packet_type] = self.input_stats.get(packet_type, 0) + 1
         if LOG_RAW_PACKET_SIZE and packet_type != "logging":
             log.info(f"received {packet_type:<32}: %i bytes", HEADER_SIZE + payload_size)
@@ -1516,8 +1565,14 @@ class SocketProtocol:
                 self.idle_add(self._process_packet_cb, self, Packet(CONNECTION_LOST, *packet_data))
                 self.idle_add(self.clean)
             finally:
-                finish_flush()
+                try:
+                    finish_flush()
+                finally:
+                    self.close_completed()
         eventlog("Protocol.close(%s) done", message)
+
+    def close_completed(self) -> None:
+        """Called once after the transport and queue threads have been shut down."""
 
     def clean_authenticators(self) -> None:
         cleanup_authenticators(self.authenticators)

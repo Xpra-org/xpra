@@ -6,20 +6,58 @@
 from typing import Any
 from collections.abc import Callable
 
-from aioquic.h3.events import HeadersReceived, H3Event
+from aioquic.h3.connection import ErrorCode
+from aioquic.h3.events import DataReceived, HeadersReceived, H3Event
+from aioquic.h3.exceptions import H3Error
 from aioquic.quic.packet import QuicErrorCode
 
 from xpra.net.common import pretty_socket
+from xpra.net.aio.thread import get_threaded_loop
 from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.common import SERVER_NAME, http_date
-from xpra.net.websockets.header import close_packet
 from xpra.util.str_fn import Ellipsizer
 from xpra.log import Logger
 
 log = Logger("quic")
 
 
-class ServerWebSocketConnection(XpraQuicConnection):
+class WebSocketConnection(XpraQuicConnection):
+    CLIENT = False
+
+    def http_event_received(self, event: H3Event) -> None:
+        if self.closed:
+            return
+        if isinstance(event, DataReceived):
+            if event.data:
+                self.read_queue.put(event.data)
+            if event.stream_ended:
+                self.read_queue.put(b"")
+            return
+        super().http_event_received(event)
+
+    def send_close(self, code=QuicErrorCode.NO_ERROR, reason="") -> None:
+        log("end WebSocket stream %s: %s (%s)", self.stream_id, reason, code)
+
+        def finish_stream() -> None:
+            quic = self.connection.quic_connection
+            if quic.is_closing():
+                return
+            try:
+                if self.accepted:
+                    # The WebSocket protocol writes Close before ending the stream.
+                    self.connection.send_data(self.stream_id, b"", end_stream=True)
+                elif self.CLIENT:
+                    quic.reset_stream(self.stream_id, ErrorCode.H3_REQUEST_CANCELLED)
+                else:
+                    self.connection.send_headers(self.stream_id, [(b":status", b"503")], end_stream=True)
+                self.transmit()
+            except H3Error as exc:
+                log("cannot end WebSocket stream %s: %s", self.stream_id, exc)
+
+        get_threaded_loop().call(finish_stream)
+
+
+class ServerWebSocketConnection(WebSocketConnection):
     def __init__(self, connection, scope: dict,
                  stream_id: int, transmit: Callable[[], None]):
         super().__init__(connection, stream_id, transmit, "", 0, "wss", info=None, options=None)
@@ -56,17 +94,3 @@ class ServerWebSocketConnection(XpraQuicConnection):
             "date": http_date(),
             "sec-websocket-protocol": "xpra",
         })
-
-    def send_close(self, code=QuicErrorCode.NO_ERROR, reason="") -> None:
-        log(f"send_close({code}, {reason})")
-        wscode = 1000 if code == QuicErrorCode.NO_ERROR else 4000 + int(code)
-        self.send_ws_close(wscode, reason)
-        super().send_close(code, reason)
-
-    def send_ws_close(self, code: int = 1000, reason: str = "") -> None:
-        if self.accepted:
-            data = close_packet(code, reason)
-            self.write(data, "close")
-        else:
-            self.send_headers(self.stream_id, headers={":status": code})
-            self.transmit()
