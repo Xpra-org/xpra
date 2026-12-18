@@ -18,6 +18,7 @@ from xpra.server import ServerExitMode
 from xpra.util.parsing import TRUE_OPTIONS, FALSE_OPTIONS
 from xpra.net.common import pretty_socket, has_websocket_handler, connection_close_info, HttpResponse, Packet, packet_handler
 from xpra.net.constants import MAX_PACKET_SIZE, IP_SOCKTYPES, ConnectionMessage
+from xpra.net.http.common import DEFAULT_HTTP_HOSTS, parse_http_hosts
 from xpra.net.socket_util import (
     setup_local_sockets, add_listen_socket, accept_connection, guess_packet_type,
     peek_connection, close_sockets, SocketListener, socket_fast_read,
@@ -47,7 +48,7 @@ from xpra.util.thread import start_thread
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, Ellipsizer, hexstr
 from xpra.util.env import envint, envbool, envfloat
-from xpra.config import InitExit
+from xpra.config import InitException, InitExit
 from xpra.log import Logger
 
 GLib = gi_import("GLib")
@@ -100,7 +101,7 @@ class NetworkServer(StubSubsystem):
         "_accept_timeout", "_connecting", "_connecting_lock",
         "_html", "_http_headers_dirs", "_max_connections", "_potential_protocols",
         "_socket_timeout", "_ssl_attributes", "_www_dir", "_ws_timeout",
-        "bind_options", "dotxpra", "http", "http_origin", "rdp_upgrade",
+        "bind_options", "dotxpra", "http", "http_hosts", "http_origin", "rdp_upgrade",
         "socket_verify_timer", "sockets", "ssh_upgrade", "ssl_mode", "ssl_upgrade",
         "touch_timer", "unix_socket_paths", "websocket_upgrade",
     )
@@ -123,6 +124,7 @@ class NetworkServer(StubSubsystem):
         self.ssh_upgrade = False
         self.rdp_upgrade = False
         self.http = False
+        self.http_hosts = DEFAULT_HTTP_HOSTS
         self.http_origin = "auto"
         self._html: bool | None = False
         self._www_dir: str = ""
@@ -139,6 +141,10 @@ class NetworkServer(StubSubsystem):
         self.unix_socket_paths = []
         self.dotxpra = DotXpra(opts.socket_dirs + opts.client_socket_dirs)
         self.http = opts.http
+        try:
+            self.http_hosts = parse_http_hosts(opts.http_hosts)
+        except ValueError as e:
+            raise InitException(str(e)) from e
         self.http_origin = opts.http_origin
         self.websocket_upgrade = opts.websocket_upgrade
         self.ssh_upgrade = opts.ssh_upgrade
@@ -776,7 +782,7 @@ class NetworkServer(StubSubsystem):
                 redirect_https = not is_ssl and ssl_mode in TRUE_OPTIONS
             WebSocketRequestHandler(sock, frominfo, new_websocket_client,
                                     self._www_dir, self._http_headers_dirs, scripts,
-                                    redirect_https, self.http_origin)
+                                    redirect_https, self.http_origin, http_hosts=self.http_hosts)
             return
         except (OSError, ValueError) as e:
             # don't log a full backtrace for `SSLV3_ALERT_CERTIFICATE_UNKNOWN`

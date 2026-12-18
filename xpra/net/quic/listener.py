@@ -18,7 +18,7 @@ from aioquic.h3.events import (
 )
 from aioquic.quic.events import ProtocolNegotiated, QuicEvent
 
-from xpra.net.http.common import check_origin
+from xpra.net.http.common import DEFAULT_HTTP_HOSTS, check_origin, http_host_allowed, parse_http_authority
 from xpra.net.quic.common import MAX_DATAGRAM_FRAME_SIZE
 from xpra.net.quic.congestion import CONGESTION_CONTROL_ALGORITHM
 from xpra.net.quic.connection import XpraQuicConnection
@@ -51,6 +51,7 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         self._xpra_server = kwargs.pop("xpra_server", None)
         log(f"HttpServerProtocol({args}, {kwargs}) xpra-server={self._xpra_server}")
         self.http_origin: str = getattr(self._xpra_server, "http_origin", "auto")
+        self.http_hosts: frozenset[str] = getattr(self._xpra_server, "http_hosts", DEFAULT_HTTP_HOSTS)
         super().__init__(*args, **kwargs)
         self._handlers: dict[int, Handler] = {}
         self._http: H3Connection | None = None
@@ -119,15 +120,17 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         self.transmit()
 
     def new_http_handler(self, event) -> Handler | None:
-        authority = None
+        authorities = []
+        hosts = []
         headers = []
         raw_path = b""
         method = ""
         protocol = None
         for header, value in event.headers:
             if header == b":authority":
-                authority = value
-                headers.append((b"host", value))
+                authorities.append(value)
+            elif header == b"host":
+                hosts.append(value)
             elif header == b":method":
                 method = value.decode()
             elif header == b":path":
@@ -136,6 +139,21 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                 protocol = value.decode()
             elif header and not header.startswith(b":"):
                 headers.append((header, value))
+        if (len(authorities) > 1 or len(hosts) > 1 or (authorities and hosts and authorities != hosts)
+                or (method == "CONNECT" and not authorities) or not (authorities or hosts)):
+            self.refuse(event.stream_id, 400)
+            return None
+        authority = (authorities or hosts)[0]
+        host = authority.decode("latin1")
+        try:
+            hostname, _port = parse_http_authority(host)
+        except ValueError:
+            self.refuse(event.stream_id, 400)
+            return None
+        if not http_host_allowed(hostname, self.http_hosts):
+            self.refuse(event.stream_id, 421)
+            return None
+        headers.append((b"host", authority))
         if b"?" in raw_path:
             path_bytes, query_string = raw_path.split(b"?", maxsplit=1)
         else:
@@ -171,7 +189,6 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                     subprotocols = [x.strip() for x in value.decode().split(",")]
                 elif header == b"origin":
                     origin = value.decode("latin1")
-            host = (authority or b"").decode("latin1")
             if not check_origin(origin, host, self.http_origin):
                 log.warn("Warning: rejected websocket connection")
                 log.warn(" from origin %r", std(origin))

@@ -152,6 +152,15 @@ Note that the WebSocket sub-protocol is `xpra` here, not `binary` as for WebSock
 over TCP: the server rejects the request otherwise. The server may also check the
 `origin` header against its `http-origin` option, and answers `403` when it does not match.
 
+The server checks `Host` on HTTP/1 and `:authority` on HTTP/3 against `http-hosts`
+before serving HTTP content or opening a WebSocket or WebTransport session. Set
+`http-hosts` in `conf.d` or use `--http-hosts` with a comma-separated list such as
+`desktop.example,localhost,127.0.0.1,[::1]`. Behind a reverse proxy, list the public
+names the proxy forwards and configure the proxy to reject unknown virtual hosts.
+The default `*` accepts any valid hostname
+and logs a warning on the first wildcard match. A valid hostname outside the list
+gets `421 Misdirected Request`.
+
 The server accepts with `:status 200` and `sec-websocket-protocol: xpra`. From then on,
 the DATA frames of that HTTP/3 stream carry a WebSocket byte stream, exactly as over TCP
 (see [WebSocket](#websocket) above): binary WebSocket frames containing the xpra record

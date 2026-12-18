@@ -6,6 +6,7 @@
 import os
 
 from xpra.util.str_fn import strtobytes
+from xpra.net.http.common import format_http_host
 from xpra.net.websockets.headers.default import get_headers as get_default_headers
 
 # the origin to send, or "auto" to derive it from the server we are connecting to:
@@ -19,6 +20,7 @@ def get_origin(host: str, port: int) -> str:
         return ""
     # servers only compare the scheme against explicit `http-origin` allowlists,
     # `auto` and `strict` ignore it - so `http` is good enough for `wss` connections:
+    host = format_http_host(host)
     # noinspection HttpUrlsUsage
     return f"http://{host}:{port}" if port else f"http://{host}"
 

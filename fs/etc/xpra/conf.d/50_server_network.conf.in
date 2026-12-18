@@ -93,6 +93,13 @@ html = auto
 #http-scripts=Status,Info
 http-scripts = all
 
+# Hostnames and IP literals that this server accepts in HTTP requests.
+# Use the names clients connect to, including the public name forwarded by a reverse proxy.
+# List exact hostnames or IP literals without ports. Enclose IPv6 addresses in brackets.
+# A wildcard accepts any hostname and logs a warning on the first wildcard match.
+#http-hosts=desktop.example,localhost,127.0.0.1,[::1]
+http-hosts = *
+
 # Which origins are allowed to open websocket connections from a browser.
 # 'auto' only allows the html5 client pages served by this server,
 # which prevents any other website from connecting to your sessions.

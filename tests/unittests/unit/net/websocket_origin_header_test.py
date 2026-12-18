@@ -24,6 +24,11 @@ class TestWebsocketOriginHeader(unittest.TestCase):
         headers = origin.get_headers("desktop.example", 0)
         assert headers[b"Origin"] == b"http://desktop.example"
 
+    def test_ipv6_authority(self):
+        headers = origin.get_headers("::1", 14500)
+        assert headers[b"Host"] == b"[::1]:14500"
+        assert headers[b"Origin"] == b"http://[::1]:14500"
+
     def test_explicit_origin(self):
         with patch.object(origin, "ORIGIN", "https://desktop.example"):
             headers = origin.get_headers("localhost", 14500)

@@ -1001,6 +1001,10 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
                      dest="http_scripts", default=defaults.http_scripts,
                      metavar="off|all|SCRIPTS",
                      help="Enable the builtin web server scripts. Default: '%default'.")
+    group.add_option("--http-hosts", action="store",
+                     dest="http_hosts", default=defaults.http_hosts,
+                     metavar="HOSTS",
+                     help="Comma separated list of hostnames or IP literals allowed in HTTP requests. Default: '%default'.")
     group.add_option("--http-origin", action="store",
                      dest="http_origin", default=defaults.http_origin,
                      metavar="auto|any|none|strict|ORIGINS",

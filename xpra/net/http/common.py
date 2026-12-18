@@ -5,8 +5,18 @@
 
 from urllib.parse import urlsplit
 from collections.abc import Sequence
+from ipaddress import IPv6Address
+from threading import Lock
 
+from xpra.log import Logger
 from xpra.net.common import HttpResponse
+from xpra.util.env import first_time
+from xpra.util.str_fn import is_valid_hostname
+
+log = Logger("http")
+
+DEFAULT_HTTP_HOSTS = frozenset({"*"})
+http_hosts_warning_lock = Lock()
 
 EXTENSION_TO_MIMETYPE: dict[str, str] = {
     ".wasm": "application/wasm",
@@ -24,6 +34,64 @@ ORIGIN_AUTO = "auto"
 ORIGIN_STRICT = "strict"
 
 DEFAULT_PORTS: dict[str, int] = {"http": 80, "https": 443}
+
+
+def format_http_host(host: str) -> str:
+    if ":" in host:
+        address = host.removeprefix("[").removesuffix("]").split("%", 1)[0]
+        return f"[{address}]"
+    return host.encode("idna").decode("ascii")
+
+
+def parse_http_authority(value: str) -> tuple[str, int | None]:
+    """Return the normalized hostname and optional port of an HTTP authority."""
+    if not value.isascii() or not value.isprintable():
+        raise ValueError("invalid HTTP authority")
+    if value.startswith("["):
+        address, end, suffix = value[1:].partition("]")
+        if not end or "%" in address or (suffix and not suffix.startswith(":")):
+            raise ValueError("invalid IPv6 authority")
+        hostname = str(IPv6Address(address))
+        colon, port = suffix[:1], suffix[1:]
+    else:
+        hostname, colon, port = value.partition(":")
+        if not hostname or not is_valid_hostname(hostname):
+            raise ValueError("invalid HTTP hostname")
+        hostname = hostname.lower().removesuffix(".")
+    if not colon:
+        return hostname, None
+    if not port.isdecimal() or len(port) > 5 or int(port) > 65535:
+        raise ValueError("invalid HTTP port")
+    return hostname, int(port)
+
+
+def parse_http_hosts(value: str) -> frozenset[str]:
+    hosts = set()
+    for item in value.split(","):
+        entry = item.strip()
+        if entry == "*":
+            hosts.add(entry)
+            continue
+        try:
+            host, port = parse_http_authority(entry)
+            if port is not None:
+                raise ValueError("unexpected port")
+        except ValueError as e:
+            raise ValueError(f"invalid http-hosts entry {entry!r}, expected a hostname, IP literal or '*'") from e
+        hosts.add(host)
+    return frozenset(hosts)
+
+
+def http_host_allowed(host: str, hosts: frozenset[str]) -> bool:
+    if host in hosts:
+        return True
+    if "*" not in hosts:
+        return False
+    with http_hosts_warning_lock:
+        warn = first_time("http-hosts-wildcard")
+    if warn:
+        log.warn("Warning: http-hosts=* accepts any HTTP hostname. Configure http-hosts to protect against DNS rebinding.")
+    return True
 
 
 def parse_origin(origin: str) -> tuple[str, str, int]:

@@ -32,6 +32,7 @@ from xpra.os_util import POSIX
 from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net.common import pretty_socket
+from xpra.net.http.common import format_http_host
 from xpra.net.socket_util import create_udp_socket
 from xpra.net.tls.parsing import parse_ssl_verify_mode
 from xpra.net.aio.thread import get_threaded_loop
@@ -167,7 +168,7 @@ class WebTransportClient(XpraQuicConnectionProtocol):
         stream_id = self.quic_connection.get_next_available_stream_id()
         conn = ClientWebTransportConnection(self._http, stream_id, self.transmit, host, port)
         self._sessions[stream_id] = conn
-        headers = {":authority": host, ":path": path}
+        headers = {":authority": format_http_host(host), ":path": path}
         headers.update(WT_HEADERS)
         log("open: sending http headers for webtransport connect")
         self._http.send_headers(stream_id=stream_id, headers=binary_headers(headers))
@@ -206,7 +207,7 @@ class WebSocketClient(XpraQuicConnectionProtocol):
                                               host, port)
         self._websockets[stream_id] = websocket
         headers = {
-            ":authority": host,
+            ":authority": format_http_host(host),
             ":path": path,
         }
         headers.update(WS_HEADERS)

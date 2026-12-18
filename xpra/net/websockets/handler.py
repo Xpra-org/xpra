@@ -7,10 +7,10 @@ from base64 import b64decode
 from collections.abc import Callable, Sequence
 
 from xpra.util.env import envbool
-from xpra.util.str_fn import is_valid_hostname, strtobytes, std
+from xpra.util.str_fn import strtobytes, std
 from xpra.net.common import HttpResponse
 from xpra.net.websockets.common import make_websocket_accept_hash
-from xpra.net.http.common import check_origin
+from xpra.net.http.common import DEFAULT_HTTP_HOSTS, check_origin, parse_http_authority
 from xpra.net.http.handler import HTTPRequestHandler, AUTH_USERNAME, AUTH_PASSWORD
 from xpra.log import Logger
 
@@ -45,6 +45,7 @@ class WebSocketRequestHandler(HTTPRequestHandler):
                  origin: str = "auto",
                  username: str = AUTH_USERNAME,
                  password: str = AUTH_PASSWORD,
+                 http_hosts: frozenset[str] = DEFAULT_HTTP_HOSTS,
                  ):
         self.new_websocket_client: Callable = new_websocket_client
         self.only_upgrade = WEBSOCKET_ONLY_UPGRADE
@@ -53,7 +54,7 @@ class WebSocketRequestHandler(HTTPRequestHandler):
         self.finish = self.finish_and_close
         super().__init__(sock, addr,
                          web_root, http_headers_dirs, script_paths,
-                         username, password)
+                         username, password, http_hosts)
 
     def check_websocket_origin(self) -> None:
         """
@@ -173,19 +174,16 @@ class WebSocketRequestHandler(HTTPRequestHandler):
         super().do_HEAD()
 
     def do_redirect_https(self) -> None:
-        server_address = self.headers["Host"]
+        server_address = self.headers.get("Host", "").strip(" \t")
         if not server_address:
             log.warn("Warning: cannot redirect to https without a 'Host' header")
             self.send_error(400, "Client did not send a 'Host' header")
             return
-        parts = server_address.split(":")
-        if len(parts) == 2:
-            host = parts[0]
-        else:
-            host = server_address
-        if not is_valid_hostname(host):
+        try:
+            parse_http_authority(server_address)
+        except ValueError:
             log.warn("Warning: cannot redirect to https using an invalid hostname")
-            log.warn(f" {host!r}")
+            log.warn(f" {server_address!r}")
             self.send_error(400, "Client specified an invalid 'Host' header")
             return
         redirect = "301 Moved Permanently" if HTTPS_REDIRECT_PERMANENT else "307 Temporary Redirect"

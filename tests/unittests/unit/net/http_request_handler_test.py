@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import base64
+from io import BytesIO
 import os
 import time
 import tempfile
@@ -66,6 +67,39 @@ def _make_digest_header(username="user", password="secret", path="/", method="GE
     if include_algorithm:
         fields.append(f"algorithm={algorithm}")
     return "Digest " + ", ".join(fields)
+
+
+class TestRequestHost(unittest.TestCase):
+
+    def test_request_dispatch(self):
+        cases = (
+            (b"GET /Status HTTP/1.1\r\nHost: DESKTOP.example:14500\r\n\r\n", 200),
+            (b"GET /Status HTTP/1.1\r\nHost: other.example\r\n\r\n", 421),
+            (b"HEAD /Status HTTP/1.1\r\nHost: other.example\r\n\r\n", 421),
+            (b"POST /Status HTTP/1.1\r\nHost: other.example\r\nContent-Length: 4\r\n\r\ndata", 421),
+            (b"GET /Status HTTP/1.1\r\n\r\n", 400),
+            (b"GET /Status HTTP/1.1\r\nHost: desktop.example\r\nHost: desktop.example\r\n\r\n", 400),
+            (b"GET /Status HTTP/1.1\r\nHost: desktop.example/dir\r\n\r\n", 400),
+            (b"GET http://desktop.example/Status HTTP/1.1\r\nHost: other.example\r\n\r\n", 200),
+            (b"GET http://other.example/Status HTTP/1.1\r\nHost: desktop.example\r\n\r\n", 421),
+        )
+        for request, status in cases:
+            with self.subTest(request=request):
+                script = MagicMock(return_value=(200, {}, b"ok"))
+                handler = _make_handler(script_paths={"/Status": script})
+                handler.http_hosts = frozenset({"desktop.example"})
+                handler.rfile = BytesIO(request)
+                handler.handle_one_request()
+                if status == 200:
+                    handler.send_response.assert_called_once_with(200)
+                    script.assert_called_once_with("/Status", b"")
+                    assert handler.headers["Host"].lower().startswith("desktop.example")
+                else:
+                    assert handler.send_error.call_args.args[0] == status
+                    assert handler.close_connection
+                    script.assert_not_called()
+                    if request.startswith(b"POST"):
+                        assert handler.rfile.read() == b"data"
 
 
 class TestLogError(unittest.TestCase):

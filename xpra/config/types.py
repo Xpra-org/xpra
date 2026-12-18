@@ -87,6 +87,7 @@ OPTION_TYPES: dict[str, Any] = {
     "audio-sink"        : str,
     "html"              : str,
     "http-scripts"      : str,
+    "http-hosts"        : str,
     "http-origin"       : str,
     "socket-permissions": str,
     "exec-wrapper"      : str,

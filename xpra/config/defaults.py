@@ -309,6 +309,7 @@ def build_defaults(context: DefaultsContext) -> dict[str, Any]:
         "audio-sink"        : "auto",
         "html"              : "auto",
         "http-scripts"      : "all",
+        "http-hosts"        : "*",
         "http-origin"       : "auto",
         "socket-permissions": "600",
         "exec-wrapper"      : "",

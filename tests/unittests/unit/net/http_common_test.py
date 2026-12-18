@@ -5,8 +5,41 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from unittest.mock import patch
 
 from xpra.net.http.common import http_response, http_status_request, json_response, check_origin, parse_origin
+from xpra.net.http.common import DEFAULT_HTTP_HOSTS, http_host_allowed, parse_http_authority, parse_http_hosts
+
+
+class TestHttpHosts(unittest.TestCase):
+
+    def test_allowed_hosts(self):
+        allowed = parse_http_hosts(" Example.COM., localhost, 127.0.0.1, [0:0:0:0:0:0:0:1] ")
+        assert allowed == {"example.com", "localhost", "127.0.0.1", "::1"}
+        for authority in ("EXAMPLE.COM.", "localhost:14500", "127.0.0.1:80", "[::1]:443"):
+            host, _port = parse_http_authority(authority)
+            assert http_host_allowed(host, allowed)
+        assert not http_host_allowed("other.example", allowed)
+
+    def test_invalid_authority(self):
+        for value in ("", "*", "user@localhost", "localhost/path", "localhost:", "localhost:65536",
+                      "localhost:invalid", "localhost,other.example", "localhost\n", "[::1]suffix", "[localhost]", "::1"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_http_authority(value)
+        for value in ("", "*.example.com", "localhost:14500", "https://example.com", "localhost,"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_http_hosts(value)
+
+    def test_wildcard_warns_only_on_first_match(self):
+        assert parse_http_hosts("*") == DEFAULT_HTTP_HOSTS
+        allowed = parse_http_hosts("localhost,*")
+        with patch("xpra.util.env._once_only", set()), patch("xpra.net.http.common.log") as log:
+            assert http_host_allowed("localhost", allowed)
+            log.warn.assert_not_called()
+            assert http_host_allowed("first.example", allowed)
+            log.warn.assert_called_once()
+            assert http_host_allowed("second.example", allowed)
+            log.warn.assert_called_once()
 
 
 class TestHttpOrigin(unittest.TestCase):

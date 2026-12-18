@@ -11,7 +11,7 @@ import hmac
 from time import monotonic
 import hashlib
 import posixpath
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit, urlunsplit
 from email.utils import formatdate
 from urllib.request import parse_http_list, parse_keqv_list
 from http.client import HTTPException
@@ -22,7 +22,7 @@ from collections.abc import Iterable, Callable
 
 from xpra.os_util import WIN32
 from xpra.net.common import HttpResponse, FULL_INFO, pretty_socket
-from xpra.net.http.common import EXTENSION_TO_MIMETYPE
+from xpra.net.http.common import DEFAULT_HTTP_HOSTS, EXTENSION_TO_MIMETYPE, http_host_allowed, parse_http_authority
 from xpra.util.io import load_binary_file
 from xpra.util.objects import AdHocStruct
 from xpra.util.str_fn import std, csv, obsc, repr_ellipsized
@@ -542,12 +542,14 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
                  http_headers_dirs: Iterable[str] = ("/etc/xpra/http-headers", ),
                  script_paths: dict[str, Callable[[str, bytes], HttpResponse]] = None,
                  username: str = AUTH_USERNAME,
-                 password: str = AUTH_PASSWORD):
+                 password: str = AUTH_PASSWORD,
+                 http_hosts: frozenset[str] = DEFAULT_HTTP_HOSTS):
         self.web_root = web_root
         self.http_headers_dirs = http_headers_dirs
         self.script_paths = script_paths or {}
         self.username = username
         self.password = password
+        self.http_hosts = http_hosts
         server = AdHocStruct()
         server.logger = log
         self.directory_listing = DIRECTORY_LISTING
@@ -574,8 +576,20 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         ok = False
         try:
             # a `RequestTooLarge` exception raised while reading the headers is sent as a 431 error:
-            ok = super().parse_request()
-            return ok
+            if not super().parse_request():
+                return False
+            try:
+                host = self.parse_request_host()
+            except ValueError:
+                self.close_connection = True
+                self.send_error(400, "Invalid request authority")
+                return False
+            if not http_host_allowed(host, self.http_hosts):
+                self.close_connection = True
+                self.send_error(421, "HTTP hostname not served")
+                return False
+            ok = True
+            return True
         finally:
             # the request line and headers have been read:
             if isinstance(self.rfile, RequestFile):
@@ -583,6 +597,29 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
             # a POST request remains subject to the deadline until `do_POST` has read its body:
             if not ok or self.command != "POST":
                 self.clear_request_deadline()
+
+    def parse_request_host(self) -> str:
+        hosts = self.headers.get_all("Host", ())
+        if len(hosts) > 1:
+            raise ValueError("duplicate Host header")
+        hostname = ""
+        if hosts:
+            hostname, _port = parse_http_authority(hosts[0].strip(" \t"))
+        elif self.request_version not in ("HTTP/0.9", "HTTP/1.0"):
+            raise ValueError("missing Host header")
+        if self.path.startswith("/") or self.path == "*":
+            return hostname
+        if not self.path.isprintable() or "#" in self.path:
+            raise ValueError("invalid request target")
+        target = urlsplit(self.path)
+        if target.scheme not in ("http", "https"):
+            raise ValueError("unsupported request target")
+        hostname, _port = parse_http_authority(target.netloc)
+        # Absolute-form requests use the authority from the target for routing and upgrades.
+        del self.headers["Host"]
+        self.headers["Host"] = target.netloc
+        self.path = urlunsplit(("", "", "/" + target.path.lstrip("/"), target.query, ""))
+        return hostname
 
     def clear_request_deadline(self) -> None:
         if isinstance(raw := getattr(self.rfile, "raw", None), RequestReader):

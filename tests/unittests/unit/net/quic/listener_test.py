@@ -9,6 +9,8 @@ import socket
 import unittest
 from unittest.mock import MagicMock, patch
 
+from xpra.net.http.common import DEFAULT_HTTP_HOSTS
+
 try:
     from xpra.net.quic import common
     HAVE_AIOQUIC = bool(common)
@@ -27,6 +29,7 @@ def _make_protocol(xpra_server=None):
         xpra_server.too_many_connections.return_value = False
     protocol._xpra_server = xpra_server
     protocol.http_origin = "auto"
+    protocol.http_hosts = DEFAULT_HTTP_HOSTS
     protocol._handlers = {}
     protocol._http = None
     protocol._quic = MagicMock()
@@ -89,6 +92,35 @@ class TestNewHttpHandler(unittest.TestCase):
         headers.extend(extra)
         event.headers = headers
         return event
+
+    def test_allowed_authority(self):
+        for header in (b":authority", b"host"):
+            p = self._make_protocol_with_http()
+            p.http_hosts = frozenset({"localhost"})
+            event = self._make_headers_event("GET", "/")
+            event.headers[-1] = (header, b"LOCALHOST:443")
+            handler = p.new_http_handler(event)
+            assert handler.authority == b"LOCALHOST:443"
+            assert handler.scope["headers"] == [(b"host", b"LOCALHOST:443")]
+
+    def test_rejects_bad_authority_before_routing(self):
+        cases = (
+            ("GET", None, [(b":authority", b"other.example")], b"421"),
+            ("CONNECT", "websocket", [(b":authority", b"other.example"), XPRA_SUBPROTOCOL], b"421"),
+            ("CONNECT", "webtransport", [(b":authority", b"other.example")], b"421"),
+            ("GET", None, [(b":authority", b"localhost"), (b"host", b"other.example")], b"400"),
+            ("GET", None, [(b":authority", b"localhost"), (b":authority", b"localhost")], b"400"),
+            ("GET", None, [], b"400"),
+        )
+        for method, protocol, fields, status in cases:
+            with self.subTest(method=method, protocol=protocol, fields=fields):
+                p = self._make_protocol_with_http()
+                p.http_hosts = frozenset({"localhost"})
+                event = self._make_headers_event(method, "/", protocol=protocol)
+                event.headers = [item for item in event.headers if item[0] != b":authority"] + fields
+                assert p.new_http_handler(event) is None
+                p._http.send_headers.assert_called_once_with(stream_id=event.stream_id, headers=[(b":status", status)], end_stream=True)
+                p._xpra_server.make_protocol.assert_not_called()
 
     def test_websocket_handler(self):
         from xpra.net.quic.websocket import ServerWebSocketConnection

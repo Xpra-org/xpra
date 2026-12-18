@@ -102,6 +102,11 @@ class TestWebSocketUpgrade(unittest.TestCase):
         self.assertEqual(status(response), [b"HTTP/1.1 101 Switching Protocols"])
         self.assertEqual(len(server.upgraded), 1)
 
+    def test_disallowed_host_refused_before_upgrade(self):
+        server = self.server(http_hosts=frozenset({"desktop.example"}))
+        self.assertEqual(codes(server.request(upgrade_request())), [b"421"])
+        self.assertEqual(server.upgraded, [])
+
     def test_protocol_list(self):
         for protocols in (b"binary, chat", b"chat, binary", b"chat,binary", b"chat , binary "):
             with self.subTest(protocols=protocols):
