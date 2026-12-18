@@ -17,7 +17,7 @@ from xpra.util.env import envint, envbool
 from xpra.common import noop, SizedBuffer
 from xpra.net import compression
 from xpra.net.protocol import socket_handler, check
-from xpra.net.packet_type import CONNECTION_LOST, INFO_RESPONSE
+from xpra.net.packet_type import CONNECTION_CLOSE, CONNECTION_LOST, INFO_RESPONSE
 from xpra.net.bytestreams import Connection
 from xpra.net.compression import Compressed
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
@@ -208,6 +208,71 @@ class ProtocolTest(unittest.TestCase):
                         ("close", main_thread() if filtered else worker),
                         ("connection-lost", main_thread()),
                     ])
+
+    def test_flush_completes_once(self) -> None:
+        for completion in ("drained", "deadline", "direct-close"):
+            with self.subTest(completion=completion):
+                proto = self.make_memory_protocol()
+                write_lock = proto._write_lock
+                conn = proto._conn
+                completed = []
+
+                def done() -> None:
+                    self.assertFalse(conn.active)
+                    self.assertFalse(write_lock.locked())
+                    completed.append(True)
+
+                def schedule_idle(fn, *args):
+                    fn(*args)
+
+                with patch.object(proto, "raw_write", side_effect=lambda *args: proto._write_queue.put_nowait(args)), \
+                        patch.object(proto, "idle_add", side_effect=schedule_idle), \
+                        patch.object(proto, "timeout_add") as timer, \
+                        patch.object(socket_handler, "monotonic", return_value=0) as now:
+                    proto.flush_then_close(None, b"final", done)
+                    self.assertTrue(write_lock.locked())
+                    self.assertEqual(completed, [])
+                    timer.assert_called_once()
+                    resume = timer.call_args.args[1]
+                    if completion == "drained":
+                        proto._write_queue.get_nowait()
+                    elif completion == "deadline":
+                        now.return_value = 6
+                    else:
+                        proto.close()
+                        self.assertIsNone(proto._write_lock)
+                        self.assertEqual(completed, [True])
+                    resume()
+                    resume()
+                self.assertEqual(completed, [True])
+                self.assertTrue(proto.is_closed())
+
+    def test_flush_releases_lock_on_encoding_error(self) -> None:
+        proto = self.make_memory_protocol()
+        write_lock = proto._write_lock
+        completed = []
+
+        def encode(_packet):
+            raise ValueError("encoder failed")
+
+        with patch.object(proto, "idle_add"), silence_error(socket_handler):
+            proto.flush_then_close(encode, [CONNECTION_CLOSE], lambda: completed.append(True))
+        self.assertTrue(proto.is_closed())
+        self.assertFalse(write_lock.locked())
+        self.assertEqual(completed, [True])
+
+    def test_close_cleans_up_if_authenticator_teardown_raises(self) -> None:
+        proto = self.make_memory_protocol()
+        conn = proto._conn
+        with patch.object(proto, "idle_add") as idle, \
+                patch.object(proto, "clean_closed_authenticators", side_effect=ValueError("cleanup failed")):
+            with self.assertRaisesRegex(ValueError, "cleanup failed"):
+                socket_handler.SocketProtocol.close(proto)
+        self.assertFalse(conn.active)
+        self.assertTrue(proto._source_has_more.is_set())
+        self.assertIsNone(proto._write_queue.get_nowait())
+        self.assertEqual(idle.call_args_list[0].args[2].get_type(), CONNECTION_LOST)
+        idle.assert_called_with(proto.clean)
 
     def test_verify_packet(self) -> None:
         verify_packet = check.verify_packet

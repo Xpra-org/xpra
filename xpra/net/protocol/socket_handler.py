@@ -285,6 +285,8 @@ class SocketProtocol:
         self.cipher_out_encryptor = None
         self._threading_lock = RLock()
         self._write_lock = Lock()
+        self._flush_started = False
+        self._finish_flush: Callable[[], None] = noop
         self._write_thread: Thread | None = None
         self._read_parser_thread: Thread | None = make_thread(self._read_parse_thread_loop, "parse", daemon=True)
         self._write_format_thread: Thread | None = None  # started when needed
@@ -1396,107 +1398,76 @@ class SocketProtocol:
     def do_flush_then_close(self, encoder: Callable | None = None,
                             last_packet=None,
                             done_callback: Callable = noop) -> None:  # pylint: disable=method-hidden
-        """ Note: this is best-effort only
-            the packet may not get sent.
-
-            We try to get the write lock,
-            we try to wait for the write queue to flush
-            we queue our last packet,
-            we wait again for the queue to flush,
-            then no matter what, we close the connection and stop the threads.
-        """
-
-        def closing_already(packet_encoder: Callable | None = None,
-                            packet_data=None,
-                            done_callback: Callable = noop) -> None:
-            eventlog("flush_then_close%s had already been called, this new request has been ignored",
-                     (packet_encoder, packet_data, done_callback))
-
-        self.flush_then_close = closing_already
+        """Try to flush the write queue and queue a final packet before closing."""
+        with self._threading_lock:
+            if self._flush_started:
+                return
+            self._flush_started = True
+            write_lock = self._write_lock
         eventlog("flush_then_close%s closed=%s", (encoder, last_packet, done_callback), self._closed)
-        if self._closed:
-            eventlog("flush_then_close: already closed")
-            done_callback()
+        if self._closed or write_lock is None or not write_lock.acquire(timeout=0.1):
+            try:
+                self.close()
+            finally:
+                done_callback()
             return
 
-        def writelockrelease() -> None:
-            wl = self._write_lock
+        def finish() -> None:
             try:
-                if wl:
-                    wl.release()
-            except Exception as e:
-                eventlog(f"error releasing the write lock: {e}")
-
-        def close_and_release() -> None:
-            eventlog("close_and_release()")
-            self.close()
-            writelockrelease()
-            done_callback()
-
-        def wait_for_queue(timeout: int = 10) -> None:
-            # IMPORTANT: if we are here, we have the write lock held!
-            if not self._write_queue.empty():
-                # write queue still has stuff in it..
-                if timeout <= 0:
-                    eventlog("flush_then_close: queue still busy, closing without sending the last packet")
-                    close_and_release()
-                    return
-                # retry later:
-                eventlog("flush_then_close: still waiting for queue to flush")
-                self.timeout_add(100, wait_for_queue, timeout - 1)
-                return
-            if not last_packet:
-                close_and_release()
-                return
-
-            def wait_for_packet_sent() -> bool:
-                closed = self._closed
-                eventlog("flush_then_close: wait_for_packet_sent() queue.empty()=%s, closed=%s",
-                         self._write_queue.empty(), closed)
-                if self._write_queue.empty() or closed:
-                    # it got sent, we're done!
-                    close_and_release()
-                    return False
-                return not closed  # run until we manage to close (here or via the timeout)
-
-            eventlog(f"flush_then_close: queue is now empty, sending the last packet using {encoder=} and closing")
-            if encoder:
-                eventlog("last packet: %s", last_packet)
-                chunks = encoder(last_packet)
-                eventlog("last packet has %i chunks", len(chunks))
-                self._add_chunks_to_queue(last_packet[0], chunks, synchronous=False, more=False)
-            else:
-                self.raw_write((last_packet,), "flush-then-close")
-            eventlog("flush_then_close: last packet queued, closed=%s", self._closed)
-            if wait_for_packet_sent():
-                # check again every 100ms
-                self.timeout_add(100, wait_for_packet_sent)
-            # just in case wait_for_packet_sent never fires:
-            self.timeout_add(5 * 1000, close_and_release)
-
-        def wait_for_write_lock(timeout: int = 100) -> None:
-            wl = self._write_lock
-            if not wl:
-                # cleaned up already
-                return
-            if wl.acquire(timeout=timeout / 1000):
-                eventlog("flush_then_close: acquired the write lock")
-                # we have the write lock - we MUST free it!
-                wait_for_queue()
-            else:
-                eventlog("flush_then_close: timeout waiting for the write lock")
                 self.close()
+            finally:
+                # clean() may already have cleared self._write_lock.
+                write_lock.release()
                 done_callback()
 
-        # normal codepath:
-        # -> wait_for_write_lock
-        # -> wait_for_queue
-        # -> _add_chunks_to_queue
-        # -> packet_queued
-        # -> wait_for_packet_sent
-        # -> close_and_release
-        eventlog("flush_then_close: wait_for_write_lock()")
-        wait_for_write_lock()
+        deadline = monotonic() + 1
+        packet_queued = False
+
+        def flush_pending() -> bool:
+            nonlocal deadline, packet_queued
+            if self._closed or monotonic() >= deadline:
+                return False
+            if not self._write_queue.empty():
+                return True
+            if packet_queued or not last_packet:
+                return False
+            if encoder:
+                self._add_chunks_to_queue(last_packet[0], encoder(last_packet), synchronous=False, more=False)
+            else:
+                self.raw_write((last_packet,), "flush-then-close")
+            packet_queued = True
+            deadline = monotonic() + 5
+            return not self._write_queue.empty()
+
+        def claim_pending_flush() -> bool:
+            with self._threading_lock:
+                # Either the timer or close() takes ownership of the pending flush.
+                if self._finish_flush is not finish:
+                    return False
+                self._finish_flush = noop
+                return True
+
+        def resume() -> None:
+            if claim_pending_flush():
+                poll()
+
+        def poll() -> None:
+            with log.trap_error("Error flushing the write queue for %s", self):
+                if flush_pending():
+                    with self._threading_lock:
+                        pending = not self._closed
+                        if pending:
+                            self._finish_flush = finish
+                    if pending:
+                        try:
+                            self.timeout_add(100, resume)
+                        except Exception:
+                            if claim_pending_flush():
+                                raise
+                        return
+            finish()
+
+        poll()
 
     def close(self, message="") -> None:
         c = self._conn
@@ -1515,29 +1486,37 @@ class SocketProtocol:
                     # if it runs before this callback and stops the main loop.
                     self.idle_add(self.close, message)
                     return
-        self._closed = True
-        if self.error == ExitCode.OK:
-            # mirror any transport-supplied exit code onto the protocol so the
-            # connection-lost handler can still read it after _conn is cleared:
-            self.error = getattr(c, "error", ExitCode.OK)
-        packet_data = []
-        if message:
-            packet_data.append(message)
-        self.may_log_stats()
-        if c:
-            self._conn = None
-            with log.trap_error("Error closing %s", c):
-                eventlog("Protocol.close(%s) calling %s", message, c.close)
-                c.close()
-        # The connection-lost handler may quit the main loop, so close the transport first.
-        self._auth_cleanup_pending = True
-        if is_main_thread():
-            self.clean_closed_authenticators()
-        else:
-            self.idle_add(self.clean_closed_authenticators)
-        self.idle_add(self._process_packet_cb, self, Packet(CONNECTION_LOST, *packet_data))
-        self.terminate_queue_threads()
-        self.idle_add(self.clean)
+        with self._threading_lock:
+            if self._closed:
+                return
+            self._closed = True
+            c = self._conn
+            finish_flush, self._finish_flush = self._finish_flush, noop
+        packet_data = (message,) if message else ()
+        try:
+            if self.error == ExitCode.OK:
+                # mirror any transport-supplied exit code onto the protocol so the
+                # connection-lost handler can still read it after _conn is cleared:
+                self.error = getattr(c, "error", ExitCode.OK)
+            self.may_log_stats()
+            if c:
+                self._conn = None
+                with log.trap_error("Error closing %s", c):
+                    eventlog("Protocol.close(%s) calling %s", message, c.close)
+                    c.close()
+            self._auth_cleanup_pending = True
+            if is_main_thread():
+                self.clean_closed_authenticators()
+            else:
+                self.idle_add(self.clean_closed_authenticators)
+        finally:
+            try:
+                self.terminate_queue_threads()
+                # The connection-lost handler may quit the main loop.
+                self.idle_add(self._process_packet_cb, self, Packet(CONNECTION_LOST, *packet_data))
+                self.idle_add(self.clean)
+            finally:
+                finish_flush()
         eventlog("Protocol.close(%s) done", message)
 
     def clean_authenticators(self) -> None:
