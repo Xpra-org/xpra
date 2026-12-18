@@ -11,19 +11,19 @@ from time import monotonic
 from typing import Dict, Any
 import ctypes
 from ctypes import cdll, POINTER
-from threading import Lock
+from threading import Event, Lock
 
 from xpra.os_util import WIN32, LINUX, strtobytes
 from xpra.make_thread import start_thread
-from xpra.util import AtomicInteger, engs, csv, pver, envint, envbool, first_time, typedict
+from xpra.util import AtomicInteger, engs, csv, pver, envint, envbool, envfloat, first_time, typedict
 from xpra.codecs.nvidia.cuda_context import (
     init_all_devices, get_devices, get_device_name,
     get_cuda_info, get_pycuda_info, reset_state,
     get_CUDA_function, record_device_failure, record_device_success,
-    cuda_device_context, load_device,
+    cuda_device_context, get_device_context, load_device,
     )
 from xpra.codecs.nvidia.cuda_errors import get_error_name
-from xpra.codecs.codec_constants import video_spec, TransientCodecException, CSC_ALIAS
+from xpra.codecs.codec_constants import video_spec, TransientCodecException
 from xpra.codecs.image_wrapper import ImageWrapper
 from xpra.codecs.nvidia.nv_util import (
     get_nvidia_module_version, get_license_keys,
@@ -59,6 +59,7 @@ cdef int GPU_MEMCOPY = envbool("XPRA_NVENC_GPU_MEMCOPY", True)
 cdef int CONTEXT_LIMIT = envint("XPRA_NVENC_CONTEXT_LIMIT", 32)
 cdef int THREADED_INIT = envbool("XPRA_NVENC_THREADED_INIT", True)
 cdef int SLOW_DOWN_INIT = envint("XPRA_NVENC_SLOW_DOWN_INIT", 0)
+cdef double INIT_LOCK_TIMEOUT = envfloat("XPRA_NVENC_INIT_LOCK_TIMEOUT", 2)
 cdef int INTRA_REFRESH = envbool("XPRA_NVENC_INTRA_REFRESH", True)
 
 device_lock = Lock()
@@ -71,6 +72,7 @@ YUV444_CODEC_SUPPORT = {
     "h265"  : False,
     }
 LOSSLESS_CODEC_SUPPORT = {}
+TEN_BIT_CODEC_SUPPORT = {}
 
 # 4:4:4 encoding (chromaFormatIDC=3) requires a profile that actually supports it.
 # The NVENC "auto" profile can resolve to a 4:2:0-only profile (ie: HEVC "main"),
@@ -105,6 +107,22 @@ cdef extern from "nvEncodeAPI.h":
     ctypedef void* NV_ENC_OUTPUT_PTR
     ctypedef void* NV_ENC_REGISTERED_PTR
 
+cdef extern from *:
+    """
+    #include "nvEncodeAPI.h"
+    static void set_hevc_bit_depth(NV_ENC_CONFIG_HEVC *config, int ten_bit)
+    {
+    #if NVENCAPI_MAJOR_VERSION > 12 || (NVENCAPI_MAJOR_VERSION == 12 && NVENCAPI_MINOR_VERSION >= 2)
+        config->inputBitDepth = ten_bit ? NV_ENC_BIT_DEPTH_10 : NV_ENC_BIT_DEPTH_8;
+        config->outputBitDepth = config->inputBitDepth;
+    #else
+        config->pixelBitDepthMinus8 = ten_bit ? 2 : 0;
+    #endif
+    }
+    """
+    void set_hevc_bit_depth(NV_ENC_CONFIG_HEVC *config, bint ten_bit)
+
+cdef extern from "nvEncodeAPI.h":
     #not available with driver version 367.35
     #NVENCSTATUS NvEncodeAPIGetMaxSupportedVersion(uint32_t* version)
 
@@ -154,8 +172,8 @@ cdef extern from "nvEncodeAPI.h":
         NV_ENC_CAPS_SUPPORT_BFRAME_REF_MODE
         NV_ENC_CAPS_SUPPORT_EMPHASIS_LEVEL_MAP
         #added in 9.1:
-        #NV_ENC_CAPS_WIDTH_MIN
-        #NV_ENC_CAPS_HEIGHT_MIN
+        NV_ENC_CAPS_WIDTH_MIN
+        NV_ENC_CAPS_HEIGHT_MIN
         #NV_ENC_CAPS_SUPPORT_MULTIPLE_REF_FRAMES
 
 
@@ -603,6 +621,11 @@ cdef extern from "nvEncodeAPI.h":
         uint32_t    enableMaxQP         #[in]: Set this to 1 if maximum QP used for rate control.
         uint32_t    enableInitialRCQP   #[in]: Set this to 1 if user supplied initial QP is used for rate control.
         uint32_t    enableAQ            #[in]: Set this to 1 to enable adaptive quantization.
+        uint32_t    enableLookahead
+        uint32_t    disableIadapt
+        uint32_t    disableBadapt
+        uint32_t    enableTemporalAQ
+        uint32_t    zeroReorderDelay
         uint32_t    reservedBitField1   #[in]: Reserved bitfields and must be set to 0
         uint32_t    reservedBitFields[27] #[in]: Reserved bitfields and must be set to 0
         NV_ENC_QP   minQP               #[in]: Specifies the minimum QP used for rate control. Client must set NV_ENC_CONFIG::enableMinQP to 1.
@@ -674,6 +697,7 @@ cdef extern from "nvEncodeAPI.h":
         NVENC_EXTERNAL_ME_HINT_COUNTS_PER_BLOCKTYPE maxMEHintCountsPerBlock[2]  #[in]: If Client wants to pass external motion vectors in NV_ENC_PIC_PARAMS::meExternalHints buffer it must specify the maximum number of hint candidates per block per direction for the encode session.
                                         #The NV_ENC_INITIALIZE_PARAMS::maxMEHintCountsPerBlock[0] is for L0 predictors and NV_ENC_INITIALIZE_PARAMS::maxMEHintCountsPerBlock[1] is for L1 predictors.
                                         #This client must also set NV_ENC_INITIALIZE_PARAMS::enableExternalMEHints to 1.
+        NV_ENC_TUNING_INFO tuningInfo
         uint32_t    reserved[289]       #[in]: Reserved and must be set to 0
         void        *reserved2[64]      #[in]: Reserved and must be set to NULL
 
@@ -1290,7 +1314,7 @@ CODEC_PRESETS_GUIDS = {
     guidstr(NV_ENC_PRESET_P7_GUID)  : "P7",
 }
 
-YUV444_PRESETS = ("high-444", "lossless", "lossless-hp",)
+MODERN_PRESETS = ("P1", "P2", "P3", "P4", "P5", "P6", "P7")
 LOSSLESS_PRESETS = ("lossless", "lossless-hp",)
 
 cdef presetstr(GUID preset):
@@ -1356,16 +1380,17 @@ def get_COLORSPACES(encoding):
         out_cs.append("YUV420P")
     # `NATIVE_RGB` feeds `BGRX` straight to nvenc, which encodes it as 4:4:4,
     # so it requires 4:4:4 support rather than replacing it - see `get_target_pixel_format`:
-    if YUV444_CODEC_SUPPORT.get(encoding.lower(), YUV444_ENABLED):
+    yuv444 = YUV444_CODEC_SUPPORT.get(encoding.lower(), YUV444_ENABLED)
+    if yuv444:
         out_cs.append("YUV444P")
-    COLORSPACES = {
+    colorspaces = {
         "BGRX" : out_cs,
         "XRGB" : out_cs,
         "ARGB" : out_cs,
-        }
-    if SUPPORT_30BPP:
-        COLORSPACES["r210"] = ("GBRP10", )
-    return COLORSPACES
+        } if out_cs else {}
+    if SUPPORT_30BPP and NATIVE_RGB and yuv444 and TEN_BIT_CODEC_SUPPORT.get(encoding.lower()):
+        colorspaces["r210"] = ("GBRP10", )
+    return colorspaces
 
 def get_input_colorspaces(encoding):
     return list(get_COLORSPACES(encoding).keys())
@@ -1388,7 +1413,7 @@ context_counter = AtomicInteger()
 context_gen_counter = AtomicInteger()
 cdef double last_context_failure = 0
 
-# per-device preset denylist - should be mutated with device_lock held
+# Presets can fail for one codec and still work on the same device with another.
 bad_presets = {}
 
 def get_runtime_factor() -> float:
@@ -1408,6 +1433,7 @@ def get_runtime_factor() -> float:
     return f
 
 
+MIN_SIZE = {}
 MAX_SIZE = {}
 
 def get_width_mask(colorspace):
@@ -1423,17 +1449,11 @@ def get_height_mask(colorspace):
 def get_specs(encoding, colorspace):
     assert encoding in get_encodings(), "invalid format: %s (must be one of %s" % (encoding, get_encodings())
     assert colorspace in get_COLORSPACES(encoding), "invalid colorspace: %s (must be one of %s)" % (colorspace, get_COLORSPACES(encoding))
-    #ratings: quality, speed, setup cost, cpu cost, gpu cost, latency, max_w, max_h
-    #undocumented and found the hard way, see:
-    #https://github.com/Xpra-org/xpra/issues/1046#issuecomment-765450102
-    #https://github.com/Xpra-org/xpra/issues/1550
-    min_w, min_h = (128, 128)
+    min_w, min_h = MIN_SIZE.get(encoding, (128, 128))
     width_mask = get_width_mask(colorspace)
     height_mask = get_height_mask(colorspace)
-    #FIXME: we should probe this using WIDTH_MAX, HEIGHT_MAX!
-    global MAX_SIZE
     max_w, max_h = MAX_SIZE.get(encoding, (4096, 4096))
-    has_lossless_mode = colorspace in ("XRGB", "BGRX", "r210") and LOSSLESS_CODEC_SUPPORT.get(encoding, LOSSLESS_ENABLED)
+    has_lossless_mode = colorspace in ("ARGB", "XRGB", "BGRX", "r210") and LOSSLESS_CODEC_SUPPORT.get(encoding, LOSSLESS_ENABLED)
     cs = video_spec(encoding=encoding, input_colorspace=colorspace, output_colorspaces=get_COLORSPACES(encoding)[colorspace], has_lossless_mode=has_lossless_mode,
                       codec_class=Encoder, codec_type=get_type(),
                       quality=60+has_lossless_mode*40, speed=100, size_efficiency=100,
@@ -1574,6 +1594,8 @@ cdef class Encoder:
     cdef uint8_t ready
     cdef uint8_t closed
     cdef uint8_t threaded_init
+    cdef object init_complete
+    cdef bint device_context_user
 
     cdef object __weakref__
 
@@ -1593,23 +1615,22 @@ cdef class Encoder:
     cdef GUID get_preset(self, GUID codec) except *:
         global bad_presets
         presets = self.query_presets(codec)
+        device_id = self.cuda_device_context.device_id
+        for name in bad_presets.get((device_id, self.codec_name), ()):
+            presets.pop(name, None)
+        if DESIRED_PRESET in presets:
+            return c_parseguid(presets[DESIRED_PRESET])
         options = {}
-        #if a preset was specified, give it the best score possible (-1):
-        if DESIRED_PRESET:
-            options[-1] = DESIRED_PRESET
         #for new style presets (P1 - P7),
         #we only care about the quality here,
         #the speed is set using the "tuning"
-        for i in range(1, 8):
-            name = "P%i" % i
+        for name in MODERN_PRESETS:
             guid = presets.get(name)
             if not guid:
                 continue
             preset_quality = PRESET_QUALITY.get(name, 50)
             distance = abs(self.quality-preset_quality)
             options.setdefault(distance, []).append((name, guid))
-        #TODO: figure out why the new-style presets fail
-        options = {}
         #no new-style presets found,
         #fallback to older lookup code:
         if not options:
@@ -1631,13 +1652,8 @@ cdef class Encoder:
                     if x not in l:
                         l.append((name, x))
         log("get_preset(%s) speed=%s, quality=%s, lossless=%s, pixel_format=%s, options=%s", codecstr(codec), self.speed, self.quality, bool(self.lossless), self.pixel_format, options)
-        device_id = self.cuda_device_context.device_id
         for score in sorted(options.keys()):
             for preset, preset_guid in options.get(score):
-                if preset in bad_presets.get(device_id, []):
-                    log("skipping bad preset '%s' (speed=%s, quality=%s, lossless=%s, pixel_format=%s)", preset, self.speed, self.quality, self.lossless, self.pixel_format)
-                    continue
-
                 if preset and (preset in presets.keys()):
                     log("using preset '%s' for speed=%s, quality=%s, lossless=%s, pixel_format=%s", preset, self.speed, self.quality, self.lossless, self.pixel_format)
                     return c_parseguid(preset_guid)
@@ -1645,16 +1661,16 @@ cdef class Encoder:
 
     def init_context(self, encoding, unsigned int width, unsigned int height, src_format, options:typedict=None):
         assert NvEncodeAPICreateInstance is not None, "encoder module is not initialized"
+        assert not self.closed and not self.device_context_user, "encoder already used"
         log("init_context%s", (encoding, width, height, src_format, options))
         options = options or typedict()
-        cuda_device_context = options.get("cuda-device-context")
-        if not cuda_device_context:
+        cdc = options.get("cuda-device-context")
+        if cdc is None:
             raise RuntimeError("no cuda device context")
-        self.cuda_device_context = cuda_device_context
-        if src_format not in ("XRGB", "BGRX", "r210"):
+        if src_format not in ("ARGB", "XRGB", "BGRX", "r210"):
             raise ValueError(f"invalid source format {src_format}")
         dst_formats = options.strtupleget("dst-formats")
-        if not ("YUV420P" in dst_formats or "YUV444P" in dst_formats):
+        if not any(fmt in dst_formats for fmt in get_output_colorspaces(encoding, src_format)):
             raise ValueError(f"unsupported output formats {dst_formats}")
         self.width = width
         self.height = height
@@ -1667,6 +1683,12 @@ cdef class Encoder:
         self.input_height = roundup(height, 32)
         self.encoder_width = roundup(self.scaled_width, 32)
         self.encoder_height = roundup(self.scaled_height, 32)
+        min_w, min_h = MIN_SIZE.get(encoding, (0, 0))
+        max_w, max_h = MAX_SIZE.get(encoding, (0, 0))
+        if self.encoder_width < min_w or self.encoder_height < min_h:
+            raise ValueError(f"{encoding} requires at least {min_w}x{min_h}, got {self.encoder_width}x{self.encoder_height}")
+        if max_w and max_h and (self.encoder_width > max_w or self.encoder_height > max_h):
+            raise ValueError(f"{encoding} supports up to {max_w}x{max_h}, got {self.encoder_width}x{self.encoder_height}")
         self.src_format = src_format
         self.dst_formats = dst_formats
         self.encoding = encoding
@@ -1687,11 +1709,25 @@ cdef class Encoder:
         log("using %s %s compression at %s%% quality with pixel format %s",
             ["lossy","lossless"][self.lossless], encoding, self.quality, self.pixel_format)
 
+        self.init_complete = Event()
         self.threaded_init = options.boolget("threaded-init", THREADED_INIT)
-        if self.threaded_init:
-            start_thread(self.threaded_init_device, "threaded-init-device", daemon=True, args=(options,))
-        else:
-            self.init_device(options)
+        if not cdc.add_user():
+            raise TransientCodecException(f"{cdc} is being freed")
+        self.cuda_device_context = cdc
+        self.device_context_user = True
+        try:
+            if self.threaded_init:
+                start_thread(self.threaded_init_device, "threaded-init-device", daemon=True, args=(options,))
+            else:
+                try:
+                    self.init_device(options)
+                finally:
+                    self.init_complete.set()
+        except BaseException:
+            self.init_complete.set()
+            self.threaded_init = False
+            self.clean()
+            raise
 
 
     cdef _get_profile(self, options):
@@ -1706,7 +1742,7 @@ cdef class Encoder:
         profile = os.environ.get("XPRA_NVENC_PROFILE", "")
         profile = os.environ.get("XPRA_NVENC_%s_PROFILE" % csc_mode, profile)
         #now see if the client has requested a different value:
-        profile = options.strget("h264.%s.profile" % csc_mode, profile)
+        profile = options.strget(f"{self.encoding}.{csc_mode}.profile", profile)
         #for 4:4:4 (chromaFormatIDC=3) don't fall back to the "auto" profile,
         #which may resolve to a 4:2:0-only profile and get rejected at init time:
         if not profile and self.pixel_format in ("BGRX", "r210", "YUV444P"):
@@ -1715,36 +1751,51 @@ cdef class Encoder:
 
 
     def threaded_init_device(self, options : typedict):
-        global device_lock
-        with device_lock:
-            if SLOW_DOWN_INIT:
-                import time
-                time.sleep(SLOW_DOWN_INIT)
-            try:
-                self.init_device(options)
-            except NVENCException as e:
-                log("threaded_init_device(%s)", options, exc_info=True)
-                log.warn("Warning: failed to initialize NVENC device")
-                if not e.api_message:
-                    log.warn(" unknown error %i", e.code)
-                else:
-                    log.warn(" error %i:", e.code)
-                    log.warn(" '%s'", e.api_message)
-                self.clean()
-            except Exception as e:
-                log("threaded_init_device(%s)", options, exc_info=True)
-                log.warn("Warning: failed to initialize device:")
+        try:
+            with device_lock:
+                if self.closed:
+                    return
+                if SLOW_DOWN_INIT:
+                    import time
+                    time.sleep(SLOW_DOWN_INIT)
+                self.init_device(options, INIT_LOCK_TIMEOUT)
+        except BaseException as e:
+            log("threaded_init_device(%s)", options, exc_info=True)
+            if not self.closed and not self.cuda_device_context.freeing:
+                log.warn("Warning: failed to initialize NVENC device:")
                 log.warn(" %s", e)
-                self.clean()
+            # Allow synchronous cleanup if starting the cleanup thread fails.
+            self.init_complete.set()
+            self.clean()
+            if not isinstance(e, Exception):
+                raise
+        finally:
+            self.init_complete.set()
 
-    def init_device(self, options : typedict):
+    def init_device(self, options : typedict, lock_timeout: float = 0):
         global bad_presets
         cdef double start = monotonic()
-        with self.cuda_device_context as cuda_context:
-            self.init_cuda(cuda_context)
-            self.init_cuda_kernel(cuda_context)
+        cdc = self.cuda_device_context
+        # A previous encoder may still be cleaning up on the shared CUDA context.
+        if lock_timeout > 0 and not cdc.lock.acquire(timeout=lock_timeout):
+            raise TransientCodecException(f"timed out after {lock_timeout}s waiting for the {cdc} lock")
+        try:
+            if self.closed:
+                return
+            with cdc as cuda_context:
+                if self.closed:
+                    return
+                self.init_cuda(cuda_context)
+                self.init_cuda_kernel(cuda_context)
+        finally:
+            if lock_timeout > 0:
+                cdc.lock.release()
 
-        device_id = self.cuda_device_context.device_id
+        if self.closed:
+            return
+        if cdc.freeing:
+            raise TransientCodecException(f"{cdc} is being freed")
+        device_id = cdc.device_id
         try:
             #the example code accesses the cuda context after a context.pop()
             #(which is weird)
@@ -1755,16 +1806,18 @@ cdef class Encoder:
             log("init_cuda failed", exc_info=True)
             if self.preset_name and isinstance(e, NVENCException) and e.code==NV_ENC_ERR_INVALID_PARAM:
                 log("adding preset '%s' to bad presets", self.preset_name)
-                bad_presets.setdefault(device_id, []).append(self.preset_name)
+                bad_presets.setdefault((device_id, self.codec_name), []).append(self.preset_name)
             else:
                 record_device_failure(device_id)
             raise
         cdef double end = monotonic()
-        self.ready = 1
+        self.ready = not self.closed and not cdc.freeing
+        if cdc.freeing:
+            raise TransientCodecException(f"{cdc} is being freed")
         log("init_device(%s) took %1.fms", options, (end-start)*1000.0)
 
     def is_ready(self):
-        return bool(self.ready)
+        return self.ready and not self.closed
 
 
     def get_target_pixel_format(self, quality):
@@ -1978,6 +2031,8 @@ cdef class Encoder:
         params.version = NV_ENC_INITIALIZE_PARAMS_VER
         params.encodeGUID = codec
         params.presetGUID = preset
+        if self.preset_name in MODERN_PRESETS:
+            params.tuningInfo = self.get_tuning()
         params.encodeWidth = self.encoder_width
         params.encodeHeight = self.encoder_height
         params.maxEncodeWidth = self.encoder_width
@@ -1993,12 +2048,15 @@ cdef class Encoder:
         cdef NV_ENC_PRESET_CONFIG *presetConfig = self.get_preset_config(self.preset_name, codec, preset)
         if presetConfig==NULL:
             raise RuntimeError(f"could not find preset {self.preset_name}")
-        cdef NV_ENC_CONFIG *config = <NV_ENC_CONFIG*> cmalloc(sizeof(NV_ENC_CONFIG), "encoder config")
-        assert memcpy(config, &presetConfig.presetCfg, sizeof(NV_ENC_CONFIG))!=NULL
-        free(presetConfig)
+        cdef NV_ENC_CONFIG *config
+        try:
+            config = <NV_ENC_CONFIG*> cmalloc(sizeof(NV_ENC_CONFIG), "encoder config")
+            params.encodeConfig = config
+            memcpy(config, &presetConfig.presetCfg, sizeof(NV_ENC_CONFIG))
+        finally:
+            free(presetConfig)
         config.profileGUID = profile
         self.tune_preset(config)
-        params.encodeConfig = config
 
 
     cdef tune_preset(self, NV_ENC_CONFIG *config):
@@ -2007,6 +2065,13 @@ cdef class Encoder:
         #config.rcParams.enableMaxQP = 1
         config.gopLength = NVENC_INFINITE_GOPLENGTH
         config.frameIntervalP = 1
+        # Modern presets can enable frame lookahead even in synchronous mode.
+        config.rcParams.enableLookahead = 0
+        config.rcParams.lookaheadDepth = 0
+        config.rcParams.disableIadapt = 1
+        config.rcParams.disableBadapt = 1
+        config.rcParams.enableTemporalAQ = 0
+        config.rcParams.zeroReorderDelay = 1
         #0=max quality, 63 lowest quality
         qpmin = QP_MAX_VALUE-min(QP_MAX_VALUE, int(QP_MAX_VALUE*(self.quality)//100))
         qpmax = QP_MAX_VALUE-max(0, int(QP_MAX_VALUE*self.quality//100))
@@ -2046,29 +2111,36 @@ cdef class Encoder:
             raise ValueError(f"unknown pixel format {self.pixel_format!r}")
         log("chromaFormatIDC(%s)=%s", self.pixel_format, chromaFormatIDC)
 
+        cdef NV_ENC_CONFIG_H264_VUI_PARAMETERS *vui
         if self.codec_name=="H264":
+            config.encodeCodecConfig.h264Config.level = NV_ENC_LEVEL_AUTOSELECT
             config.encodeCodecConfig.h264Config.chromaFormatIDC = chromaFormatIDC
-            #config.encodeCodecConfig.h264Config.h264VUIParameters.colourDescriptionPresentFlag = 0
-            #config.encodeCodecConfig.h264Config.h264VUIParameters.videoSignalTypePresentFlag = 0
+            config.encodeCodecConfig.h264Config.disableSPSPPS = 0
             config.encodeCodecConfig.h264Config.idrPeriod = config.gopLength
             config.encodeCodecConfig.h264Config.enableIntraRefresh = INTRA_REFRESH
-            #config.encodeCodecConfig.h264Config.maxNumRefFrames = 16
-            #config.encodeCodecConfig.h264Config.h264VUIParameters.colourMatrix = 1      #AVCOL_SPC_BT709 ?
-            #config.encodeCodecConfig.h264Config.h264VUIParameters.colourPrimaries = 1   #AVCOL_PRI_BT709 ?
-            #config.encodeCodecConfig.h264Config.h264VUIParameters.transferCharacteristics = 1   #AVCOL_TRC_BT709 ?
-            #config.encodeCodecConfig.h264Config.h264VUIParameters.videoFullRangeFlag = 1
+            vui = &config.encodeCodecConfig.h264Config.h264VUIParameters
         elif self.codec_name=="H265":
             config.encodeCodecConfig.hevcConfig.chromaFormatIDC = chromaFormatIDC
             # assign the level so that a preset cannot leave one behind,
             # the encoder works out what it needs:
             config.encodeCodecConfig.hevcConfig.level = NV_ENC_LEVEL_AUTOSELECT
+            config.encodeCodecConfig.hevcConfig.disableSPSPPS = 0
             config.encodeCodecConfig.hevcConfig.idrPeriod = config.gopLength
             config.encodeCodecConfig.hevcConfig.enableIntraRefresh = INTRA_REFRESH
-            #config.encodeCodecConfig.hevcConfig.pixelBitDepthMinus8 = 2*int(self.bufferFmt==NV_ENC_BUFFER_FORMAT_ARGB10)
-            #config.encodeCodecConfig.hevcConfig.maxNumRefFramesInDPB = 16
-            #config.encodeCodecConfig.hevcConfig.hevcVUIParameters.videoFormat = ...
+            set_hevc_bit_depth(&config.encodeCodecConfig.hevcConfig, self.bufferFmt == NV_ENC_BUFFER_FORMAT_ARGB10)
+            # The SDK defines both VUI types with the same layout.
+            vui = <NV_ENC_CONFIG_H264_VUI_PARAMETERS *> &config.encodeCodecConfig.hevcConfig.hevcVUIParameters
         else:
             raise ValueError(f"invalid codec name {self.codec_name}")
+        if self.kernel is not None:
+            # The CUDA kernels convert sRGB pixels to full-range Rec. 601 YUV.
+            vui.videoSignalTypePresentFlag = 1
+            vui.videoFormat = 0  # Component
+            vui.videoFullRangeFlag = 1
+            vui.colourDescriptionPresentFlag = 1
+            vui.colourPrimaries = 1  # BT.709 (same primaries as sRGB)
+            vui.transferCharacteristics = 13  # sRGB
+            vui.colourMatrix = 6  # SMPTE 170M (Rec. 601)
 
     def init_buffers(self):
         log("init_buffers()")
@@ -2189,31 +2261,57 @@ cdef class Encoder:
     def is_closed(self) -> bool:
         return bool(self.closed)
 
-    def __dealloc__(self):
+    def __del__(self):
+        # clean() can start a thread that keeps the encoder alive.
         if not self.closed:
             self.clean()
 
 
     def clean(self):
-        if not self.closed:
-            self.closed = 1
-            if self.threaded_init:
+        if self.closed:
+            return
+        self.closed = 1
+        if self.init_complete is not None and (self.threaded_init or not self.init_complete.is_set()):
+            try:
                 start_thread(self.threaded_clean, "threaded-clean", daemon=True)
-            else:
-                self.do_clean()
+                return
+            except RuntimeError:
+                log("failed to start NVENC cleanup thread", exc_info=True)
+                self.init_complete.wait()
+        self.do_clean()
 
     def threaded_clean(self):
-        global device_lock
-        with device_lock:
-            self.do_clean()
+        # Wait for this encoder's init, even if it is between CUDA and NVENC setup.
+        self.init_complete.wait()
+        self.do_clean()
 
     def do_clean(self):
         cdc = self.cuda_device_context
         log("clean() cuda_context=%s, encoder context=%#x", cdc, <uintptr_t> self.context)
-        if cdc:
-            with cdc:
-                self.cuda_clean()
-                self.cuda_device_context = None
+        try:
+            if self.has_cuda_resources():
+                # Cleanup must wait for an in-flight encode on this context, even after free().
+                cleanup_lock_wait = 1
+                while not cdc.lock.acquire(timeout=cleanup_lock_wait):
+                    log.warn("Warning: still waiting %is for CUDA device lock during encoder cleanup", cleanup_lock_wait)
+                    cleanup_lock_wait = min(cleanup_lock_wait * 2, 60)
+                try:
+                    cuda_context = cdc.push_context()
+                    try:
+                        self.cuda_clean()
+                    finally:
+                        cuda_context.pop()
+                finally:
+                    cdc.lock.release()
+        finally:
+            self.cuda_device_context = None
+            self.cuda_context_ptr = NULL
+            if self.device_context_user:
+                self.device_context_user = False
+                cdc.remove_user()
+        self.reset_state()
+
+    cdef void reset_state(self):
         self.width = 0
         self.height = 0
         self.input_width = 0
@@ -2230,7 +2328,6 @@ cdef class Encoder:
         self.cuda_info = None
         self.pycuda_info = None
         self.cuda_device_info = None
-        self.kernel = None
         self.kernel_name = None
         self.max_block_sizes = 0
         self.max_grid_sizes = 0
@@ -2254,14 +2351,10 @@ cdef class Encoder:
         self.bytes_out = 0
         log("clean() done")
 
-    def _force_context_release(self):
-        # last-resort fallback when the CUDA device lock times out:
-        # decrement the counter so scoring is not permanently degraded
-        if self.context!=NULL:
-            log.warn("Warning: releasing nvenc context counter without proper CUDA cleanup")
-            self.context = NULL
-            global context_counter
-            context_counter.decrease()
+    cdef bint has_cuda_resources(self):
+        return (self.context != NULL or self.inputBuffer is not None
+                or self.cudaInputBuffer is not None or self.cudaOutputBuffer is not None
+                or self.kernel is not None)
 
     cdef void cuda_clean(self):
         log("cuda_clean()")
@@ -2271,53 +2364,48 @@ cdef class Encoder:
                 self.flushEncoder()
             except Exception as e:
                 log.warn("got exception on flushEncoder, continuing anyway", exc_info=True)
-        self.buffer_clean()
-        if self.context!=NULL:
-            try:
-                if self.bitstreamBuffer!=NULL:
-                    log("cuda_clean() destroying output bitstream buffer %#x", <uintptr_t> self.bitstreamBuffer)
-                    if DEBUG_API:
-                        log("nvEncDestroyBitstreamBuffer(%#x)", <uintptr_t> self.bitstreamBuffer)
-                    with nogil:
-                        r = self.functionList.nvEncDestroyBitstreamBuffer(self.context, self.bitstreamBuffer)
-                    raiseNVENC(r, "destroying output buffer")
-                    self.bitstreamBuffer = NULL
-                log("cuda_clean() destroying encoder %#x", <uintptr_t> self.context)
-                if DEBUG_API:
-                    log("nvEncDestroyEncoder(%#x)", <uintptr_t> self.context)
+        try:
+            if self.context != NULL:
+                self.close_encode_session()
+        finally:
+            self.kernel = None  # The PyCUDA function owns its CUDA module.
+            self.buffer_clean()
+
+    cdef void close_encode_session(self):
+        cdef NVENCSTATUS r
+        try:
+            if self.inputHandle != NULL:
                 with nogil:
-                    r = self.functionList.nvEncDestroyEncoder(self.context)
-                raiseNVENC(r, "destroying context")
-            finally:
-                self.functionList = NULL
-                self.context = NULL
-                global context_counter
-                context_counter.decrease()
-                log(f"cuda_clean() (still {context_counter} contexts in use)")
-        else:
-            log("skipping encoder context cleanup")
-        self.cuda_context_ptr = <void *> 0
+                    r = self.functionList.nvEncUnregisterResource(self.context, self.inputHandle)
+                if r:
+                    log.warn("Warning: failed to unregister NVENC input buffer: %s", nvencStatusInfo(r))
+            if self.bitstreamBuffer != NULL:
+                with nogil:
+                    r = self.functionList.nvEncDestroyBitstreamBuffer(self.context, self.bitstreamBuffer)
+                if r:
+                    log.warn("Warning: failed to destroy NVENC output buffer: %s", nvencStatusInfo(r))
+        finally:
+            self.inputHandle = NULL
+            self.bitstreamBuffer = NULL
+            with nogil:
+                r = self.functionList.nvEncDestroyEncoder(self.context)
+            self.context = NULL
+            self.free_function_list()
+            context_counter.decrease()
+        raiseNVENC(r, "destroying context")
 
     def buffer_clean(self):
-        if self.inputHandle!=NULL and self.context!=NULL:
-            log("buffer_clean() unregistering CUDA output buffer input handle %#x", <uintptr_t> self.inputHandle)
-            if DEBUG_API:
-                log("nvEncUnregisterResource(%#x)", <uintptr_t> self.inputHandle)
-            with nogil:
-                r = self.functionList.nvEncUnregisterResource(self.context, self.inputHandle)
-            raiseNVENC(r, "unregistering CUDA input buffer")
-            self.inputHandle = NULL
-        if self.inputBuffer is not None:
-            log("buffer_clean() freeing CUDA host buffer %s", self.inputBuffer)
-            self.inputBuffer = None
-        if self.cudaInputBuffer is not None:
-            log("buffer_clean() freeing CUDA input buffer %#x", int(self.cudaInputBuffer))
-            self.cudaInputBuffer.free()
-            self.cudaInputBuffer = None
-        if self.cudaOutputBuffer is not None:
-            log("buffer_clean() freeing CUDA output buffer %#x", int(self.cudaOutputBuffer))
-            self.cudaOutputBuffer.free()
-            self.cudaOutputBuffer = None
+        self.inputBuffer = None
+        cuda_input = self.cudaInputBuffer
+        cuda_output = self.cudaOutputBuffer
+        self.cudaInputBuffer = None
+        self.cudaOutputBuffer = None
+        try:
+            if cuda_input is not None:
+                cuda_input.free()
+        finally:
+            if cuda_output is not None:
+                cuda_output.free()
 
     def get_width(self) -> int:
         return self.width
@@ -2399,10 +2487,12 @@ cdef class Encoder:
 
     def compress_image(self, image, options=None, int retry=0):
         options = options or {}
-        cuda_device_context = options.get("cuda-device-context")
-        assert cuda_device_context, "no cuda device context"
-        #cuda_device_context.__enter__ does self.context.push()
-        with cuda_device_context as cuda_context:
+        cdc = self.cuda_device_context
+        if cdc is None:
+            raise TransientCodecException("NVENC encoder has no CUDA device context")
+        with cdc as cuda_context:
+            if not self.is_ready():
+                raise TransientCodecException("NVENC encoder is not ready")
             quality = options.get("quality", -1)
             if quality>=0:
                 self.set_encoding_quality(quality)
@@ -2414,12 +2504,17 @@ cdef class Encoder:
     cdef do_compress_image(self, cuda_context, image):
         assert self.context, "nvenc context is not initialized"
         assert cuda_context, "missing device context"
+        if image.get_pixel_format() != self.src_format:
+            raise ValueError(f"expected {self.src_format} pixels, got {image.get_pixel_format()}")
         cdef unsigned int w = image.get_width()
         cdef unsigned int h = image.get_height()
+        if not w or not h:
+            raise ValueError(f"invalid NVENC image size {w}x{h}")
         gpu_buffer = image.get_gpu_buffer()
         cdef unsigned int stride = image.get_rowstride()
-        log("do_compress_image(%s) kernel=%s, GPU buffer=%#x, stride=%i, input pitch=%i, output pitch=%i",
-            image, self.kernel_name, int(gpu_buffer or 0), stride, self.inputPitch, self.outputPitch)
+        log("do_compress_image(%s) kernel=%s, GPU buffer=%s, stride=%i, input pitch=%i, output pitch=%i",
+            image, self.kernel_name, gpu_buffer, stride, self.inputPitch, self.outputPitch)
+        cdef bint cuda_buffer = isinstance(gpu_buffer, driver.DeviceAllocation)
         assert image.get_planes()==ImageWrapper.PACKED, "invalid number of planes: %s" % image.get_planes()
         assert (w & self.width_mask)<=self.input_width, "invalid width: %s" % w
         assert (h & self.height_mask)<=self.input_height, "invalid height: %s" % h
@@ -2432,7 +2527,7 @@ cdef class Encoder:
         cdef unsigned long input_size
         if self.kernel:
             #copy to input buffer, CUDA kernel converts into output buffer:
-            if GPU_MEMCOPY and gpu_buffer and stride<=self.inputPitch:
+            if GPU_MEMCOPY and cuda_buffer and stride<=self.inputPitch:
                 driver.memcpy_dtod(self.cudaInputBuffer, int(gpu_buffer), stride*h)
                 log("GPU memcopy %i bytes from %#x to %#x", stride*h, int(gpu_buffer), int(self.cudaInputBuffer))
             else:
@@ -2443,7 +2538,7 @@ cdef class Encoder:
             input_size = self.inputPitch * self.input_height
         else:
             #go direct to the CUDA "output" buffer:
-            if GPU_MEMCOPY and gpu_buffer and stride<=self.outputPitch:
+            if GPU_MEMCOPY and cuda_buffer and stride<=self.outputPitch:
                 driver.memcpy_dtod(self.cudaOutputBuffer, int(gpu_buffer), stride*h)
                 log("GPU memcopy %i bytes from %#x to %#x", stride*h, int(gpu_buffer), int(self.cudaOutputBuffer))
             else:
@@ -2552,13 +2647,9 @@ cdef class Encoder:
         #a grid is a group of blocks: (gridw * gridh) blocks
         cdef uint32_t blockw = 32
         cdef uint32_t blockh = 32
-        cdef uint32_t gridw = MAX(1, w//(blockw*dx))
-        cdef uint32_t gridh = MAX(1, h//(blockh*dy))
-        #if dx or dy made us round down, add one:
-        if gridw*dx*blockw<w:
-            gridw += 1
-        if gridh*dy*blockh<h:
-            gridh += 1
+        # Cover the aligned output so the kernel writes the edge padding too.
+        cdef uint32_t gridw = (self.encoder_width + blockw*dx - 1)//(blockw*dx)
+        cdef uint32_t gridh = (self.encoder_height + blockh*dy - 1)//(blockh*dy)
         cdef unsigned int in_w = self.input_width
         cdef unsigned int in_h = self.input_height
         if self.scaling:
@@ -2690,8 +2781,9 @@ cdef class Encoder:
         #update info:
         self.free_memory, self.total_memory = driver.mem_get_info()
 
+        client_csc = {"NV12": "YUV420P", "BGRX": "YUV444P", "r210": "GBRP10"}
         client_options = {
-                    "csc"       : CSC_ALIAS.get(self.pixel_format, self.pixel_format),
+                    "csc"       : client_csc.get(self.pixel_format, self.pixel_format),
                     "frame"     : int(self.frames),
                     "pts"       : int(timestamp-self.first_frame_timestamp),
                     }
@@ -2727,13 +2819,14 @@ cdef class Encoder:
         presetConfig.presetCfg.version = NV_ENC_CONFIG_VER
         if DEBUG_API:
             log("nvEncGetEncodePresetConfig(%s, %s)", codecstr(encode_GUID), presetstr(preset_GUID))
-        if len(name)==2 and name[0]=="P":
+        if name in MODERN_PRESETS:
             tuning = self.get_tuning()
             log("tuning=%s (%i)", TUNING_STR.get(tuning, "unknown"), tuning)
             r = self.functionList.nvEncGetEncodePresetConfigEx(self.context, encode_GUID, preset_GUID, tuning, presetConfig)
         else:
             r = self.functionList.nvEncGetEncodePresetConfig(self.context, encode_GUID, preset_GUID, presetConfig)
         if r!=0:
+            free(presetConfig)
             log.warn("failed to get preset config for %s (%s / %s): %s", name, guidstr(encode_GUID), guidstr(preset_GUID), NV_ENC_STATUS_TXT.get(r, r))
             return NULL
         return presetConfig
@@ -2779,7 +2872,7 @@ cdef class Encoder:
                 preset_name = CODEC_PRESETS_GUIDS.get(preset_str, "")
                 if DEBUG_API:
                     log("* %s : %s", preset_str, preset_name or "unknown!")
-                if preset_name is None:
+                if not preset_name:
                     global UNKNOWN_PRESETS
                     if preset_str not in UNKNOWN_PRESETS:
                         UNKNOWN_PRESETS.append(preset_str)
@@ -2795,7 +2888,7 @@ cdef class Encoder:
                             log("* %-20s P frame interval=%i, gop length=%-10s", preset_name or "unknown!", encConfig.frameIntervalP, gop)
                         finally:
                             free(presetConfig)
-                    presets[preset_name] = preset_str
+                        presets[preset_name] = preset_str
             if len(unknowns)>0:
                 log.warn("Warning: found some unknown NVENC presets:")
                 for x in unknowns:
@@ -2919,6 +3012,8 @@ cdef class Encoder:
                 else:
                     log("[%s] %s", x, codec_name)
 
+                minw = self.query_encoder_caps(encode_GUID, NV_ENC_CAPS_WIDTH_MIN)
+                minh = self.query_encoder_caps(encode_GUID, NV_ENC_CAPS_HEIGHT_MIN)
                 maxw = self.query_encoder_caps(encode_GUID, NV_ENC_CAPS_WIDTH_MAX)
                 maxh = self.query_encoder_caps(encode_GUID, NV_ENC_CAPS_HEIGHT_MAX)
                 async = self.query_encoder_caps(encode_GUID, NV_ENC_CAPS_ASYNC_ENCODE_SUPPORT)
@@ -2926,10 +3021,17 @@ cdef class Encoder:
                 codec = {
                          "guid"         : guidstr(encode_GUID),
                          "name"         : codec_name,
+                         "min-size"     : (minw, minh),
                          "max-size"     : (maxw, maxh),
                          "async"        : async,
-                         "rate-control" : rate_control
+                         "rate-control" : rate_control,
+                         "yuv444"       : bool(YUV444_ENABLED and self.query_encoder_caps(encode_GUID, NV_ENC_CAPS_SUPPORT_YUV444_ENCODE)),
                          }
+                if codec_name == "HEVC" and SUPPORT_30BPP and NATIVE_RGB:
+                    codec["10-bit"] = bool(
+                        self.query_encoder_caps(encode_GUID, NV_ENC_CAPS_SUPPORT_10BIT_ENCODE)
+                        and "ARGB10" in self.query_input_formats(encode_GUID)
+                    )
                 if full_query:
                     presets = self.query_presets(encode_GUID)
                     profiles = self.query_profiles(encode_GUID)
@@ -2946,19 +3048,28 @@ cdef class Encoder:
         return codecs
 
 
-    def open_encode_session(self):
-        global context_counter, context_gen_counter, last_context_failure
-        cdef NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params
+    cdef void free_function_list(self):
+        free(self.functionList)
+        self.functionList = NULL
 
+    def open_encode_session(self):
         assert self.functionList is NULL, "session already active"
         assert self.context is NULL, "context already set"
         assert self.cuda_context_ptr!=NULL, "cuda context is not set"
-        #params = <NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS*> malloc(sizeof(NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS))
         log("open_encode_session() cuda_context=%s, cuda_context_ptr=%#x", self.cuda_device_context, <uintptr_t> self.cuda_context_ptr)
 
         self.functionList = <NV_ENCODE_API_FUNCTION_LIST*> cmalloc(sizeof(NV_ENCODE_API_FUNCTION_LIST), "function list")
-        assert memset(self.functionList, 0, sizeof(NV_ENCODE_API_FUNCTION_LIST))!=NULL
         log("open_encode_session() functionList=%#x", <uintptr_t> self.functionList)
+        try:
+            self.do_open_encode_session()
+        except BaseException:
+            if self.context == NULL:
+                self.free_function_list()
+            raise
+
+    cdef void do_open_encode_session(self):
+        global context_counter, context_gen_counter, last_context_failure
+        cdef NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params
 
         #get NVENC function pointers:
         memset(self.functionList, 0, sizeof(NV_ENCODE_API_FUNCTION_LIST))
@@ -2980,9 +3091,12 @@ cdef class Encoder:
             cstr = <unsigned char*> &params
             pstr = cstr[:sizeof(NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS)]
             log("calling nvEncOpenEncodeSessionEx @ %#x, NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS=%s", <uintptr_t> self.functionList.nvEncOpenEncodeSessionEx, pstr)
-        self.context = NULL
+        cdef void *context = NULL
         with nogil:
-            r = self.functionList.nvEncOpenEncodeSessionEx(&params, &self.context)
+            r = self.functionList.nvEncOpenEncodeSessionEx(&params, &context)
+            if r and context != NULL:
+                # The driver can return a partial session on failure.
+                self.functionList.nvEncDestroyEncoder(context)
         if DEBUG_API:
             log("nvEncOpenEncodeSessionEx(..)=%s", r)
         if r in OPEN_TRANSIENT_ERROR:
@@ -2990,7 +3104,7 @@ cdef class Encoder:
             msg = "could not open encode session: %s" % (nvencStatusInfo(r) or r)
             log(msg)
             raise TransientCodecException(msg)
-        if self.context==NULL:
+        if context==NULL:
             if r!=0:
                 msg = nvencStatusInfo(r) or str(r)
             else:
@@ -2998,6 +3112,7 @@ cdef class Encoder:
             last_context_failure = monotonic()
             raise RuntimeError("cannot open encoding session: %s, %i contexts are in use" % (msg, context_counter.get()))
         raiseNVENC(r, "opening session")
+        self.context = context
         context_counter.increase()
         context_gen_counter.increase()
         log("success, encoder context=%#x (%s context%s in use)", <uintptr_t> self.context, context_counter, engs(context_counter))
@@ -3062,6 +3177,8 @@ def init_module():
                     })
                 try:
                     test_encoder = Encoder()
+                    # The capability probe opens a session without calling init_context().
+                    test_encoder.cuda_device_context = cdc
                     test_encoder.init_cuda(device_context)
                     log("test encoder=%s", test_encoder)
                     test_encoder.open_encode_session()
@@ -3074,8 +3191,9 @@ def init_module():
                     devices.remove(device_id)
                     continue
                 finally:
-                    test_encoder.clean()
-                    test_encoder = None
+                    if test_encoder is not None:
+                        test_encoder.clean()
+                        test_encoder = None
 
                 test_encodings = []
                 for e in TEST_ENCODINGS:
@@ -3093,17 +3211,19 @@ def init_module():
                             log.warn(" does not support %s", nvenc_encoding_name)
                         FAILED_ENCODINGS.add(e)
                         continue
-                    #ensure MAX_SIZE is set:
-                    cmax = MAX_SIZE.get(e)
-                    qmax = codec_query.get("max-size")
-                    if qmax:
-                        #minimum of current value and value for this device:
-                        qmx, qmy = qmax
-                        cmx, cmy = cmax or qmax
-                        v = min(qmx, cmx), min(qmy, cmy)
-                        log("max-size(%s)=%s", e, v)
-                        MAX_SIZE[e] = v
-                    test_encodings.append(e)
+                    min_w, min_h = codec_query["min-size"]
+                    old_w, old_h = MIN_SIZE.get(e, (128, 128))
+                    MIN_SIZE[e] = max(min_w, old_w), max(min_h, old_h)
+                    max_w, max_h = codec_query["max-size"]
+                    if max_w and max_h:
+                        old_w, old_h = MAX_SIZE.get(e, (max_w, max_h))
+                        MAX_SIZE[e] = min(max_w, old_w), min(max_h, old_h)
+                    TEN_BIT_CODEC_SUPPORT[e] = codec_query.get("10-bit", False)
+                    YUV444_CODEC_SUPPORT[e] = codec_query["yuv444"]
+                    if get_input_colorspaces(e):
+                        test_encodings.append(e)
+                    else:
+                        FAILED_ENCODINGS.add(e)
 
                 log("will test: %s", test_encodings)
                 for encoding in test_encodings:
@@ -3115,14 +3235,17 @@ def init_module():
                     test_encoder = None
                     try:
                         test_encoder = Encoder()
-                        test_encoder.init_context(encoding, 1920, 1080, src_format, options)
+                        min_w, min_h = MIN_SIZE[encoding]
+                        max_w, max_h = MAX_SIZE.get(encoding, (1920, 1088))
+                        width = min(max_w & ~31, max(1920, min_w))
+                        height = min(max_h & ~31, max(1080, min_h))
+                        test_encoder.init_context(encoding, width, height, src_format, options)
                         success = True
                         if client_key:
                             log("the license key '%s' is valid", client_key)
                             valid_keys.append(client_key)
                         #check for YUV444 support
-                        yuv444_support = YUV444_ENABLED and test_encoder.query_encoder_caps(test_encoder.get_codec(), <NV_ENC_CAPS> NV_ENC_CAPS_SUPPORT_YUV444_ENCODE)
-                        YUV444_CODEC_SUPPORT[encoding] = bool(yuv444_support)
+                        yuv444_support = YUV444_CODEC_SUPPORT[encoding]
                         if YUV444_ENABLED and not yuv444_support:
                             wkey = "nvenc:%s-%s-%s" % (device_id, encoding, "YUV444")
                             if first_time(wkey):
@@ -3213,4 +3336,11 @@ def selftest(full=False):
         from xpra.codecs.codec_checks import get_encoder_max_sizes
         from xpra.codecs.nvidia.nvenc import encoder
         init_module()
-        log.info("%s max dimensions: %s", encoder, get_encoder_max_sizes(encoder))
+        cdc = get_device_context(typedict())
+        if cdc is None:
+            raise RuntimeError("no CUDA device for the NVENC dimension probe")
+        try:
+            options = {"cuda-device-context": cdc, "threaded-init": False}
+            log.info("%s max dimensions: %s", encoder, get_encoder_max_sizes(encoder, options))
+        finally:
+            cdc.free()

@@ -267,7 +267,7 @@ def make_test_image(pixel_format:str, w:int, h:int, plane_values=(0x20, 0x80, 0x
             planes = tuple(makebuf(sizes[i], plane_values[i]) for i in range(nplanes))
         return makeimage(planes, rowstride=strides, planes=nplanes)
         #l = len(y)+len(u)+len(v)
-    if pixel_format in ("RGB", "BGR", "RGBX", "BGRX", "XRGB", "BGRA", "RGBA", "r210", "BGR48"):
+    if pixel_format in ("RGB", "BGR", "RGBX", "BGRX", "XRGB", "ARGB", "BGRA", "RGBA", "r210", "BGR48"):
         Bpp = len(pixel_format)
         if pixel_format=="BGR48":
             Bpp = 6
@@ -381,15 +381,15 @@ def testencoding(encoder_module, encoding:str, full:bool):
     W, H = DEFAULT_TEST_SIZE
     do_testencoding(encoder_module, encoding, W, H, full)
 
-def get_encoder_max_sizes(encoder_module):
+def get_encoder_max_sizes(encoder_module, options=None):
     w, h = TEST_LIMIT_W, TEST_LIMIT_H
     for encoding in encoder_module.get_encodings():
-        ew, eh = get_encoder_max_size(encoder_module, encoding)
+        ew, eh = get_encoder_max_size(encoder_module, encoding, options=options)
         w = min(w, ew)
         h = min(h, eh)
     return w, h
 
-def get_encoder_max_size(encoder_module, encoding:str, limit_w:int=TEST_LIMIT_W, limit_h:int=TEST_LIMIT_H):
+def get_encoder_max_size(encoder_module, encoding:str, limit_w:int=TEST_LIMIT_W, limit_h:int=TEST_LIMIT_H, options=None):
     #probe to find the max dimensions:
     #(it may go higher but we don't care as windows can't)
     etype = encoder_module.get_type()
@@ -398,73 +398,82 @@ def get_encoder_max_size(encoder_module, encoding:str, limit_w:int=TEST_LIMIT_W,
     def elog(s, *args):
         log(f"{einfo()} "+s, *args)
     log("get_encoder_max_size%s", (encoder_module, encoding, limit_w, limit_h))
-    maxw = w = 512
+    specs = [spec for src in encoder_module.get_input_colorspaces(encoding)
+             for spec in encoder_module.get_specs(encoding, src)]
+    min_w = max(128, max((spec.min_w for spec in specs), default=0))
+    min_h = max(128, max((spec.min_h for spec in specs), default=0))
+    maxw, w = 0, max(512, min_w)
     while w<=limit_w:
         try:
-            do_testencoding(encoder_module, encoding, w, 128)
+            do_testencoding(encoder_module, encoding, w, min_h, options=options)
             maxw = w
             w *= 2
         except Exception as e:
-            elog(f"is limited to max width={max} for {encoding}")
+            elog(f"failed width={w} for {encoding}")
             log(f" {e}")
             del e
             break
     elog(f"max width={maxw}")
-    maxh = h = 512
+    maxh, h = 0, max(512, min_h)
     while h<=limit_h:
         try:
-            do_testencoding(encoder_module, encoding, 128, h)
+            do_testencoding(encoder_module, encoding, min_w, h, options=options)
             maxh = h
             h *= 2
         except Exception as e:
-            elog(f"is limited to max height={maxh} for {encoding}")
+            elog(f"failed height={h} for {encoding}")
             log(f" {e}")
             del e
             break
     elog(f"max height={maxh}")
+    if not maxw or not maxh:
+        raise RuntimeError(f"{einfo()} could not encode the dimension probes")
     #now try combining width and height
     #as there might be a lower limit based on the total number of pixels:
-    MAX_WIDTH, MAX_HEIGHT = maxw, maxh
+    max_size = max(((maxw, min_h), (min_w, maxh)), key=lambda size: size[0] * size[1])
     #start at half:
     v = max(512, min(maxw, maxh)//2)
-    while v<max(limit_w, limit_h):
+    while v<=max(maxw, maxh):
         for tw, th in ((v, v), (v*2, v)):
-            if tw>limit_w or th>limit_h:
+            w = max(min_w, min(maxw, tw))
+            h = max(min_h, min(maxh, th))
+            if w*h <= max_size[0]*max_size[1]:
                 continue
             try:
-                w = min(maxw, tw)
-                h = min(maxh, th)
-                do_testencoding(encoder_module, encoding, w, h)
+                do_testencoding(encoder_module, encoding, w, h, options=options)
                 elog(f"can handle {w}x{h} for {encoding}")
-                MAX_WIDTH, MAX_HEIGHT = w, h
+                max_size = w, h
             except Exception as e:
-                elog(f"is limited to {MAX_WIDTH}x{MAX_HEIGHT} for {encoding}")
+                elog(f"could not encode {w}x{h} for {encoding}")
                 log(f" {e}")
                 del e
                 break
         v *= 2
-    elog(f"max dimensions for {encoding}: {MAX_WIDTH}x{MAX_HEIGHT}")
-    return MAX_WIDTH, MAX_HEIGHT
+    elog("max dimensions for %s: %sx%s", encoding, *max_size)
+    return max_size
 
 
-def do_testencoding(encoder_module, encoding, W:int, H:int, full:bool=False, limit_w:int=TEST_LIMIT_W, limit_h:int=TEST_LIMIT_H):
+def do_testencoding(encoder_module, encoding, W:int, H:int, full:bool=False,
+                    limit_w:int=TEST_LIMIT_W, limit_h:int=TEST_LIMIT_H, options=None):
     for cs_in in encoder_module.get_input_colorspaces(encoding):
         for cs_out in encoder_module.get_output_colorspaces(encoding, cs_in):
             for spec in encoder_module.get_specs(encoding, cs_in):
-                test_encoder_spec(spec.codec_class, encoding, cs_in, cs_out, W, H, full, limit_w, limit_h)
+                test_encoder_spec(spec.codec_class, encoding, cs_in, cs_out, W, H, full, limit_w, limit_h, options)
 
-def test_encoder_spec(encoder_class:Callable, encoding:str, cs_in:str, cs_out:str, W:int, H:int, full:bool=False, limit_w:int=TEST_LIMIT_W, limit_h:int=TEST_LIMIT_H):
+def test_encoder_spec(encoder_class:Callable, encoding:str, cs_in:str, cs_out:str, W:int, H:int, full:bool=False,
+                      limit_w:int=TEST_LIMIT_W, limit_h:int=TEST_LIMIT_H, options=None):
     e = None
     try:
         e = encoder_class()
         etype = e.get_type()
-        options = typedict({
+        encoder_options = typedict({
             #"b-frames" : True,
             "dst-formats" : [cs_out],
             "quality" : 50,
             "speed" : 50,
             })
-        e.init_context(encoding, W, H, cs_in, options)
+        encoder_options.update(options or ())
+        e.init_context(encoding, W, H, cs_in, encoder_options)
         N = 5
         data = meta = None
         for i in range(N):
@@ -497,7 +506,7 @@ def test_encoder_spec(encoder_class:Callable, encoding:str, cs_in:str, cs_out:st
                 wrong_format = wrong_formats[0]
                 try:
                     image = make_test_image(wrong_format, W, H)
-                    out = e.compress_image(image, options=options)
+                    out = e.compress_image(image, options=encoder_options)
                 except Exception:
                     out = None
                 if out is not None:
@@ -507,7 +516,7 @@ def test_encoder_spec(encoder_class:Callable, encoding:str, cs_in:str, cs_out:st
                     continue
                 try:
                     image = make_test_image(cs_in, w, h)
-                    out = e.compress_image(image, options=options)
+                    out = e.compress_image(image, options=encoder_options)
                 except Exception:
                     out = None
                 if out is not None:

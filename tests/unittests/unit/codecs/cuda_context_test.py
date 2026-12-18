@@ -6,7 +6,7 @@
 
 import unittest
 from threading import Event, RLock, Thread
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from xpra.codecs.codec_constants import TransientCodecException
 
@@ -26,7 +26,11 @@ class TestCudaContext(unittest.TestCase):
         cdc = cuda_device_context(0, device)
         if initialized:
             cdc.context = cuda_context
-        self.addCleanup(cdc.free)
+        def free():
+            cuda_context.push.side_effect = None
+            cdc.free()
+
+        self.addCleanup(free)
         return cdc, device, cuda_context
 
     def assert_lock_available(self, cdc, expected=True):
@@ -174,13 +178,69 @@ class TestCudaContext(unittest.TestCase):
             worker.join(5)
         self.assertFalse(worker.is_alive())
         self.assertEqual(errors, [])
-        context.push.assert_called_once_with()
-        context.pop.assert_called_once_with()
-        context.detach.assert_called_once_with()
+        self.assertEqual(context.mock_calls, [call.push(), call.pop(), call.push(), call.detach()])
         self.assertIsNone(device_context.context)
         self.assertIsNone(device_context.device)
         device_context.free()
         context.detach.assert_called_once_with()
+
+    def test_free_defers_until_the_last_user(self):
+        cdc, _, cuda_context = self.make_context(initialized=True)
+        self.assertTrue(cdc.add_user())
+        self.assertTrue(cdc.add_user())
+        cdc.free()
+
+        self.assertIs(cdc.context, cuda_context)
+        self.assertFalse(cdc.add_user())
+        with self.assertRaises(TransientCodecException):
+            with cdc:
+                self.fail("entered a context pending free")
+        self.assert_lock_available(cdc)
+
+        cdc.remove_user()
+        cuda_context.detach.assert_not_called()
+        cdc.remove_user()
+        self.assertEqual(cuda_context.mock_calls, [call.push(), call.detach()])
+        self.assertIsNone(cdc.context)
+        cdc.free()
+        cuda_context.detach.assert_called_once_with()
+
+    def test_free_during_threaded_cleanup(self):
+        cdc, _, cuda_context = self.make_context(initialized=True)
+        self.assertTrue(cdc.add_user())
+        pushed = Event()
+        release = Event()
+
+        def threaded_clean():
+            with cdc.lock:
+                context = cdc.push_context()
+                pushed.set()
+                release.wait(5)
+                context.pop()
+            cdc.remove_user()
+
+        thread = Thread(target=threaded_clean, daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(pushed.wait(5))
+            cdc.free()
+            self.assertEqual(cuda_context.mock_calls, [call.push()])
+        finally:
+            release.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNone(cdc.context)
+        self.assertEqual(cuda_context.mock_calls, [call.push(), call.pop(), call.push(), call.detach()])
+
+    def test_free_before_first_use(self):
+        cdc, device, _ = self.make_context()
+        cdc.free()
+        self.assertFalse(cdc)
+        self.assertFalse(cdc.add_user())
+        with self.assertRaises(TransientCodecException):
+            with cdc:
+                self.fail("entered a freed context")
+        device.make_context.assert_not_called()
 
 
 if __name__ == "__main__":

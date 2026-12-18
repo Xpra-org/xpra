@@ -24,7 +24,7 @@ def main(argv) -> int:
                 "xpra.codecs.nvidia",
                 "pycuda",
                 "pycuda.driver",
-                "xpra.codecs.nvidia.cuda.context",
+                "xpra.codecs.nvidia.cuda_context",
             ):
                 try:
                     module = import_module(component)

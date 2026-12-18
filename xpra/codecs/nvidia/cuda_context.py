@@ -10,7 +10,7 @@
 import os
 import sys
 from time import monotonic
-from threading import RLock
+from threading import Lock, RLock
 from typing import Tuple, Dict, Any, Optional, List
 
 from xpra.codecs.codec_constants import TransientCodecException
@@ -468,7 +468,7 @@ def get_default_device_context():
 
 
 class cuda_device_context:
-    __slots__ = ("device_id", "device", "context", "lock", "opengl")
+    __slots__ = ("device_id", "device", "context", "lock", "opengl", "users_lock", "users", "freeing")
     def __init__(self, device_id, device, opengl=False):
         assert device, "no cuda device"
         self.device_id = device_id
@@ -476,6 +476,10 @@ class cuda_device_context:
         self.opengl = opengl
         self.context = None
         self.lock = RLock()
+        # NVENC initialization and cleanup can outlive the connection's encode thread.
+        self.users_lock = Lock()
+        self.users = 0
+        self.freeing = False
         log("%r", self)
 
     def __bool__(self):
@@ -485,6 +489,8 @@ class cuda_device_context:
         if not self.lock.acquire(False):
             raise TransientCodecException("failed to acquire cuda device lock")
         try:
+            if self.freeing:
+                raise TransientCodecException("the cuda device context is being freed")
             if not self.context:
                 self.make_context()
             return self.push_context()
@@ -544,20 +550,51 @@ class cuda_device_context:
         return info
 
 
+    def add_user(self) -> bool:
+        with self.users_lock:
+            if self.freeing:
+                return False
+            self.users += 1
+            return True
+
+    def remove_user(self) -> None:
+        with self.users_lock:
+            self.users -= 1
+            free_now = self.freeing and self.users == 0
+        if free_now:
+            self.do_free()
+
     def __del__(self):
-        self.free()
+        if hasattr(self, "lock"):
+            self.do_free()
 
     def free(self) -> None:
-        # Keep the context available until its current user has popped it.
+        with self.users_lock:
+            self.freeing = True
+            if self.users:
+                return
+        self.do_free()
+
+    def do_free(self) -> None:
         with self.lock:
             c = self.context
             if log:
                 log("free() context=%s", c)
-            if c:
+            try:
+                if c:
+                    # PyCUDA destroys a context from another thread only if it is current.
+                    # Detaching also removes it from the current thread's stack.
+                    try:
+                        c.push()
+                    except Exception:
+                        if log:
+                            log("failed to push %s before detaching it", c, exc_info=True)
+                    finally:
+                        c.detach()
+            finally:
                 self.device_id = 0
                 self.device = None
                 self.context = None
-                c.detach()
 
 
 #cache kernel fatbin files:

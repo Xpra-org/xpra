@@ -106,15 +106,20 @@ class EncodingsMixin(StubSourceMixin):
     def allocate_cuda_device_context(self):
         cudalog = Logger("cuda")
         cudalog(f"allocate_cuda_device_context() cuda_device_context={self.cuda_device_context}")
+        if self.is_closed():
+            return None
         if not self.cuda_device_context:
             try:
                 # pylint: disable=import-outside-toplevel
-                from xpra.codecs.nvidia.cuda.context import get_device_context
+                from xpra.codecs.nvidia.cuda_context import get_device_context
             except ImportError as e:
                 cudalog(f"unable to import cuda context: {e}")
                 return None
             try:
                 self.cuda_device_context = get_device_context(self.encoding_options)
+                if self.is_closed():
+                    self.free_cuda_device_context()
+                    return None
                 cudalog("cuda_device_context=%s", self.cuda_device_context)
             except Exception as e:
                 cudalog("failed to get a cuda device context using encoding options %s",
@@ -126,8 +131,9 @@ class EncodingsMixin(StubSourceMixin):
 
     def cleanup(self) -> None:
         self.cancel_recalculate_timer()
-        if self.cuda_device_context:
-            self.queue_encode((False, self.free_cuda_device_context, ()))
+        # CUDA allocation can still finish while the encode queue drains.
+        # NVENC may keep the device context alive until its cleanup threads finish.
+        self.queue_encode((False, self.free_cuda_device_context, ()))
         #Warning: this mixin must come AFTER the window mixin!
         #to make sure that it is safe to add the end of queue marker:
         #(all window sources will have stopped queuing data)
@@ -135,8 +141,8 @@ class EncodingsMixin(StubSourceMixin):
 
     def free_cuda_device_context(self) -> None:
         cdd = self.cuda_device_context
-        if cdd:
-            self.cuda_device_context = None
+        self.cuda_device_context = None
+        if cdd is not None:
             cdd.free()
 
     def all_window_sources(self) -> Tuple:
