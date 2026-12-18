@@ -41,6 +41,28 @@ The older `auth=MODULE:option=value` and `auth=MODULE,option=value` forms are st
 The latter makes the option a *socket* option, which is then given to **every** authentication module
 used by that socket - so it cannot be used to give different values to two chained modules.
 
+### Chaining authentication modules
+
+Xpra runs the modules in the order listed on the socket and requires every check to pass. Each module
+can issue its own challenges. A chain can combine account checks with connection checks such as `hosts`
+or `ratelimit`.
+
+Modules that verify an account do so independently. For example, `pam` checks the username it
+selected when the connection started, while `oauth` with token introspection can take its username from
+a provider claim. Both checks can pass for different accounts. A username learned by one module stays
+with that module.
+
+To require multiple factors for the **same account**, configure each factor to verify a credential bound
+to that account. For example, `keycloak(match-username=yes)` requires the provider's `preferred_username`
+to exactly match the username selected by the Keycloak module at connection setup. Configure any other
+account check in that chain to select the same account. When modules use different backends, check how
+each one maps usernames to accounts, including case, domains and realms.
+
+For `email` or `sms`, a server-side lookup keyed by that username can send the code to the account's registered
+address or phone number. In prompt mode the code verifies access to the destination entered by the client.
+
+On a proxy, also check which module supplies the [session mapping](#session-lookup-and-the-proxy-server).
+
 ### Server Authentication Modules
 Xpra supports many authentication modules.
 Some of these modules require extra [dependencies](../Build/Dependencies.md).
@@ -513,7 +535,11 @@ Today, that lookup is bundled into the authentication module via the `get_sessio
 * `env_options`: extra environment variables applied to the proxy instance process
 * `session_options`: extra session-level options passed to the proxy instance
 
-The proxy server iterates over the protocol's authenticator chain after the challenge passes and uses the first non-empty result (see [`xpra/server/proxy/server.py`](https://github.com/Xpra-org/xpra/blob/master/xpra/server/proxy/server.py)).
+Once the authentication chain passes, the proxy queries the configured registry with each authenticator in
+chain order and uses the first session mapping returned. Check which mapping each module can supply when
+configuring a multi-user proxy. That mapping determines which sessions the client can reach and, when the
+proxy runs as root, the uid/gid for the proxy instance.
+[Proxy session lookup implementation](https://github.com/Xpra-org/xpra/blob/master/xpra/server/proxy/server.py)
 
 The default implementation in `SysAuthenticatorBase.get_sessions()` performs a `DotXpra` socket-directory scan for the authenticated `uid`, listing every live xpra socket owned by the user. **Most modules use this default** (`pam`, `ldap`, `ldap3`, `password`, `peercred`, `keycloak`, `kerberos-*`, `gss`, `u2f`, `fido2`, `otp`, `otpscreen`, `notify`, `capability`, `env`, `exec`, `hosts`, `http-header`, `allow`, `none`, `win32`, `file`).
 
@@ -659,7 +685,9 @@ Helpers in [`xpra/auth/common.py`](https://github.com/Xpra-org/xpra/blob/master/
 * `parse_uid(v)` / `parse_gid(v)` — accept either a numeric string or a username/group name, with safe defaults
 * `get_auth_exec_env(display="auto")` — environment dictionary suitable for spawning helper processes (used by `exec` and `otpscreen`)
 
-Authenticator instances are constructed by [`auth_helper.get_auth_module()`](https://github.com/Xpra-org/xpra/blob/master/xpra/auth/auth_helper.py), which parses the `auth=NAME(opt=value,...)` syntax and imports `xpra.auth.<name>`. Each socket can chain multiple authenticators; the first one to require a challenge issues it and subsequent ones either verify additional caps or contribute to `get_sessions()`.
+[`auth_helper.get_auth_module()`](https://github.com/Xpra-org/xpra/blob/master/xpra/auth/auth_helper.py) parses
+`auth=NAME(opt=value,...)` and loads the authenticator class. The server constructs each authenticator at the
+start of authentication and passes the current `hello` capabilities whenever it calls `authenticate(caps)`.
 
 Multi-step authenticators keep their state on the `Authenticator` instance. After `authenticate(caps)` succeeds, the server calls `get_next_challenge()`: return `()` when the authenticator is complete, or return `(challenge_bytes, digest_name, prompt)` to send another `challenge` packet. The next client response arrives in `caps["challenge_response"]` and is processed by the same authenticator.
 
