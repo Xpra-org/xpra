@@ -4,7 +4,9 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import io
 import unittest
+from unittest.mock import patch
 
 from collections import defaultdict
 from xpra.net import net_util
@@ -12,7 +14,7 @@ from xpra.net.net_util import (
     get_info, get_interfaces, get_interfaces_addresses,
     get_gateways, get_bind_IPs, do_get_bind_ifacemask,
     get_ssl_info, get_interface,
-    get_iface, ip_match,
+    get_iface, ip_match, get_net_sys_config,
 )
 from unit.test_util import silence_error
 
@@ -68,6 +70,24 @@ class TestVersionUtilModule(unittest.TestCase):
         self.assertFalse(ip_match("2001:db8:0:1::1", "2001:db8::2", mask))
         # different address families never match:
         self.assertFalse(ip_match("192.168.1.20", "2001:db8::2", mask))
+
+    def test_net_sys_config_booleans(self):
+        values = {
+            "/proc/sys/net/ipv4/ip_forward": "0\n",
+            "/proc/sys/net/ipv4/tcp_dsack": "1\n",
+        }
+
+        def fake_open(path, *_args, **_kwargs):
+            if path not in values:
+                raise FileNotFoundError(path)
+            return io.StringIO(values[path])
+
+        with patch.object(net_util, "net_sys_config", {}), \
+                patch.object(net_util.os.path, "exists", return_value=True), \
+                patch.object(net_util, "open", fake_open, create=True):
+            config = get_net_sys_config()
+        self.assertIs(config["ipv4"]["ip"]["forward"], False)
+        self.assertIs(config["ipv4"]["tcp"]["dsack"], True)
 
     def test_ssl_info(self):
         assert get_ssl_info(True)

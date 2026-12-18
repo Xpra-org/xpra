@@ -295,6 +295,11 @@ def get_net_sys_config() -> dict[str, Any]:
         addproc(f"/proc/sys/net/core/{k}", "core", k)
     for k in ("max_dgram_qlen",):
         addproc(f"/proc/sys/net/unix/{k}", "unix", k, int)
+
+    def parsebool(v: str) -> bool:
+        # `bool("0")` is True
+        return bool(int(v))
+
     for k in (
             "ip_forward", "ip_forward_use_pmtu",
             "tcp_abort_on_overflow", "fwmark_reflect", "tcp_autocorking", "tcp_dsack",
@@ -304,7 +309,7 @@ def get_net_sys_config() -> dict[str, Any]:
             "tcp_workaround_signed_windows", "tcp_thin_linear_timeouts", "tcp_thin_dupack", "ip_nonlocal_bind",
             "ip_dynaddr", "ip_early_demux", "icmp_echo_ignore_all", "icmp_echo_ignore_broadcasts",
     ):
-        addproc(f"/proc/sys/net/ipv4/{k}", "ipv4", k, bool)
+        addproc(f"/proc/sys/net/ipv4/{k}", "ipv4", k, parsebool)
     for k in (
             "tcp_allowed_congestion_control", "tcp_available_congestion_control",
             "tcp_congestion_control", "tcp_early_retrans",
