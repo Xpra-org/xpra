@@ -148,8 +148,8 @@ class RFBServer(StubSubsystem):
 
     def try_upgrade_to_rfb(self, proto) -> bool:
         self.cancel_upgrade_to_rfb_timer(proto)
-        if proto.is_closed():
-            log("try_upgrade_to_rfb() protocol is already closed")
+        if proto.is_closed() or proto.disconnecting:
+            log("try_upgrade_to_rfb() protocol is closing or already closed")
             return False
         conn = proto._conn
         log("try_upgrade_to_rfb() input_bytecount=%i", conn.input_bytecount)

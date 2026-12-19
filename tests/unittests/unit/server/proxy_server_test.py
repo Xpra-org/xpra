@@ -151,6 +151,7 @@ class ProxyControlTest(unittest.TestCase):
         from xpra.net.bytestreams import SocketConnection
         from xpra.net.protocol.socket_handler import SocketProtocol
         from xpra.server.core import ServerCore
+        from xpra.server.network_util import init_connection_state
         from xpra.server.proxy.server import ProxyServer
         from xpra.server.subsystem.network import NetworkServer
         sock, peer = socket.socketpair()
@@ -167,6 +168,7 @@ class ProxyControlTest(unittest.TestCase):
             packet_encoding.init_all()
             compression.init_all()
             proto = SocketProtocol(conn, Mock())
+            init_connection_state(proto)
             # the real `accept_protocol`, without the timers and subsystems:
             network = NetworkServer.__new__(NetworkServer)
             network._potential_protocols = [proto]

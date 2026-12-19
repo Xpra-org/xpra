@@ -42,7 +42,7 @@ from xpra.util.pysystem import dump_all_frames
 from xpra.util.objects import typedict
 from xpra.util.str_fn import Ellipsizer, csv, print_nested_dict
 from xpra.util.env import envint, envbool, restore_script_env
-from xpra.net.packet_type import HELLO
+from xpra.net.packet_type import HELLO, CONNECTION_LOST
 from xpra.log import Logger
 
 # pylint: disable=import-outside-toplevel
@@ -402,10 +402,6 @@ class ServerCore(GLibServer):
         dispatch.call(self.subsystems, "init_packet_handlers")
 
     def cleanup_protocol(self, protocol: SocketProtocol):
-        try:
-            self.network._potential_protocols.remove(protocol)
-        except ValueError:
-            pass
         source = None
         if client_session := self.get_subsystem("client-session"):
             source = client_session.cleanup_client_protocol(protocol)
@@ -526,7 +522,7 @@ class ServerCore(GLibServer):
         proto.authentication_pending = True
 
         def authenticate() -> bool:
-            if proto.is_closed() or proto.authentication_failed or proto.ssl_upgrade_pending:
+            if proto.is_closed() or proto.disconnecting or proto.authentication_failed or proto.ssl_upgrade_pending:
                 self.authentication_done(proto, None)
                 return False
             try:
@@ -581,12 +577,10 @@ class ServerCore(GLibServer):
 
     def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
         check_main_thread()
-        # authentication runs in a thread and this is scheduled with `idle_add`,
-        # the client may have disconnected in the meantime: the connection has already
-        # been cleaned up, and a client source created now would never be removed.
-        # (once we are past this check, the `connection-lost` handler runs after us)
-        if proto.is_closed():
-            log("call_hello_oked: %s is already closed", proto)
+        # Authentication finishes asynchronously. The server may have detached
+        # the protocol already, even while the final packet is still draining.
+        if proto.is_closed() or proto.disconnecting:
+            log("call_hello_oked: %s is closing or already closed", proto)
             return
         # the `hello` has been accepted, lift the restrictions used until now:
         proto.max_decompressed_size = MAX_DECOMPRESSED_SIZE
@@ -771,6 +765,8 @@ class ServerCore(GLibServer):
     ######################################################################
     # packet handling:
     def process_packet(self, proto, packet) -> None:
+        if proto.disconnecting and packet.get_type() != CONNECTION_LOST:
+            return
         authenticated = bool(self.get_server_source(proto))
         super().dispatch_packet(proto, packet, authenticated)
 

@@ -196,17 +196,18 @@ class ClientSessionServer(StubSubsystem):
         server_sources = tuple(self.sources.values())
         if client_uuids:
             server_sources = tuple(ss for ss in server_sources if ss.uuid in client_uuids)
+        pending = tuple(p for p in self.network._potential_protocols if not p.disconnecting)
         info: dict[str, Any] = {
             "clients": {
                 "": sum(1 for p in self.sources if p != proto),
                 "unauthenticated": sum(
-                    1 for p in self.network._potential_protocols
+                    1 for p in pending
                     if p is not proto and p not in self.sources
                 ),
             },
         }
         log("unauthenticated protocols:")
-        for i, p in enumerate(self.network._potential_protocols):
+        for i, p in enumerate(pending):
             log(f"{i:3} : {p}={p.get_info()}")
         cinfo = {}
         for i, ss in enumerate(server_sources):

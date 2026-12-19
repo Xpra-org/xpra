@@ -53,6 +53,7 @@ def init_connection_state(protocol) -> None:
     which are not created by `NetworkServer.do_make_protocol`.
     """
     protocol.authenticators = ()
+    protocol.disconnecting = False
     # handshake flow-control, enforced in `ServerCore._process_hello`:
     # one round at a time, and stop after a failure or a single unauthenticated request
     protocol.authentication_pending = False

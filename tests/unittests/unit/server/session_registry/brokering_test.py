@@ -143,6 +143,7 @@ class TestRegisterHandover(unittest.TestCase):
 
         def process_packet(p, _packet):
             state_seen.append((p in server._potential_protocols,
+                               getattr(p, "disconnecting", None),
                                getattr(p, "authentication_pending", None),
                                getattr(p, "hello_request_served", None),
                                getattr(p, "main_calls_queued", None),
@@ -169,7 +170,7 @@ class TestRegisterHandover(unittest.TestCase):
         # dispatcher is now in pass-through mode:
         self.assertTrue(dispatcher.handed_off)
         # the client's hello was drained to the server, with the connection state already set:
-        self.assertEqual(state_seen, [(True, False, False, 0, ())])
+        self.assertEqual(state_seen, [(True, False, False, False, 0, ())])
         # server bookkeeping:
         self.assertIn(proto, server._potential_protocols)
         server.schedule_verify_connection_accepted.assert_called_once_with(proto, 30)

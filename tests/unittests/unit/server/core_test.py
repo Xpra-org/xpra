@@ -430,7 +430,7 @@ class TestServerCore(unittest.TestCase):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()
         proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False,
-                                is_closed=lambda: False)
+                                is_closed=lambda: False, disconnecting=False)
         ServerCore.call_hello_oked(server, proto, {}, {})
         server.hello_oked.assert_called_once_with(proto, {}, {})
         self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)

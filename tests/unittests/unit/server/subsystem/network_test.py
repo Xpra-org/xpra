@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from collections import deque
 from queue import Queue
 from time import monotonic, sleep
 from threading import Event, current_thread, main_thread
@@ -12,9 +13,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.common import noop
+from xpra.net import compression, packet_encoding
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
-from xpra.net.packet_type import GIBBERISH, INVALID, SSL_UPGRADE
+from xpra.net.packet_type import CONNECTION_CLOSE, GIBBERISH, HELLO, INVALID, SSL_UPGRADE
 from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
 from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.network import NetworkServer
@@ -54,6 +56,62 @@ class NetworkServerTest(unittest.TestCase):
         NetworkServer._process_connection_close(server, None, Packet("connection-close"))
         self.assertEqual(server.logged, ["client has requested disconnection: "])
 
+    def test_disconnect_keeps_pending_slot_until_transport_closes(self):
+        from xpra.server.core import ServerCore
+        from xpra.server.subsystem import network
+
+        packet_encoding.init_encoders("none")
+        compression.init_compressors("none")
+        server = ServerCore()
+        server.init_packet_handlers()
+        net = server.network
+        net._max_connections = 1
+        conn = Mock(error=0)
+        conn.get_info.return_value = {"endpoint": "test"}
+        proto = SocketProtocol(conn, server.process_packet)
+        init_connection_state(proto)
+        net._potential_protocols.append(proto)
+        callbacks = deque()
+        handle_hello = Mock()
+        server._default_packet_handlers[HELLO] = handle_hello
+
+        with patch.object(proto, "raw_write") as write, patch.object(proto, "timeout_add") as timeout_add, \
+                patch.object(proto, "idle_add", side_effect=lambda cb, *args: callbacks.append((cb, args))), \
+                patch.object(server, "cleanup_protocol", wraps=server.cleanup_protocol) as cleanup, \
+                patch.object(server, "hello_oked") as hello_oked, silence_error(network, "netlog"):
+            server.process_packet(proto, Packet(CONNECTION_CLOSE, "done"))
+            cleanup.assert_called_once_with(proto)
+            self.assertIn(proto, net._potential_protocols)
+            self.assertTrue(net.too_many_connections("tcp"))
+            conn.close.assert_not_called()
+            server.process_packet(proto, Packet(HELLO, {}))
+            server.call_hello_oked(proto, {}, {})
+            handle_hello.assert_not_called()
+            hello_oked.assert_not_called()
+
+            write.call_args.kwargs["on_written"]()
+            _, finish = timeout_add.call_args.args
+            finish()
+            conn.close.assert_called_once_with()
+            while callbacks:
+                cb, args = callbacks.popleft()
+                cb(*args)
+            self.assertEqual(cleanup.call_count, 2)
+            self.assertNotIn(proto, net.get_all_protocols())
+            self.assertFalse(net.too_many_connections("tcp"))
+
+    def test_force_cleanup_closes_draining_pending_protocol(self):
+        server = SimpleNamespace(subsystems={}, cleanup_protocol=Mock())
+        net = NetworkServer(server)
+        proto = Mock(_conn=None)
+        init_connection_state(proto)
+        proto.is_closed.return_value = False
+        net._potential_protocols.append(proto)
+        net.disconnect_protocol(proto, ConnectionMessage.CLIENT_REQUEST)
+        proto.close.assert_not_called()
+        net.cleanup_all_protocols(ConnectionMessage.SERVER_SHUTDOWN, force=True)
+        proto.close.assert_called_once_with()
+
     def test_parser_error_uses_fixed_disconnect_reason(self):
         server = SimpleNamespace(_default_packet_handlers={}, subsystems={}, cleanup_protocol=Mock())
         network = NetworkServer(server)
@@ -61,6 +119,7 @@ class NetworkServerTest(unittest.TestCase):
         for packet_type in (GIBBERISH, INVALID):
             with self.subTest(packet_type=packet_type):
                 proto = Mock(_conn=None)
+                init_connection_state(proto)
                 proto.is_closed.return_value = False
                 message = "parser detail\n\x1b[2J\u202e" + "x" * 10000
                 data = b"packet preview\n" + b"x" * 10000
@@ -192,7 +251,6 @@ class NetworkServerTest(unittest.TestCase):
         self.assertFalse(proto.allow_raw_chunks)
 
     def test_compressed_input_uses_the_server_initial_limit(self):
-        from xpra.net import compression, packet_encoding
         from xpra.net.protocol import socket_handler
         from xpra.net.protocol.header import BROTLI_FLAG, FLAGS_RENCODEPLUS
 

@@ -708,6 +708,8 @@ class NetworkServer(StubSubsystem):
         return True, conn, peek_data
 
     def invalid_header(self, proto: SocketProtocol, data: bytes, msg="") -> None:
+        if proto.disconnecting:
+            return
         netlog("invalid header: %s, input_packetcount=%s, websocket_upgrade=%s, ssl=%s",
                Ellipsizer(data), proto.input_packetcount, self.websocket_upgrade, bool(self._ssl_attributes))
         rfb = self.get_subsystem("rfb")
@@ -827,7 +829,8 @@ class NetworkServer(StubSubsystem):
         return getattr(http, "scripts", {})
 
     def is_timedout(self, protocol: SocketProtocol) -> bool:
-        v = not protocol.is_closed() and not protocol.authentication_failed and protocol in self._potential_protocols
+        v = (not protocol.is_closed() and not protocol.disconnecting and not protocol.authentication_failed
+             and protocol in self._potential_protocols)
         if client_session := self.get_subsystem("client-session"):
             v = v and not client_session.is_authenticated(protocol)
         netlog("is_timedout(%s)=%s", protocol, v)
@@ -864,6 +867,7 @@ class NetworkServer(StubSubsystem):
 
     def force_disconnect(self, proto: SocketProtocol) -> None:
         netlog("force_disconnect(%s)", proto)
+        proto.disconnecting = True
         self.server.cleanup_protocol(proto)
         self.cancel_verify_connection_accepted(proto)
         self.cancel_upgrade_to_rfb_timer(proto)
@@ -876,10 +880,13 @@ class NetworkServer(StubSubsystem):
 
     def disconnect_protocol(self, protocol: SocketProtocol, *reasons) -> None:
         netlog("disconnect_protocol(%s, %s)", protocol, reasons)
+        if protocol.disconnecting:
+            return
         i = str(reasons[0])
         if len(reasons) > 1:
             i += " (%s)" % csv(reasons[1:])
         proto_info = get_protocol_info(protocol)
+        protocol.disconnecting = True
         self.cancel_verify_connection_accepted(protocol)
         self.cancel_upgrade_to_rfb_timer(protocol)
         if not protocol.is_closed():
@@ -914,12 +921,16 @@ class NetworkServer(StubSubsystem):
         netlog("process_connection_lost(%s, %s)", proto, packet)
         self.cancel_verify_connection_accepted(proto)
         self.cancel_upgrade_to_rfb_timer(proto)
-        if proto in self._potential_protocols:
-            if not proto.is_closed():
+        # Keep the admission slot until the transport has finished closing.
+        try:
+            self._potential_protocols.remove(proto)
+        except ValueError:
+            pass
+        else:
+            if not proto.disconnecting and not proto.is_closed():
                 self._log_disconnect(proto, "Connection lost")
                 for extra in connection_close_info(packet):
                     self._log_disconnect(proto, " %s", extra)
-            self._potential_protocols.remove(proto)
         self.server.cleanup_protocol(proto)
 
     @packet_handler(GIBBERISH, manual=True)
@@ -942,7 +953,8 @@ class NetworkServer(StubSubsystem):
         conn = proto._conn
         return (conn is not None and conn.socktype == "tcp"
                 and not self.server._closing and not proto.is_closed() and proto in self._potential_protocols
-                and not (proto.hello_request_served or proto.authentication_pending or proto.authentication_failed or proto.authenticators))
+                and not (proto.disconnecting or proto.hello_request_served
+                         or proto.authentication_pending or proto.authentication_failed or proto.authenticators))
 
     def send_ssl_upgrade_offer(self, proto: SocketProtocol, cert_data: bytes) -> None:
         # Publish the offer under the same lock used to consume its acknowledgement.
@@ -1044,6 +1056,8 @@ class NetworkServer(StubSubsystem):
 
     def accept_connection(self, proto: SocketProtocol) -> None:
         netlog("accept_connection(%s)", proto)
+        if proto.disconnecting:
+            return
         if proto in self._potential_protocols:
             self._potential_protocols.remove(proto)
         self.cancel_verify_connection_accepted(proto)
