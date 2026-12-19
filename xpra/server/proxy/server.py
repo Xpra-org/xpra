@@ -84,61 +84,63 @@ def get_socktype(proto) -> str:
         return "unknown"
 
 
-def create_system_dir(sps: str) -> None:
-    if not POSIX or OSX or not sps:
+def prepare_directory_for_system_socket(socket_path: str) -> None:
+    if not POSIX or OSX or not socket_path:
         return
-    if d := get_group_socket_dir(sps):
-        socket_dir_group = os.environ.get("XPRA_SOCKET_DIR_GROUP", get_xpra_group())
-        xpra_group_id = get_group_id(socket_dir_group)
-        required_mode = SOCKET_DIR_MODE | S_ISVTX
-        # create the directory and verify its permissions
-        # which should have been set correctly by tmpfiles.d,
-        # but may have been set wrong if created by systemd's socket activation instead
+    if directory := get_group_socket_dir(socket_path):
+        ensure_system_socket_dir(directory)
+
+
+def ensure_system_socket_dir(directory: str) -> None:
+    socket_dir_group = os.environ.get("XPRA_SOCKET_DIR_GROUP", get_xpra_group())
+    xpra_group_id = get_group_id(socket_dir_group)
+    required_mode = SOCKET_DIR_MODE | S_ISVTX
+    # create the directory and verify its permissions
+    # which should have been set correctly by tmpfiles.d,
+    # but may have been set wrong if created by systemd's socket activation instead
+    try:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        created = False
         try:
-            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-            created = False
-            try:
-                fd = os.open(d, flags)
-            except FileNotFoundError:
-                log.info("creating '%s' with permissions %s and group '%s'",
-                         d, oct(required_mode), socket_dir_group)
-                with umask_context(0):
+            fd = os.open(directory, flags)
+        except FileNotFoundError:
+            log.info("creating '%s' with permissions %s and group '%s'",
+                     directory, oct(required_mode), socket_dir_group)
+            with umask_context(0):
+                try:
+                    # Set the group before granting group or other access.
+                    os.mkdir(directory, required_mode & ~(S_IRWXG | S_IRWXO))
+                    created = True
+                except FileExistsError:
+                    pass
+            fd = os.open(directory, flags)
+        try:
+            stat = os.fstat(fd)
+            # noinspection PyChainedComparisons
+            if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
+                if not created:
+                    import grp
                     try:
-                        # Set the group before granting group or other access.
-                        os.mkdir(d, required_mode & ~(S_IRWXG | S_IRWXO))
-                        created = True
-                    except FileExistsError:
-                        pass
-                fd = os.open(d, flags)
-            try:
+                        group = grp.getgrgid(stat.st_gid)[0]
+                    except KeyError:
+                        group = str(stat.st_gid)
+                    log.warn("Warning: invalid group on '%s': %s", directory, group)
+                    log.warn(" changing to '%s'", socket_dir_group)
+                os.fchown(fd, -1, xpra_group_id)
                 stat = os.fstat(fd)
-                # noinspection PyChainedComparisons
-                if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
-                    if not created:
-                        import grp
-                        try:
-                            group = grp.getgrgid(stat.st_gid)[0]
-                        except KeyError:
-                            group = str(stat.st_gid)
-                        log.warn("Warning: invalid group on '%s': %s", d, group)
-                        log.warn(" changing to '%s'", socket_dir_group)
-                    os.fchown(fd, -1, xpra_group_id)
-                    stat = os.fstat(fd)
-                mode = stat.st_mode
-                if (mode & required_mode) != required_mode:
-                    mode |= required_mode
-                    if not created:
-                        log.warn("Warning: invalid permissions on '%s' : %s", d, oct(stat.st_mode))
-                        log.warn(" changing to %s", oct(mode))
-                    os.fchmod(fd, mode)
-                mode = os.fstat(fd).st_mode
-                log("%s permissions: %s", d, oct(mode))
-            finally:
-                os.close(fd)
-        except OSError as e:
-            log("create_system_dir()", exc_info=True)
-            log.error("Error: failed to create or change the permissions on '%s':", d)
-            log.estr(e)
+            mode = stat.st_mode
+            if (mode & required_mode) != required_mode:
+                mode |= required_mode
+                if not created:
+                    log.warn("Warning: invalid permissions on '%s' : %s", directory, oct(stat.st_mode))
+                    log.warn(" changing to %s", oct(mode))
+                os.fchmod(fd, mode)
+            mode = os.fstat(fd).st_mode
+            log("%s permissions: %s", directory, oct(mode))
+        finally:
+            os.close(fd)
+    except OSError as e:
+        raise InitException(f"failed to prepare the shared socket directory {directory!r}: {e}") from e
 
 
 def get_proxy_env() -> dict[str, str]:
@@ -237,7 +239,7 @@ class ProxyServer(ServerCore):
         # as this will cause a fork and SIGCHLD to be emitted:
         from xpra.util.version import get_platform_info
         get_platform_info()
-        create_system_dir(opts.system_proxy_socket)
+        prepare_directory_for_system_socket(opts.system_proxy_socket)
 
     def setup(self) -> None:
         super().setup()

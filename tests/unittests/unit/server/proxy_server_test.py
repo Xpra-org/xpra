@@ -4,13 +4,15 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import unittest
 from pathlib import Path
-from stat import S_IMODE, S_ISVTX
+from stat import S_IMODE
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
 
+from xpra.config import InitException
 from xpra.os_util import POSIX, WIN32
 from xpra.util.objects import typedict
 from xpra.util.io import pollwait
@@ -22,39 +24,64 @@ class ProxySystemDirectoryTest(unittest.TestCase):
 
     def test_socket_must_be_inside_shared_directory(self):
         from xpra.server.proxy import server
-        info = SimpleNamespace(st_mode=server.SOCKET_DIR_MODE | S_ISVTX)
         with (
             patch.object(server, "OSX", False),
-            patch.object(server, "get_group_id", return_value=-1),
-            patch.object(server.os, "open", return_value=42) as open_dir,
-            patch.object(server.os, "fstat", return_value=info),
-            patch.object(server.os, "close"),
+            patch.object(server, "ensure_system_socket_dir") as ensure_dir,
         ):
             for base in ("/run/xpra", "/var/run/xpra"):
-                server.create_system_dir(f"{base}-other/socket")
-                server.create_system_dir(base)
-                open_dir.assert_not_called()
-                server.create_system_dir(f"{base}/proxy/socket")
-                open_dir.assert_called_once_with(base, server.os.O_RDONLY | server.os.O_DIRECTORY | server.os.O_NOFOLLOW)
-                open_dir.reset_mock()
+                server.prepare_directory_for_system_socket(f"{base}-other/socket")
+                server.prepare_directory_for_system_socket(base)
+                ensure_dir.assert_not_called()
+                server.prepare_directory_for_system_socket(f"{base}/proxy/socket")
+                ensure_dir.assert_called_once_with(base)
+                ensure_dir.reset_mock()
 
-    def test_final_symlink_is_rejected(self):
+    def test_final_symlink_stops_startup_before_local_bind(self):
+        from xpra.config.defaults import make_defaults_struct
+        from xpra.exit_codes import ExitCode
+        from xpra.scripts import server as startup
         from xpra.server.proxy import server
+
+        opts = make_defaults_struct()
+        opts.backend = "x11"
+        opts.daemon = opts.dbus = opts.printing = False
+        app = server.ProxyServer.__new__(server.ProxyServer)
+        network = Mock()
+        app.subsystems = {
+            "process": Mock(uid=int(opts.uid), gid=int(opts.gid), pam=None, protected_env={}),
+            "session-files": Mock(),
+            "daemon": Mock(),
+            "network": network,
+        }
+        xvfb = Mock(use_display=False)
+        xvfb.setup_vfb.return_value = startup.VFBStartResult(None, 0, {}, ":100", (), 0)
         with TemporaryDirectory() as tmpdir:
             target = Path(tmpdir) / "target"
             target.mkdir()
             target.chmod(0o700)
             link = Path(tmpdir) / "xpra"
             link.symlink_to(target, target_is_directory=True)
+            opts.system_proxy_socket = str(link / "system")
+            opts.bind = (opts.system_proxy_socket,)
             with (
+                patch.dict(os.environ),
+                patch.object(startup, "nox", return_value=""),
+                patch.object(startup, "HARDENING", False),
+                patch.object(startup, "make_server_app", return_value=app),
+                patch.object(server.features, "set_server_features"),
+                patch.object(server.ServerCore, "init"),
+                patch.object(server.ProxyServer, "add_subsystem", return_value=xvfb),
+                patch.object(server.ProxyServer, "init_subsystems"),
+                patch.object(server.ProxyServer, "cleanup") as cleanup,
+                patch("xpra.util.version.get_platform_info"),
                 patch.object(server, "OSX", False),
                 patch.object(server, "get_group_socket_dir", return_value=str(link)),
                 patch.object(server, "get_group_id", return_value=-1),
-                patch.object(server, "SOCKET_DIR_MODE", 0o775),
-                patch.object(server, "log") as logger,
             ):
-                server.create_system_dir(str(link / "system"))
-                logger.error.assert_called_once()
+                result = startup.do_run_server("xpra", ["xpra", "proxy", ":100"], opts, [":100"], "proxy", make_defaults_struct())
+            self.assertEqual(result, ExitCode.FAILURE)
+            cleanup.assert_called_once_with()
+            network.init_local_sockets.assert_not_called()
             self.assertTrue(link.is_symlink())
             self.assertEqual(S_IMODE(target.stat().st_mode), 0o700)
 
@@ -67,12 +94,10 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                     directory.mkdir()
                     directory.chmod(0o775)
                 with (
-                    patch.object(server, "OSX", False),
-                    patch.object(server, "get_group_socket_dir", return_value=str(directory)),
                     patch.object(server, "get_group_id", return_value=-1),
                     patch.object(server, "SOCKET_DIR_MODE", 0o775),
                 ):
-                    server.create_system_dir(str(directory / "system"))
+                    server.ensure_system_socket_dir(str(directory))
                 self.assertEqual(S_IMODE(directory.stat().st_mode), 0o1775)
 
     def test_group_change_failure_preserves_restricted_permissions(self):
@@ -86,16 +111,13 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                     directory.chmod(0o700)
                 gid = parent.stat().st_gid + 1
                 with (
-                    patch.object(server, "OSX", False),
-                    patch.object(server, "get_group_socket_dir", return_value=str(directory)),
                     patch.object(server, "get_group_id", return_value=gid),
                     patch.object(server, "SOCKET_DIR_MODE", 0o775),
-                    patch.object(server.os, "fchown", side_effect=PermissionError) as change_group,
-                    patch.object(server, "log") as logger,
+                    patch.object(server.os, "fchown", side_effect=PermissionError("cannot set group")) as change_group,
                 ):
-                    server.create_system_dir(str(directory / "system"))
+                    with self.assertRaisesRegex(InitException, "failed to prepare the shared socket directory .*cannot set group"):
+                        server.ensure_system_socket_dir(str(directory))
                 change_group.assert_called_once_with(ANY, -1, gid)
-                logger.error.assert_called_once()
                 self.assertEqual(S_IMODE(directory.stat().st_mode), 0o700 if exists else 0o1700)
 
 
@@ -412,7 +434,7 @@ class ProxyServerTest(ServerTestUtil):
     def test_proxy_start_stop(self):
         display = self.find_free_display()
         log(f"using free display={display}")
-        cmd = ["proxy", display, "--no-daemon"]
+        cmd = ["proxy", display, "--no-daemon", "--system-proxy-socket="]
         cmdstr = " ".join(f"'{c}'" for c in cmd)
         proxy = self.run_xpra(cmd)
         r = pollwait(proxy, 5)
