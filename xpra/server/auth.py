@@ -134,21 +134,27 @@ class AuthenticationManager(StubSubsystem):
         # this tells the whole chain how the connection ended up
         # (ie: `ratelimit` counts the failures for each client IP)
         for authenticator in proto.authenticators or ():
-            callback = getattr(authenticator, event, None)
-            if callable(callback):
-                with log.trap_error(f"Error in {authenticator!r} {event!r} callback"):
+            with log.trap_error("Error in %r %r callback", authenticator, event):
+                callback = getattr(authenticator, event, None)
+                if callable(callback):
                     # noinspection calling-non-callable
                     callback()
 
-    def auth_failed(self, proto: SocketProtocol, msg: str | ConnectionMessage, authenticator=None) -> None:
+    def auth_failed(self, proto: SocketProtocol, detail: str = "", authenticator=None) -> None:
+        if proto.authentication_failed:
+            return
+        proto.authentication_failed = True
+        network = self.network
+        # A login timeout must not replace the delayed authentication failure.
+        network.cancel_verify_connection_accepted(proto)
         log.warn("Warning: authentication failed")
-        wmsg = str(msg)
         if authenticator:
-            wmsg = f"{authenticator!r}: "+wmsg
-        log.warn(f" {wmsg}")
+            log.warn(" %r: %s", authenticator, detail or ConnectionMessage.AUTHENTICATION_FAILED)
+        elif detail:
+            log.warn(" %s", detail)
         self.notify_authenticators(proto, "auth_failed")
         if not proto.is_closed():
-            GLib.timeout_add(1000, self.network.disconnect_client, proto, msg)
+            GLib.timeout_add(1000, network.disconnect_client, proto, ConnectionMessage.AUTHENTICATION_FAILED)
 
     def init_authenticators(self, proto: SocketProtocol, c: typedict) -> bool:
         # returns True if the connection is ready for authentication,
@@ -180,14 +186,15 @@ class AuthenticationManager(StubSubsystem):
     def setup_encryption(self, proto: SocketProtocol, c: typedict) -> dict[str, Any] | None:
         try:
             from xpra.server.subsystem.encryption import setup_encryption
+        except ImportError as e:
+            log(f"unable to import setup_encryption: {e}")
+            return {}
+        try:
             return setup_encryption(proto, c)
         except ValueError as e:
             log.error("Error setting up encryption")
             log.estr(e)
             return None
-        except ImportError as e:
-            log(f"unable to call setup_encryption: {e}")
-            return {}
 
     def verify_auth(self, proto: SocketProtocol, packet, c: typedict) -> Packet | None:
         if not self.init_authenticators(proto, c):
@@ -196,6 +203,7 @@ class AuthenticationManager(StubSubsystem):
         salt_digest_modes = c.strtupleget("salt-digest", ("xor",))
         auth_caps: dict[str, Any] | None = self.setup_encryption(proto, c)
         if auth_caps is None:
+            self.auth_failed(proto)
             return None
 
         # skip the authentication module we have "passed" already:
@@ -247,8 +255,8 @@ class AuthenticationManager(StubSubsystem):
         if not conn or proto.is_closed():
             return None
 
-        def fail(msg: str | ConnectionMessage) -> None:
-            self.auth_failed(proto, msg, authenticator)
+        def fail(detail: str = "") -> None:
+            self.auth_failed(proto, detail, authenticator)
 
         def authenticate() -> bool:
             try:
@@ -268,7 +276,7 @@ class AuthenticationManager(StubSubsystem):
             # this authentication module does not need a challenge
             # (ie: "peercred", "exec" or "none")
             if not authenticate():
-                return fail("authentication failed")
+                return fail()
             authenticator.passed = True
             log(f"authentication passed for {authenticator} (no challenge needed)")
             return False
@@ -314,7 +322,7 @@ class AuthenticationManager(StubSubsystem):
             log(f"{authenticator!r} sending challenge {authenticator.prompt!r}")
             return Packet(CHALLENGE, salt, auth_caps, digest, salt_digest, authenticator.prompt)
         if not authenticate():
-            return fail(ConnectionMessage.AUTHENTICATION_FAILED)
+            return fail()
         if proto.is_closed():
             return None
         next_challenge = authenticator.get_next_challenge()

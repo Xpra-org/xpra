@@ -84,7 +84,7 @@ class NetworkServerTest(unittest.TestCase):
                 conn = SimpleNamespace(socktype="tcp", local=None, remote=None, endpoint="test",
                                        options=options, _socket=object(), close=Mock())
                 ssl_conn = SimpleNamespace(options=options, endpoint=conn.endpoint, close=Mock())
-                proto = Mock(_conn=conn, hello_request_served=False)
+                proto = Mock(_conn=conn, hello_request_served=False, authentication_failed=False)
                 proto.is_closed.return_value = False
                 proto.steal_connection.return_value = conn
                 net._potential_protocols.append(proto)

@@ -827,7 +827,7 @@ class NetworkServer(StubSubsystem):
         return getattr(http, "scripts", {})
 
     def is_timedout(self, protocol: SocketProtocol) -> bool:
-        v = not protocol.is_closed() and protocol in self._potential_protocols
+        v = not protocol.is_closed() and not protocol.authentication_failed and protocol in self._potential_protocols
         if client_session := self.get_subsystem("client-session"):
             v = v and not client_session.is_authenticated(protocol)
         netlog("is_timedout(%s)=%s", protocol, v)
@@ -940,7 +940,7 @@ class NetworkServer(StubSubsystem):
 
     @packet_handler(SSL_UPGRADE, manual=True)
     def _process_ssl_upgrade(self, proto: SocketProtocol, packet: Packet) -> None:
-        if proto.hello_request_served or (conn := proto._conn) is None:
+        if proto.hello_request_served or proto.authentication_failed or (conn := proto._conn) is None:
             return
         socktype = conn.socktype
         new_socktype = {"tcp": "ssl", "ws": "wss"}.get(socktype)

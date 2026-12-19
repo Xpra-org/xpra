@@ -54,8 +54,9 @@ def init_connection_state(protocol) -> None:
     """
     protocol.authenticators = ()
     # handshake flow-control, enforced in `ServerCore._process_hello`:
-    # at most one in-flight authentication, and a single unauthenticated request
+    # one round at a time, and stop after a failure or a single unauthenticated request
     protocol.authentication_pending = False
+    protocol.authentication_failed = False
     protocol.hello_request_served = False
     # per-connection back-pressure for main-thread packet handlers,
     # see `PacketDispatcher.queue_main_call`:

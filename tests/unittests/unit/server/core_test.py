@@ -23,9 +23,10 @@ from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.socket_util import SocketListener
 from xpra.os_util import OSX, POSIX, get_hex_uuid
 from xpra.server import ServerExitMode
-from xpra.server.auth import CHALLENGE_TIMEOUT, AuthenticationManager
+from xpra.server.auth import CHALLENGE_TIMEOUT, AuthenticationManager, get_auth_modules
 from xpra.server.base import ServerBase
 from xpra.server.core import ServerCore
+from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.id import IDServer
 from xpra.server.subsystem.network import NetworkServer
 from xpra.util.objects import typedict
@@ -49,8 +50,7 @@ class TestServerCore(unittest.TestCase):
             proto._conn = SimpleNamespace(socktype="tcp", options={})
             proto.enable_encoder_from_caps.return_value = True
             proto.is_closed.return_value = False
-            proto.hello_request_served = False
-            proto.authentication_pending = False
+            init_connection_state(proto)
             packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
             with patch("xpra.server.core.GLib.idle_add", side_effect=lambda callback: callback()):
                 ServerCore._process_hello(server, proto, packet)
@@ -102,11 +102,9 @@ class TestServerCore(unittest.TestCase):
         server.subsystems = {"network": network}
         server.compression_level = 0
         proto = Mock()
-        proto._conn = SimpleNamespace(socktype="tcp", options={})
+        proto._conn = SimpleNamespace(socktype="tcp", socktype_wrapped="tcp", options={})
         proto.enable_encoder_from_caps.return_value = True
-        # flags normally initialized in `NetworkServer.do_make_protocol`:
-        proto.authentication_pending = False
-        proto.hello_request_served = False
+        init_connection_state(proto)
         return server, network, proto
 
     def test_hello_flood_spawns_one_authentication_at_a_time(self):
@@ -182,6 +180,53 @@ class TestServerCore(unittest.TestCase):
                     proto.send_now.assert_called_once_with(challenge)
                     timeout_add.assert_called_once_with(CHALLENGE_TIMEOUT * 1000, network.verify_connection_accepted, proto)
 
+    def test_authentication_failures_use_the_same_delayed_disconnect(self):
+        for failure in ("username", "constructor", "encryption", "challenge", "next challenge", "rejection"):
+            with self.subTest(failure=failure):
+                server, _, proto = self.make_hello_server()
+                manager = AuthenticationManager(server)
+                network = NetworkServer(server)
+                network._potential_protocols.append(proto)
+                network.socket_verify_timer[proto] = 42
+                server.subsystems.update(network=network, auth=manager)
+                proto.authentication_pending = True
+                proto.is_closed.return_value = False
+                proto.encryption = "AES" if failure == "encryption" else ""
+                caps = typedict({"username": "guest", "protocol-version": (7, 0)})
+                packet = Packet("hello", caps)
+
+                error = RuntimeError("internal authentication detail")
+                authenticator = Mock(passed=False, challenge_sent=failure in ("next challenge", "rejection"))
+                authenticator.requires_challenge.return_value = True
+                authenticator.get_challenge.side_effect = error
+                authenticator.get_next_challenge.side_effect = error
+                authenticator.authenticate.return_value = failure != "rejection"
+                constructor = Mock(return_value=authenticator)
+                if failure == "constructor":
+                    constructor.side_effect = error
+                if failure == "username":
+                    manager.auth_classes["tcp"] = get_auth_modules("tcp", ["none(username=expected,verify-username=yes)"])
+                else:
+                    manager.auth_classes["tcp"] = (("test", None, constructor, {}),)
+
+                with patch("xpra.server.core.GLib.idle_add") as idle_add, \
+                        patch("xpra.server.auth.GLib.timeout_add") as timeout_add, \
+                        patch("xpra.server.subsystem.network.GLib.source_remove") as source_remove:
+                    server.verify_auth(proto, packet, caps)
+                    idle_add.assert_called_once_with(server.authentication_done, proto, None)
+                    server.authentication_done(proto, None)
+                    server._process_hello(proto, packet)
+                    network._process_ssl_upgrade(proto, Packet("ssl-upgrade", {}))
+                    network.verify_connection_accepted(proto)
+                    idle_add.assert_called_once()
+                    proto.steal_connection.assert_not_called()
+                    proto.send_disconnect.assert_not_called()
+                    source_remove.assert_called_once_with(42)
+                    timeout_add.assert_called_once_with(1000, network.disconnect_client, proto, ConnectionMessage.AUTHENTICATION_FAILED)
+                    _, disconnect, *args = timeout_add.call_args.args
+                    disconnect(*args)
+                    proto.send_disconnect.assert_called_once_with((ConnectionMessage.AUTHENTICATION_FAILED,))
+
     def test_disconnect_defers_cleanup_until_authentication_returns(self):
         packet_encoding.init_encoders("none")
         compression.init_compressors("none")
@@ -202,6 +247,7 @@ class TestServerCore(unittest.TestCase):
 
                 conn = Mock(socktype="tcp", socktype_wrapped="tcp", options={})
                 proto = SocketProtocol(conn, Mock(), scheduler=SimpleNamespace(idle_add=idle_add, timeout_add=Mock()))
+                init_connection_state(proto)
                 proto.authentication_pending = True
                 authenticator = Mock(passed=False, challenge_sent=False)
                 authenticator.requires_challenge.return_value = True

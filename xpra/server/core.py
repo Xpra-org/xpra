@@ -426,6 +426,9 @@ class ServerCore(GLibServer):
         if proto.hello_request_served:
             netlog("ignoring hello from %s while closing after a request", proto)
             return
+        if proto.authentication_failed:
+            netlog("ignoring hello from %s while closing after authentication failure", proto)
+            return
         if proto.authentication_pending:
             netlog("ignoring hello packet, authentication already in progress for %s", proto)
             return
@@ -482,7 +485,7 @@ class ServerCore(GLibServer):
                     # thread we are running on (which the seccomp filter forbids from
                     # opening files - see `docs/Usage/Seccomp.md`):
                     def send_ssl_upgrade() -> bool:
-                        if proto.is_closed() or proto.hello_request_served:
+                        if proto.is_closed() or proto.hello_request_served or proto.authentication_failed:
                             return False
                         from xpra.net.tls.file import load_certificates
                         try:
@@ -520,14 +523,19 @@ class ServerCore(GLibServer):
         proto.authentication_pending = True
 
         def authenticate() -> bool:
-            if proto.is_closed():
+            if proto.is_closed() or proto.authentication_failed:
                 self.authentication_done(proto, None)
                 return False
             try:
                 start_thread(self.verify_auth, "authenticate connection", daemon=True, args=(proto, packet, c))
-            except Exception:
-                self.authentication_done(proto, None)
-                raise
+            except Exception as e:
+                try:
+                    if not (auth := self.get_subsystem("auth")):
+                        raise
+                    authlog("starting authentication for %s", proto, exc_info=True)
+                    auth.auth_failed(proto, str(e))
+                finally:
+                    self.authentication_done(proto, None)
             return False
         GLib.idle_add(authenticate)
 
@@ -539,12 +547,20 @@ class ServerCore(GLibServer):
         still schedules hello completion on the main thread.
         """
         challenge = None
+        auth = self.get_subsystem("auth")
         try:
-            if auth := self.get_subsystem("auth"):
+            if proto.authentication_failed:
+                return
+            if auth:
                 challenge = auth.verify_auth(proto, packet, c)
                 return
             capabilities = packet.get_dict(1)
             GLib.idle_add(self.call_hello_oked, proto, typedict(capabilities), {})
+        except Exception as e:
+            if not auth:
+                raise
+            authlog("verifying authentication for %s", proto, exc_info=True)
+            auth.auth_failed(proto, str(e))
         finally:
             GLib.idle_add(self.authentication_done, proto, challenge)
 
@@ -553,8 +569,12 @@ class ServerCore(GLibServer):
         if proto.is_closed():
             proto.clean_closed_authenticators()
             return
-        if challenge is not None and (auth := self.get_subsystem("auth")):
-            auth.send_challenge(proto, challenge)
+        if challenge is not None and not proto.authentication_failed and (auth := self.get_subsystem("auth")):
+            try:
+                auth.send_challenge(proto, challenge)
+            except Exception as e:
+                authlog("sending authentication challenge for %s", proto, exc_info=True)
+                auth.auth_failed(proto, str(e))
 
     def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
         check_main_thread()

@@ -183,7 +183,7 @@ class TestVerifyAuth(unittest.TestCase):
     def test_keycloak_requires_secure_transport_not_aes(self):
         manager = make_server()
         conn = MagicMock(socktype_wrapped="tcp")
-        proto = MagicMock(_conn=conn)
+        proto = MagicMock(_conn=conn, authentication_failed=False)
         proto.is_closed.return_value = False
         # Application-layer AES is deprecated and must not satisfy this check.
         proto.is_sending_encrypted.return_value = True
@@ -198,7 +198,7 @@ class TestVerifyAuth(unittest.TestCase):
         self.assertIsNone(result)
         proto.is_transport_encrypted.assert_called_once_with()
         proto.is_sending_encrypted.assert_not_called()
-        timeout_add.assert_called_once()
+        timeout_add.assert_called_once_with(1000, manager.network.disconnect_client, proto, ConnectionMessage.AUTHENTICATION_FAILED)
 
         proto.is_transport_encrypted.return_value = True
         with patch("xpra.server.auth.GLib.timeout_add") as timeout_add:
@@ -239,7 +239,7 @@ class TestVerifyAuth(unittest.TestCase):
                 auth.challenge_sent = requires_challenge
                 auth.authenticate.side_effect = RuntimeError("test authentication error")
                 following = MagicMock(passed=False)
-                proto = MagicMock()
+                proto = MagicMock(authentication_failed=False)
                 proto.is_closed.return_value = False
                 proto.authenticators = (auth, following)
                 caps = typedict()
@@ -247,8 +247,7 @@ class TestVerifyAuth(unittest.TestCase):
                         patch("xpra.server.auth.GLib.timeout_add") as timeout_add, \
                         patch("xpra.server.auth.GLib.idle_add") as idle_add:
                     s.verify_auth(proto, Packet("hello", caps), caps)
-                message = ConnectionMessage.AUTHENTICATION_FAILED if requires_challenge else "authentication failed"
-                timeout_add.assert_called_once_with(1000, s.network.disconnect_client, proto, message)
+                timeout_add.assert_called_once_with(1000, s.network.disconnect_client, proto, ConnectionMessage.AUTHENTICATION_FAILED)
                 auth.authenticate.assert_called_once_with(caps)
                 auth.auth_failed.assert_called_once_with()
                 following.auth_failed.assert_called_once_with()
@@ -276,7 +275,7 @@ class Recorder:
 class TestNotifyAuthenticators(unittest.TestCase):
 
     def _make_proto(self, *authenticators):
-        proto = MagicMock()
+        proto = MagicMock(authentication_failed=False)
         proto.is_closed.return_value = False
         proto.authenticators = authenticators
         return proto
