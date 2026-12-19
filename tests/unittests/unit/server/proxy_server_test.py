@@ -5,6 +5,9 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from pathlib import Path
+from stat import S_IMODE
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
@@ -23,16 +26,37 @@ class ProxySystemDirectoryTest(unittest.TestCase):
         with (
             patch.object(server, "OSX", False),
             patch.object(server, "get_group_id", return_value=-1),
-            patch.object(server.os.path, "exists", return_value=True),
-            patch.object(server.os, "stat", return_value=info) as stat,
+            patch.object(server.os, "open", return_value=42) as open_dir,
+            patch.object(server.os, "fstat", return_value=info),
+            patch.object(server.os, "close"),
         ):
             for base in ("/run/xpra", "/var/run/xpra"):
                 server.create_system_dir(f"{base}-other/socket")
                 server.create_system_dir(base)
-                stat.assert_not_called()
+                open_dir.assert_not_called()
                 server.create_system_dir(f"{base}/proxy/socket")
-                stat.assert_called_with(base)
-                stat.reset_mock()
+                open_dir.assert_called_once_with(base, server.os.O_RDONLY | server.os.O_DIRECTORY | server.os.O_NOFOLLOW)
+                open_dir.reset_mock()
+
+    def test_final_symlink_is_rejected(self):
+        from xpra.server.proxy import server
+        with TemporaryDirectory() as tmpdir:
+            target = Path(tmpdir) / "target"
+            target.mkdir()
+            target.chmod(0o700)
+            link = Path(tmpdir) / "xpra"
+            link.symlink_to(target, target_is_directory=True)
+            with (
+                patch.object(server, "OSX", False),
+                patch.object(server, "get_group_socket_dir", return_value=str(link)),
+                patch.object(server, "get_group_id", return_value=-1),
+                patch.object(server, "SOCKET_DIR_MODE", 0o775),
+                patch.object(server, "log") as logger,
+            ):
+                server.create_system_dir(str(link / "system"))
+                logger.error.assert_called_once()
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(S_IMODE(target.stat().st_mode), 0o700)
 
 
 class ProxyControlTest(unittest.TestCase):

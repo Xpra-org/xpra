@@ -93,35 +93,43 @@ def create_system_dir(sps: str) -> None:
         # which should have been set correctly by tmpfiles.d,
         # but may have been set wrong if created by systemd's socket activation instead
         try:
-            if os.path.exists(d):
-                stat = os.stat(d)
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            created = False
+            try:
+                fd = os.open(d, flags)
+            except FileNotFoundError:
+                log.info("creating '%s' with permissions %s and group '%s'",
+                         d, oct(SOCKET_DIR_MODE), socket_dir_group)
+                with umask_context(0):
+                    try:
+                        os.mkdir(d, SOCKET_DIR_MODE)
+                        created = True
+                    except FileExistsError:
+                        pass
+                fd = os.open(d, flags)
+            try:
+                stat = os.fstat(fd)
                 mode = stat.st_mode
                 if (mode & SOCKET_DIR_MODE) != SOCKET_DIR_MODE:
                     log.warn("Warning: invalid permissions on '%s' : %s", d, oct(mode))
                     mode = mode | SOCKET_DIR_MODE
                     log.warn(" changing to %s", oct(mode))
-                    os.chmod(d, mode)
+                    os.fchmod(fd, mode)
                 # noinspection PyChainedComparisons
                 if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
-                    import grp
-                    try:
-                        group = grp.getgrgid(stat.st_gid)[0]
-                    except KeyError:
-                        group = str(stat.st_gid)
-                    log.warn("Warning: invalid group on '%s': %s", d, group)
-                    log.warn(" changing to '%s'", socket_dir_group)
-                    os.lchown(d, -1, xpra_group_id)
-            else:
-                log.info("creating '%s' with permissions %s and group '%s'",
-                         d, oct(SOCKET_DIR_MODE), socket_dir_group)
-                with umask_context(0):
-                    os.mkdir(d, SOCKET_DIR_MODE)
-                stat = os.stat(d)
-                # noinspection PyChainedComparisons
-                if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
-                    os.lchown(d, -1, xpra_group_id)
-            mode = os.stat(d).st_mode
-            log("%s permissions: %s", d, oct(mode))
+                    if not created:
+                        import grp
+                        try:
+                            group = grp.getgrgid(stat.st_gid)[0]
+                        except KeyError:
+                            group = str(stat.st_gid)
+                        log.warn("Warning: invalid group on '%s': %s", d, group)
+                        log.warn(" changing to '%s'", socket_dir_group)
+                    os.fchown(fd, -1, xpra_group_id)
+                mode = os.fstat(fd).st_mode
+                log("%s permissions: %s", d, oct(mode))
+            finally:
+                os.close(fd)
         except OSError as e:
             log("create_system_dir()", exc_info=True)
             log.error("Error: failed to create or change the permissions on '%s':", d)
