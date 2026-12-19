@@ -1195,8 +1195,19 @@ fi
 
 
 %changelog
-* Sun Dec 13 2026 Antoine Martin <antoine@xpra.org> 7.0.3-10
+* Sat Dec 19 2026 Antoine Martin <antoine@xpra.org> 7.0.3-10
 - 🔧 Platforms, build and packaging:
+   require Pillow for the GTK RPM and fix directory matching during installation
+   fix Python 3.15 traceback logging under seccomp and preload `re` and `sysconfig` before filtering
+- RPM repository updates:
+   PyOpenGL 4.0.0
+   2026-12-09 libyuv snapshot
+   aioquic 1.9.3
+   fido2 2.3.0
+   pip 26.3.1
+   pynvml 13.620.70
+   cryptography 51.0.1
+   PyYAML 6.0.5
 - 🌈 Encodings:
    `libva h264` decoder crash with some specific versions / hardware
    `libva h264` encoder errors with i965 driver
@@ -1206,6 +1217,7 @@ fi
 - MS Windows client:
    empty images on clipboard
    `GDI` renderer does not paint transparent windows at all
+   popup menus and tooltips could steal focus from their parent windows
    don't enlarge windows to the system minimum size
    remove the edges of undecorated windows
 - Security:
@@ -1214,6 +1226,70 @@ fi
    prevent clients from abusing `source`, `source-start` or `sessions-dir` via proxy starts
    discard clipboard targets carrying serialized objects
    make it possible to disable hardening
+   refuse root session upgrades with `--uid` or `--gid`
+   drop root privileges permanently before session setup and restrict privileged proxy starts
+   protect proxy and session paths across privilege boundaries
+   apply clipboard target restrictions to eager clipboard data too
+   check image dimensions and notification icon sizes before decoding
+   limit SSH reads and wait times before authentication
+   limit packet sizes and concurrent handshakes before authentication and cap local Unix socket connections too
+   honor per-socket options for unauthenticated hello requests
+   send an Xpra-specific machine identifier to peers
+   redact connection passwords from prompts, session information, and logs
+- Authentication:
+   check ownership and size when loading FIDO2 and U2F public key files for root-run servers
+   escape usernames in LDAP bind names
+   require verified LDAPS, set network timeouts, and use the authenticated local account for session ownership
+   require verified LDAPS and a configured bind principal for `ldap3`, and use the authenticated local account for session ownership
+   use the authenticated local account for Kerberos password sessions
+   verify the GSS principal and use the authenticated local account for session ownership
+   verify the Kerberos ticket principal and use the authenticated local account for session ownership
+   compare OAuth bearer tokens as bytes
+   validate OAuth introspection endpoints and token claims, and redact authenticator settings from server info
+   bind Keycloak authorization to the provider identity and local account, and require encrypted transport
+   pass the full username to the configured `exec` authentication helper as one argument
+   schedule authentication fallback on the main thread
+   avoid accepting clients that disconnected during authentication and stop authentication work after disconnect
+   run password proof verification for missing accounts to reduce login timing differences
+- Proxy:
+   ignore session start overrides containing control characters
+   accept server registrations only on sockets with `register=on` and fix the registration test setup
+   document that every client of a `live` proxy can reach every registered session
+   prevent client timeouts when the proxy loses the session handover packet
+   log why the proxy refused or ended a server registration
+   prevent the login timeout from dropping registered sessions
+- HTTP:
+   limit POST request body sizes
+   limit the combined size of the request line and headers
+   compare Digest authentication responses as bytes
+   compare Basic authentication credentials in constant time
+   reject overlong `Content-Length` values
+   reduce CPU use when compressing files on demand by defaulting to gzip level 1
+   show the URL path in directory listing titles
+- WebSocket:
+   limit frame sizes and reduce copying when reassembling fragmented messages
+   reply to pings and stop replying after protocol cleanup
+   limit small frames between Xpra packets and count each frame once across partial reads
+   test control frames between message fragments
+   report a protocol error for unexpected continuation frames
+   limit the size of the upgrade response the client reads
+- QUIC and HTTP/3:
+   release blocked readers when a connection closes
+   reject unsupported WebSocket subprotocols before starting a session
+   return HTTP 400 for requests with invalid UTF-8 headers
+   send lowercase HTTP/3 response header names
+   return HTTP 404 when a file cannot be read
+   format `Last-Modified` as an HTTP date over QUIC
+   limit concurrent WebSocket and WebTransport sessions per QUIC connection
+   release stream handlers and sessions when their streams end
+- VNC (RFB):
+   limit clipboard messages, framebuffer rectangles, and Tight decompression
+   allow direct `bind-rfb` connections when `rfb-upgrade` is disabled
+   run authentication modules that do not use a challenge
+   use the authentication modules configured for the incoming socket
+   reject unsupported authentication configurations even with Python optimizations enabled
+   restore VNC password logins by accepting responses without a client salt
+   send authentication errors to clients before disconnecting
 - Major:
    virtual monitors misconfigured for negative coordinates
    only export per-monitor workareas if the monitors match the client's
@@ -1222,12 +1298,22 @@ fi
    focus / shape / workspace not applied or cleared
    restore workspace when re-connecting
    off-by-one sign checks for opaque regions
+    and normalize region coordinates and dimensions before native calls
+   prevent X11 clients from disconnecting when sending XI2 device details to servers using `xi` or `uinput`
 - Minor:
    refresh rate parsing always returned 0 + improve tests + fixup
    try harder to find a valid render size or scaling value
    ignore the render size of stale configure packets
    reconnect to a restarted dbus notification service
    don't report a failed monitor layout as applied
+   add a Swedish translation
+   close inherited file descriptors in one range when daemonizing
+   preserve nested dictionary entries when printing
+- Maintenance:
+   fix type checks for the autostart dialog exit status and WebSocket opcode errors
+   exercise the real configure-property handler in Wayland window tests
+   fix connection accounting in SSL tests
+   extend backport verification to existing callers and lifecycle tests
 * Mon Dec 07 2026 Antoine Martin <antoine@xpra.org> 7.0.2-10
 - 🔧 Platforms, build and packaging:
    fix YUYV conversion builds with older libyuv
