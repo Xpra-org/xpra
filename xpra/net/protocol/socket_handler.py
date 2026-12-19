@@ -601,10 +601,11 @@ class SocketProtocol:
     def send_final_packet(self, packet: Packet) -> None:
         self.flush_then_close(self.encode, packet)
 
-    def send_now(self, packet: Packet) -> None:
+    def send_now(self, packet: Packet) -> bool:
+        """Return whether the packet was accepted for sending."""
         if self._closed:
             log("send_now(%s ...) connection is closed already, not sending", packet[0])
-            return
+            return False
         log("send_now(%s ...)", packet[0])
         if self._get_packet_cb != no_packet:
             # `send_now` injects a single packet directly, so it can only run when no
@@ -615,7 +616,7 @@ class SocketProtocol:
             # (see hello-flood-DoS-client.py):
             if first_time(f"send-now-busy-{self._conn}"):
                 log.warn("Warning: cannot send %r packet immediately, the connection is busy", packet[0])
-            return
+            return False
         tmp_queue = [packet]
 
         def packet_cb() -> tuple[Packet, bool, bool]:
@@ -627,6 +628,7 @@ class SocketProtocol:
 
         self._get_packet_cb = packet_cb
         self.source_has_more()
+        return True
 
     def source_has_more_start(self) -> None:  # pylint: disable=method-hidden
         shm = self._source_has_more

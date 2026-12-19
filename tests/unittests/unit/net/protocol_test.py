@@ -487,7 +487,7 @@ class ProtocolTest(unittest.TestCase):
             return Packet("existing"), True, False
         proto._get_packet_cb = existing_source
         with patch.object(socket_handler, "log") as log:
-            proto.send_now(Packet("hello", {}))
+            self.assertFalse(proto.send_now(Packet("hello", {})))
         # the active packet source is left untouched (the new packet is dropped):
         self.assertIs(proto._get_packet_cb, existing_source)
         self.assertTrue(log.warn.called)

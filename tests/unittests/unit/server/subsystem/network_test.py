@@ -16,6 +16,7 @@ from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
 from xpra.net.packet_type import GIBBERISH, INVALID, SSL_UPGRADE
 from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
+from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.network import NetworkServer
 from unit.test_util import silence_error
 
@@ -73,6 +74,23 @@ class NetworkServerTest(unittest.TestCase):
                 self.assertTrue(any("packet preview" in line for line in logs))
                 self.assertTrue(all(line.isprintable() and len(line) < 512 for line in logs))
 
+    def test_ssl_upgrade_requires_queued_offer(self):
+        from xpra.server.subsystem import network
+
+        net = NetworkServer(SimpleNamespace(_closing=False))
+        proto = Mock(_conn=SimpleNamespace(socktype="tcp"))
+        init_connection_state(proto)
+        proto.is_closed.return_value = False
+        proto.send_now.return_value = False
+        net._potential_protocols.append(proto)
+        with patch.object(network.GLib, "idle_add") as idle_add:
+            net.send_ssl_upgrade_offer(proto, b"certificate")
+            self.assertFalse(proto.ssl_upgrade_pending)
+            net._process_ssl_upgrade(proto, Packet(SSL_UPGRADE, {}))
+        proto.send_now.assert_called_once()
+        proto.steal_connection.assert_not_called()
+        idle_add.assert_not_called()
+
     def test_ssl_upgrade_handoff_uses_worker(self):
         from xpra.server.subsystem import network
 
@@ -84,8 +102,10 @@ class NetworkServerTest(unittest.TestCase):
                 conn = SimpleNamespace(socktype="tcp", local=None, remote=None, endpoint="test",
                                        options=options, _socket=object(), close=Mock())
                 ssl_conn = SimpleNamespace(options=options, endpoint=conn.endpoint, close=Mock())
-                proto = Mock(_conn=conn, hello_request_served=False, authentication_failed=False)
+                proto = Mock(_conn=conn)
+                init_connection_state(proto)
                 proto.is_closed.return_value = False
+                proto.send_now.return_value = True
                 proto.steal_connection.return_value = conn
                 net._potential_protocols.append(proto)
                 net._max_connections = 1
@@ -115,7 +135,14 @@ class NetworkServerTest(unittest.TestCase):
                         patch("xpra.net.tls.connection.SSLSocketConnection", return_value=ssl_conn), \
                         patch.object(NetworkServer, "make_protocol") as make_protocol, \
                         silence_error(network, "netlog"):
+                    net.send_ssl_upgrade_offer(proto, b"certificate")
+                    net.send_ssl_upgrade_offer(proto, b"certificate")
+                    self.assertTrue(proto.ssl_upgrade_pending)
                     net._process_ssl_upgrade(proto, Packet(SSL_UPGRADE, {}))
+                    net._process_ssl_upgrade(proto, Packet(SSL_UPGRADE, {}))
+                    self.assertFalse(proto.ssl_upgrade_pending)
+                    proto.send_now.assert_called_once()
+                    proto.steal_connection.assert_called_once()
                     try:
                         run_callback()
                         self.assertTrue(waiting.wait(5))

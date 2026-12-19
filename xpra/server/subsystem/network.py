@@ -938,18 +938,25 @@ class NetworkServer(StubSubsystem):
         netlog(" data: %s (%i bytes)", Ellipsizer(data[:128]), len(data))
         self.disconnect_client(protocol, ConnectionMessage.PROTOCOL_ERROR)
 
+    def _can_negotiate_ssl_upgrade(self, proto: SocketProtocol) -> bool:
+        conn = proto._conn
+        return (conn is not None and conn.socktype == "tcp"
+                and not self.server._closing and not proto.is_closed() and proto in self._potential_protocols
+                and not (proto.hello_request_served or proto.authentication_pending or proto.authentication_failed or proto.authenticators))
+
+    def send_ssl_upgrade_offer(self, proto: SocketProtocol, cert_data: bytes) -> None:
+        # Publish the offer under the same lock used to consume its acknowledgement.
+        with self._connecting_lock:
+            if not proto.ssl_upgrade_pending and self._can_negotiate_ssl_upgrade(proto):
+                proto.ssl_upgrade_pending = proto.send_now(Packet(SSL_UPGRADE, {"cert-data": cert_data}))
+
     @packet_handler(SSL_UPGRADE, manual=True)
     def _process_ssl_upgrade(self, proto: SocketProtocol, packet: Packet) -> None:
-        if proto.hello_request_served or proto.authentication_failed or (conn := proto._conn) is None:
-            return
-        socktype = conn.socktype
-        new_socktype = {"tcp": "ssl", "ws": "wss"}.get(socktype)
-        if not new_socktype:
-            raise ValueError(f"cannot upgrade {socktype} to ssl")
         # Stop parsing before the client starts its TLS handshake.
         with self._connecting_lock:
-            if self.server._closing or proto.is_closed():
+            if not proto.ssl_upgrade_pending or not self._can_negotiate_ssl_upgrade(proto):
                 return
+            proto.ssl_upgrade_pending = False
             conn = proto.steal_connection()
             if conn is None:
                 return
@@ -962,7 +969,7 @@ class NetworkServer(StubSubsystem):
         self.cancel_upgrade_to_rfb_timer(proto)
         ssllog("ssl-upgrade: %s", packet[1:])
         # Start the worker from GLib so it does not inherit the parse thread's seccomp filter.
-        GLib.idle_add(self.start_ssl_upgrade, proto, new_socktype)
+        GLib.idle_add(self.start_ssl_upgrade, proto, "ssl")
 
     def start_ssl_upgrade(self, proto: SocketProtocol, new_socktype: str) -> None:
         if self.server._closing:

@@ -38,41 +38,59 @@ class TestServerCore(unittest.TestCase):
         with tempfile.NamedTemporaryFile() as certificate_file:
             certificate_file.write(certificate_data)
             certificate_file.flush()
-            network = SimpleNamespace(
-                ssl_upgrade=True,
-                get_ssl_socket_options=Mock(return_value={"cert": certificate_file.name}),
-                disconnect_client=Mock(),
-            )
             server = ServerCore.__new__(ServerCore)
+            server._closing = False
+            network = NetworkServer(server)
+            network.ssl_upgrade = True
+            network._ssl_attributes = {"cert": certificate_file.name}
             server.subsystems = {"network": network}
             server.compression_level = 0
             proto = Mock()
             proto._conn = SimpleNamespace(socktype="tcp", options={})
             proto.enable_encoder_from_caps.return_value = True
             proto.is_closed.return_value = False
+            proto.send_now.return_value = True
             init_connection_state(proto)
+            network._potential_protocols.append(proto)
             packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
-            with patch("xpra.server.core.GLib.idle_add", side_effect=lambda callback: callback()):
+            with patch("xpra.server.core.GLib.idle_add", side_effect=lambda callback: callback()), \
+                    patch.object(NetworkServer, "disconnect_client") as disconnect_client:
                 ServerCore._process_hello(server, proto, packet)
-        return proto, network
+        return proto, disconnect_client
 
     def test_ssl_upgrade_sends_certificates_only(self):
         certificate = (
             b"-----BEGIN CERTIFICATE-----\n" + b64encode(b"certificate") + b"\n-----END CERTIFICATE-----\n"
         )
         private_key = b"-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----\n"
-        proto, network = self.ssl_upgrade(private_key + certificate + b"unrelated\n")
+        proto, disconnect_client = self.ssl_upgrade(private_key + certificate + b"unrelated\n")
         proto.send_now.assert_called_once()
+        self.assertTrue(proto.ssl_upgrade_pending)
         cert_data = proto.send_now.call_args.args[0].get_dict(1)["cert-data"]
         self.assertEqual(cert_data.count(b"-----BEGIN CERTIFICATE-----"), 1)
         self.assertNotIn(b"PRIVATE KEY", cert_data)
         self.assertNotIn(b"unrelated", cert_data)
-        network.disconnect_client.assert_not_called()
+        disconnect_client.assert_not_called()
 
     def test_ssl_upgrade_rejects_invalid_certificate_file(self):
-        proto, network = self.ssl_upgrade(b"-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----\n")
+        proto, disconnect_client = self.ssl_upgrade(b"-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----\n")
         proto.send_now.assert_not_called()
-        network.disconnect_client.assert_called_once_with(proto, ConnectionMessage.SERVER_ERROR, "invalid SSL certificate")
+        self.assertFalse(proto.ssl_upgrade_pending)
+        disconnect_client.assert_called_once_with(proto, ConnectionMessage.SERVER_ERROR, "invalid SSL certificate")
+
+    def test_ssl_upgrade_obeys_server_and_listener_settings(self):
+        for enabled, options in ((False, {}), (True, {"ssl-upgrade": "no"})):
+            with self.subTest(enabled=enabled, options=options):
+                server, network, proto = self.make_hello_server()
+                network.ssl_upgrade = enabled
+                network.get_ssl_socket_options = Mock()
+                proto._conn.options = options
+                packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
+                with patch("xpra.server.core.GLib.idle_add"):
+                    server._process_hello(proto, packet)
+                self.assertTrue(proto.authentication_pending)
+                self.assertFalse(proto.ssl_upgrade_pending)
+                network.get_ssl_socket_options.assert_not_called()
 
     def test_queued_ssl_upgrade_skipped_for_closed_connection(self):
         for closed in (True, False):
@@ -289,7 +307,9 @@ class TestServerCore(unittest.TestCase):
                 self.assertEqual(proto.authenticators, ())
 
     def test_hello_probe_is_terminal(self):
-        server, network, proto = self.make_hello_server()
+        server, _, proto = self.make_hello_server()
+        network = NetworkServer(server)
+        server.subsystems["network"] = network
         server.hello_request_handlers = {"connect_test": server._handle_hello_request_connect_test}
         token = get_hex_uuid()
         packet = Packet("hello", {"request": "connect_test", "connect_test_request": token})
@@ -299,10 +319,10 @@ class TestServerCore(unittest.TestCase):
             ServerCore._process_hello(server, proto, packet)
             ServerCore._process_hello(server, proto, Packet("hello", {"protocol-version": (7, 0)}))
             ServerCore._process_hello(server, proto, Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True}))
-            NetworkServer._process_ssl_upgrade(network, proto, Packet("ssl-upgrade", {}))
+            network._process_ssl_upgrade(proto, Packet("ssl-upgrade", {}))
             idle_add.assert_called_once()
             callback, protocol, reply = idle_add.call_args.args
-            self.assertIs(callback, network.finish_hello_probe)
+            self.assertEqual(callback, network.finish_hello_probe)
             self.assertIs(protocol, proto)
             self.assertEqual(reply.get_dict(1), {"connect_test_response": token})
             timeout_add.assert_not_called()

@@ -42,7 +42,7 @@ from xpra.util.pysystem import dump_all_frames
 from xpra.util.objects import typedict
 from xpra.util.str_fn import Ellipsizer, csv, print_nested_dict
 from xpra.util.env import envint, envbool, restore_script_env
-from xpra.net.packet_type import HELLO, SSL_UPGRADE
+from xpra.net.packet_type import HELLO
 from xpra.log import Logger
 
 # pylint: disable=import-outside-toplevel
@@ -432,6 +432,9 @@ class ServerCore(GLibServer):
         if proto.authentication_pending:
             netlog("ignoring hello packet, authentication already in progress for %s", proto)
             return
+        if proto.ssl_upgrade_pending:
+            netlog("ignoring hello from %s while waiting for the TLS upgrade acknowledgement", proto)
+            return
         capabilities = packet.get_dict(1)
         c = typedict(capabilities)
         if LOG_HELLO:
@@ -474,7 +477,8 @@ class ServerCore(GLibServer):
         # try to auto upgrade to ssl:
         encryption_caps = c.dictget("encryption")
         conn = getattr(proto, "_conn", None)
-        if self.network.ssl_upgrade and c.boolget("ssl-upgrade") and not encryption_caps and conn and conn.socktype in ("tcp",):
+        if (self.network.ssl_upgrade and c.boolget("ssl-upgrade") and not encryption_caps
+                and conn and conn.socktype == "tcp" and not proto.authenticators):
             options = conn.options
             if options.get("ssl-upgrade", "yes").lower() in TRUE_OPTIONS:
                 ssl_options = self.network.get_ssl_socket_options(options)
@@ -485,7 +489,7 @@ class ServerCore(GLibServer):
                     # thread we are running on (which the seccomp filter forbids from
                     # opening files - see `docs/Usage/Seccomp.md`):
                     def send_ssl_upgrade() -> bool:
-                        if proto.is_closed() or proto.hello_request_served or proto.authentication_failed:
+                        if proto.is_closed() or proto.hello_request_served or proto.authentication_failed or proto.ssl_upgrade_pending:
                             return False
                         from xpra.net.tls.file import load_certificates
                         try:
@@ -494,8 +498,7 @@ class ServerCore(GLibServer):
                             log.error("Error: cannot load SSL certificates from %r: %s", cert, e)
                             self.network.disconnect_client(proto, ConnectionMessage.SERVER_ERROR, "invalid SSL certificate")
                             return False
-                        ssl_attrs = {"cert-data": cert_data}
-                        proto.send_now(Packet(SSL_UPGRADE, ssl_attrs))
+                        self.network.send_ssl_upgrade_offer(proto, cert_data)
                         return False
                     GLib.idle_add(send_ssl_upgrade)
                     return
@@ -523,7 +526,7 @@ class ServerCore(GLibServer):
         proto.authentication_pending = True
 
         def authenticate() -> bool:
-            if proto.is_closed() or proto.authentication_failed:
+            if proto.is_closed() or proto.authentication_failed or proto.ssl_upgrade_pending:
                 self.authentication_done(proto, None)
                 return False
             try:
