@@ -14,6 +14,7 @@ import uuid
 import hmac
 from time import monotonic
 from typing import Callable
+from unittest.mock import patch
 
 from xpra.os_util import WIN32, OSX, POSIX
 from xpra.util.env import OSEnvContext
