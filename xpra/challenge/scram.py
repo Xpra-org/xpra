@@ -71,8 +71,7 @@ class Handler(AuthenticationHandler):
 
     def get_digests(self) -> Sequence[str]:
         try:
-            from scramp import ScramMechanism
-            from scramp.core import MECHANISMS
+            from scramp import ScramException, ScramMechanism
         except ImportError:
             return ()
         channel_binding = self.get_channel_binding()
@@ -86,9 +85,11 @@ class Handler(AuthenticationHandler):
                     continue
                 if name.startswith("SCRAM-SHA-1") and not self.legacy_sha1:
                     continue
-                if name in MECHANISMS:
+                try:
                     ScramMechanism(name)
-                    digests.append(name)
+                except ScramException:
+                    continue
+                digests.append(name)
         return tuple(dict.fromkeys(digests))
 
     def is_done(self) -> bool:
@@ -129,12 +130,13 @@ class Handler(AuthenticationHandler):
             log("failed to parse digest %r: %s", digest, e)
             return b""
         if stage == "client-first":
-            return self.handle_client_first(mechanism, prompt)
-        if stage == "server-first":
-            return self.handle_server_first(challenge)
-        if stage == "server-final":
-            return self.handle_server_final(challenge)
-        return b""
+            response = self.handle_client_first(mechanism, prompt)
+        elif stage == "server-first":
+            response = self.handle_server_first(challenge)
+        else:
+            response = self.handle_server_final(challenge)
+        # SCRAM messages are already formatted and carry their own salts.
+        return (response, b"") if response else b""
 
     def parse_digest(self, digest: str) -> tuple[str, str]:
         mechanism, _, stage = digest.partition(":")

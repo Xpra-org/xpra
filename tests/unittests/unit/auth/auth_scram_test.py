@@ -9,8 +9,11 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from xpra.net.common import Packet
 from xpra.util.objects import typedict
+from unit.auth.auth_loopback_util import make_challenge_client
 
 
 class FakeSocket:
@@ -59,28 +62,41 @@ class ScramAuthTest(unittest.TestCase):
         kwargs.setdefault("display-desc", {"username": "foo"})
         return Handler(password=password, **kwargs)
 
+    def make_responder(self, handler):
+        replies, errors = [], []
+        client = make_challenge_client(handler, handler.get_username(), replies, errors)
+
+        def respond(challenge: bytes, digest: str, prompt: str = "password") -> typedict:
+            client.do_process_challenge(Packet("challenge", challenge, {}, digest, "hmac+sha256", prompt))
+            self.assertFalse(errors)
+            self.assertEqual(len(replies), 1)
+            response, client_salt = replies.pop()
+            self.assertEqual(client_salt, b"")
+            return typedict({"challenge_response": response})
+
+        return respond
+
     def scram_roundtrip(self, password: str, data: str, **kwargs):
         auth = self.make_authenticator(data, **kwargs)
         handler_kwargs = {}
         if kwargs.get("connection"):
             handler_kwargs["protocol"] = FakeProtocol()
         handler = self.make_handler(password, **handler_kwargs)
+        respond = self.make_responder(handler)
         salt, digest = auth.get_challenge(handler.get_digests())
         assert digest.endswith(":client-first")
 
-        client_first = handler.handle(salt, digest, "password")
-        assert auth.authenticate(typedict({"challenge_response": client_first}))
+        assert auth.authenticate(respond(salt, digest))
         challenge, digest, prompt = auth.get_next_challenge()
         assert digest.endswith(":server-first")
 
-        client_final = handler.handle(challenge, digest, prompt)
-        assert auth.authenticate(typedict({"challenge_response": client_final}))
+        assert auth.authenticate(respond(challenge, digest, prompt))
         challenge, digest, prompt = auth.get_next_challenge()
         assert digest.endswith(":server-final")
 
-        ack = handler.handle(challenge, digest, prompt)
-        assert ack == b"OK"
-        assert auth.authenticate(typedict({"challenge_response": ack}))
+        ack = respond(challenge, digest, prompt)
+        assert ack.bytesget("challenge_response") == b"OK"
+        assert auth.authenticate(ack)
         assert auth.passed
         assert handler.is_done()
         return auth, handler
@@ -103,12 +119,35 @@ class ScramAuthTest(unittest.TestCase):
     def test_wrong_password_fails(self):
         auth = self.make_authenticator("secret", mechanisms="SCRAM-SHA-256")
         handler = self.make_handler("wrong", mechanisms="SCRAM-SHA-256")
+        respond = self.make_responder(handler)
         salt, digest = auth.get_challenge(handler.get_digests())
-        client_first = handler.handle(salt, digest, "password")
-        assert auth.authenticate(typedict({"challenge_response": client_first}))
+        assert auth.authenticate(respond(salt, digest))
         challenge, digest, prompt = auth.get_next_challenge()
-        client_final = handler.handle(challenge, digest, prompt)
-        assert not auth.authenticate(typedict({"challenge_response": client_final}))
+        assert not auth.authenticate(respond(challenge, digest, prompt))
+
+    def test_missing_user_reaches_proof_verification_but_cannot_authenticate(self):
+        from xpra.auth.scram import Authenticator
+        from xpra.auth.sys_auth_base import DUMMY_PASSWORD
+
+        filename = self.temp_password_file("another-user|secret")
+        server_first = []
+        for password in ("wrong", DUMMY_PASSWORD):
+            with self.subTest(matches_synthetic_password=password == DUMMY_PASSWORD):
+                auth = Authenticator(filename=filename, username="foo", mechanisms="SCRAM-SHA-256")
+                handler = self.make_handler(password, mechanisms="SCRAM-SHA-256")
+                respond = self.make_responder(handler)
+                salt, digest = auth.get_challenge(handler.get_digests())
+                self.assertTrue(auth.authenticate(respond(salt, digest)))
+                challenge, digest, prompt = auth.get_next_challenge()
+                self.assertEqual(digest, "SCRAM-SHA-256:server-first")
+                server_first.append(challenge.split(b",", 1)[1])
+                with patch.object(auth.scram_server, "set_client_final", wraps=auth.scram_server.set_client_final) as verify:
+                    self.assertFalse(auth.authenticate(respond(challenge, digest, prompt)))
+                verify.assert_called_once()
+                self.assertFalse(auth.passed)
+                self.assertIsNone(auth.sessions)
+                self.assertEqual(auth.get_next_challenge(), (b"", "", ""))
+        self.assertEqual(server_first[0], server_first[1])
 
     def test_sha1_disabled_by_default(self):
         from xpra.challenge.scram import Handler

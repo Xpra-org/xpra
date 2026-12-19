@@ -371,6 +371,26 @@ class TestAuth(unittest.TestCase):
         assert sqlite_main(["main", filename, "add", "foo", "wrongpassword"]) == 0
         vf("the password should not match")
 
+    def test_missing_credentials_run_digest_verification(self):
+        from xpra.auth.sqlite import main as sqlite_main
+        from xpra.auth.sys_auth_base import DUMMY_PASSWORD
+
+        with tempfile.TemporaryDirectory() as directory:
+            multifile = os.path.join(directory, "passwords")
+            with open(multifile, "w", encoding="utf-8") as password_file:
+                password_file.write("another-user|secret\n")
+            sqlite = os.path.join(directory, "passwords.db")
+            self.assertEqual(sqlite_main(["main", sqlite, "create"]), 0)
+            for name, filename, module in (("multifile", multifile, "multifile"), ("sqlite", sqlite, "sys_auth_base")):
+                with self.subTest(backend=name):
+                    authenticator = self._init_auth(name, filename=filename)
+                    salt, digest = authenticator.get_challenge(("hmac+sha256",))
+                    with patch(f"xpra.auth.{module}.verify_digest", return_value=True) as verify:
+                        self.assertFalse(self.capsauth(authenticator, b"response"))
+                    verify.assert_called_once_with(digest, DUMMY_PASSWORD, salt, b"response")
+                    self.assertFalse(authenticator.passed)
+                    self.assertIsNone(authenticator.password_used)
+
     def test_peercred(self) -> None:
         if not POSIX or OSX:
             # can't be used!

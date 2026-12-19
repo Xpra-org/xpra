@@ -5,6 +5,7 @@
 
 import os
 from collections.abc import Callable, Sequence
+from secrets import token_hex
 
 from xpra.net.constants import SocketState
 from xpra.platform.info import get_username
@@ -22,6 +23,7 @@ log = Logger("auth")
 
 DEFAULT_UID = os.environ.get("XPRA_AUTHENTICATION_DEFAULT_UID", "nobody")
 DEFAULT_GID = os.environ.get("XPRA_AUTHENTICATION_DEFAULT_GID", "nobody")
+DUMMY_PASSWORD = token_hex(32)
 
 # uid, gid, displays, env_options, session_options
 SessionData = tuple[int, int, list[str], dict[str, str], dict[str, str]]
@@ -207,14 +209,11 @@ class SysAuthenticatorBase:
             return False
         salt = self.get_response_salt(client_salt)
         passwords = self.get_passwords()
-        if not passwords:
-            log.warn(f"Warning: {self} authentication failed")
-            log.warn(f" no password defined for {self.username!r}")
-            return False
         log(f"found {len(passwords)} passwords using {self!r}")
-        for x in passwords:
-            if verify_digest(self.digest, x, salt, challenge_response):
-                self.password_used = x
+        # Verify a dummy password for a missing account, then discard the result.
+        for password in passwords or (DUMMY_PASSWORD,):
+            if verify_digest(self.digest, password, salt, challenge_response) and passwords:
+                self.password_used = password
                 return True
         log.warn(f"Warning: {self.digest} challenge for {self.username!r} does not match")
         if len(passwords) > 1:

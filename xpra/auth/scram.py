@@ -4,12 +4,13 @@
 # later version. See the file COPYING for details.
 
 import base64
+import hmac
 import os.path
 from collections.abc import Sequence
 
 from xpra.auth.common import SessionData, parse_uid, parse_gid, parse_filedata
 from xpra.auth.file_auth_base import stat_filetime
-from xpra.auth.sys_auth_base import SysAuthenticator
+from xpra.auth.sys_auth_base import DUMMY_PASSWORD, SysAuthenticator
 from xpra.net.digest import get_salt
 from xpra.util.objects import typedict
 from xpra.util.parsing import TRUE_OPTIONS
@@ -20,6 +21,7 @@ log = Logger("auth")
 DEFAULT_MECHANISMS = ("SCRAM-SHA3-512", "SCRAM-SHA-512", "SCRAM-SHA-256")
 LEGACY_MECHANISMS = ("SCRAM-SHA-1",)
 PLUS_SUFFIX = "-PLUS"
+SCRAM_SALT_KEY = get_salt(32)
 
 StoredCredential = tuple[str, int, bytes, bytes, bytes]
 AuthEntry = tuple[str, int, int, list[str], dict[str, str], dict[str, str]]
@@ -104,8 +106,7 @@ class Authenticator(SysAuthenticator):
 
     def get_supported_mechanisms(self) -> tuple[str, ...]:
         try:
-            from scramp import ScramMechanism
-            from scramp.core import MECHANISMS
+            from scramp import ScramException, ScramMechanism
         except ImportError as e:
             raise ValueError(f"python-scramp is not installed: {e}") from None
         channel_binding = self.get_channel_binding()
@@ -119,9 +120,11 @@ class Authenticator(SysAuthenticator):
                     continue
                 if name.startswith("SCRAM-SHA-1") and not self.legacy_sha1:
                     continue
-                if name in MECHANISMS:
+                try:
                     ScramMechanism(name)
-                    supported.append(name)
+                except ScramException:
+                    continue
+                supported.append(name)
         return tuple(dict.fromkeys(supported))
 
     def get_channel_binding(self):
@@ -195,6 +198,9 @@ class Authenticator(SysAuthenticator):
         if not self.scram_server:
             return False
         self.scram_server.set_client_final(response.decode("ascii"))
+        # A synthetic credential can never authenticate, even if its proof matches.
+        if self.sessions is None:
+            return False
         server_final = self.scram_server.get_server_final().encode("ascii")
         self.scram_stage = "server-final"
         self.pending_challenge = server_final, f"{self.scram_mechanism}:server-final", self.prompt
@@ -211,17 +217,17 @@ class Authenticator(SysAuthenticator):
         if username != self.username:
             raise ValueError(f"invalid SCRAM username {username!r}")
         entry = self.get_auth_info()
-        if not entry:
-            raise ValueError(f"no SCRAM credentials for {self.username!r}")
-        credential, uid, gid, displays, env_options, session_options = entry
-        self.sessions = uid, gid, displays, env_options, session_options
+        self.sessions = entry[1:] if entry else None
+        credential = entry[0] if entry else DUMMY_PASSWORD
         for mechanism, iterations, salt, stored_key, server_key in parse_credential_records(credential):
             if mechanism == self.scram_mechanism:
                 return salt, stored_key, server_key, iterations
         from scramp import ScramMechanism
         mechanism = ScramMechanism(self.scram_mechanism)
-        iteration_count = self.iterations or mechanism.iteration_count
-        return mechanism.make_auth_info(credential, iteration_count=iteration_count)
+        # Stored credentials keep a stable salt. Use a stable salt for plaintext and synthetic credentials too.
+        salt_context = f"{self.scram_mechanism}\0{self.password_filename}\0{username}".encode("utf-8", "surrogatepass")
+        salt = hmac.digest(SCRAM_SALT_KEY, salt_context, "sha256")
+        return mechanism.make_auth_info(credential, iteration_count=self.iterations or None, salt=salt)
 
     def get_auth_info(self) -> AuthEntry | None:
         data = self.load_password_file()

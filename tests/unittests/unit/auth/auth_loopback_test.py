@@ -11,12 +11,9 @@ Each test wires a real client challenge handler (`xpra.challenge.*`) to a real
 server authenticator (`xpra.auth.*`) and exchanges the actual `challenge` packet
 through the real `Challenge` dispatch (see `auth_loopback_util.py`).
 
-Only the hmac digest pairs are covered here: they flow through the real client
-send path end-to-end. `scram` is deferred - the client `send_challenge_reply`
-cannot send raw SCRAM responses (`gendigest` returns b"" for SCRAM-* digests and
-there is no scram code under `xpra/client/`); its stage exchange is covered by
-`auth_scram_test.py`. `kerberos`/`gss`/`fido2`/`u2f` need external services or
-hardware tokens.
+These tests cover the HMAC digest pairs. The separate `auth_scram_test.py`
+suite drives SCRAM through the client challenge dispatcher. `kerberos`, `gss`,
+`fido2` and `u2f` need external services or hardware tokens.
 """
 
 import os

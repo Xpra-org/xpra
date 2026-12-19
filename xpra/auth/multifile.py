@@ -8,7 +8,7 @@
 
 from xpra.auth.common import SessionData, AuthLine, parse_filedata
 from xpra.auth.file_auth_base import log, FileAuthenticatorBase
-from xpra.util.str_fn import hexstr
+from xpra.auth.sys_auth_base import DUMMY_PASSWORD
 from xpra.util.objects import typedict
 from xpra.net.digest import verify_digest
 
@@ -48,17 +48,11 @@ class Authenticator(FileAuthenticatorBase):
         # ensure this salt does not get re-used:
         salt = self.get_response_salt(client_salt)
         entry = self.get_auth_info()
-        if entry is None:
-            log.warn("Warning: authentication failed")
-            log.warn(f" no password for {self.username!r} in {self.password_filename!r}")
-            return False
-        log("authenticate: auth-info(%r)=%s", self.username, entry)
-        fpassword, uid, gid, displays, env_options, session_options = entry[1:]
-        log("multifile authenticate_hmac password='%r', hex(salt)=%s", fpassword, hexstr(salt))
-        if not verify_digest(self.digest, fpassword, salt, challenge_response):
+        password = entry[1] if entry is not None else DUMMY_PASSWORD
+        if not verify_digest(self.digest, password, salt, challenge_response) or entry is None:
             log.warn("Warning: %s challenge for %r does not match", self.digest, self.username)
             return False
-        self.sessions = uid, gid, displays, env_options, session_options
+        self.sessions = entry[2:]
         return True
 
     def get_sessions(self) -> SessionData | None:
