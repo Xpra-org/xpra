@@ -9,7 +9,7 @@ from pathlib import Path
 from stat import S_IMODE, S_ISVTX
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 from xpra.os_util import POSIX, WIN32
 from xpra.util.objects import typedict
@@ -74,6 +74,29 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                 ):
                     server.create_system_dir(str(directory / "system"))
                 self.assertEqual(S_IMODE(directory.stat().st_mode), 0o1775)
+
+    def test_group_change_failure_preserves_restricted_permissions(self):
+        from xpra.server.proxy import server
+        for exists in (False, True):
+            with self.subTest(exists=exists), TemporaryDirectory() as tmpdir:
+                parent = Path(tmpdir)
+                directory = parent / "xpra"
+                if exists:
+                    directory.mkdir()
+                    directory.chmod(0o700)
+                gid = parent.stat().st_gid + 1
+                with (
+                    patch.object(server, "OSX", False),
+                    patch.object(server, "get_group_socket_dir", return_value=str(directory)),
+                    patch.object(server, "get_group_id", return_value=gid),
+                    patch.object(server, "SOCKET_DIR_MODE", 0o775),
+                    patch.object(server.os, "fchown", side_effect=PermissionError) as change_group,
+                    patch.object(server, "log") as logger,
+                ):
+                    server.create_system_dir(str(directory / "system"))
+                change_group.assert_called_once_with(ANY, -1, gid)
+                logger.error.assert_called_once()
+                self.assertEqual(S_IMODE(directory.stat().st_mode), 0o700 if exists else 0o1700)
 
 
 class ProxyControlTest(unittest.TestCase):

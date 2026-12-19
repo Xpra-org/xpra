@@ -7,7 +7,7 @@
 import os
 import sys
 import time
-from stat import S_ISVTX
+from stat import S_IRWXG, S_IRWXO, S_ISVTX
 from time import monotonic
 from multiprocessing import Queue as DefaultQueue, freeze_support, get_context
 from typing import Any
@@ -104,19 +104,14 @@ def create_system_dir(sps: str) -> None:
                          d, oct(required_mode), socket_dir_group)
                 with umask_context(0):
                     try:
-                        os.mkdir(d, required_mode)
+                        # Set the group before granting group or other access.
+                        os.mkdir(d, required_mode & ~(S_IRWXG | S_IRWXO))
                         created = True
                     except FileExistsError:
                         pass
                 fd = os.open(d, flags)
             try:
                 stat = os.fstat(fd)
-                mode = stat.st_mode
-                if (mode & required_mode) != required_mode:
-                    log.warn("Warning: invalid permissions on '%s' : %s", d, oct(mode))
-                    mode = mode | required_mode
-                    log.warn(" changing to %s", oct(mode))
-                    os.fchmod(fd, mode)
                 # noinspection PyChainedComparisons
                 if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
                     if not created:
@@ -128,6 +123,14 @@ def create_system_dir(sps: str) -> None:
                         log.warn("Warning: invalid group on '%s': %s", d, group)
                         log.warn(" changing to '%s'", socket_dir_group)
                     os.fchown(fd, -1, xpra_group_id)
+                    stat = os.fstat(fd)
+                mode = stat.st_mode
+                if (mode & required_mode) != required_mode:
+                    mode |= required_mode
+                    if not created:
+                        log.warn("Warning: invalid permissions on '%s' : %s", d, oct(stat.st_mode))
+                        log.warn(" changing to %s", oct(mode))
+                    os.fchmod(fd, mode)
                 mode = os.fstat(fd).st_mode
                 log("%s permissions: %s", d, oct(mode))
             finally:
