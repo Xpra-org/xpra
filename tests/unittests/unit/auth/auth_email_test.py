@@ -588,7 +588,7 @@ class EmailAuthTest(unittest.TestCase):
             "password(value=primary-secret,username=alice)",
             "email(mode=prompt,smtp-host=smtp.example.com,from=xpra@example.com)",
         ))
-        proto = MagicMock()
+        proto = MagicMock(authentication_failed=False)
         proto._conn = SimpleNamespace(socktype="ssl", socktype_wrapped="ssl", options={}, remote=("192.0.2.1", 1))
         proto.is_closed.return_value = False
         proto.authenticators = ()
