@@ -1009,10 +1009,12 @@ class NetworkServer(StubSubsystem):
             if self.server._closing:
                 return
             from xpra.net.tls.connection import SSLSocketConnection
+            from xpra.net.tls.socket import ssl_handshake
             options = conn.options
             socktype = conn.socktype
             if ssl_sock := wrap_ssl_socket(socktype, conn._socket, options, self._ssl_attributes):
                 owned_socket = ssl_sock
+                ssl_handshake(ssl_sock)
                 ssl_conn = SSLSocketConnection(ssl_sock, conn.local, conn.remote, conn.endpoint, "ssl", socket_options=options)
                 ssl_conn.socktype_wrapped = socktype
         except Exception:

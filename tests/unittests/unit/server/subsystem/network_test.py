@@ -13,6 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.common import noop
+from xpra.config import InitExit
+from xpra.exit_codes import ExitCode
 from xpra.net import compression, packet_encoding
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
@@ -153,13 +155,15 @@ class NetworkServerTest(unittest.TestCase):
     def test_ssl_upgrade_handoff_uses_worker(self):
         from xpra.server.subsystem import network
 
-        for shutdown, io_exited in ((False, True), (True, True), (False, False)):
-            with self.subTest(shutdown=shutdown, io_exited=io_exited):
+        cases = ((False, True, False), (True, True, False), (False, False, False), (False, True, True))
+        for shutdown, io_exited, handshake_timeout in cases:
+            with self.subTest(shutdown=shutdown, io_exited=io_exited, handshake_timeout=handshake_timeout):
                 server = SimpleNamespace(_closing=False, subsystems={}, cleanup_protocol=Mock())
                 net = NetworkServer(server)
                 options = {"auth": "mock"}
                 conn = SimpleNamespace(socktype="tcp", local=None, remote=None, endpoint="test",
                                        options=options, _socket=object(), close=Mock())
+                ssl_sock = Mock()
                 ssl_conn = SimpleNamespace(options=options, endpoint=conn.endpoint, close=Mock())
                 proto = Mock(_conn=conn)
                 init_connection_state(proto)
@@ -173,6 +177,7 @@ class NetworkServerTest(unittest.TestCase):
                 release = Event()
                 wait_threads = []
                 wrap_threads = []
+                handshake_threads = []
 
                 def wait_for_io(_timeout):
                     wait_threads.append(current_thread())
@@ -181,7 +186,12 @@ class NetworkServerTest(unittest.TestCase):
 
                 def wrap(*_args):
                     wrap_threads.append(current_thread())
-                    return object()
+                    return ssl_sock
+
+                def handshake(_sock):
+                    handshake_threads.append(current_thread())
+                    if handshake_timeout:
+                        raise InitExit(ExitCode.SSL_FAILURE, "SSL handshake timed out")
 
                 proto.wait_for_io_threads_exit.side_effect = wait_for_io
 
@@ -191,9 +201,10 @@ class NetworkServerTest(unittest.TestCase):
 
                 with patch.object(network.GLib, "idle_add", side_effect=lambda cb, *args: callbacks.put((cb, args))), \
                         patch.object(network, "wrap_ssl_socket", side_effect=wrap), \
+                        patch("xpra.net.tls.socket.ssl_handshake", side_effect=handshake) as ssl_handshake, \
                         patch("xpra.net.tls.connection.SSLSocketConnection", return_value=ssl_conn), \
                         patch.object(NetworkServer, "make_protocol") as make_protocol, \
-                        silence_error(network, "netlog"):
+                        silence_error(network, "netlog"), silence_error(network, "ssllog"):
                     net.send_ssl_upgrade_offer(proto, b"certificate")
                     net.send_ssl_upgrade_offer(proto, b"certificate")
                     self.assertTrue(proto.ssl_upgrade_pending)
@@ -211,6 +222,12 @@ class NetworkServerTest(unittest.TestCase):
                     finally:
                         release.set()
                     callback, args = callbacks.get(timeout=5)
+                    self.assertEqual(handshake_threads, wait_threads if io_exited else [])
+                    if io_exited:
+                        ssl_handshake.assert_called_once_with(ssl_sock)
+                    else:
+                        ssl_handshake.assert_not_called()
+                    make_protocol.assert_not_called()
                     if shutdown:
                         server._closing = True
                         net.cleanup_all_protocols(ConnectionMessage.SERVER_SHUTDOWN)
@@ -219,6 +236,11 @@ class NetworkServerTest(unittest.TestCase):
                 self.assertEqual(wrap_threads, wait_threads if io_exited else [])
                 if not io_exited:
                     conn.close.assert_called_once_with()
+                    make_protocol.assert_not_called()
+                    server.cleanup_protocol.assert_called_once_with(proto)
+                elif handshake_timeout:
+                    ssl_sock.close.assert_called_once_with()
+                    conn.close.assert_not_called()
                     make_protocol.assert_not_called()
                     server.cleanup_protocol.assert_called_once_with(proto)
                 elif shutdown:
