@@ -5,16 +5,17 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from queue import Queue
 from time import monotonic, sleep
-from threading import Event
+from threading import Event, current_thread, main_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.common import noop
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
-from xpra.net.packet_type import GIBBERISH, INVALID
-from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE
+from xpra.net.packet_type import GIBBERISH, INVALID, SSL_UPGRADE
+from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
 from xpra.server.subsystem.network import NetworkServer
 from unit.test_util import silence_error
 
@@ -71,6 +72,77 @@ class NetworkServerTest(unittest.TestCase):
                 self.assertTrue(any("parser detail" in line for line in logs))
                 self.assertTrue(any("packet preview" in line for line in logs))
                 self.assertTrue(all(line.isprintable() and len(line) < 512 for line in logs))
+
+    def test_ssl_upgrade_handoff_uses_worker(self):
+        from xpra.server.subsystem import network
+
+        for shutdown, io_exited in ((False, True), (True, True), (False, False)):
+            with self.subTest(shutdown=shutdown, io_exited=io_exited):
+                server = SimpleNamespace(_closing=False, subsystems={}, cleanup_protocol=Mock())
+                net = NetworkServer(server)
+                options = {"auth": "mock"}
+                conn = SimpleNamespace(socktype="tcp", local=None, remote=None, endpoint="test",
+                                       options=options, _socket=object(), close=Mock())
+                ssl_conn = SimpleNamespace(options=options, endpoint=conn.endpoint, close=Mock())
+                proto = Mock(_conn=conn, hello_request_served=False)
+                proto.is_closed.return_value = False
+                proto.steal_connection.return_value = conn
+                net._potential_protocols.append(proto)
+                net._max_connections = 1
+                callbacks = Queue()
+                waiting = Event()
+                release = Event()
+                wait_threads = []
+                wrap_threads = []
+
+                def wait_for_io(_timeout):
+                    wait_threads.append(current_thread())
+                    waiting.set()
+                    return release.wait(5) and io_exited
+
+                def wrap(*_args):
+                    wrap_threads.append(current_thread())
+                    return object()
+
+                proto.wait_for_io_threads_exit.side_effect = wait_for_io
+
+                def run_callback():
+                    callback, args = callbacks.get(timeout=5)
+                    callback(*args)
+
+                with patch.object(network.GLib, "idle_add", side_effect=lambda cb, *args: callbacks.put((cb, args))), \
+                        patch.object(network, "wrap_ssl_socket", side_effect=wrap), \
+                        patch("xpra.net.tls.connection.SSLSocketConnection", return_value=ssl_conn), \
+                        patch.object(NetworkServer, "make_protocol") as make_protocol, \
+                        silence_error(network, "netlog"):
+                    net._process_ssl_upgrade(proto, Packet(SSL_UPGRADE, {}))
+                    try:
+                        run_callback()
+                        self.assertTrue(waiting.wait(5))
+                        self.assertIsNot(wait_threads[0], main_thread())
+                        self.assertTrue(net.too_many_connections("tcp"))
+                        make_protocol.assert_not_called()
+                    finally:
+                        release.set()
+                    callback, args = callbacks.get(timeout=5)
+                    if shutdown:
+                        server._closing = True
+                        net.cleanup_all_protocols(ConnectionMessage.SERVER_SHUTDOWN)
+                    callback(*args)
+
+                self.assertEqual(wrap_threads, wait_threads if io_exited else [])
+                if not io_exited:
+                    conn.close.assert_called_once_with()
+                    make_protocol.assert_not_called()
+                    server.cleanup_protocol.assert_called_once_with(proto)
+                elif shutdown:
+                    ssl_conn.close.assert_called_once_with()
+                    make_protocol.assert_not_called()
+                else:
+                    ssl_conn.close.assert_not_called()
+                    make_protocol.assert_called_once_with("ssl", ssl_conn, options, SocketProtocol)
+                    self.assertEqual(ssl_conn.socktype_wrapped, "tcp")
+                self.assertFalse(net.too_many_connections("tcp"))
 
     def test_new_protocols_are_restricted_until_the_hello_is_accepted(self):
         class FakeProtocol:

@@ -102,7 +102,7 @@ class NetworkServer(StubSubsystem):
     __slots__ = (
         "_accept_timeout", "_connecting", "_connecting_lock",
         "_html", "_http_headers_dirs", "_max_connections", "_potential_protocols",
-        "_socket_timeout", "_ssl_attributes", "_www_dir", "_ws_timeout",
+        "_socket_timeout", "_ssl_attributes", "_ssl_upgrades", "_www_dir", "_ws_timeout",
         "bind_options", "dotxpra", "http", "http_hosts", "http_origin", "rdp_upgrade",
         "socket_verify_timer", "sockets", "ssh_upgrade", "ssl_mode", "ssl_upgrade",
         "touch_timer", "unix_socket_paths", "websocket_upgrade",
@@ -119,6 +119,8 @@ class NetworkServer(StubSubsystem):
         self._connecting = 0
         self._connecting_lock = Lock()
         self._ssl_attributes: dict = {}
+        # A None value means the worker owns the socket until it posts its result.
+        self._ssl_upgrades: dict[SocketProtocol, SocketConnection | None] = {}
         self._accept_timeout: int = SOCKET_TIMEOUT + 1
         self.ssl_mode: str = ""
         self.ssl_upgrade = False
@@ -284,6 +286,12 @@ class NetworkServer(StubSubsystem):
         return True
 
     def cleanup_all_protocols(self, reason: str | ConnectionMessage = "", force=False) -> None:
+        with self._connecting_lock:
+            upgrades = tuple(self._ssl_upgrades.values())
+            self._ssl_upgrades.clear()
+        for conn in upgrades:
+            if conn is not None:
+                force_close_connection(conn)
         protocols = self.get_all_protocols()
         self.cleanup_protocols(protocols, reason=reason, force=force)
 
@@ -317,7 +325,7 @@ class NetworkServer(StubSubsystem):
             `_new_connection` calls this with `_connecting_lock` held,
             the QUIC listener calls it from the asyncio thread for each new stream.
         """
-        count = len(self._potential_protocols) + self._connecting
+        count = len(self._potential_protocols) + self._connecting + len(self._ssl_upgrades)
         limit = self._max_connections
         if socktype == "socket":
             limit += MAX_CONCURRENT_LOCAL_CONNECTIONS
@@ -932,44 +940,95 @@ class NetworkServer(StubSubsystem):
 
     @packet_handler(SSL_UPGRADE, manual=True)
     def _process_ssl_upgrade(self, proto: SocketProtocol, packet: Packet) -> None:
-        if proto.hello_request_served:
+        if proto.hello_request_served or (conn := proto._conn) is None:
             return
-        socktype = proto._conn.socktype
+        socktype = conn.socktype
         new_socktype = {"tcp": "ssl", "ws": "wss"}.get(socktype)
         if not new_socktype:
             raise ValueError(f"cannot upgrade {socktype} to ssl")
+        # Stop parsing before the client starts its TLS handshake.
+        with self._connecting_lock:
+            if self.server._closing or proto.is_closed():
+                return
+            conn = proto.steal_connection()
+            if conn is None:
+                return
+            self._ssl_upgrades[proto] = conn
+            try:
+                self._potential_protocols.remove(proto)
+            except ValueError:
+                pass
         self.cancel_verify_connection_accepted(proto)
         self.cancel_upgrade_to_rfb_timer(proto)
-        if proto in self._potential_protocols:
-            self._potential_protocols.remove(proto)
         ssllog("ssl-upgrade: %s", packet[1:])
-        # stop the parse thread we are running on from reading the client's TLS handshake:
-        conn = proto.steal_connection()
-        # but wrap the socket from the main thread, because this parse thread's seccomp filter
-        # does not allow it to import `xpra.net.tls.socket` or load the certificate files:
-        GLib.idle_add(self.ssl_upgrade_connection, proto, conn, new_socktype)
+        # Start the worker from GLib so it does not inherit the parse thread's seccomp filter.
+        GLib.idle_add(self.start_ssl_upgrade, proto, new_socktype)
+
+    def start_ssl_upgrade(self, proto: SocketProtocol, new_socktype: str) -> None:
+        if self.server._closing:
+            self.finish_ssl_upgrade(proto, new_socktype)
+            return
+        with self._connecting_lock:
+            conn = self._ssl_upgrades.get(proto)
+            if conn is None:
+                return
+            self._ssl_upgrades[proto] = None
+        try:
+            start_thread(self.ssl_upgrade_connection, "ssl-upgrade", daemon=True, args=(proto, conn, new_socktype))
+        except Exception:
+            ssllog.error("Error starting TLS upgrade for %s", conn, exc_info=True)
+            force_close_connection(conn)
+            self.finish_ssl_upgrade(proto, new_socktype)
 
     def ssl_upgrade_connection(self, proto: SocketProtocol, conn, new_socktype: str) -> None:
-        # threads should be able to terminate immediately
-        # as there's no traffic yet:
-        ioe = proto.wait_for_io_threads_exit(1)
-        if not ioe:
-            self.disconnect_protocol(proto, "failed to terminate network threads for ssl upgrade")
-            force_close_connection(conn)
-            return
-        options = conn.options
-        socktype = conn.socktype
-        ssl_sock = wrap_ssl_socket(socktype, conn._socket, options, self._ssl_attributes)
-        if not ssl_sock:
-            self.disconnect_protocol(proto, "failed to upgrade socket to ssl")
-            force_close_connection(conn)
-            return
-        from xpra.net.tls.connection import SSLSocketConnection
-        ssl_conn = SSLSocketConnection(ssl_sock, conn.local, conn.remote, conn.endpoint, "ssl", socket_options=options)
-        ssl_conn.socktype_wrapped = socktype
-        protocol_class = get_server_protocol_class(new_socktype)
-        self.make_protocol(new_socktype, ssl_conn, options, protocol_class)
-        ssllog.info("upgraded %s to %s", conn, new_socktype)
+        owned_socket = conn
+        ssl_conn = None
+        try:
+            if not proto.wait_for_io_threads_exit(1):
+                ssllog.warn("Warning: failed to terminate network threads for TLS upgrade of %s", conn)
+                return
+            if self.server._closing:
+                return
+            from xpra.net.tls.connection import SSLSocketConnection
+            options = conn.options
+            socktype = conn.socktype
+            if ssl_sock := wrap_ssl_socket(socktype, conn._socket, options, self._ssl_attributes):
+                owned_socket = ssl_sock
+                ssl_conn = SSLSocketConnection(ssl_sock, conn.local, conn.remote, conn.endpoint, "ssl", socket_options=options)
+                ssl_conn.socktype_wrapped = socktype
+        except Exception:
+            ssllog.error("Error upgrading %s to TLS", conn, exc_info=True)
+        finally:
+            if ssl_conn is None:
+                force_close_connection(owned_socket)
+            with self._connecting_lock:
+                pending = proto in self._ssl_upgrades
+                if pending:
+                    self._ssl_upgrades[proto] = ssl_conn
+            if pending:
+                GLib.idle_add(self.finish_ssl_upgrade, proto, new_socktype)
+            elif ssl_conn is not None:
+                force_close_connection(ssl_conn)
+
+    def finish_ssl_upgrade(self, proto: SocketProtocol, new_socktype: str) -> None:
+        with self._connecting_lock:
+            if proto not in self._ssl_upgrades:
+                return
+            conn = self._ssl_upgrades[proto]
+        try:
+            if conn is None or self.server._closing:
+                self.server.cleanup_protocol(proto)
+                return
+            protocol_class = get_server_protocol_class(new_socktype)
+            self.make_protocol(new_socktype, conn, conn.options, protocol_class)
+            endpoint = conn.endpoint
+            conn = None
+            ssllog.info("upgraded %s to %s", endpoint, new_socktype)
+        finally:
+            if conn is not None:
+                force_close_connection(conn)
+            with self._connecting_lock:
+                self._ssl_upgrades.pop(proto, None)
 
     def accept_protocol(self, proto: SocketProtocol, c: typedict) -> None:
         netlog("accept_protocol(%s, %s)", proto, c)
