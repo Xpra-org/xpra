@@ -104,7 +104,7 @@ def create_system_dir(sps: str) -> None:
                     group = grp.getgrgid(stat.st_gid)[0]
                     log.warn("Warning: invalid group on '%s': %s", d, group)
                     log.warn(" changing to '%s'", socket_dir_group)
-                    os.lchown(d, stat.st_uid, xpra_group_id)
+                    os.lchown(d, -1, xpra_group_id)
             else:
                 log.info("creating '%s' with permissions %s and group '%s'",
                          d, oct(SOCKET_DIR_MODE), socket_dir_group)
@@ -113,7 +113,7 @@ def create_system_dir(sps: str) -> None:
                 stat = os.stat(d)
                 # noinspection PyChainedComparisons
                 if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
-                    os.lchown(d, stat.st_uid, xpra_group_id)
+                    os.lchown(d, -1, xpra_group_id)
             mode = os.stat(d).st_mode
             log("%s permissions: %s", d, oct(mode))
         except OSError as e:
