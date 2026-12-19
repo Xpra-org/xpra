@@ -6,7 +6,7 @@
 
 import unittest
 from pathlib import Path
-from stat import S_IMODE
+from stat import S_IMODE, S_ISVTX
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -22,7 +22,7 @@ class ProxySystemDirectoryTest(unittest.TestCase):
 
     def test_socket_must_be_inside_shared_directory(self):
         from xpra.server.proxy import server
-        info = SimpleNamespace(st_mode=server.SOCKET_DIR_MODE)
+        info = SimpleNamespace(st_mode=server.SOCKET_DIR_MODE | S_ISVTX)
         with (
             patch.object(server, "OSX", False),
             patch.object(server, "get_group_id", return_value=-1),
@@ -57,6 +57,23 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                 logger.error.assert_called_once()
             self.assertTrue(link.is_symlink())
             self.assertEqual(S_IMODE(target.stat().st_mode), 0o700)
+
+    def test_shared_directory_has_sticky_bit(self):
+        from xpra.server.proxy import server
+        for exists in (False, True):
+            with self.subTest(exists=exists), TemporaryDirectory() as tmpdir:
+                directory = Path(tmpdir) / "xpra"
+                if exists:
+                    directory.mkdir()
+                    directory.chmod(0o775)
+                with (
+                    patch.object(server, "OSX", False),
+                    patch.object(server, "get_group_socket_dir", return_value=str(directory)),
+                    patch.object(server, "get_group_id", return_value=-1),
+                    patch.object(server, "SOCKET_DIR_MODE", 0o775),
+                ):
+                    server.create_system_dir(str(directory / "system"))
+                self.assertEqual(S_IMODE(directory.stat().st_mode), 0o1775)
 
 
 class ProxyControlTest(unittest.TestCase):

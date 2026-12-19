@@ -7,6 +7,7 @@
 import os
 import sys
 import time
+from stat import S_ISVTX
 from time import monotonic
 from multiprocessing import Queue as DefaultQueue, freeze_support, get_context
 from typing import Any
@@ -89,6 +90,7 @@ def create_system_dir(sps: str) -> None:
     if d := get_group_socket_dir(sps):
         socket_dir_group = os.environ.get("XPRA_SOCKET_DIR_GROUP", get_xpra_group())
         xpra_group_id = get_group_id(socket_dir_group)
+        required_mode = SOCKET_DIR_MODE | S_ISVTX
         # create the directory and verify its permissions
         # which should have been set correctly by tmpfiles.d,
         # but may have been set wrong if created by systemd's socket activation instead
@@ -99,10 +101,10 @@ def create_system_dir(sps: str) -> None:
                 fd = os.open(d, flags)
             except FileNotFoundError:
                 log.info("creating '%s' with permissions %s and group '%s'",
-                         d, oct(SOCKET_DIR_MODE), socket_dir_group)
+                         d, oct(required_mode), socket_dir_group)
                 with umask_context(0):
                     try:
-                        os.mkdir(d, SOCKET_DIR_MODE)
+                        os.mkdir(d, required_mode)
                         created = True
                     except FileExistsError:
                         pass
@@ -110,9 +112,9 @@ def create_system_dir(sps: str) -> None:
             try:
                 stat = os.fstat(fd)
                 mode = stat.st_mode
-                if (mode & SOCKET_DIR_MODE) != SOCKET_DIR_MODE:
+                if (mode & required_mode) != required_mode:
                     log.warn("Warning: invalid permissions on '%s' : %s", d, oct(mode))
-                    mode = mode | SOCKET_DIR_MODE
+                    mode = mode | required_mode
                     log.warn(" changing to %s", oct(mode))
                     os.fchmod(fd, mode)
                 # noinspection PyChainedComparisons
