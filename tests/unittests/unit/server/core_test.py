@@ -11,6 +11,7 @@ import tempfile
 from base64 import b64encode
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from itertools import product
 from threading import Event, current_thread, main_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
@@ -387,8 +388,9 @@ class TestServerCore(unittest.TestCase):
 
     def test_id_request_only_exposes_pid_on_local_connections(self):
         packet = Packet("hello", {"request": "id"})
-        for socktype in ("socket", "named-pipe", "tcp", "ssl", "ws", "wss", "ssh", "vsock", "quic"):
-            with self.subTest(socktype=socktype):
+        socktypes = ("socket", "named-pipe", "tcp", "ssl", "ws", "wss", "ssh", "vsock", "quic")
+        for socktype, display in product(socktypes, ("", ":42")):
+            with self.subTest(socktype=socktype, display=display), patch.dict("os.environ", {"DISPLAY": display}):
                 server, _network, proto = self.make_hello_server()
                 server.hello_request_handlers = {}
                 server.session_type = "seamless"
@@ -405,10 +407,14 @@ class TestServerCore(unittest.TestCase):
                 self.assertEqual(info["uuid"], "test-uuid")
                 self.assertEqual(info["session-name"], "test-session")
                 self.assertEqual(info["machine-id"], "derived-machine-id")
+                fields = {"session-type", "session-name", "uuid", "platform", "machine-id", "version"}
+                if display:
+                    fields.add("display")
+                    self.assertEqual(info["display"], display)
                 if socktype in ("socket", "named-pipe"):
+                    fields.add("pid")
                     self.assertEqual(info["pid"], 1234)
-                else:
-                    self.assertNotIn("pid", info)
+                self.assertEqual(set(info), fields)
 
     def test_connect_test_only_echoes_hex_tokens(self):
         server = ServerCore.__new__(ServerCore)
