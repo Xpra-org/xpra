@@ -477,6 +477,8 @@ class ServerCore(GLibServer):
                     # thread we are running on (which the seccomp filter forbids from
                     # opening files - see `docs/Usage/Seccomp.md`):
                     def send_ssl_upgrade() -> bool:
+                        if proto.is_closed():
+                            return False
                         from xpra.net.tls.file import load_certificates
                         try:
                             cert_data = load_certificates(cert)

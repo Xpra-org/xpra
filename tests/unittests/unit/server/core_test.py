@@ -48,6 +48,7 @@ class TestServerCore(unittest.TestCase):
             proto = Mock()
             proto._conn = SimpleNamespace(socktype="tcp", options={})
             proto.enable_encoder_from_caps.return_value = True
+            proto.is_closed.return_value = False
             packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
             with patch("xpra.server.core.GLib.idle_add", side_effect=lambda callback: callback()):
                 ServerCore._process_hello(server, proto, packet)
@@ -70,6 +71,22 @@ class TestServerCore(unittest.TestCase):
         proto, network = self.ssl_upgrade(b"-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----\n")
         proto.send_now.assert_not_called()
         network.disconnect_client.assert_called_once_with(proto, ConnectionMessage.SERVER_ERROR, "invalid SSL certificate")
+
+    def test_queued_ssl_upgrade_skipped_for_closed_connection(self):
+        server, network, proto = self.make_hello_server()
+        network.ssl_upgrade = True
+        network.get_ssl_socket_options = Mock(return_value={"cert": "server.pem"})
+        proto.is_closed.return_value = False
+        packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
+        with patch("xpra.server.core.GLib.idle_add") as idle_add, patch("xpra.net.tls.file.load_certificates") as load_certificates:
+            ServerCore._process_hello(server, proto, packet)
+            idle_add.assert_called_once()
+            proto.is_closed.return_value = True
+            send_ssl_upgrade, = idle_add.call_args.args
+            self.assertFalse(send_ssl_upgrade())
+        load_certificates.assert_not_called()
+        proto.send_now.assert_not_called()
+        network.disconnect_client.assert_not_called()
 
     def make_hello_server(self):
         # a minimal ServerCore set up to reach the authentication / request
