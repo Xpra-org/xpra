@@ -59,6 +59,7 @@ def init_connection_state(protocol) -> None:
     protocol.authentication_pending = False
     protocol.authentication_failed = False
     protocol.hello_request_served = False
+    protocol.ssl_upgrade_scheduled = False
     protocol.ssl_upgrade_pending = False
     # per-connection back-pressure for main-thread packet handlers,
     # see `PacketDispatcher.queue_main_call`:

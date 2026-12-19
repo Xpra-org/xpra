@@ -431,6 +431,9 @@ class ServerCore(GLibServer):
         if proto.ssl_upgrade_pending:
             netlog("ignoring hello from %s while waiting for the TLS upgrade acknowledgement", proto)
             return
+        if proto.ssl_upgrade_scheduled:
+            netlog("ignoring hello from %s after scheduling a TLS upgrade offer", proto)
+            return
         capabilities = packet.get_dict(1)
         c = typedict(capabilities)
         if LOG_HELLO:
@@ -480,6 +483,8 @@ class ServerCore(GLibServer):
                 ssl_options = self.network.get_ssl_socket_options(options)
                 if cert := ssl_options.get("cert", ""):
                     log.info(f"sending ssl upgrade for {conn}")
+                    # Mark this one-off offer before queueing work on the main thread.
+                    proto.ssl_upgrade_scheduled = True
 
                     # read the certificate from disk on the main thread, not the parse
                     # thread we are running on (which the seccomp filter forbids from

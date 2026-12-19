@@ -112,6 +112,30 @@ class TestServerCore(unittest.TestCase):
                 proto.send_now.assert_not_called()
                 network.disconnect_client.assert_not_called()
 
+    def test_ssl_upgrade_hello_flood_queues_one_offer(self):
+        server, network, proto = self.make_hello_server()
+        network.ssl_upgrade = True
+        network.get_ssl_socket_options = Mock(return_value={"cert": "server.pem"})
+        network.send_ssl_upgrade_offer = Mock()
+        proto.is_closed.return_value = False
+        packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
+        with patch("xpra.server.core.GLib.idle_add") as idle_add, \
+                patch("xpra.net.tls.file.load_certificates", return_value=b"certificate") as load_certificates:
+            for _ in range(10):
+                ServerCore._process_hello(server, proto, packet)
+            idle_add.assert_called_once()
+            network.get_ssl_socket_options.assert_called_once()
+            self.assertTrue(proto.ssl_upgrade_scheduled)
+            self.assertFalse(proto.ssl_upgrade_pending)
+            send_ssl_upgrade, = idle_add.call_args.args
+            self.assertFalse(send_ssl_upgrade())
+            load_certificates.assert_called_once_with("server.pem")
+            network.send_ssl_upgrade_offer.assert_called_once_with(proto, b"certificate")
+            for _ in range(10):
+                ServerCore._process_hello(server, proto, packet)
+            idle_add.assert_called_once()
+            load_certificates.assert_called_once()
+
     def make_hello_server(self):
         # a minimal ServerCore set up to reach the authentication / request
         # branches of `_process_hello` with a mock protocol:
