@@ -5,10 +5,11 @@
 # later version. See the file COPYING for details.
 
 import os
+import sys
 import time
 import signal
 import unittest
-from subprocess import Popen, PIPE
+from subprocess import DEVNULL, Popen, PIPE, run
 
 from xpra.util.env import envbool
 from xpra.exit_codes import ExitCode
@@ -75,12 +76,18 @@ class SplashTest(ProcessTestUtil):
                 pass
             self.splash = None
 
-    def _run_splash(self, keepalive_interval=0):
+    def _splash_env(self, keepalive_interval=0):
         env = self.get_run_env()
         env["XPRA_SPLASH_FOCUS_EXIT"] = "0"
         env["XPRA_SPLASH_KEEPALIVE_INTERVAL"] = str(keepalive_interval)
         if self.display:
             env["DISPLAY"] = self.display
+            env["GDK_BACKEND"] = "x11"
+        return env
+
+    def _run_splash(self, keepalive_interval=0, timeout=60):
+        env = self._splash_env(keepalive_interval)
+        env["XPRA_SPLASH_TIMEOUT"] = str(timeout)
         cmd = self.get_xpra_cmd()
         cmd += ["splash"]
         log("_run_splash() env=%s, cmd=%s", env, cmd)
@@ -143,6 +150,32 @@ class SplashTest(ProcessTestUtil):
         proc = self._run_splash(1)
         r = pollwait(proc, 5)
         assert r == ExitCode.TIMEOUT, f"expected timeout exit code, got {r}"
+
+    def test_timeout(self):
+        proc = self._run_splash(timeout=1)
+        self.assertEqual(proc.wait(timeout=5), ExitCode.TIMEOUT)
+
+    def test_immediate_eof(self):
+        proc = run(self.get_xpra_cmd() + ["splash"], stdin=DEVNULL, env=self._splash_env(), timeout=10)
+        self.assertEqual(proc.returncode, ExitCode.OK)
+
+    def test_stalled_shutdown(self):
+        # Simulate the UI thread blocking after the event loop has been told to quit.
+        code = """
+import time
+from xpra.gtk.dialogs.splash import SplashScreen
+from xpra.util.thread import is_main_thread
+
+class StuckSplash(SplashScreen):
+    def exit(self, *args):
+        super().exit(*args)
+        if is_main_thread():
+            time.sleep(30)
+
+raise SystemExit(StuckSplash().run())
+"""
+        proc = run([sys.executable, "-c", code], stdin=DEVNULL, env=self._splash_env(), timeout=10)
+        self.assertEqual(proc.returncode, ExitCode.TIMEOUT)
 
 
 def main():

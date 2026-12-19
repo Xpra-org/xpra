@@ -7,19 +7,20 @@ import os
 import sys
 import signal
 from math import sqrt
+from threading import Event
 from time import monotonic
 
 from xpra import __version__
 from xpra.util.env import envint, envbool, ignorewarnings
-from xpra.os_util import OSX, WIN32, gi_import
+from xpra.os_util import OSX, WIN32, force_quit, gi_import
 from xpra.util.system import SIGNAMES
-from xpra.util.thread import check_main_thread, start_thread
+from xpra.util.thread import check_main_thread, is_main_thread, start_thread
 from xpra.exit_codes import ExitCode, ExitValue
 from xpra.scripts.splash import SPLASH_EXIT_DELAY, SPLASH_KEEPALIVE_INTERVAL
 from xpra.gtk.widget import label
 from xpra.gtk.css_overrides import add_screen_css
 from xpra.gtk.pixbuf import get_icon_pixbuf
-from xpra.gtk.util import quit_on_signals, gtk_main, display_info
+from xpra.gtk.util import display_info
 from xpra.gtk.css_overrides import inject_css_overrides
 from xpra.util.glib import install_signal_handlers, uninstall_signal_handlers
 from xpra.platform.gui import force_focus, set_window_progress
@@ -34,6 +35,7 @@ log = Logger("splash")
 inject_css_overrides()
 
 TIMEOUT = envint("XPRA_SPLASH_TIMEOUT", 60)
+EXIT_GRACE = 2
 READ_SLEEP = envint("XPRA_SPLASH_READ_SLEEP", 0)
 FOCUS_EXIT = envbool("XPRA_SPLASH_FOCUS_EXIT", True)
 FADEOUT = envbool("XPRA_SPLASH_FADEOUT", True)
@@ -106,6 +108,9 @@ class SplashScreen(Gtk.Window):
     def __init__(self, title=TITLE, icon_name=ICON):
         check_main_thread()
         self.exit_code = None
+        self.exit_requested = Event()
+        # Gtk.main() can block in gdk_flush() on Wayland after the loop quits.
+        self.main_loop = GLib.MainLoop()
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         log("splash screen display info: %s", display_info(self))
         self.connect("delete_event", self.exit)
@@ -208,6 +213,22 @@ class SplashScreen(Gtk.Window):
         add_screen_css(CSS)
 
     def run(self) -> ExitValue:
+        finished = Event()
+
+        def watchdog() -> None:
+            # GLib timers cannot help if the UI thread is stuck.
+            self.exit_requested.wait(TIMEOUT)
+            if not finished.wait(EXIT_GRACE):
+                force_quit(ExitCode.TIMEOUT)
+
+        start_thread(watchdog, "splash-watchdog", daemon=True)
+        try:
+            return self._run()
+        finally:
+            finished.set()
+            self.exit_requested.set()
+
+    def _run(self) -> ExitValue:
         start_thread(self.read_thread, "read-thread", True)
         self.show_all()
         log("splash screen shown, display info: %s", display_info(self))
@@ -220,7 +241,7 @@ class SplashScreen(Gtk.Window):
             from xpra.os_util import crash
             GLib.timeout_add(scrash, crash)
         self.start_time = monotonic()
-        gtk_main()
+        self.main_loop.run()
         return self.exit_code or 0
 
     def _focus_change(self, *args) -> None:
@@ -239,8 +260,8 @@ class SplashScreen(Gtk.Window):
     def timeout(self) -> None:
         log("timeout()")
         self.timeout_timer = 0
-        self.exit_code = ExitCode.TIMEOUT
         self.show_progress_value(100)
+        self.exit_code = ExitCode.TIMEOUT
         self.progress_bar.set_text("timeout")
         self.progress_bar.set_show_text(True)
         self.exit()
@@ -274,7 +295,6 @@ class SplashScreen(Gtk.Window):
                 line = sys.stdin.readline()
                 log("read_stdin_line() line=%r", line)
                 if not line:
-                    # EOF
                     self.exit()
                     return
                 self.line_count += 1
@@ -370,7 +390,12 @@ class SplashScreen(Gtk.Window):
         return actual > 0
 
     def exit(self, *args) -> None:
-        log("exit%s calling %s", args, Gtk.main_quit)
+        self.exit_requested.set()
+        if not is_main_thread():
+            # EOF can arrive before the main loop starts or while it is polling.
+            GLib.idle_add(self.exit)
+            return
+        log("exit%s", args)
         if self.exit_code is None:
             uninstall_signal_handlers()
             self.exit_code = 0
@@ -379,7 +404,7 @@ class SplashScreen(Gtk.Window):
         self.cancel_keepalive_timer()
         self.cancel_fade_out_timer()
         self.cancel_exit_timer()
-        Gtk.main_quit()
+        self.main_loop.quit()
 
     def handle_signal(self, signum, frame=None) -> None:
         log("handle_signal(%s, %s)", SIGNAMES.get(signum, signum), frame)
@@ -403,10 +428,9 @@ def main(args: list[str]) -> ExitValue:
     from xpra.platform import program_context
     with program_context("splash", "Splash"):
         Gtk.Window.set_auto_startup_notification(setting=False)
-        quit_on_signals("splash")
         w = SplashScreen(title, icon)
         from xpra.gtk.window import add_close_accel
-        add_close_accel(w, Gtk.main_quit)
+        add_close_accel(w, w.exit)
         return w.run()
 
 
