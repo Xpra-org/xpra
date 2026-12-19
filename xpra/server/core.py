@@ -50,6 +50,7 @@ from xpra.log import Logger
 GLib = gi_import("GLib")
 
 log = Logger("server")
+authlog = Logger("auth")
 netlog = Logger("network")
 
 main_thread = threading.current_thread()
@@ -425,8 +426,8 @@ class ServerCore(GLibServer):
         capabilities = packet.get_dict(1)
         c = typedict(capabilities)
         if LOG_HELLO:
-            netlog.info(f"hello from {proto}:")
-            print_nested_dict(c, print_fn=netlog.info)
+            authlog.info(f"hello from {proto}:")
+            print_nested_dict(c, print_fn=authlog.info)
         # the client can lower the compression level, but not raise it above ours (CPU cost):
         proto.set_compression_level(max(0, min(self.compression_level, c.intget("compression_level", self.compression_level))))
         proto.enable_compressor_from_caps(c)
@@ -437,7 +438,7 @@ class ServerCore(GLibServer):
             self.network.disconnect_client(proto, ConnectionMessage.PROTOCOL_ERROR, "failed to negotiate a packet encoder")
             return
 
-        log("process_hello: capabilities=%s", capabilities)
+        authlog("process_hello: capabilities=%s", capabilities)
         request = c.strget("request")
         if request in UNAUTHENTICATED_HELLO_REQUESTS:
             # these never proceed to authentication, even if they fail.
