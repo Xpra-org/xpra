@@ -11,7 +11,7 @@
 %endif
 
 Name:           %{py3rpmname}-pylsqpack
-Version:        1.1.3
+Version:        1.2.0
 Release:        1%{?dist}
 Summary:        pylsqpack is a wrapper around the ls-qpack library
 Group:          Development/Languages
@@ -36,7 +36,7 @@ to read or write HTTP/3 headers compressed with QPACK.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "cd4de1c914be239e99b6251f0c03ceeca5fe4d19dc67b727e921dcf3d3587d4d" ]; then
+if [ "${sha256}" != "16945d3fe71776ef52be8bb199307738ced6d1200dcfba7699167abbff2f316d" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -65,6 +65,9 @@ rm -rf $RPM_BUILD_ROOT
 
 
 %changelog
+* Sat Dec 19 2026 Antoine Martin <antoine@xpra.org> - 1.2.0-1
+- new upstream release
+
 * Tue Nov 24 2026 Antoine Martin <antoine@xpra.org> - 1.1.3-1
 - new upstream release
 
