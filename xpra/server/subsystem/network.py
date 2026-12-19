@@ -16,7 +16,9 @@ from collections.abc import Callable, Sequence, Iterable
 from xpra.net.packet_type import INFO_RESPONSE, CONNECTION_LOST, GIBBERISH, INVALID, CONNECTION_CLOSE, SSL_UPGRADE
 from xpra.server import ServerExitMode
 from xpra.util.parsing import TRUE_OPTIONS, FALSE_OPTIONS
-from xpra.net.common import pretty_socket, has_websocket_handler, connection_close_info, HttpResponse, Packet, packet_handler
+from xpra.net.common import (
+    pretty_socket, has_websocket_handler, connection_close_info, MAX_DISCONNECT_MESSAGE, HttpResponse, Packet, packet_handler,
+)
 from xpra.net.constants import MAX_PACKET_SIZE, IP_SOCKTYPES, ConnectionMessage
 from xpra.net.http.common import DEFAULT_HTTP_HOSTS, parse_http_hosts
 from xpra.net.socket_util import (
@@ -46,7 +48,7 @@ from xpra.os_util import POSIX, WIN32, OSX, get_username_for_uid, gi_import
 from xpra.util.io import find_libexec_command
 from xpra.util.thread import start_thread
 from xpra.util.objects import typedict
-from xpra.util.str_fn import csv, Ellipsizer, hexstr
+from xpra.util.str_fn import csv, Ellipsizer, hexstr, single_line, truncate
 from xpra.util.env import envint, envbool, envfloat
 from xpra.config import InitException, InitExit
 from xpra.log import Logger
@@ -914,19 +916,19 @@ class NetworkServer(StubSubsystem):
 
     @packet_handler(GIBBERISH, manual=True)
     def _process_gibberish(self, proto: SocketProtocol, packet: Packet) -> None:
-        message = packet.get_str(1)
-        data = packet.get_bytes(2)
+        message = single_line(truncate(packet.get_str(1), MAX_DISCONNECT_MESSAGE))
+        data = packet[2]
         netlog("Received uninterpretable nonsense from %s: %s", proto, message)
-        netlog(" data: %s (%i bytes)", Ellipsizer(data), len(data))
-        self.disconnect_client(proto, message)
+        netlog(" data: %s (%i bytes)", Ellipsizer(data[:128]), len(data))
+        self.disconnect_client(proto, ConnectionMessage.PROTOCOL_ERROR)
 
     @packet_handler(INVALID, manual=True)
     def _process_invalid(self, protocol: SocketProtocol, packet: Packet) -> None:
-        message = packet.get_str(1)
-        data = packet.get_bytes(2)
-        netlog(f"Received invalid packet: {message}")
-        netlog(" data: %s", Ellipsizer(data))
-        self.disconnect_client(protocol, message)
+        message = single_line(truncate(packet.get_str(1), MAX_DISCONNECT_MESSAGE))
+        data = packet[2]
+        netlog("Received invalid packet: %s", message)
+        netlog(" data: %s (%i bytes)", Ellipsizer(data[:128]), len(data))
+        self.disconnect_client(protocol, ConnectionMessage.PROTOCOL_ERROR)
 
     @packet_handler(SSL_UPGRADE, manual=True)
     def _process_ssl_upgrade(self, proto: SocketProtocol, packet: Packet) -> None:

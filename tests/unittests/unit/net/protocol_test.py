@@ -314,6 +314,21 @@ class ProtocolTest(unittest.TestCase):
         self.do_test_invalid_data(b"\0"*1)
         self.do_test_invalid_data(b"P"*8)
 
+    def test_parser_error_debug_logs_full_packet_data(self) -> None:
+        proto = self.make_memory_protocol()
+        data = memoryview(b"packet prefix" + b"\x00" * 256 + b"packet suffix")
+        for report_error in (proto.invalid, proto.gibberish):
+            with self.subTest(report_error=report_error.__name__), \
+                    patch.object(proto, "idle_add"), patch.object(proto, "timeout_add"), \
+                    patch.object(socket_handler, "eventlog") as eventlog:
+                eventlog.is_debug_enabled.return_value = False
+                report_error("parser detail", data)
+                eventlog.assert_not_called()
+                eventlog.is_debug_enabled.return_value = True
+                report_error("parser detail", data)
+                eventlog.assert_called_once()
+                self.assertEqual(eventlog.call_args.args[-1], data.hex())
+
     def do_test_invalid_data(self, data: SizedBuffer) -> None:
         errs = []
         proto = self.make_memory_protocol([data, ])

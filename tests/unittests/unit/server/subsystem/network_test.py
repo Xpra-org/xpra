@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 from xpra.common import noop
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
+from xpra.net.packet_type import GIBBERISH, INVALID
 from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE
 from xpra.server.subsystem.network import NetworkServer
 from unit.test_util import silence_error
@@ -50,6 +51,26 @@ class NetworkServerTest(unittest.TestCase):
         server = FakeNetworkServer()
         NetworkServer._process_connection_close(server, None, Packet("connection-close"))
         self.assertEqual(server.logged, ["client has requested disconnection: "])
+
+    def test_parser_error_uses_fixed_disconnect_reason(self):
+        server = SimpleNamespace(_default_packet_handlers={}, subsystems={}, cleanup_protocol=Mock())
+        network = NetworkServer(server)
+        network.init_packet_handlers()
+        for packet_type in (GIBBERISH, INVALID):
+            with self.subTest(packet_type=packet_type):
+                proto = Mock(_conn=None)
+                proto.is_closed.return_value = False
+                message = "parser detail\n\x1b[2J\u202e" + "x" * 10000
+                data = b"packet preview\n" + b"x" * 10000
+                packet = Packet(packet_type, message, memoryview(data))
+                with patch("xpra.server.subsystem.network.netlog") as logger:
+                    server._default_packet_handlers[packet_type](proto, packet)
+                proto.send_disconnect.assert_called_once_with((ConnectionMessage.PROTOCOL_ERROR,))
+                server.cleanup_protocol.assert_called_with(proto)
+                logs = [call.args[0] % call.args[1:] for call in logger.call_args_list]
+                self.assertTrue(any("parser detail" in line for line in logs))
+                self.assertTrue(any("packet preview" in line for line in logs))
+                self.assertTrue(all(line.isprintable() and len(line) < 512 for line in logs))
 
     def test_new_protocols_are_restricted_until_the_hello_is_accepted(self):
         class FakeProtocol:

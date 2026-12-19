@@ -26,7 +26,7 @@ from xpra.net.packet_type import (
 from xpra.util.objects import typedict, Scheduler
 from xpra.util.str_fn import (
     csv, hexstr,
-    Ellipsizer, repr_ellipsized, strtobytes, memoryview_to_bytes,
+    Ellipsizer, repr_ellipsized, strtobytes, memoryview_to_bytes, single_line, truncate,
 )
 from xpra.util.env import envint, envbool, first_time
 from xpra.util.thread import make_thread, start_thread, is_main_thread
@@ -39,7 +39,7 @@ from xpra.net.protocol.header import (
 )
 from xpra.net.common import (
     ConnectionClosedException, may_log_packet, no_packet,
-    Packet, NetPacketType, PacketElement, BACKWARDS_COMPATIBLE, DATAGRAM_ACCEPT_PACKET_TYPES,
+    Packet, NetPacketType, PacketElement, BACKWARDS_COMPATIBLE, DATAGRAM_ACCEPT_PACKET_TYPES, MAX_DISCONNECT_MESSAGE,
 )
 from xpra.net.constants import MAX_PACKET_SIZE, SOCKET_TYPES
 from xpra.net.bytestreams import ABORT
@@ -1152,32 +1152,37 @@ class SocketProtocol:
         return not self._closed
 
     def invalid(self, msg: str, data: SizedBuffer) -> None:
-        eventlog("invalid(%r, %r)", msg, data)
+        message = single_line(truncate(msg, MAX_DISCONNECT_MESSAGE))
+        if eventlog.is_debug_enabled():
+            eventlog("invalid: %s, full packet data (%i bytes): %s", message, len(data), hexstr(data))
         self.idle_add(self._process_packet_cb, self, Packet(INVALID, msg, data))
         # Then hang up:
-        self.timeout_add(1000, self._connection_lost, msg)
+        self.timeout_add(1000, self._connection_lost, message)
 
     def gibberish(self, msg: str, data: SizedBuffer) -> None:
-        eventlog("gibberish(%r, %r)", msg, data)
+        message = single_line(truncate(msg, MAX_DISCONNECT_MESSAGE))
+        if eventlog.is_debug_enabled():
+            eventlog("gibberish: %s, full packet data (%i bytes): %s", message, len(data), hexstr(data))
         self.idle_add(self._process_packet_cb, self, Packet(GIBBERISH, msg, data))
         # Then hang up:
-        self.timeout_add(self.hangup_delay, self._connection_lost, msg)
+        self.timeout_add(self.hangup_delay, self._connection_lost, message)
 
     # delegates to invalid_header()
     # (so this can more easily be intercepted and overridden)
     def invalid_header(self, proto, data: SizedBuffer, msg="invalid packet header") -> None:
-        eventlog("invalid_header(%r, %r)", msg, data)
+        eventlog("invalid_header(%s, %i bytes: %s)",
+                 single_line(truncate(msg, MAX_DISCONNECT_MESSAGE)), len(data), Ellipsizer(data[:128]))
         self._invalid_header(proto, data, msg)
 
     def _invalid_header(self, proto, data: SizedBuffer, msg="invalid packet header") -> None:
         log("invalid_header(%s, %s bytes: '%s', %s)",
-            proto, len(data or ""), msg, Ellipsizer(data))
+            proto, len(data), single_line(truncate(msg, MAX_DISCONNECT_MESSAGE)), Ellipsizer(data[:128]))
         if guess := guess_packet_type(data):
             err = f"{msg}: {guess}"
         else:
             err = "%s: 0x%s" % (msg, hexstr(data[:HEADER_SIZE]))
             if len(data) > 1:
-                err += " read buffer=%s (%i bytes)" % (repr_ellipsized(data), len(data))
+                err += " read buffer=%s (%i bytes)" % (repr_ellipsized(data[:128]), len(data))
         self.gibberish(err, data)
 
     def _read_parse_thread_loop(self) -> None:
@@ -1393,15 +1398,11 @@ class SocketProtocol:
             return False
         except (ValueError, TypeError, IndexError) as e:
             etype = packet_encoding.get_packet_encoding_type(info.protocol_flags)
-            log.error(f"Error parsing {etype} packet:")
-            log.estr(e)
+            log.error("Error parsing %s packet: %s", etype, single_line(truncate(str(e), MAX_DISCONNECT_MESSAGE)))
             if self._closed:
                 return False
-            eventlog(f"failed to parse {etype} packet: %s", hexstr(data[:128]), exc_info=True)
-            data_str = memoryview_to_bytes(data)
-            eventlog(" data: %s", repr_ellipsized(data_str))
-            eventlog(f" packet_index={info.packet_index}, payload_size={info.payload_size}")
-            eventlog(" full data: %s", hexstr(data_str))
+            eventlog("failed to parse %s packet: packet_index=%i, payload_size=%i",
+                     etype, info.packet_index, info.payload_size, exc_info=True)
             self.may_log_stats()
             self.gibberish(f"failed to parse {etype} packet", data)
             return False
@@ -1425,8 +1426,9 @@ class SocketProtocol:
 
         try:
             wrapped = Packet(*packet)
-        except (TypeError, ValueError):
-            log.error("Error parsing packet", exc_info=True)
+        except (TypeError, ValueError) as e:
+            log.error("Error parsing packet: %s", single_line(truncate(str(e), MAX_DISCONNECT_MESSAGE)))
+            log("Error constructing parsed packet", exc_info=True)
             self.invalid("invalid packet structure", data)
             return False
         if error := packet_structure_error(wrapped):
