@@ -4,11 +4,13 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import socket
 import struct
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPResponse
+from importlib.util import find_spec
 from queue import Queue
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -17,7 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from xpra.common import noop
-from xpra.net.bytestreams import SocketConnection
+from xpra.net.bytestreams import SocketConnection, TwoFileConnection
 from xpra.net.common import Packet
 from xpra.os_util import gi_import
 
@@ -124,6 +126,59 @@ class TestLoopbackLimits(unittest.TestCase):
             self.addCleanup(protocol.close)
             protocol.enable_encoder("rencodeplus")
         return client_proto, server_proto, received
+
+    def test_stream_hello_probe_reply_arrives_before_close(self):
+        from xpra.net.protocol.socket_handler import SocketProtocol
+
+        self.check_hello_probe_replies(SocketProtocol, SocketProtocol)
+
+    def test_websocket_hello_probe_reply_arrives_before_close(self):
+        if not find_spec("xpra.net.websockets.mask"):
+            self.skipTest("WebSocket masking extension is unavailable")
+        from xpra.net.websockets.protocol import ClientWebSocketProtocol, WebSocketProtocol
+
+        self.check_hello_probe_replies(WebSocketProtocol, ClientWebSocketProtocol)
+
+    def check_hello_probe_replies(self, server_class, client_class):
+        from xpra.net import compression, packet_encoding
+        from xpra.net.packet_type import CONNECTION_LOST, HELLO
+        from xpra.server.core import ServerCore
+
+        packet_encoding.init_encoders("none", "rencodeplus")
+        compression.init_compressors("none")
+        for request, key in (("connect_test", "connect_test_response"), ("version", "version"), ("id", "session-name")):
+            with self.subTest(request=request):
+                server_core = ServerCore()
+                server_core.session_name = "probe test"
+                server_core.init_packet_handlers()
+                replies = Queue()
+                token = "0123456789abcdef" * 2
+                client_read, server_write = os.pipe()
+                server_read, client_write = os.pipe()
+                client_conn = TwoFileConnection(self.enterContext(os.fdopen(client_write, "wb")),
+                                                self.enterContext(os.fdopen(client_read, "rb")), socktype="pipe")
+                server_conn = TwoFileConnection(self.enterContext(os.fdopen(server_write, "wb")),
+                                                self.enterContext(os.fdopen(server_read, "rb")), socktype="pipe")
+                server = server_core.network.make_protocol(
+                    "pipe", server_conn, {}, protocol_class=server_class,
+                )
+                client = client_class(client_conn, lambda _proto, packet: replies.put(packet))
+                self.addCleanup(server_core.network.cancel_verify_connection_accepted, server)
+                self.addCleanup(server.close)
+                self.addCleanup(client.close)
+                client.enable_encoder("rencodeplus")
+                client.start()
+                client.send_now(Packet(HELLO, {"request": request, "connect_test_request": token}))
+                reply = self.next_packet(replies)
+                self.assertEqual(reply.get_type(), HELLO)
+                value = reply.get_dict(1)[key]
+                self.assertTrue(value)
+                if request == "connect_test":
+                    self.assertEqual(value, token)
+                if request == "id":
+                    self.assertEqual(value, server_core.session_name)
+                self.assertEqual(self.next_packet(replies).get_type(), CONNECTION_LOST)
+                self.assertNotIn(server, server_core.network.socket_verify_timer)
 
     def test_compressed_hello_initial_limit(self):
         from xpra.net import compression, packet_encoding

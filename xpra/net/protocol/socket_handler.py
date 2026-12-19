@@ -598,6 +598,9 @@ class SocketProtocol:
         eventlog("send_disconnect(%r, %r)", reasons, done_callback)
         self.flush_then_close(self.encode, packet, done_callback=done_callback)
 
+    def send_final_packet(self, packet: Packet) -> None:
+        self.flush_then_close(self.encode, packet)
+
     def send_now(self, packet: Packet) -> None:
         if self._closed:
             log("send_now(%s ...) connection is closed already, not sending", packet[0])
@@ -1471,22 +1474,28 @@ class SocketProtocol:
 
         deadline = monotonic() + 1
         packet_queued = False
+        packet_written = Event()
 
         def flush_pending() -> bool:
             nonlocal deadline, packet_queued
             if self._closed or monotonic() >= deadline:
                 return False
+            if packet_queued:
+                return not packet_written.is_set()
             if not self._write_queue.empty():
                 return True
-            if packet_queued or not last_packet:
+            if not last_packet:
                 return False
             if encoder:
-                self._add_chunks_to_queue(last_packet[0], encoder(last_packet), synchronous=False, more=False)
+                packet_type = last_packet[0]
+                items = self.format_chunks(packet_type, encoder(last_packet))
             else:
-                self.raw_write((last_packet,), "flush-then-close")
+                packet_type = "flush-then-close"
+                items = (last_packet,)
+            self.raw_write(items, packet_type, synchronous=encoder is None, on_written=packet_written.set, block=False)
             packet_queued = True
             deadline = monotonic() + 5
-            return not self._write_queue.empty()
+            return not packet_written.is_set()
 
         def claim_pending_flush() -> bool:
             with self._threading_lock:

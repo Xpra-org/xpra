@@ -45,6 +45,6 @@ class VersionServer(StubSubsystem):
     def send_version_info(self, proto: SocketProtocol, full: bool = False) -> None:
         from xpra.util.version import XPRA_VERSION, version_str
         version = version_str() if (full and FULL_INFO) else XPRA_VERSION.split(".", 1)[0]
-        proto.send_now(Packet(HELLO, {"version": version}))
-        # client is meant to close the connection itself, but just in case:
-        self.timeout_add(5 * 1000, self.network.send_disconnect, proto, ConnectionMessage.DONE, "version sent")
+        self.server.send_hello_request_reply(proto, Packet(HELLO, {"version": version}))
+        if not proto.hello_request_served:
+            self.timeout_add(5 * 1000, self.network.send_disconnect, proto, ConnectionMessage.DONE, "version sent")

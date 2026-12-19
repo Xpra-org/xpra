@@ -133,6 +133,9 @@ class WebSocketProtocol(SocketProtocol):
         packet = [CONNECTION_CLOSE] + [str(x) for x in reasons]
         self._start_close(close_packet(masked=self.CLIENT), "", packet, done_callback)
 
+    def send_final_packet(self, packet: Packet) -> None:
+        self._start_close(close_packet(masked=self.CLIENT), "", packet)
+
     def _start_close(self, frame: bytes, message: str, packet=(), done_callback=noop) -> None:
         with self._threading_lock:
             closed = self._closed
@@ -158,7 +161,7 @@ class WebSocketProtocol(SocketProtocol):
                         if self._closed:
                             return
                         if self._write_queue.empty():
-                            items = self.format_chunks(CONNECTION_CLOSE, self.encode(packet)) if packet else []
+                            items = self.format_chunks(packet[0], self.encode(packet)) if packet else []
                             items.append(frame)
                             self.raw_write(items, "ws-close", on_written=self._close_written, block=False)
                             return

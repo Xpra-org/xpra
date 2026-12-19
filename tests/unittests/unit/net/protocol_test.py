@@ -225,7 +225,8 @@ class ProtocolTest(unittest.TestCase):
                 def schedule_idle(fn, *args):
                     fn(*args)
 
-                with patch.object(proto, "raw_write", side_effect=lambda *args: proto._write_queue.put_nowait(args)), \
+                with patch.object(proto, "raw_write", wraps=proto.raw_write) as raw_write, \
+                        patch.object(proto, "start_write_thread"), \
                         patch.object(proto, "idle_add", side_effect=schedule_idle), \
                         patch.object(proto, "timeout_add") as timer, \
                         patch.object(socket_handler, "monotonic", return_value=0) as now:
@@ -236,6 +237,10 @@ class ProtocolTest(unittest.TestCase):
                     resume = timer.call_args.args[1]
                     if completion == "drained":
                         proto._write_queue.get_nowait()
+                        resume()
+                        self.assertFalse(proto.is_closed())
+                        raw_write.call_args.kwargs["on_written"]()
+                        resume = timer.call_args.args[1]
                     elif completion == "deadline":
                         now.return_value = 6
                     else:

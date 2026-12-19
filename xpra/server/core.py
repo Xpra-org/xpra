@@ -423,6 +423,12 @@ class ServerCore(GLibServer):
     # registered in the pre-authentication "default" table, see `init_packet_handlers`:
     @packet_handler(HELLO, manual=True)
     def _process_hello(self, proto: SocketProtocol, packet: Packet) -> None:
+        if proto.hello_request_served:
+            netlog("ignoring hello from %s while closing after a request", proto)
+            return
+        if proto.authentication_pending:
+            netlog("ignoring hello packet, authentication already in progress for %s", proto)
+            return
         capabilities = packet.get_dict(1)
         c = typedict(capabilities)
         if LOG_HELLO:
@@ -445,14 +451,13 @@ class ServerCore(GLibServer):
             # they are one-shot probes, so serve at most one per connection and
             # then disconnect: a client must not be able to flood them
             # (see hello-flood-DoS-client.py):
-            if proto.hello_request_served:
-                netlog("ignoring extra %r hello request from %s", request, proto)
-                return
             proto.hello_request_served = True
-            if request not in DEFAULT_UNAUTHENTICATED_HELLO_REQUESTS:
+            custom_request = request not in DEFAULT_UNAUTHENTICATED_HELLO_REQUESTS
+            if custom_request:
                 log.warn("Warning: %r request without authentication from %s", request, proto)
                 log.warn(" allowed by XPRA_UNAUTHENTICATED_HELLO_REQUESTS")
-            if self.handle_hello_request(request, proto, c):
+            if self.handle_hello_request(request, proto, c) and custom_request:
+                # Extra requests enabled by the administrator can have their own reply handlers.
                 GLib.timeout_add(1000, self.network.send_disconnect, proto,
                                  ConnectionMessage.DONE, "request served")
             return
@@ -477,7 +482,7 @@ class ServerCore(GLibServer):
                     # thread we are running on (which the seccomp filter forbids from
                     # opening files - see `docs/Usage/Seccomp.md`):
                     def send_ssl_upgrade() -> bool:
-                        if proto.is_closed():
+                        if proto.is_closed() or proto.hello_request_served:
                             return False
                         from xpra.net.tls.file import load_certificates
                         try:
@@ -512,9 +517,6 @@ class ServerCore(GLibServer):
         # the flag is set here on the parse thread so the flood is rejected
         # immediately, and cleared on the main thread before sending the challenge
         # so each legitimate follow-up `hello` finds it clear:
-        if proto.authentication_pending:
-            netlog("ignoring hello packet, authentication already in progress for %s", proto)
-            return
         proto.authentication_pending = True
 
         def authenticate() -> bool:
@@ -619,8 +621,14 @@ class ServerCore(GLibServer):
         if not isinstance(ctr, str) or not re.fullmatch(r"[0-9a-f]{32}", ctr):
             return False
         response = {"connect_test_response": ctr}
-        proto.send_now(Packet(HELLO, response))
+        self.send_hello_request_reply(proto, Packet(HELLO, response))
         return True
+
+    def send_hello_request_reply(self, proto: SocketProtocol, packet: Packet) -> None:
+        if proto.hello_request_served:
+            GLib.idle_add(self.network.finish_hello_probe, proto, packet)
+        else:
+            proto.send_now(packet)
 
     def get_caps(self, source) -> dict:
         return dispatch.merge(self.subsystems, "get_caps", source)

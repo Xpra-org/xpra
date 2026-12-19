@@ -49,6 +49,8 @@ class TestServerCore(unittest.TestCase):
             proto._conn = SimpleNamespace(socktype="tcp", options={})
             proto.enable_encoder_from_caps.return_value = True
             proto.is_closed.return_value = False
+            proto.hello_request_served = False
+            proto.authentication_pending = False
             packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
             with patch("xpra.server.core.GLib.idle_add", side_effect=lambda callback: callback()):
                 ServerCore._process_hello(server, proto, packet)
@@ -73,25 +75,29 @@ class TestServerCore(unittest.TestCase):
         network.disconnect_client.assert_called_once_with(proto, ConnectionMessage.SERVER_ERROR, "invalid SSL certificate")
 
     def test_queued_ssl_upgrade_skipped_for_closed_connection(self):
-        server, network, proto = self.make_hello_server()
-        network.ssl_upgrade = True
-        network.get_ssl_socket_options = Mock(return_value={"cert": "server.pem"})
-        proto.is_closed.return_value = False
-        packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
-        with patch("xpra.server.core.GLib.idle_add") as idle_add, patch("xpra.net.tls.file.load_certificates") as load_certificates:
-            ServerCore._process_hello(server, proto, packet)
-            idle_add.assert_called_once()
-            proto.is_closed.return_value = True
-            send_ssl_upgrade, = idle_add.call_args.args
-            self.assertFalse(send_ssl_upgrade())
-        load_certificates.assert_not_called()
-        proto.send_now.assert_not_called()
-        network.disconnect_client.assert_not_called()
+        for closed in (True, False):
+            with self.subTest(closed=closed):
+                server, network, proto = self.make_hello_server()
+                network.ssl_upgrade = True
+                network.get_ssl_socket_options = Mock(return_value={"cert": "server.pem"})
+                proto.is_closed.return_value = False
+                packet = Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True})
+                with patch("xpra.server.core.GLib.idle_add") as idle_add, \
+                        patch("xpra.net.tls.file.load_certificates") as load_certificates:
+                    ServerCore._process_hello(server, proto, packet)
+                    idle_add.assert_called_once()
+                    proto.is_closed.return_value = closed
+                    proto.hello_request_served = not closed
+                    send_ssl_upgrade, = idle_add.call_args.args
+                    self.assertFalse(send_ssl_upgrade())
+                load_certificates.assert_not_called()
+                proto.send_now.assert_not_called()
+                network.disconnect_client.assert_not_called()
 
     def make_hello_server(self):
         # a minimal ServerCore set up to reach the authentication / request
         # branches of `_process_hello` with a mock protocol:
-        network = SimpleNamespace(ssl_upgrade=False, disconnect_client=Mock(), send_disconnect=Mock())
+        network = SimpleNamespace(ssl_upgrade=False, disconnect_client=Mock(), send_disconnect=Mock(), finish_hello_probe=Mock())
         server = ServerCore.__new__(ServerCore)
         server.subsystems = {"network": network}
         server.compression_level = 0
@@ -236,25 +242,42 @@ class TestServerCore(unittest.TestCase):
                 self.assertEqual(cleanup_threads, [main_thread()])
                 self.assertEqual(proto.authenticators, ())
 
-    def test_unauthenticated_request_served_once_then_dropped(self):
-        # unauthenticated hello requests are one-shot probes: serve exactly one
-        # per connection, schedule a disconnect, and drop any further ones
-        # (see hello-flood-DoS-client.py):
+    def test_hello_probe_is_terminal(self):
         server, network, proto = self.make_hello_server()
-        server.do_handle_hello_request = Mock(return_value=True)
-        packet = Packet("hello", {"protocol-version": (7, 0), "request": "connect_test"})
-        with patch("xpra.server.core.GLib.timeout_add") as timeout_add:
+        server.hello_request_handlers = {"connect_test": server._handle_hello_request_connect_test}
+        token = get_hex_uuid()
+        packet = Packet("hello", {"request": "connect_test", "connect_test_request": token})
+        with patch("xpra.server.core.GLib.idle_add") as idle_add, patch("xpra.server.core.GLib.timeout_add") as timeout_add:
             ServerCore._process_hello(server, proto, packet)
             self.assertTrue(proto.hello_request_served)
-            server.do_handle_hello_request.assert_called_once()
-            timeout_add.assert_called_once_with(
-                1000, network.send_disconnect, proto, ConnectionMessage.DONE, "request served",
-            )
-            # a flood of further requests must be dropped, not re-served:
             ServerCore._process_hello(server, proto, packet)
-            ServerCore._process_hello(server, proto, packet)
-            server.do_handle_hello_request.assert_called_once()
-            timeout_add.assert_called_once()
+            ServerCore._process_hello(server, proto, Packet("hello", {"protocol-version": (7, 0)}))
+            ServerCore._process_hello(server, proto, Packet("hello", {"protocol-version": (7, 0), "ssl-upgrade": True}))
+            NetworkServer._process_ssl_upgrade(network, proto, Packet("ssl-upgrade", {}))
+            idle_add.assert_called_once()
+            callback, protocol, reply = idle_add.call_args.args
+            self.assertIs(callback, network.finish_hello_probe)
+            self.assertIs(protocol, proto)
+            self.assertEqual(reply.get_dict(1), {"connect_test_response": token})
+            timeout_add.assert_not_called()
+        self.assertFalse(proto.authentication_pending)
+        proto.enable_encoder_from_caps.assert_called_once()
+        proto.steal_connection.assert_not_called()
+
+    def test_probe_eligible_when_authentication_is_between_rounds(self):
+        server, _network, proto = self.make_hello_server()
+        server.do_handle_hello_request = Mock(return_value=True)
+        packet = Packet("hello", {"request": "version"})
+        proto.authentication_pending = True
+        ServerCore._process_hello(server, proto, packet)
+        server.do_handle_hello_request.assert_not_called()
+        self.assertFalse(proto.hello_request_served)
+
+        proto.authentication_pending = False
+        proto.authenticators = (Mock(challenge_sent=True),)
+        ServerCore._process_hello(server, proto, packet)
+        server.do_handle_hello_request.assert_called_once()
+        self.assertTrue(proto.hello_request_served)
 
     def test_unauthenticated_request_obeys_socket_options(self):
         for request in ("connect_test", "id"):
@@ -283,12 +306,12 @@ class TestServerCore(unittest.TestCase):
                 id_subsystem = IDServer(server)
                 id_subsystem.uuid = "test-uuid"
                 proto._conn.socktype = socktype
-                with patch("xpra.server.core.GLib.timeout_add"), \
+                with patch("xpra.server.core.GLib.idle_add") as idle_add, \
                         patch("xpra.server.subsystem.id.get_machine_id", return_value="derived-machine-id"), \
                         patch("xpra.server.subsystem.id.os.getpid", return_value=1234):
                     ServerCore._process_hello(server, proto, packet)
-                proto.send_now.assert_called_once()
-                info = proto.send_now.call_args.args[0].get_dict(1)
+                idle_add.assert_called_once()
+                info = idle_add.call_args.args[2].get_dict(1)
                 self.assertEqual(info["uuid"], "test-uuid")
                 self.assertEqual(info["session-name"], "test-session")
                 self.assertEqual(info["machine-id"], "derived-machine-id")
@@ -300,6 +323,7 @@ class TestServerCore(unittest.TestCase):
     def test_connect_test_only_echoes_hex_tokens(self):
         server = ServerCore.__new__(ServerCore)
         proto = Mock()
+        proto.hello_request_served = False
         token = get_hex_uuid()
         self.assertTrue(server._handle_hello_request_connect_test(proto, typedict({"connect_test_request": token})))
         proto.send_now.assert_called_once()

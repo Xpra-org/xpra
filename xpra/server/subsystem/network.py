@@ -837,6 +837,12 @@ class NetworkServer(StubSubsystem):
         if t := self.socket_verify_timer.pop(protocol, None):
             GLib.source_remove(t)
 
+    def finish_hello_probe(self, proto: SocketProtocol, packet: Packet) -> None:
+        self.cancel_verify_connection_accepted(proto)
+        self.cancel_upgrade_to_rfb_timer(proto)
+        if not proto.is_closed():
+            proto.send_final_packet(packet)
+
     def send_disconnect(self, proto: SocketProtocol, *reasons) -> None:
         netlog("send_disconnect(%s, %s)", proto, reasons)
         self.cancel_verify_connection_accepted(proto)
@@ -924,6 +930,8 @@ class NetworkServer(StubSubsystem):
 
     @packet_handler(SSL_UPGRADE, manual=True)
     def _process_ssl_upgrade(self, proto: SocketProtocol, packet: Packet) -> None:
+        if proto.hello_request_served:
+            return
         socktype = proto._conn.socktype
         new_socktype = {"tcp": "ssl", "ws": "wss"}.get(socktype)
         if not new_socktype:

@@ -67,7 +67,7 @@ class IDServer(StubSubsystem):
     def send_id_info(self, proto: SocketProtocol) -> None:
         log("id info request from %s", proto._conn)
         proto._log_stats = False
-        proto.send_now(Packet(HELLO, self.get_session_id_info(proto)))
+        self.server.send_hello_request_reply(proto, Packet(HELLO, self.get_session_id_info(proto)))
 
     def get_session_id_info(self, proto: SocketProtocol | None = None) -> dict[str, Any]:
         # minimal information for identifying the session
