@@ -7,7 +7,7 @@
 import os
 import unittest
 from pathlib import Path
-from stat import S_IMODE
+from stat import S_IFDIR, S_IFLNK, S_IMODE, ST_UID
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
@@ -22,6 +22,14 @@ from unit.server_test_util import ServerTestUtil, log
 @unittest.skipUnless(POSIX, "uses POSIX socket directories")
 class ProxySystemDirectoryTest(unittest.TestCase):
 
+    @staticmethod
+    def report_owner(stat_file, uid=0):
+        def stat_with_owner(*args, **kwargs):
+            fields = list(stat_file(*args, **kwargs))
+            fields[ST_UID] = uid
+            return os.stat_result(fields)
+        return stat_with_owner
+
     def test_socket_must_be_inside_shared_directory(self):
         from xpra.server.proxy import server
         with (
@@ -32,7 +40,7 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                 server.prepare_directory_for_system_socket(f"{base}-other/socket")
                 server.prepare_directory_for_system_socket(base)
                 ensure_dir.assert_not_called()
-                server.prepare_directory_for_system_socket(f"{base}/proxy/socket")
+                server.prepare_directory_for_system_socket(f"{base}/socket")
                 ensure_dir.assert_called_once_with(base)
                 ensure_dir.reset_mock()
 
@@ -77,6 +85,7 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                 patch.object(server, "OSX", False),
                 patch.object(server, "get_group_socket_dir", return_value=str(link)),
                 patch.object(server, "get_group_id", return_value=-1),
+                patch.object(os, "lstat", side_effect=self.report_owner(os.lstat)),
             ):
                 result = startup.do_run_server("xpra", ["xpra", "proxy", ":100"], opts, [":100"], "proxy", make_defaults_struct())
             self.assertEqual(result, ExitCode.FAILURE)
@@ -84,6 +93,88 @@ class ProxySystemDirectoryTest(unittest.TestCase):
             network.init_local_sockets.assert_not_called()
             self.assertTrue(link.is_symlink())
             self.assertEqual(S_IMODE(target.stat().st_mode), 0o700)
+
+    def test_shared_directory_requires_root_owner_before_metadata_changes(self):
+        from xpra.server.proxy import server
+        with (
+            TemporaryDirectory() as tmpdir,
+            patch.object(os, "lstat", side_effect=self.report_owner(os.lstat)),
+            patch.object(os, "fstat", side_effect=self.report_owner(os.fstat, 1000)),
+            patch.object(server, "get_group_id", return_value=12345),
+            patch.object(os, "fchown") as change_owner,
+            patch.object(os, "fchmod") as change_mode,
+        ):
+            with self.assertRaisesRegex(InitException, "must be owned by root"):
+                server.ensure_system_socket_dir(tmpdir)
+            change_owner.assert_not_called()
+            change_mode.assert_not_called()
+
+    def test_var_run_alias_must_point_to_run(self):
+        from xpra.server.proxy import server
+        aliases = {"/var/run": SimpleNamespace(st_uid=0, st_mode=S_IFLNK | 0o777)}
+        directory = SimpleNamespace(st_uid=0, st_gid=0, st_mode=S_IFDIR | 0o1775)
+        with (
+            patch.object(os, "lstat", side_effect=lambda path: aliases.get(path, directory)),
+            patch.object(os, "readlink", return_value="../run") as readlink,
+            patch.object(os, "open", return_value=42) as open_directory,
+            patch.object(os, "fstat", return_value=directory),
+            patch.object(os, "close"),
+            patch.object(server, "get_group_id", return_value=-1),
+            patch.object(server, "SOCKET_DIR_MODE", 0o775),
+        ):
+            server.ensure_system_socket_dir("/var/run/xpra")
+            open_directory.assert_called_once()
+            open_directory.reset_mock()
+            readlink.return_value = "../tmp"
+            with self.assertRaisesRegex(InitException, "must be a root-owned symlink to '/run'"):
+                server.ensure_system_socket_dir("/var/run/xpra")
+            open_directory.assert_not_called()
+
+    def test_resolved_bind_checks_nested_directories_before_creating_them(self):
+        from xpra.config.defaults import make_defaults_struct
+        from xpra.platform.dotxpra import norm_makefilename
+        from xpra.server.proxy import server
+        from xpra.server.subsystem.network import NetworkServer
+
+        app = server.ProxyServer.__new__(server.ProxyServer)
+        network = NetworkServer.__new__(NetworkServer)
+        network.server = app
+        network.sockets = []
+        app.subsystems = {"network": network}
+        opts = make_defaults_struct()
+        opts.system_proxy_socket = ""
+        with TemporaryDirectory() as tmpdir:
+            shared = Path(tmpdir) / "xpra"
+            shared.mkdir()
+            intermediate = shared / "nested"
+            intermediate.mkdir()
+            intermediate.chmod(0o777)
+            missing = intermediate / "missing"
+            opts.socket_dirs = (str(shared),)
+            with (
+                patch.object(server.ServerCore, "init"),
+                patch("xpra.util.version.get_platform_info"),
+                patch.object(server, "OSX", False),
+                patch.object(server, "get_group_socket_dir", return_value=str(shared)),
+                patch.object(server, "get_group_id", return_value=-1),
+                patch.object(os, "geteuid", return_value=0),
+                patch.object(os, "lstat", side_effect=self.report_owner(os.lstat)),
+                patch.object(os, "fstat", side_effect=self.report_owner(os.fstat)),
+                patch("xpra.net.socket_util.create_socket", return_value=(Mock(), Mock())) as create_socket,
+            ):
+                app.init(opts)
+                for bind in (str(missing) + "/", str(intermediate / "socket")):
+                    with self.subTest(bind=bind):
+                        opts.bind = (bind,)
+                        with self.assertRaisesRegex(InitException, "writable by group or others without the sticky bit"):
+                            network.init_local_sockets(opts, ":100", False)
+                create_socket.assert_not_called()
+                self.assertFalse(missing.exists())
+                intermediate.chmod(0o1777)
+                opts.bind = (str(missing) + "/",)
+                network.init_local_sockets(opts, ":100", False)
+                create_socket.assert_called_once_with(str(missing / norm_makefilename(":100")), ANY)
+            self.assertEqual(S_IMODE(missing.stat().st_mode), 0o700)
 
     def test_shared_directory_has_sticky_bit(self):
         from xpra.server.proxy import server
@@ -96,6 +187,9 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                 with (
                     patch.object(server, "get_group_id", return_value=-1),
                     patch.object(server, "SOCKET_DIR_MODE", 0o775),
+                    patch.object(os, "geteuid", return_value=0),
+                    patch.object(os, "lstat", side_effect=self.report_owner(os.lstat)),
+                    patch.object(os, "fstat", side_effect=self.report_owner(os.fstat)),
                 ):
                     server.ensure_system_socket_dir(str(directory))
                 self.assertEqual(S_IMODE(directory.stat().st_mode), 0o1775)
@@ -113,6 +207,9 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                 with (
                     patch.object(server, "get_group_id", return_value=gid),
                     patch.object(server, "SOCKET_DIR_MODE", 0o775),
+                    patch.object(os, "geteuid", return_value=0),
+                    patch.object(os, "lstat", side_effect=self.report_owner(os.lstat)),
+                    patch.object(os, "fstat", side_effect=self.report_owner(os.fstat)),
                     patch.object(server.os, "fchown", side_effect=PermissionError("cannot set group")) as change_group,
                 ):
                     with self.assertRaisesRegex(InitException, "failed to prepare the shared socket directory .*cannot set group"):

@@ -13,6 +13,7 @@ from weakref import WeakKeyDictionary
 from typing import Any, TYPE_CHECKING
 from collections.abc import Callable, Sequence, Iterable
 
+from xpra.common import noop
 from xpra.net.packet_type import INFO_RESPONSE, CONNECTION_LOST, GIBBERISH, INVALID, CONNECTION_CLOSE, SSL_UPGRADE
 from xpra.server import ServerExitMode
 from xpra.util.parsing import TRUE_OPTIONS, FALSE_OPTIONS
@@ -103,7 +104,7 @@ class NetworkServer(StubSubsystem):
         "_accept_timeout", "_connecting", "_connecting_lock",
         "_html", "_http_headers_dirs", "_max_connections", "_potential_protocols",
         "_socket_timeout", "_ssl_attributes", "_ssl_upgrades", "_www_dir", "_ws_timeout",
-        "bind_options", "dotxpra", "http", "http_hosts", "http_origin", "rdp_upgrade",
+        "bind_options", "dotxpra", "http", "http_hosts", "http_origin", "prepare_socket_path", "rdp_upgrade",
         "socket_verify_timer", "sockets", "ssh_upgrade", "ssl_mode", "ssl_upgrade",
         "touch_timer", "unix_socket_paths", "websocket_upgrade",
     )
@@ -113,6 +114,8 @@ class NetworkServer(StubSubsystem):
         StubSubsystem.__init__(self, server)
         self.sockets: list[SocketListener] = []
         self.bind_options: dict[str, Any] = {}
+        # Prepare a resolved local socket path before creating its parent directory or probing the socket
+        self.prepare_socket_path: Callable[[str], None] = noop
         self._potential_protocols: list[SocketProtocol] = []
         # the connections being identified, wrapped or upgraded in their own thread,
         # (ie: tls handshakes, ssh handshakes and authentication), which have no protocol yet:
@@ -219,7 +222,8 @@ class NetworkServer(StubSubsystem):
             opts.socket_dirs, session_dir,  # noqa: F821
             display_name, clobber,  # noqa: F821
             opts.mmap_group, opts.socket_permissions,  # noqa: F821
-            username, uid, gid)
+            username, uid, gid,
+            prepare_socket_path=self.prepare_socket_path)
         netlog(f"done setting up local sockets: {local_sockets}")
         self.sockets += local_sockets
 

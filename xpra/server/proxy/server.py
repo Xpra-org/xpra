@@ -7,7 +7,7 @@
 import os
 import sys
 import time
-from stat import S_IRWXG, S_IRWXO, S_ISVTX
+from stat import S_IRWXG, S_IRWXO, S_ISDIR, S_ISLNK, S_ISVTX, S_IWGRP, S_IWOTH
 from time import monotonic
 from multiprocessing import Queue as DefaultQueue, freeze_support, get_context
 from typing import Any
@@ -27,7 +27,7 @@ from xpra.os_util import (
 )
 from xpra.util.io import umask_context
 from xpra.net.common import Packet, is_request_allowed, packet_handler
-from xpra.net.socket_util import SOCKET_DIR_MODE, get_group_socket_dir
+from xpra.net.socket_util import GROUP_SOCKET_DIRS, SOCKET_DIR_MODE, get_group_socket_dir
 from xpra.server import features
 from xpra.server.core import ServerCore
 from xpra.net.control.common import ArgsControlCommand, ControlError
@@ -85,10 +85,48 @@ def get_socktype(proto) -> str:
 
 
 def prepare_directory_for_system_socket(socket_path: str) -> None:
-    if not POSIX or OSX or not socket_path:
+    if not POSIX or OSX or not socket_path or socket_path.startswith("@"):
         return
-    if directory := get_group_socket_dir(socket_path):
-        ensure_system_socket_dir(directory)
+    if not os.path.isabs(socket_path):
+        socket_path = os.path.join(os.getcwd(), socket_path)
+    parts = [part for part in socket_path.split("/") if part not in ("", ".")]
+    socket_path = "/" + "/".join(parts)
+    directory = get_group_socket_dir(socket_path)
+    if ".." in parts and (directory or socket_path.startswith(tuple(d + "/" for d in GROUP_SOCKET_DIRS))):
+        raise InitException(f"parent traversal in shared socket path {socket_path!r}")
+    if not directory:
+        return
+    ensure_system_socket_dir(directory)
+    for component in socket_path.removeprefix(directory + "/").split("/")[:-1]:
+        directory = os.path.join(directory, component)
+        try:
+            try:
+                info = os.lstat(directory)
+            except FileNotFoundError:
+                make_root_socket_directory(directory, 0o700)
+                info = os.lstat(directory)
+            check_trusted_socket_directory(directory, info)
+        except OSError as e:
+            raise InitException(f"failed to prepare socket parent directory {directory!r}: {e}") from e
+
+
+def check_trusted_socket_directory(directory: str, info: os.stat_result) -> None:
+    if not S_ISDIR(info.st_mode) or info.st_uid != 0:
+        raise InitException(f"socket parent {directory!r} must be a root-owned directory")
+    # A sticky directory protects the root-owned components checked below it.
+    if info.st_mode & (S_IWGRP | S_IWOTH) and not info.st_mode & S_ISVTX:
+        raise InitException(f"socket parent {directory!r} is writable by group or others without the sticky bit")
+
+
+def make_root_socket_directory(directory: str, mode: int) -> bool:
+    if os.geteuid() != 0:
+        raise InitException(f"socket directory {directory!r} must be created by root")
+    with umask_context(0):
+        try:
+            os.mkdir(directory, mode)
+        except FileExistsError:
+            return False
+    return True
 
 
 def ensure_system_socket_dir(directory: str) -> None:
@@ -99,6 +137,17 @@ def ensure_system_socket_dir(directory: str) -> None:
     # which should have been set correctly by tmpfiles.d,
     # but may have been set wrong if created by systemd's socket activation instead
     try:
+        parent = "/"
+        check_trusted_socket_directory(parent, os.lstat(parent))
+        for component in directory.split("/")[1:-1]:
+            parent = os.path.join(parent, component)
+            info = os.lstat(parent)
+            if parent == "/var/run" and S_ISLNK(info.st_mode):
+                if info.st_uid != 0 or os.readlink(parent) not in ("../run", "/run"):
+                    raise InitException(f"socket parent {parent!r} must be a root-owned symlink to '/run'")
+                check_trusted_socket_directory("/run", os.lstat("/run"))
+            else:
+                check_trusted_socket_directory(parent, info)
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         created = False
         try:
@@ -106,16 +155,13 @@ def ensure_system_socket_dir(directory: str) -> None:
         except FileNotFoundError:
             log.info("creating '%s' with permissions %s and group '%s'",
                      directory, oct(required_mode), socket_dir_group)
-            with umask_context(0):
-                try:
-                    # Set the group before granting group or other access.
-                    os.mkdir(directory, required_mode & ~(S_IRWXG | S_IRWXO))
-                    created = True
-                except FileExistsError:
-                    pass
+            # Set the group before granting group or other access.
+            created = make_root_socket_directory(directory, required_mode & ~(S_IRWXG | S_IRWXO))
             fd = os.open(directory, flags)
         try:
             stat = os.fstat(fd)
+            if stat.st_uid != 0:
+                raise InitException(f"shared socket directory {directory!r} must be owned by root")
             # noinspection PyChainedComparisons
             if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
                 if not created:
@@ -239,6 +285,7 @@ class ProxyServer(ServerCore):
         # as this will cause a fork and SIGCHLD to be emitted:
         from xpra.util.version import get_platform_info
         get_platform_info()
+        self.network.prepare_socket_path = prepare_directory_for_system_socket
         prepare_directory_for_system_socket(opts.system_proxy_socket)
 
     def setup(self) -> None:

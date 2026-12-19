@@ -754,10 +754,11 @@ def can_use_socket_path(path: str, uid: int, gid: int) -> bool:
 
 
 def get_bind_sockpaths(bind: Sequence[str], session_dir: str, display_name, dotxpra,
-                       uid: int, gid: int) -> dict[str, dict[str, Any]]:
+                       uid: int, gid: int, *, prepare_socket_path: Callable[[str], None] = noop) -> dict[str, dict[str, Any]]:
     from xpra.platform.dotxpra import norm_makefilename, strip_display_prefix
     log = get_network_logger()
     sockpaths = {}
+    prepared = set()
     log(f"get_bind_sockpaths: bind={bind}, dotxpra={dotxpra}")
     for b in bind:
         if b in ("none", ""):
@@ -801,16 +802,24 @@ def get_bind_sockpaths(bind: Sequence[str], session_dir: str, display_name, dotx
             sockpath = dotxpra.osexpand(sockpath)
             if sockpath.endswith("/") or (os.path.exists(sockpath) and os.path.isdir(sockpath)):
                 assert display_name is not None
-                sockpath = os.path.abspath(sockpath)
-                if not os.path.exists(sockpath):
-                    os.makedirs(sockpath)
-                sockpath = os.path.join(sockpath, norm_makefilename(display_name))
+                directory = os.path.abspath(sockpath)
+                sockpath = os.path.join(directory, norm_makefilename(display_name))
+                # Check the resolved socket path before creating a directory for it.
+                if not os.path.exists(directory):
+                    prepare_socket_path(sockpath)
+                    prepared.add(sockpath)
+                    if not os.path.exists(directory):
+                        os.makedirs(directory)
             elif not os.path.isabs(sockpath):
                 sockpath = dotxpra.socket_path(sockpath)
             sockpaths[sockpath] = options
         if not sockpaths:
             raise ValueError(f"no socket paths to try for {b}")
-    return noduplicatepaths(dotxpra, sockpaths)
+    sockpaths = noduplicatepaths(dotxpra, sockpaths)
+    for sockpath in sockpaths:
+        if sockpath not in prepared:
+            prepare_socket_path(sockpath)
+    return sockpaths
 
 
 def noduplicatepaths(dotxpra, sockpaths: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -840,7 +849,7 @@ def checkstate(sockpath: str, state: SocketState | str) -> None:
 def setup_local_sockets(bind, socket_dirs, session_dir: str,
                         display_name: str, clobber: bool,
                         mmap_group: str = "auto", socket_permissions: str = "600", username: str = "",
-                        uid: int = 0, gid: int = 0) -> list[SocketListener]:
+                        uid: int = 0, gid: int = 0, *, prepare_socket_path: Callable[[str], None] = noop) -> list[SocketListener]:
     log = get_network_logger()
     log("setup_local_sockets%s",
         (bind, socket_dirs, session_dir, display_name, clobber, mmap_group,
@@ -861,7 +870,7 @@ def setup_local_sockets(bind, socket_dirs, session_dir: str,
     dotxpra = DotXpra(socket_dirs, username, uid, gid)
     if display_name and not WIN32:
         display_name = normalize_local_display_name(display_name)
-    sockpaths = get_bind_sockpaths(bind, session_dir, display_name, dotxpra, uid, gid)
+    sockpaths = get_bind_sockpaths(bind, session_dir, display_name, dotxpra, uid, gid, prepare_socket_path=prepare_socket_path)
     log(f"{sockpaths=}")
     defs: list[SocketListener] = []
     if not sockpaths:
