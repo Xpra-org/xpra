@@ -218,8 +218,7 @@ def print_nested_dict(d: Mapping, prefix: str = "", lchar: str = "*", pad: int =
             nokey = v.get("", (v.get(None)))
             if nokey is not None:
                 sprint("%s%s %s : %s" % (prefix, lchar, bytestostr(k).ljust(indent), vf(k, nokey)))
-                for x in ("", None):
-                    v.pop(x, None)
+                v = {key: value for key, value in v.items() if key not in ("", None)}
             else:
                 sprint("%s%s %s" % (prefix, lchar, bytestostr(k)))
             print_nested_dict(v, prefix + "  ", "-", pad=pad, vformat=vformat, print_fn=print_fn,
