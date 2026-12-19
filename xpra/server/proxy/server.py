@@ -104,7 +104,10 @@ def create_system_dir(sps: str) -> None:
                 # noinspection PyChainedComparisons
                 if xpra_group_id >= 0 and stat.st_gid != xpra_group_id:
                     import grp
-                    group = grp.getgrgid(stat.st_gid)[0]
+                    try:
+                        group = grp.getgrgid(stat.st_gid)[0]
+                    except KeyError:
+                        group = str(stat.st_gid)
                     log.warn("Warning: invalid group on '%s': %s", d, group)
                     log.warn(" changing to '%s'", socket_dir_group)
                     os.lchown(d, stat.st_uid, xpra_group_id)
