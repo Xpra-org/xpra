@@ -29,6 +29,9 @@ Before changing anything, inspect `git status` and preserve unrelated tracked an
 
 ## Verify and hand off
 
-- Run `git diff --check`, check for unresolved conflict markers, and run focused tests or at least a compile/import check for changed Python modules when relevant.
+- Run `git diff --check` and check for unresolved conflict markers.
+- Run every added or modified test module in full on the target branch after applying the backport, including changes made during conflict resolution. If a changed test module cannot run or fails, report the specific blocker or failure and leave verification incomplete. Compilation, imports, and runs of individual test methods do not satisfy this requirement.
+- Check every changed Python file, including tests, for undefined names with the repository's lint configuration. If linting is unavailable, report that verification is incomplete.
+- Run focused tests for production changes. When there are no test changes and focused tests are unavailable, run a compile/import check for changed Python modules and report the limitation.
 - Report the applied commits, ports/adaptations, intentionally skipped candidates, verification performed, and any tests that could not be used.
 - Preserve pre-existing untracked files and say so when they were present.
