@@ -13,6 +13,7 @@ from unittest.mock import patch
 import tempfile
 import uuid
 import hmac
+from pathlib import Path
 from time import monotonic
 from collections.abc import Callable
 
@@ -318,6 +319,38 @@ class TestAuth(unittest.TestCase):
                 data = a.load_password_file()
                 if os.geteuid() != 0:
                     assert not data, f"inaccessible password file should not return any data, got {data!r}"
+
+    def test_password_file_size_limit(self):
+        data = "foo|sëcret|1000|1000|:1\r\n".encode("utf8")
+        with tempfile.TemporaryDirectory() as directory, patch("xpra.auth.file_auth_base.MAX_PASSWORD_FILE_SIZE", len(data)):
+            path = Path(directory) / "passwords"
+            for name in ("file", "multifile", "scram"):
+                with self.subTest(backend=name):
+                    path.write_bytes(data)
+                    auth = self._init_auth(name, filename=str(path))
+                    if name == "file":
+                        self.assertEqual(auth.get_password(), "foo|sëcret|1000|1000|:1\n")
+                    else:
+                        self.assertIn("foo", auth.load_password_file())
+                    # The cache must not mask an oversized file with the same mtime.
+                    mtime = path.stat().st_mtime_ns
+                    path.write_bytes(data + b"x")
+                    os.utime(path, ns=(mtime, mtime))
+                    self.assertFalse(auth.load_password_file())
+
+    @unittest.skipUnless(POSIX, "requires symlinks")
+    def test_password_file_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "passwords"
+            for name in ("file", "multifile", "scram"):
+                with self.subTest(backend=name):
+                    path.write_bytes(b"foo|secret|1000|1000|:1")
+                    auth = self._init_auth(name, filename=str(path))
+                    self.assertTrue(auth.load_password_file())
+                    target = path.rename(path.with_name(name))
+                    path.symlink_to(target)
+                    self.assertFalse(auth.load_password_file())
+                    path.unlink()
 
     def test_multifile(self):
         def genfiledata(a) -> tuple[str, str]:

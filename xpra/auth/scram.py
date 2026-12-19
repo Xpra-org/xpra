@@ -5,12 +5,11 @@
 
 import base64
 import hmac
-import os.path
 from collections.abc import Sequence
 
 from xpra.auth.common import SessionData, parse_uid, parse_gid, parse_filedata
-from xpra.auth.file_auth_base import stat_filetime
-from xpra.auth.sys_auth_base import DUMMY_PASSWORD, SysAuthenticator
+from xpra.auth.file_auth_base import PasswordFileAuthenticator
+from xpra.auth.sys_auth_base import DUMMY_PASSWORD
 from xpra.net.digest import get_salt
 from xpra.util.objects import typedict
 from xpra.util.parsing import TRUE_OPTIONS
@@ -72,19 +71,15 @@ def get_channel_binding(connection, name: str):
     return name, data
 
 
-class Authenticator(SysAuthenticator):
+class Authenticator(PasswordFileAuthenticator):
     __slots__ = (
         "channel_binding_name", "configured_mechanisms", "connection", "iterations", "legacy_sha1",
-        "password_filedata", "password_filename", "password_filetime", "pending_challenge", "scram_mechanism",
-        "scram_server", "scram_stage", "sessions",
+        "pending_challenge", "scram_mechanism", "scram_server", "scram_stage", "sessions",
     )
     CLIENT_USERNAME = True
 
     def __init__(self, **kwargs):
         self.connection = kwargs.get("connection")
-        self.password_filename = kwargs.pop("filename", "")
-        if self.password_filename and not os.path.isabs(self.password_filename):
-            self.password_filename = os.path.join(kwargs.get("exec_cwd", os.getcwd()), self.password_filename)
         self.legacy_sha1 = str(kwargs.pop("legacy-sha1", "no")).lower() in TRUE_OPTIONS
         self.iterations = int(kwargs.pop("iterations", 0) or 0)
         self.channel_binding_name = kwargs.pop("channel-binding", "tls-unique")
@@ -92,8 +87,6 @@ class Authenticator(SysAuthenticator):
         if not mechanisms:
             mechanisms = DEFAULT_MECHANISMS + (LEGACY_MECHANISMS if self.legacy_sha1 else ())
         self.configured_mechanisms = tuple(x.upper() for x in mechanisms)
-        self.password_filedata: str | dict[str, AuthEntry] = ""
-        self.password_filetime = 0.0
         self.scram_mechanism = ""
         self.scram_server = None
         self.pending_challenge: tuple[bytes, str, str] | None = None
@@ -236,29 +229,6 @@ class Authenticator(SysAuthenticator):
         if isinstance(data, str) and data:
             return data, parse_uid(None), parse_gid(None), [], {}, {}
         return None
-
-    def load_password_file(self) -> str | dict[str, AuthEntry]:
-        if not self.password_filename:
-            return ""
-        full_path = os.path.abspath(self.password_filename)
-        if not os.path.exists(self.password_filename):
-            log.error("Error: password file '%s' is missing", full_path)
-            self.password_filedata = ""
-            return ""
-        ptime = stat_filetime(full_path)
-        if self.password_filedata and ptime == self.password_filetime:
-            return self.password_filedata
-        self.password_filetime = 0
-        try:
-            with open(self.password_filename, encoding="utf8") as f:
-                data = f.read()
-            self.password_filedata = self.parse_filedata(data)
-            self.password_filetime = ptime
-        except Exception as e:
-            log.error("Error reading password data from '%s':", self.password_filename, exc_info=True)
-            log.estr(e)
-            self.password_filedata = ""
-        return self.password_filedata
 
     def parse_filedata(self, data: str) -> str | dict[str, AuthEntry]:
         parsed = parse_filedata(data, self.password_filename, allow_plain=True)
