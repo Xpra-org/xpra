@@ -4,9 +4,13 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-INPUT=`dirname ${DEVPATH}`
-#ie: INPUT=/devices/virtual/input/input87
-VERSION=`cat /sys/${INPUT}/id/version`
+input=$(dirname -- "$DEVPATH")
+# ie: input=/devices/virtual/input/input87
+IFS= read -r version < "/sys${input}/id/version" || exit 1
 
-#convert hex string to a decimal value
-echo $((0x${VERSION}))
+# The kernel exposes the 16-bit input version as a hexadecimal number.
+case "$version" in
+    ""|*[!0-9A-Fa-f]*) exit 1 ;;
+esac
+((${#version} <= 4)) || exit 1
+printf '%d\n' "$((16#$version))"
