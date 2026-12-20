@@ -576,7 +576,8 @@ class ProxyServer(ServerCore):
                 return session
         return None
 
-    def proxy_session(self, client_proto, c: typedict, auth_caps: dict, sessions: Session) -> None:
+    def proxy_session(self, client_proto, c: typedict, auth_caps: dict, sessions: Session,
+                      started: tuple[Any, str, str] | None = None) -> None:
         def disconnect(reason, *extras) -> None:
             log("disconnect(%s, %s)", reason, extras)
             self.network.send_disconnect(client_proto, reason, *extras)
@@ -639,15 +640,28 @@ class ProxyServer(ServerCore):
             if not self._start_sessions:
                 nosession("no displays found")
                 return
-            try:
-                proc, socket_path, display = self.start_new_session(username, password, uid, gid, sns, displays)
-                log("start_new_session%s=%s", (username, "..", uid, gid, sns, displays), (proc, socket_path, display))
-            except Exception as e:
-                log("start_server_subprocess failed", exc_info=True)
-                log.error("Error: failed to start new session subprocess:")
-                log.estr(e)
-                nosession("failed to start a new session")
+            if started is None:
+                def startup_failed() -> None:
+                    if not client_proto.is_closed():
+                        nosession("failed to start a new session")
+
+                def start_session() -> None:
+                    try:
+                        result = self.start_new_session(username, password, uid, gid, sns, displays)
+                        log("start_new_session%s=%s", (username, "..", uid, gid, sns, displays), result)
+                    except Exception as e:
+                        log("start_server_subprocess failed", exc_info=True)
+                        log.error("Error: failed to start new session subprocess:")
+                        log.estr(e)
+                        self.idle_add(startup_failed)
+                        return
+                    self.idle_add(self.proxy_session, client_proto, c, auth_caps, sessions, result)
+
+                start_thread(start_session, f"start_session({client_proto})")
                 return
+            if client_proto.is_closed():
+                return
+            proc, socket_path, display = started
         if display is None:
             display = typedict(c.dictget("session") or {}).strget("display")
             selected_display = sessions.selected_display

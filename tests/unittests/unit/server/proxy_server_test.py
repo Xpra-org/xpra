@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+import threading
 import unittest
 from pathlib import Path
 from stat import S_IFDIR, S_IFLNK, S_IMODE, S_ISVTX, ST_UID
@@ -409,6 +410,79 @@ class ProxyControlTest(unittest.TestCase):
         ssh_display = "ssh://192.0.2.1/100"
         tcp_display = "tcp://192.0.2.1/100"
         self.assertEqual(selected({}, (ssh_display, tcp_display), selected_display=ssh_display), tcp_display)
+
+    def test_new_session_starts_off_main_thread(self):
+        from xpra.server.proxy.server import ProxyServer
+        from xpra.server.session_registry import Session
+
+        server = ProxyServer.__new__(ProxyServer)
+        server._start_sessions = True
+        server.subsystems = {"network": Mock()}
+        callbacks = []
+        callback_ready = threading.Event()
+
+        def idle_add(fn, *args):
+            callbacks.append((fn, args))
+            callback_ready.set()
+
+        server.idle_add = Mock(side_effect=idle_add)
+        proto = Mock(authenticators=(Mock(username="test"), ))
+        proto.is_closed.return_value = False
+        session = Session(1000, 1000, [])
+        caps = typedict({"start-new-session": {"mode": "seamless"}, "connect": False})
+        release = threading.Event()
+        entered = threading.Event()
+
+        def start_new_session(*_args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return Mock(pid=1234), "/tmp/socket", ":100"
+
+        server.start_new_session = Mock(side_effect=start_new_session)
+        try:
+            server.proxy_session(proto, caps, {}, session)
+            self.assertTrue(entered.wait(5))
+            proto.send_now.assert_not_called()
+            release.set()
+            server.start_new_session.assert_called_once()
+            self.assertTrue(callback_ready.wait(5))
+            self.assertEqual(len(callbacks), 1)
+            fn, args = callbacks.pop()
+            fn(*args)
+            proto.send_now.assert_called_once()
+            self.assertEqual(proto.send_now.call_args.args[0][1]["display"], ":100")
+            server.start_new_session.assert_called_once()
+        finally:
+            release.set()
+
+    def test_new_session_start_failure_disconnects_on_main_thread(self):
+        from xpra.net.constants import ConnectionMessage
+        from xpra.server.proxy.server import ProxyServer
+        from xpra.server.session_registry import Session
+
+        server = ProxyServer.__new__(ProxyServer)
+        server._start_sessions = True
+        network = Mock()
+        server.subsystems = {"network": network}
+        callback_ready = threading.Event()
+        callbacks = []
+
+        def idle_add(fn, *args):
+            callbacks.append((fn, args))
+            callback_ready.set()
+
+        server.idle_add = Mock(side_effect=idle_add)
+        server.start_new_session = Mock(side_effect=ValueError("startup failed"))
+        proto = Mock(authenticators=(Mock(username="test"), ))
+        proto.is_closed.return_value = False
+        caps = typedict({"start-new-session": {"mode": "seamless"}})
+        server.proxy_session(proto, caps, {}, Session(1000, 1000, []))
+        self.assertTrue(callback_ready.wait(5))
+        network.send_disconnect.assert_not_called()
+        fn, args = callbacks.pop()
+        fn(*args)
+        network.send_disconnect.assert_called_once_with(proto, ConnectionMessage.SESSION_NOT_FOUND,
+                                                        "failed to start a new session")
 
     @unittest.skipUnless(POSIX, "unix domain sockets are only used on posix")
     def test_control_socket_directories(self):
