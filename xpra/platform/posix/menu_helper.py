@@ -972,7 +972,8 @@ def cache_menu_icons() -> int:
             log.warn(" %s", e)
             continue
         modified += 1
-    log.info("cached %i of %i SVG menu icons in %r", modified, len(filenames), cache_dir)
+    if modified > 0:
+        log.info("cached %i of %i SVG menu icons in %r", modified, len(filenames), cache_dir)
     return modified
 
 
