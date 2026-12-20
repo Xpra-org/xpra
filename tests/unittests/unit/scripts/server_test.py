@@ -54,8 +54,7 @@ class TestMain(unittest.TestCase):
         uid, gid = os.getuid(), os.getgid()
         with tempfile.TemporaryDirectory() as parent, \
                 patch("xpra.server.subsystem.process.POSIX", True), \
-                patch("xpra.server.subsystem.process.getuid", return_value=0), \
-                patch("xpra.server.subsystem.process.os.lchown"):
+                patch("xpra.server.subsystem.process.getuid", return_value=0):
             runtime_dir = os.path.join(parent, str(uid))
             with ThreadPoolExecutor(max_workers=8) as executor:
                 result = list(executor.map(lambda _: create_runtime_dir(runtime_dir, uid, gid), range(8)))
@@ -76,8 +75,7 @@ class TestMain(unittest.TestCase):
             with self.subTest(xrd_mode=oct(xrd_mode), xpra_mode=oct(xpra_mode)), \
                     tempfile.TemporaryDirectory() as parent, \
                     patch("xpra.server.subsystem.process.POSIX", True), \
-                    patch("xpra.server.subsystem.process.getuid", return_value=0), \
-                    patch("xpra.server.subsystem.process.os.lchown"):
+                    patch("xpra.server.subsystem.process.getuid", return_value=0):
                 runtime_dir = os.path.join(parent, str(uid))
                 xpra_dir = os.path.join(runtime_dir, "xpra")
                 os.mkdir(runtime_dir)

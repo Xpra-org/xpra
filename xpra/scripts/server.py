@@ -779,8 +779,7 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         wm.connect("display-name", session_files.display_name_changed)
         # the wayland compositor creates its display socket inside the user's
         # XDG_RUNTIME_DIR, so drop privileges first: nothing in the wayland vfb
-        # setup needs root, and the runtime dir was already provisioned (and
-        # chowned) by process.prepare_environment():
+        # setup needs root, and process.prepare_environment() has already prepared the directory:
         process.setup()
         # setup_display() binds the wayland socket and emits "display-name"
         # (renaming the session dir), but does NOT start the backend yet -

@@ -5,8 +5,9 @@
 
 import os
 import sys
-from errno import ENOTDIR
-from stat import S_ISDIR
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from stat import S_ISDIR, S_ISLNK, S_ISREG, S_ISVTX
 from typing import Any
 
 from xpra.common import noerr
@@ -18,6 +19,7 @@ from xpra.server.subsystem.stub import StubSubsystem
 from xpra.log import Logger
 
 log = Logger("server")
+SYSTEM_RUNTIME_PARENTS = ("/run/user", "/var/run/user")
 
 # the values of these variables have already been chosen for the session
 # by the time `ProcessServer.setup()` sources the `source` scripts,
@@ -55,35 +57,105 @@ def sanitize_env() -> None:
              )
 
 
-def mkdir_runtime_dir(path: str, uid: int, gid: int, unsafe_mode=0o077) -> None:
-    """
-    Create a private runtime directory, or validate an existing one:
-    `unsafe_mode` are the permission bits it must not have.
-    """
-    while True:
+@contextmanager
+def open_runtime_directory(path: str, dir_fd: int | None = None, *, follow_symlinks: bool = False) -> Iterator[int]:
+    flags = getattr(os, "O_PATH", os.O_RDONLY) if follow_symlinks else os.O_RDONLY | os.O_NOFOLLOW
+    fd = os.open(path, flags | os.O_DIRECTORY, dir_fd=dir_fd)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def check_trusted_runtime_parent(path: str, fd: int) -> None:
+    info = os.fstat(fd)
+    if info.st_uid != 0 or (info.st_mode & 0o022 and not info.st_mode & S_ISVTX):
+        raise PermissionError(f"untrusted runtime directory parent: {path}")
+
+
+@contextmanager
+def open_trusted_runtime_parent(path: str) -> Iterator[int]:
+    with ExitStack() as stack:
+        root_fd = stack.enter_context(open_runtime_directory("/"))
+        check_trusted_runtime_parent("/", root_fd)
+        fd = root_fd
+        parent = "/"
+        for component in filter(None, path.split("/")):
+            parent = os.path.join(parent, component)
+            if parent == "/var/run":
+                info = os.stat(component, dir_fd=fd, follow_symlinks=False)
+                if S_ISLNK(info.st_mode):
+                    if info.st_uid != 0 or os.readlink(component, dir_fd=fd) not in ("../run", "/run"):
+                        raise PermissionError("/var/run must be a root-owned symlink to /run")
+                    fd, component = root_fd, "run"
+            fd = stack.enter_context(open_runtime_directory(component, fd))
+            check_trusted_runtime_parent(parent, fd)
+        yield fd
+
+
+@contextmanager
+def lock_runtime_parent(parent_fd: int) -> Iterator[None]:
+    from fcntl import flock, LOCK_EX
+    # Keep the lock in the trusted parent so the session user cannot acquire it.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(".xpra-runtime.lock", flags, 0o600, dir_fd=parent_fd)
+    try:
+        info = os.fstat(fd)
+        if not S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise PermissionError("unsafe Xpra runtime directory lock")
+        flock(fd, LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def mkdir_runtime_dir(path: str, parent_fd: int, uid: int, unsafe_mode: int = 0o077, *,
+                      handoff_gid: int | None = None, create: bool = True) -> Iterator[int]:
+    """Open a private runtime directory, creating it if needed and checking its owner and mode."""
+    name = os.path.basename(path)
+    created = False
+    if create:
         try:
-            os.mkdir(path, 0o700)
+            os.mkdir(name, 0o700, dir_fd=parent_fd)
+            created = True
         except FileExistsError:
-            # Another server, PAM, or systemd may have created it after our
-            # caller selected the path. Do not chown or chmod that object.
-            try:
-                st = os.lstat(path)
-            except FileNotFoundError:
-                # It disappeared between mkdir() and lstat(); retry instead
-                # of treating a transient object as success.
-                continue
-            if not S_ISDIR(st.st_mode):
-                raise OSError(ENOTDIR, "runtime directory path is not a directory", path)
-            # The creator owns a newly-created directory as root until its
-            # lchown() below completes, so checking its final owner here
-            # would make concurrent creators fail spuriously.
-            if st.st_mode & unsafe_mode:
-                raise PermissionError(f"unsafe runtime directory: {path}")
-            return
+            pass
+    handoff = created and handoff_gid is not None
+    try:
+        with open_runtime_directory(name, parent_fd) as fd:
+            info = os.fstat(fd)
+            if info.st_uid != (0 if handoff else uid):
+                raise PermissionError(f"unexpected runtime directory owner for {path!r}: uid {info.st_uid}")
+            if info.st_mode & unsafe_mode or info.st_mode & 0o700 != 0o700:
+                raise PermissionError(f"unsafe runtime directory permissions: {path}")
+            if handoff:
+                os.fchown(fd, uid, handoff_gid)
+                handoff = False
+            yield fd
+    finally:
+        if handoff:
+            # The root-only parent and lock protect this entry until ownership is handed off.
+            with suppress(OSError):
+                os.rmdir(name, dir_fd=parent_fd)
+
+
+@contextmanager
+def open_system_runtime_dir(path: str, uid: int, gid: int) -> Iterator[int]:
+    parent, name = os.path.split(path)
+    with open_trusted_runtime_parent(parent) as parent_fd, ExitStack() as stack:
+        if os.fstat(parent_fd).st_mode & 0o022:
+            raise PermissionError(f"untrusted system runtime directory parent: {parent}")
+        try:
+            info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            needs_lock = True
         else:
-            if POSIX:
-                os.lchown(path, uid, gid)
-            return
+            # A concurrent Xpra process may still be handing a root-owned directory over.
+            needs_lock = info.st_uid == 0 and uid != 0 and S_ISDIR(info.st_mode)
+        with lock_runtime_parent(parent_fd) if needs_lock else nullcontext():
+            fd = stack.enter_context(mkdir_runtime_dir(path, parent_fd, uid, handoff_gid=gid, create=needs_lock))
+        yield fd
 
 
 def create_runtime_dir(xrd: str, uid: int, gid: int) -> str:
@@ -102,19 +174,25 @@ def create_runtime_dir(xrd: str, uid: int, gid: int) -> str:
         # supplied directory above, as it may belong to a real root session.
         if uid == 0:
             return ""
-        # find the "/run/user" directory:
-        run_user = "/run/user"
-        if not os.path.exists(run_user):
-            run_user = "/var/run/user"
-        if os.path.exists(run_user):
-            xrd = os.path.join(run_user, str(uid))
+        xrd = next((os.path.join(parent, str(uid)) for parent in SYSTEM_RUNTIME_PARENTS if os.path.exists(parent)), "")
     if not xrd:
         return ""
-    mkdir_runtime_dir(xrd, uid, gid)
+    xrd = os.path.abspath(xrd)
+    parent, name = os.path.split(xrd)
+    from xpra.util.daemon import user_context
     xpra_dir = os.path.join(xrd, "xpra")
     # `$XDG_RUNTIME_DIR` must be private (0o700), so this sub-directory
     # only needs to be safe from writes by others, ie: 0o755 is OK:
-    mkdir_runtime_dir(xpra_dir, uid, gid, 0o022)
+    with ExitStack() as stack:
+        if parent in SYSTEM_RUNTIME_PARENTS and name == str(uid):
+            fd = stack.enter_context(open_system_runtime_dir(xrd, uid, gid))
+            stack.enter_context(user_context(uid, gid))
+        else:
+            stack.enter_context(user_context(uid, gid))
+            open_parent = open_runtime_directory(parent, follow_symlinks=True) if uid else open_trusted_runtime_parent(parent)
+            parent_fd = stack.enter_context(open_parent)
+            fd = stack.enter_context(mkdir_runtime_dir(xrd, parent_fd, uid))
+        stack.enter_context(mkdir_runtime_dir(xpra_dir, fd, uid, 0o022))
     return xrd
 
 
@@ -170,9 +248,7 @@ def setup_runtime_dir(opts_env: tuple[str, ...], uid: int, gid: int, protected_e
         os.environ["XDG_RUNTIME_DIR"] = xrd
     xrd = os.path.abspath(xrd) if xrd else ""
     if root and (uid > 0 or gid > 0):
-        # we're going to chown the directory if we create it,
-        # ensure this cannot be abused, only use "safe" paths:
-        if xrd == f"/run/user/{uid}":
+        if xrd in (f"/run/user/{uid}", f"/var/run/user/{uid}"):
             pass  # OK!
         elif not any(True for x in ("/tmp/", "/var/tmp/") if xrd.startswith(x)):
             # (the trailing slash matters: "/tmpfoo" would be created at the root of the filesystem)
