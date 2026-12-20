@@ -1240,12 +1240,15 @@ class ServerCore(GLibServer):
         display = self.get_subsystem("display")
         display_name = display.get_display_name() if display else os.environ.get("DISPLAY", "")
 
-        return make_ssh_server_connection(
+        ssh_conn = make_ssh_server_connection(
             conn, socket_options,
             none_auth=none_auth,
             password_auth=ssh_password_authenticate,
             display_name=display_name,
         )
+        if ssh_conn:
+            ssh_conn.socktype_wrapped = socktype
+        return ssh_conn
 
     def cancel_upgrade_to_rfb_timer(self, protocol) -> None:
         if rfb := self.subsystems.get("rfb"):

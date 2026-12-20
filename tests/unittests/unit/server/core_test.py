@@ -20,7 +20,9 @@ from xpra.net.common import Packet
 from xpra.net.socket_util import SocketListener
 from xpra.scripts.config import InitExit
 from xpra.server import ServerExitMode
+from xpra.server.auth import AuthenticationManager
 from xpra.server.core import ServerCore
+from xpra.util.objects import typedict
 from unit.test_util import silence_error
 
 
@@ -100,17 +102,30 @@ class TestServerCore(unittest.TestCase):
                 server.init(SimpleNamespace())
         get_worker.assert_called_once_with()
 
-    def test_handle_ssh_connection_uses_display_name_api(self):
+    def test_ssh_upgrade_preserves_listener_authentication(self):
         server = ServerCore.__new__(ServerCore)
         display = SimpleNamespace(get_display_name=lambda: ":42")
-        server.subsystems = {"display": display}
-        conn = SimpleNamespace(socktype_wrapped="tcp")
-        with patch("xpra.server.ssh.make_ssh_server_connection", return_value="ssh-conn") as make_ssh:
-            result = server.handle_ssh_connection(conn, {})
+        auth = AuthenticationManager(server)
+        server.subsystems = {"display": display, "auth": auth}
+        server.ssh_upgrade = True
+        address = ("127.0.0.1", 10000)
+        conn = SimpleNamespace(socktype="tcp", socktype_wrapped="tcp", remote=address)
+        ssh_conn = SimpleNamespace(socktype="ssh", socktype_wrapped="ssh")
+        with patch("xpra.server.ssh.make_ssh_server_connection", return_value=ssh_conn) as make_ssh:
+            proceed, result, peek_data = server.may_wrap_socket(conn, "tcp", address, {}, b"SSH-2.0-test\r\n")
 
-        assert result == "ssh-conn"
+        self.assertTrue(proceed)
+        self.assertIs(result, ssh_conn)
+        self.assertEqual(peek_data, b"")
+        self.assertEqual(ssh_conn.socktype, "ssh")
+        self.assertEqual(ssh_conn.socktype_wrapped, "tcp")
         make_ssh.assert_called_once()
-        assert make_ssh.call_args.kwargs["display_name"] == ":42"
+        self.assertEqual(make_ssh.call_args.kwargs["display_name"], ":42")
+        proto = Mock(_conn=ssh_conn, authenticators=())
+        proto.is_closed.return_value = False
+        with patch.object(AuthenticationManager, "make_authenticators", return_value=()) as make_authenticators:
+            self.assertTrue(auth.init_authenticators(proto, typedict()))
+        make_authenticators.assert_called_once_with("tcp", {}, ssh_conn)
 
     def test_start_listen_sockets_shows_vsock_endpoint(self):
         server = ServerCore.__new__(ServerCore)
