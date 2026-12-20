@@ -107,7 +107,8 @@ class TestMain(unittest.TestCase):
             events = []
             opts = make_defaults_struct()
             opts.backend = "x11"
-            opts.daemon = opts.dbus = opts.printing = False
+            opts.daemon = opts.printing = False
+            opts.dbus = "no"
             process = Mock(uid=int(opts.uid), gid=int(opts.gid), pam=None, protected_env={})
             process.setup.side_effect = lambda: events.append("drop privileges")
             subsystems = {"process": process, "session-files": Mock(), "daemon": Mock()}

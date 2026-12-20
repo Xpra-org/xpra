@@ -52,7 +52,8 @@ class ProxySystemDirectoryTest(unittest.TestCase):
 
         opts = make_defaults_struct()
         opts.backend = "x11"
-        opts.daemon = opts.dbus = opts.printing = False
+        opts.daemon = opts.printing = False
+        opts.dbus = "no"
         app = server.ProxyServer.__new__(server.ProxyServer)
         network = Mock()
         app.subsystems = {
