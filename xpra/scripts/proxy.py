@@ -256,7 +256,7 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
                                                matching_display,
                                                new_server_uuid,
                                                display_name,
-                                               uid)
+                                               uid, gid)
     return proc, socket_path, display
 
 

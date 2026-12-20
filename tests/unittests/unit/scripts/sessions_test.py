@@ -327,13 +327,17 @@ class TestIdentifyNewSocket(unittest.TestCase):
         id_proc.communicate.return_value = ("uuid=test-uuid-42\ndisplay=:99\n", "")
 
         with patch("xpra.scripts.sessions.WAIT_SERVER_TIMEOUT", 5), \
-             patch("xpra.scripts.sessions.Popen", return_value=id_proc), \
+             patch("xpra.scripts.sessions.Popen", return_value=id_proc) as popen, \
+             patch("xpra.scripts.sessions.os.geteuid", return_value=0), \
              patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]):
             path, display = identify_new_socket(
-                proc, dotxpra, set(), ":99", "test-uuid-42", ":99",
+                proc, dotxpra, set(), ":99", "test-uuid-42", ":99", 1234, 5678,
             )
         assert path == "/tmp/xpra/:99"
         assert display == ":99"
+        assert popen.call_args.kwargs["user"] == 1234
+        assert popen.call_args.kwargs["group"] == 5678
+        assert popen.call_args.kwargs["extra_groups"] == ()
 
     def test_socket_with_wrong_uuid_skipped(self):
         proc = MagicMock()

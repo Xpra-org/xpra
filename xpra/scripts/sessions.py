@@ -40,10 +40,10 @@ LIST_REPROBE_TIMEOUT: int = envint("XPRA_LIST_REPROBE_TIMEOUT", 30)
 
 def identify_new_socket(proc: Popen | None, dotxpra,
                         existing_sockets: set[str], matching_display: str, new_server_uuid: str,
-                        display_name: str, matching_uid: int = 0):
+                        display_name: str, matching_uid: int = 0, matching_gid: int = 0):
     log = Logger("server", "network")
     log("identify_new_socket%s",
-        (proc, dotxpra, existing_sockets, matching_display, new_server_uuid, display_name, matching_uid))
+        (proc, dotxpra, existing_sockets, matching_display, new_server_uuid, display_name, matching_uid, matching_gid))
     # wait until the new socket appears:
     start = monotonic()
     UUID_PREFIX = "uuid="
@@ -61,7 +61,11 @@ def identify_new_socket(proc: Popen | None, dotxpra,
             try:
                 # we must use a subprocess to avoid messing things up - yuk
                 cmd = get_nodock_command() + ["id", f"socket://{socket_path}"]
-                p = Popen(cmd, stdout=PIPE, stderr=PIPE, text=True)
+                popen_kwargs = {}
+                if POSIX and os.geteuid() == 0 and matching_uid != 0:
+                    # The socket is controlled by the session user: do not parse its reply as root.
+                    popen_kwargs = {"user": matching_uid, "group": matching_gid, "extra_groups": ()}
+                p = Popen(cmd, stdout=PIPE, stderr=PIPE, text=True, **popen_kwargs)
                 stdout = p.communicate()[0]
                 if p.returncode != 0:
                     log("%r returned %i", cmd, p.returncode)
