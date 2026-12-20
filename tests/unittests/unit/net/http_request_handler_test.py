@@ -9,6 +9,7 @@ import os
 import time
 import tempfile
 import unittest
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 
@@ -109,7 +110,7 @@ class TestLogMessage(unittest.TestCase):
         from xpra.net.http import handler
 
         h = _make_handler()
-        h.rfile = BytesIO(b"GET /\x1b[31m HTTP/1.1\r\n\r\n")  # missing Host header
+        h.rfile = BytesIO(b"GET /\x1b[31m HTTP/1.x\r\n\r\n")
         h.send_response = handler.HTTPRequestHandler.send_response.__get__(h)
         h.send_error = handler.HTTPRequestHandler.send_error.__get__(h)
         with patch.object(handler, "log") as http_log:
