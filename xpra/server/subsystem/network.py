@@ -735,6 +735,11 @@ class NetworkServer(StubSubsystem):
                 bufs.append(buf)
 
             conn = proto.steal_connection(addbuf)
+            # The stolen protocol will not emit CONNECTION_LOST, so release its admission slot here.
+            try:
+                self._potential_protocols.remove(proto)
+            except ValueError:
+                pass
             self.cancel_verify_connection_accepted(proto)
             self.cancel_upgrade_to_rfb_timer(proto)
             netlog(f"stole connection: {type(conn)}")

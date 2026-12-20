@@ -16,6 +16,7 @@ from xpra.common import noop
 from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net import compression, packet_encoding
+from xpra.net.bytestreams import SocketConnection
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
 from xpra.net.packet_type import CONNECTION_CLOSE, GIBBERISH, HELLO, INVALID, SSL_UPGRADE
@@ -39,6 +40,32 @@ class FakeNetworkServer:
 
 
 class NetworkServerTest(unittest.TestCase):
+
+    def test_http_handoff_releases_old_protocol_slot(self):
+        packet_encoding.init_encoders("none")
+        compression.init_compressors("none")
+        server = SimpleNamespace(subsystems={}, cleanup_protocol=Mock())
+        net = NetworkServer(server)
+        net._max_connections = 1
+        conn = Mock(spec=SocketConnection)
+        conn.socktype = conn.socktype_wrapped = "tcp"
+        conn.remote = ("127.0.0.1", 12345)
+        conn.info = conn.options = {}
+        proto = SocketProtocol(conn, Mock())
+        init_connection_state(proto)
+        net._potential_protocols.append(proto)
+        self.assertTrue(net.too_many_connections("tcp"))
+
+        with patch.object(NetworkServer, "can_upgrade", return_value=True), \
+                patch.object(NetworkServer, "start_http_socket") as start_http, \
+                patch("xpra.server.subsystem.network.has_websocket_handler", return_value=True):
+            start_http.side_effect = lambda *_args: self.assertNotIn(proto, net._potential_protocols)
+            net.invalid_header(proto, b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+
+        start_http.assert_called_once()
+        self.assertTrue(proto.is_closed())
+        self.assertNotIn(proto, net._potential_protocols)
+        self.assertFalse(net.too_many_connections("tcp"))
 
     def test_connection_close_is_cleaned(self):
         # this packet can be sent before authentication:
