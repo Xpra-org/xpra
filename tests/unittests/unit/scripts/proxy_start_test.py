@@ -60,6 +60,14 @@ class TestStartServerSubprocess(unittest.TestCase):
     def test_display_from_displayfd(self):
         self.assertEqual(self.start([], {"FAKE_SERVER_DISPLAY": "42"}), [":42"])
 
+    def test_proxy_displayfd_timeout(self):
+        from xpra.platform.displayfd import read_displayfd
+        from xpra.scripts.proxy import PROXY_DISPLAYFD_TIMEOUT
+
+        with patch("xpra.platform.displayfd.read_displayfd", wraps=read_displayfd) as read:
+            self.start([], {"FAKE_SERVER_DISPLAY": "42"})
+        self.assertEqual(read.call_args.kwargs["timeout"], PROXY_DISPLAYFD_TIMEOUT)
+
     def test_server_has_own_process_group(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             group_file = os.path.join(tmpdir, "group")
@@ -78,7 +86,7 @@ class TestStartServerSubprocess(unittest.TestCase):
             start = time.monotonic()
             with self.assertRaises(InitExit):
                 self.start(args, {"FAKE_SERVER_FAIL": "1"})
-            # not `WAIT_SERVER_TIMEOUT`:
+            # not `PROXY_DISPLAYFD_TIMEOUT`:
             self.assertLess(time.monotonic() - start, 10, f"failure detected too slowly with {args=}")
 
     def test_rejects_option_display(self):

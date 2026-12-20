@@ -33,6 +33,7 @@ from xpra.util.env import envint
 
 # how long `xpra control` may take to start a command on an existing server:
 CONTROL_TIMEOUT = envint("XPRA_PROXY_CONTROL_TIMEOUT", 30)
+PROXY_DISPLAYFD_TIMEOUT = envint("XPRA_PROXY_DISPLAYFD_TIMEOUT", 10)
 # ie: "2026-10-28 00:57:53,082 "
 LOG_TIMESTAMP_RE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} ")
 
@@ -231,8 +232,7 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
             from xpra.platform.displayfd import read_displayfd, parse_displayfd, pipe_closed
             # the server only writes to displayfd once it is ready,
             # but we get EOF straight away if it fails:
-            from xpra.scripts.sessions import WAIT_SERVER_TIMEOUT
-            buf = read_displayfd(r_pipe, timeout=WAIT_SERVER_TIMEOUT, proc=None)  # proc daemonizes!
+            buf = read_displayfd(r_pipe, timeout=PROXY_DISPLAYFD_TIMEOUT, proc=None)  # proc daemonizes!
             closed = not buf and pipe_closed(r_pipe)
             noerr(os.close, r_pipe)
             if closed:

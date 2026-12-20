@@ -35,6 +35,8 @@ from xpra.scripts.picker import pick_display, get_sockpath
 # pylint: disable=import-outside-toplevel
 
 WAIT_SERVER_TIMEOUT: int = envint("WAIT_SERVER_TIMEOUT", 90)
+SOCKET_DISCOVERY_TIMEOUT: int = envint("XPRA_SOCKET_DISCOVERY_TIMEOUT", envint("WAIT_SERVER_TIMEOUT", 20))
+ID_PROBE_TIMEOUT: int = envint("XPRA_ID_PROBE_TIMEOUT", 20)
 LIST_REPROBE_TIMEOUT: int = envint("XPRA_LIST_REPROBE_TIMEOUT", 30)
 
 
@@ -49,7 +51,7 @@ def identify_new_socket(proc: Popen | None, dotxpra,
     UUID_PREFIX = "uuid="
     DISPLAY_PREFIX = "display="
     from xpra.platform.paths import get_nodock_command
-    while monotonic() - start < WAIT_SERVER_TIMEOUT and (proc is None or proc.poll() in (None, 0)):
+    while monotonic() - start < SOCKET_DISCOVERY_TIMEOUT and (proc is None or proc.poll() in (None, 0)):
         sockets = set(dotxpra.socket_paths(check_uid=matching_uid,
                                            matching_state=SocketState.LIVE,
                                            matching_display=matching_display))
@@ -57,6 +59,8 @@ def identify_new_socket(proc: Popen | None, dotxpra,
         new_sockets = tuple(reversed(tuple(sockets - existing_sockets)))
         log(f"identify_new_socket new_sockets={new_sockets}")
         for socket_path in new_sockets:
+            if monotonic() - start >= SOCKET_DISCOVERY_TIMEOUT:
+                break
             # verify that this is the right server:
             try:
                 # we must use a subprocess to avoid messing things up - yuk
@@ -66,7 +70,13 @@ def identify_new_socket(proc: Popen | None, dotxpra,
                     # The socket is controlled by the session user: do not parse its reply as root.
                     popen_kwargs = {"user": matching_uid, "group": matching_gid, "extra_groups": ()}
                 p = Popen(cmd, stdout=PIPE, stderr=PIPE, text=True, **popen_kwargs)
-                stdout = p.communicate()[0]
+                try:
+                    stdout = p.communicate(timeout=ID_PROBE_TIMEOUT)[0]
+                except TimeoutExpired:
+                    log.warn("Warning: timed out identifying server socket %r", socket_path)
+                    p.kill()
+                    p.wait(timeout=1)
+                    continue
                 if p.returncode != 0:
                     log("%r returned %i", cmd, p.returncode)
                     continue

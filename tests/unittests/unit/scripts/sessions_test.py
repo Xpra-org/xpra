@@ -16,6 +16,8 @@ from xpra.net.constants import SocketState
 from xpra.config import InitException
 from xpra.scripts.sessions import (
     WAIT_SERVER_TIMEOUT,
+    SOCKET_DISCOVERY_TIMEOUT,
+    ID_PROBE_TIMEOUT,
     LIST_REPROBE_TIMEOUT,
     may_cleanup_socket,
     get_xpra_sessions,
@@ -53,6 +55,8 @@ class TestConstants(unittest.TestCase):
     def test_wait_server_timeout_positive(self):
         assert isinstance(WAIT_SERVER_TIMEOUT, int)
         assert WAIT_SERVER_TIMEOUT > 0
+        assert SOCKET_DISCOVERY_TIMEOUT > 0
+        assert ID_PROBE_TIMEOUT > 0
 
     def test_list_reprobe_timeout_positive(self):
         assert isinstance(LIST_REPROBE_TIMEOUT, int)
@@ -310,7 +314,7 @@ class TestIdentifyNewSocket(unittest.TestCase):
         dotxpra = _mock_dotxpra()
         dotxpra.socket_paths.return_value = set()
 
-        with patch("xpra.scripts.sessions.WAIT_SERVER_TIMEOUT", 0), \
+        with patch("xpra.scripts.sessions.SOCKET_DISCOVERY_TIMEOUT", 0), \
              patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]):
             with self.assertRaises(InitException):
                 identify_new_socket(proc, dotxpra, set(), ":0", "uuid-1", ":0")
@@ -326,7 +330,7 @@ class TestIdentifyNewSocket(unittest.TestCase):
         id_proc.returncode = 0
         id_proc.communicate.return_value = ("uuid=test-uuid-42\ndisplay=:99\n", "")
 
-        with patch("xpra.scripts.sessions.WAIT_SERVER_TIMEOUT", 5), \
+        with patch("xpra.scripts.sessions.SOCKET_DISCOVERY_TIMEOUT", 5), \
              patch("xpra.scripts.sessions.Popen", return_value=id_proc) as popen, \
              patch("xpra.scripts.sessions.os.geteuid", return_value=0), \
              patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]):
@@ -338,6 +342,26 @@ class TestIdentifyNewSocket(unittest.TestCase):
         assert popen.call_args.kwargs["user"] == 1234
         assert popen.call_args.kwargs["group"] == 5678
         assert popen.call_args.kwargs["extra_groups"] == ()
+        id_proc.communicate.assert_called_once_with(timeout=ID_PROBE_TIMEOUT)
+
+    def test_timed_out_id_probe_is_killed(self):
+        proc = MagicMock()
+        proc.poll.return_value = None
+        dotxpra = _mock_dotxpra()
+        dotxpra.socket_paths.return_value = {"/tmp/xpra/:99"}
+        id_proc = MagicMock()
+        id_proc.communicate.side_effect = TimeoutExpired("xpra id", ID_PROBE_TIMEOUT)
+
+        with patch("xpra.scripts.sessions.SOCKET_DISCOVERY_TIMEOUT", 2), \
+             patch("xpra.scripts.sessions.Popen", return_value=id_proc), \
+             patch("xpra.scripts.sessions.time.sleep"), \
+             patch("xpra.scripts.sessions.monotonic", side_effect=[0, 1, 1, 2]), \
+             patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]):
+            with self.assertRaises(InitException):
+                identify_new_socket(proc, dotxpra, set(), ":99", "uuid-1", ":99")
+        id_proc.communicate.assert_called_once_with(timeout=ID_PROBE_TIMEOUT)
+        id_proc.kill.assert_called_once_with()
+        id_proc.wait.assert_called_once_with(timeout=1)
 
     def test_socket_with_wrong_uuid_skipped(self):
         proc = MagicMock()
@@ -350,7 +374,7 @@ class TestIdentifyNewSocket(unittest.TestCase):
         id_proc.returncode = 0
         id_proc.communicate.return_value = ("uuid=wrong-uuid\ndisplay=:98\n", "")
 
-        with patch("xpra.scripts.sessions.WAIT_SERVER_TIMEOUT", 0), \
+        with patch("xpra.scripts.sessions.SOCKET_DISCOVERY_TIMEOUT", 0), \
              patch("xpra.scripts.sessions.Popen", return_value=id_proc), \
              patch("xpra.scripts.sessions.time") as mock_time, \
              patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]):
@@ -373,7 +397,7 @@ class TestIdentifyNewSocket(unittest.TestCase):
         id_proc.returncode = 1             # failure
         id_proc.communicate.return_value = ("", "")
 
-        with patch("xpra.scripts.sessions.WAIT_SERVER_TIMEOUT", 0), \
+        with patch("xpra.scripts.sessions.SOCKET_DISCOVERY_TIMEOUT", 0), \
              patch("xpra.scripts.sessions.Popen", return_value=id_proc), \
              patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]):
             with patch("xpra.scripts.sessions.monotonic", side_effect=[0.0, 1.0]):
