@@ -631,12 +631,21 @@ class TestServerCore(unittest.TestCase):
         display = SimpleNamespace(get_display_name=lambda: ":42")
         network = NetworkServer(SimpleNamespace(subsystems={"display": display}))
         conn = SimpleNamespace(socktype_wrapped="tcp")
-        with patch("xpra.server.ssh.make_ssh_server_connection", return_value="ssh-conn") as make_ssh:
+        ssh_conn = SimpleNamespace(socktype="ssh", socktype_wrapped="ssh")
+        with patch("xpra.server.ssh.make_ssh_server_connection", return_value=ssh_conn) as make_ssh:
             result = network.handle_ssh_connection(conn, {})
 
-        assert result == "ssh-conn"
+        assert result is ssh_conn
+        assert ssh_conn.socktype == "ssh"
+        assert ssh_conn.socktype_wrapped == "tcp"
         make_ssh.assert_called_once()
         assert make_ssh.call_args.kwargs["display_name"] == ":42"
+        auth = AuthenticationManager()
+        proto = Mock(_conn=ssh_conn, authenticators=())
+        proto.is_closed.return_value = False
+        with patch.object(AuthenticationManager, "make_authenticators", return_value=()) as make_authenticators:
+            self.assertTrue(auth.init_authenticators(proto, typedict()))
+        make_authenticators.assert_called_once_with("tcp", {}, ssh_conn)
 
     def test_start_listen_sockets_shows_vsock_endpoint(self):
         mdns = SimpleNamespace(extra_info={})
