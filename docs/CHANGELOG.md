@@ -1,9 +1,10 @@
 # Changelog
 
-## [7.0.3] 2026-12-13
+## [7.0.3] 2026-12-21
 * 🔧 Platforms, build and packaging:
   * [require Pillow for the GTK RPM and fix directory matching during installation](https://github.com/Xpra-org/xpra/commit/114c19ab9ef0f1ea6f124b0c35300ce8185df9ae)
   * [fix Python 3.15 traceback logging under seccomp](https://github.com/Xpra-org/xpra/commit/ea0ba1e0da7ab2c61cfaad99ce709901297090fa) [and preload `re` and `sysconfig` before filtering](https://github.com/Xpra-org/xpra/commit/45d102a1ab696714a6ff2b81c12b9cb37f71a0f8)
+  * [validate the uinput device version before converting it in the udev helper](https://github.com/Xpra-org/xpra/commit/ce1d98410dbf6d380ea2d0422a068a2b5838df52)
 * RPM repository updates:
   * [PyOpenGL 4.0.0](https://github.com/Xpra-org/xpra/commit/866a21cbccdb2ba2e946792b5558c25d3a15c57c)
   * [2026-12-09 libyuv snapshot](https://github.com/Xpra-org/xpra/commit/8c6804862520fde0fddf6eff6cab299e0b1eb81d)
@@ -13,10 +14,12 @@
   * [pynvml 13.620.70](https://github.com/Xpra-org/xpra/commit/a758ca58ccb5cb82fd2a76b515bee1ebb92137cb)
   * [cryptography 51.0.1](https://github.com/Xpra-org/xpra/commit/0efb4e265842ebf72654929b231f03a583e27b35)
   * [PyYAML 6.0.5](https://github.com/Xpra-org/xpra/commit/4f1801a11bdc8e77c9c832dd125c3b63dcdad70b)
+  * [pylsqpack 1.2.0](https://github.com/Xpra-org/xpra/commit/bbd79e53f2c877529ec9f27ca170093dc17e0175)
 * 🌈 Encodings:
   * [`libva h264` decoder crash with some specific versions / hardware](https://github.com/Xpra-org/xpra/commit/37f0df9a3e61e837fcbf7adf91eecf06a6cafca9)
   * [`libva h264` encoder errors with i965 driver](https://github.com/Xpra-org/xpra/commit/ef23e33bd2e8057ed5b4b9edb140ee2c49486e83)
   * [`libva vp8` encoder crash on iHD](https://github.com/Xpra-org/xpra/commit/2378fa52fd289bbc34f2db3636e0c9b87bda08fb)
+  * [use the selected DRM render node for oneVPL H.264 encoding on Linux](https://github.com/Xpra-org/xpra/commit/c0358a6ff0376549e4e564665c02b9754a1fc5f6)
   * [stop advertizing dead decoders](https://github.com/Xpra-org/xpra/commit/19a76dc5cac55c79e13b179f8a3b20793a55527f)
   * [CI OOM failures](https://github.com/Xpra-org/xpra/commit/cdd09ac045f7fe979bf81db935b0d8055f8d17a0)
 * MS Windows client:
@@ -56,6 +59,7 @@
   * [schedule authentication fallback on the main thread](https://github.com/Xpra-org/xpra/commit/ce4539baf71dde6f6f6031cd5b2acede74aa5d9f)
   * [avoid accepting clients that disconnected during authentication](https://github.com/Xpra-org/xpra/commit/a0ec51758af1ca93e069434b537d8d1895052842) [and stop authentication work after disconnect](https://github.com/Xpra-org/xpra/commit/ab55e74029e7bc330f1746c9c207e2aee74b4ef6)
   * [run password proof verification for missing accounts to reduce login timing differences](https://github.com/Xpra-org/xpra/commit/a94828bc591a6fa9b8171ff81577638c017181bf)
+  * [apply the original listener's authentication settings when a connection upgrades to SSH](https://github.com/Xpra-org/xpra/commit/d3dd7357fc1dbf88f1f86d4a61a5e41507e53e8b)
 * Proxy:
   * [ignore session start overrides containing control characters](https://github.com/Xpra-org/xpra/commit/eb59671385fc60a0f865a1910261b59d6b934f2e)
   * [accept server registrations only on sockets with `register=on`](https://github.com/Xpra-org/xpra/commit/d42936f1bb25001076dbeb5f75598dc5d2b998be) [and fix the registration test setup](https://github.com/Xpra-org/xpra/commit/24347f9b7e8cd0eb3d0dec1ebb3df5ff602bf5ed)
@@ -63,6 +67,7 @@
   * [prevent client timeouts when the proxy loses the session handover packet](https://github.com/Xpra-org/xpra/commit/837a5a38807f8f1069462b09f6369c39a51b2743)
   * [log why the proxy refused or ended a server registration](https://github.com/Xpra-org/xpra/commit/d05a7434bb195842b5a7118af3a0025ab75abfdd)
   * [prevent the login timeout from dropping registered sessions](https://github.com/Xpra-org/xpra/commit/2e688fba256951de7f9b5f4b14e8381e16abc2e0)
+  * [preserve the proxy socket directory owner when correcting its group](https://github.com/Xpra-org/xpra/commit/3059f6be6c05ebc18c3f4c0aca3523a180bf17f1)
 * HTTP:
   * [limit POST request body sizes](https://github.com/Xpra-org/xpra/commit/c63dd545d0f0f90742913abc7dd22f642796ef34)
   * [limit the combined size of the request line and headers](https://github.com/Xpra-org/xpra/commit/f5d1ddcf3172ea50e146b1b70829368a4d4b07e1)
@@ -71,6 +76,7 @@
   * [reject overlong `Content-Length` values](https://github.com/Xpra-org/xpra/commit/58691c177edca41be86e3e1dd2cfe44c305e41f4)
   * [reduce CPU use when compressing files on demand by defaulting to gzip level 1](https://github.com/Xpra-org/xpra/commit/37d6c7abfddda3b6bd6d21af86ec5f41540e1a7c)
   * [show the URL path in directory listing titles](https://github.com/Xpra-org/xpra/commit/0f107c10b3ed71b9e90ff7bbfbc4c6820edc481e)
+  * [escape control characters in HTTP request logs](https://github.com/Xpra-org/xpra/commit/17434d552ca61715d37233c4467e7dbf1265c90f) [and fix the malformed-request logging test](https://github.com/Xpra-org/xpra/commit/060ea432569bb85ddf4e820d8628014d01261606)
 * WebSocket:
   * [limit frame sizes and reduce copying when reassembling fragmented messages](https://github.com/Xpra-org/xpra/commit/33348ca8c636915648dc052b7d63c2a6a79400ba)
   * [reply to pings](https://github.com/Xpra-org/xpra/commit/966ef53c664320254927f759d96b5a8e61eda910) [and stop replying after protocol cleanup](https://github.com/Xpra-org/xpra/commit/246f6c341d3e3921113d8c627a4147cad4b5cb97)
@@ -106,6 +112,7 @@
     [and normalize region coordinates and dimensions before native calls](https://github.com/Xpra-org/xpra/commit/e56075b48f6be3005ea4f17d8731fc570160651c)
   * [prevent X11 clients from disconnecting when sending XI2 device details to servers using `xi` or `uinput`](https://github.com/Xpra-org/xpra/commit/ce4385005653bc91ab074c9f5c2dbbaca1715e33)
 * Minor:
+  * [skip X11 focus-state writes when removing the focused window](https://github.com/Xpra-org/xpra/commit/447557d1e3d216b519f5f0ae6086d05e4086e8a0)
   * [refresh rate parsing always returned 0](https://github.com/Xpra-org/xpra/commit/d19ee57f0581303821d74720bdd4362c33055f94) [+ improve tests](https://github.com/Xpra-org/xpra/commit/39d1de47bb20f510f6c82c76c3284640d99a19d8) [+ fixup](https://github.com/Xpra-org/xpra/commit/7c0aba7fe95f23f4eeca8effb6bdeb4a305e5ecf)
   * [try harder to find a valid render size or scaling value](https://github.com/Xpra-org/xpra/commit/a2b1936d0dc4dc680696546b3525f01723b87fd5)
   * [ignore the render size of stale configure packets](https://github.com/Xpra-org/xpra/commit/81a41d33ef42e9a7404afd4f39502062e4c5d0a9)
@@ -119,6 +126,7 @@
   * [exercise the real configure-property handler in Wayland window tests](https://github.com/Xpra-org/xpra/commit/e5ca7a7e73e55ab572d68ac6dba4831864e88201)
   * [fix connection accounting in SSL tests](https://github.com/Xpra-org/xpra/commit/5c63a619d3999c5c2607e840bf301ed1f387eafd)
   * [extend backport verification to existing callers and lifecycle tests](https://github.com/Xpra-org/xpra/commit/600da578aa6f17ce768cf5bf7d0fd263883b77e4)
+  * [fix a missing mock import in the authentication tests](https://github.com/Xpra-org/xpra/commit/7dd25312c77391fb9e9af6edb1c1be777d2658fc)
 
 ## [7.0.2] 2026-12-06
 * 🔧 Platforms, build and packaging:

@@ -1195,10 +1195,11 @@ fi
 
 
 %changelog
-* Sat Dec 19 2026 Antoine Martin <antoine@xpra.org> 7.0.3-10
+* Mon Dec 21 2026 Antoine Martin <antoine@xpra.org> 7.0.3-10
 - 🔧 Platforms, build and packaging:
    require Pillow for the GTK RPM and fix directory matching during installation
    fix Python 3.15 traceback logging under seccomp and preload `re` and `sysconfig` before filtering
+   validate the uinput device version before converting it in the udev helper
 - RPM repository updates:
    PyOpenGL 4.0.0
    2026-12-09 libyuv snapshot
@@ -1208,10 +1209,12 @@ fi
    pynvml 13.620.70
    cryptography 51.0.1
    PyYAML 6.0.5
+   pylsqpack 1.2.0
 - 🌈 Encodings:
    `libva h264` decoder crash with some specific versions / hardware
    `libva h264` encoder errors with i965 driver
    `libva vp8` encoder crash on iHD
+   use the selected DRM render node for oneVPL H.264 encoding on Linux
    stop advertizing dead decoders
    CI OOM failures
 - MS Windows client:
@@ -1251,6 +1254,7 @@ fi
    schedule authentication fallback on the main thread
    avoid accepting clients that disconnected during authentication and stop authentication work after disconnect
    run password proof verification for missing accounts to reduce login timing differences
+   apply the original listener's authentication settings when a connection upgrades to SSH
 - Proxy:
    ignore session start overrides containing control characters
    accept server registrations only on sockets with `register=on` and fix the registration test setup
@@ -1258,6 +1262,7 @@ fi
    prevent client timeouts when the proxy loses the session handover packet
    log why the proxy refused or ended a server registration
    prevent the login timeout from dropping registered sessions
+   preserve the proxy socket directory owner when correcting its group
 - HTTP:
    limit POST request body sizes
    limit the combined size of the request line and headers
@@ -1266,6 +1271,7 @@ fi
    reject overlong `Content-Length` values
    reduce CPU use when compressing files on demand by defaulting to gzip level 1
    show the URL path in directory listing titles
+   escape control characters in HTTP request logs and fix the malformed-request logging test
 - WebSocket:
    limit frame sizes and reduce copying when reassembling fragmented messages
    reply to pings and stop replying after protocol cleanup
@@ -1301,6 +1307,7 @@ fi
     and normalize region coordinates and dimensions before native calls
    prevent X11 clients from disconnecting when sending XI2 device details to servers using `xi` or `uinput`
 - Minor:
+   skip X11 focus-state writes when removing the focused window
    refresh rate parsing always returned 0 + improve tests + fixup
    try harder to find a valid render size or scaling value
    ignore the render size of stale configure packets
@@ -1314,6 +1321,7 @@ fi
    exercise the real configure-property handler in Wayland window tests
    fix connection accounting in SSL tests
    extend backport verification to existing callers and lifecycle tests
+   fix a missing mock import in the authentication tests
 * Mon Dec 07 2026 Antoine Martin <antoine@xpra.org> 7.0.2-10
 - 🔧 Platforms, build and packaging:
    fix YUYV conversion builds with older libyuv
