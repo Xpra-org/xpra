@@ -1608,6 +1608,10 @@ class SocketProtocol:
         if self._log_stats is None and icount == ocount == 0:
             # no data sent or received, skip logging of stats:
             return
+        ibytes = getattr(self._conn, "input_bytecount", -1)
+        obytes = getattr(self._conn, "output_bytecount", -1)
+        if self._log_stats is None and icount == ocount == 1 and 0 <= ibytes < 1_000 and 0 <= obytes < 1_000_000:
+            return
         # pylint: disable=import-outside-toplevel
         from xpra.util.stats import std_unit, std_unit_dec
 
@@ -1617,8 +1621,6 @@ class SocketProtocol:
                 msg += " (%s bytes)" % std_unit_dec(bytecount)
             log_fn(msg)
 
-        ibytes = getattr(self._conn, "input_bytecount", -1)
-        obytes = getattr(self._conn, "output_bytecount", -1)
         log_count("received", icount, ibytes)
         log_count("sent", ocount, obytes)
 
