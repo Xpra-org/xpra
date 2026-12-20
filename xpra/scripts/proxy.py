@@ -198,11 +198,11 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
         # useful for testing failures that cause the whole XDG_RUNTIME_DIR to get nuked
         # (and the log file with it):
         # cmd.append("--log-file=/tmp/proxy.log")
-        preexec_fn = None
+        process_group = None
         pass_fds = ()
         r_pipe = w_pipe = 0
         if POSIX:
-            preexec_fn = os.setpgrp
+            process_group = 0
             cmd.append("--daemon=yes")
             cmd.append("--systemd-run=no")
             if getuid() == 0 and (uid != 0 or gid != 0):
@@ -220,7 +220,7 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
                 cmd.append(f"--displayfd={w_pipe}")
                 pass_fds = (w_pipe,)
         log("start_server_subprocess: command=" + csv(repr(x) for x in cmd))
-        proc = Popen(cmd, env=env, cwd=cwd, preexec_fn=preexec_fn, pass_fds=pass_fds)
+        proc = Popen(cmd, env=env, cwd=cwd, process_group=process_group, pass_fds=pass_fds)
         log(f"proc={proc}")
         add_process(proc, "server", cmd, ignore=True, forget=True)
         if w_pipe:

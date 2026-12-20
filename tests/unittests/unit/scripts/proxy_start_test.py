@@ -20,6 +20,9 @@ import os, sys
 fd = int([arg for arg in sys.argv if arg.startswith("--displayfd=")][0].split("=", 1)[1])
 if os.environ.get("FAKE_SERVER_FAIL"):
     sys.exit(0)
+if group_file := os.environ.get("FAKE_SERVER_GROUP_FILE"):
+    with open(group_file, "w", encoding="ascii") as f:
+        f.write(f"{os.getpid()} {os.getpgrp()}")
 os.write(fd, os.environ.get("FAKE_SERVER_DISPLAY", "100").encode() + b"\\n")
 """
 
@@ -56,6 +59,14 @@ class TestStartServerSubprocess(unittest.TestCase):
 
     def test_display_from_displayfd(self):
         self.assertEqual(self.start([], {"FAKE_SERVER_DISPLAY": "42"}), [":42"])
+
+    def test_server_has_own_process_group(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            group_file = os.path.join(tmpdir, "group")
+            self.start([], {"FAKE_SERVER_GROUP_FILE": group_file})
+            with open(group_file, encoding="ascii") as f:
+                pid, pgid = map(int, f.read().split())
+            self.assertEqual(pgid, pid)
 
     def test_explicit_display(self):
         # the display we asked for is the one we look for, whatever the server writes:
