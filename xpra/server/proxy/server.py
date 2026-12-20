@@ -66,6 +66,7 @@ STOP_PROXY_AUTH_SOCKET_TYPES = os.environ.get("XPRA_STOP_PROXY_AUTH_SOCKET_TYPES
 PROXY_INSTANCE_THREADED = envbool("XPRA_PROXY_INSTANCE_THREADED", WIN32)
 PROXY_SSL_THREADED = envbool("XPRA_PROXY_SSL_THREADED", False)
 PROXY_CLEANUP_GRACE_PERIOD = envfloat("XPRA_PROXY_CLEANUP_GRACE_PERIOD", 0.5)
+DANGEROUS_PROXY_START_OPTIONS = frozenset(("source", "source-start", "sessions-dir"))
 
 MAX_CONCURRENT_CONNECTIONS = envint("XPRA_PROXY_MAX_CONCURRENT_CONNECTIONS", 200)
 DEFAULT_ENV_WHITELIST: str = "LANG,HOSTNAME,PWD,TERM,SHELL,SHLVL,PATH,USER,HOME"
@@ -87,6 +88,14 @@ def get_socktype(proto) -> str:
         return proto._conn.socktype
     except AttributeError:
         return "unknown"
+
+
+def warn_dangerous_proxy_start_overrides() -> None:
+    dangerous = DANGEROUS_PROXY_START_OPTIONS.intersection(PROXY_START_OVERRIDABLE_OPTIONS)
+    if dangerous:
+        log.warn("WARNING: dangerous proxy start options are enabled for clients!")
+        log.warn(" XPRA_PROXY_START_OVERRIDABLE_OPTIONS includes: %s", ", ".join(sorted(dangerous)))
+        log.warn(" Authenticated clients can set these options when starting a session.")
 
 
 def prepare_directory_for_system_socket(socket_path: str) -> None:
@@ -278,6 +287,7 @@ class ProxyServer(ServerCore):
 
     def init(self, opts) -> None:
         log("ProxyServer.init(%s)", opts)
+        warn_dangerous_proxy_start_overrides()
         self.client_shutdown = opts.client_shutdown
         self.pings = int(opts.pings)
         self._start_sessions = opts.proxy_start_sessions

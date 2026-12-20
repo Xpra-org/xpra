@@ -223,6 +223,20 @@ class ProxySystemDirectoryTest(unittest.TestCase):
 
 class ProxyControlTest(unittest.TestCase):
 
+    def test_warn_dangerous_proxy_start_overrides(self):
+        from xpra.server.proxy import server
+
+        with patch.object(server, "PROXY_START_OVERRIDABLE_OPTIONS", ["title", "source-start", "sessions-dir"]), \
+                patch.object(server, "log") as logger:
+            server.warn_dangerous_proxy_start_overrides()
+        messages = [str(call.args[0]) % call.args[1:] for call in logger.warn.call_args_list]
+        self.assertIn("WARNING: dangerous proxy start options are enabled for clients!", messages)
+        self.assertIn(" XPRA_PROXY_START_OVERRIDABLE_OPTIONS includes: sessions-dir, source-start", messages)
+
+        with patch.object(server, "PROXY_START_OVERRIDABLE_OPTIONS", ["title"]), patch.object(server, "log") as logger:
+            server.warn_dangerous_proxy_start_overrides()
+            logger.warn.assert_not_called()
+
     def test_proxy_stop_control_command(self):
         from xpra.server.core import ServerCore
         from xpra.server.proxy.server import ProxyServer
