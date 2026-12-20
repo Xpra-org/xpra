@@ -17,6 +17,7 @@ from xpra.server.subsystem.stub import StubSubsystem
 from xpra.log import Logger
 
 log = Logger("http")
+ICON_CONVERSION_TIMEOUT = 5
 
 
 def invalid_path(uri: str) -> HttpResponse:
@@ -40,12 +41,19 @@ def http_icon_response(icon_type: str, icon_data: bytes, idle_add: Callable) -> 
         event = Event()
 
         def convert() -> None:
-            icon[0] = svg_to_png("", icon_data, 48, 48), "png"
-            event.set()
+            if event.is_set():
+                return
+            try:
+                icon[0] = svg_to_png("", icon_data, 48, 48), "png"
+            finally:
+                event.set()
 
         idle_add(convert)
-        event.wait()
-        icon_data, icon_type = icon[0]
+        if event.wait(ICON_CONVERSION_TIMEOUT):
+            icon_data, icon_type = icon[0]
+        else:
+            event.set()
+            log.warn("Warning: timed out converting HTTP menu icon to PNG")
     if icon_type in ("png", "jpeg", "svg", "webp"):
         mime_type = "image/" + icon_type
     else:
