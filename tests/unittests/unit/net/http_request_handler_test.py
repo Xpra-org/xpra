@@ -205,6 +205,29 @@ class TestLogMessage(unittest.TestCase):
         h = _make_handler()
         h.log_message('"%s" %s %s', "GET / HTTP/1.1", "200", "-")
 
+    def test_request_controls_are_escaped(self):
+        from xpra.net.http import handler
+
+        h = _make_handler()
+        with patch.object(handler, "log") as http_log:
+            h.log_message('"%s" %s %s', "GET /\x1b[31m\r\n HTTP/1.1", "200", "-")
+        fmt, message = http_log.call_args.args
+        self.assertEqual(fmt, "%s")
+        self.assertEqual(message, '"GET /\\x1b[31m\\x0d\\x0a HTTP/1.1" 200 -')
+
+    def test_malformed_request_controls_are_escaped(self):
+        from xpra.net.http import handler
+
+        h = _make_handler()
+        h.rfile = BytesIO(b"GET /\x1b[31m HTTP/1.1\r\n\r\n")  # missing Host header
+        h.send_response = handler.HTTPRequestHandler.send_response.__get__(h)
+        h.send_error = handler.HTTPRequestHandler.send_error.__get__(h)
+        with patch.object(handler, "log") as http_log:
+            h.handle_one_request()
+        messages = [call.args[1] for call in http_log.call_args_list if call.args[0] == "%s"]
+        self.assertTrue(any("\\x1b[31m" in message and "400" in message for message in messages), messages)
+        self.assertFalse(any("\x1b" in message for message in messages), messages)
+
 
 class TestBasicAuthenticationDefault(unittest.TestCase):
 
