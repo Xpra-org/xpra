@@ -583,6 +583,19 @@ class ProxyControlTest(unittest.TestCase):
             values = value if isinstance(value, list) else [value]
             self.assertFalse(any("\n" in x or "\r" in x or "\x7f" in x for x in values if isinstance(x, str)), name)
 
+    def test_rejected_start_override_logs_escaped_values(self):
+        from xpra.server.proxy import server
+
+        options = {"mode": "seamless", "bad\nkey": "bad\rvalue", "dpi": "bad\nvalue", "unknown": "café\u202e"}
+        with patch.object(server, "start_server_subprocess", return_value=(Mock(pid=1234), "/tmp/socket", ":100")), \
+                patch.object(server, "get_child_reaper"), patch.object(server, "log") as logger:
+            server.ProxyServer.start_new_session(Mock(), "user", None, 1000, 1000, options)
+        messages = [str(call.args[0]) % call.args[1:] for call in logger.warn.call_args_list]
+        self.assertIn(" 'bad\\nkey'='bad\\rvalue'", messages)
+        self.assertIn("Warning: ignoring invalid value 'bad\\nvalue' for 'dpi' (<class 'int'>)", messages)
+        self.assertIn(" 'unknown'='café\\u202e'", messages)
+        self.assertFalse(any("\n" in message or "\r" in message for message in messages))
+
 
 class ProxyServerTest(ServerTestUtil):
 

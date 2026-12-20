@@ -43,10 +43,15 @@ from xpra.scripts.parsing import parse_display_name
 from xpra.scripts.proxy import start_server_subprocess
 from xpra.net.connect import connect_to
 from xpra.util.thread import start_thread
-from xpra.log import Logger
+from xpra.log import Logger, escape_log_message
 
 log = Logger("proxy")
 authlog = Logger("auth")
+
+
+def safe_override_log_value(value) -> str:
+    return escape_log_message("", repr(value))
+
 
 freeze_support()
 MQueue = get_context("fork").Queue if POSIX else DefaultQueue
@@ -902,7 +907,7 @@ class ProxyServer(ServerCore):
                 continue  # those special attributes have been consumed already
             if k not in PROXY_START_OVERRIDABLE_OPTIONS:
                 log.warn("Warning: ignoring invalid start override")
-                log.warn(" %s=%s", k, v)
+                log.warn(" %s=%s", safe_override_log_value(k), safe_override_log_value(v))
                 continue
             vt = OPTION_TYPES[k]
             try:
@@ -915,24 +920,24 @@ class ProxyServer(ServerCore):
                 elif vt is list:
                     v = list(bytestostr(x) for x in v)
             except ValueError:
-                log("start_new_session: override option %s", k, exc_info=True)
-                log.warn("Warning: ignoring invalid value %s for %s (%s)", v, k, vt)
+                log("start_new_session: override option %s", safe_override_log_value(k))
+                log.warn("Warning: ignoring invalid value %s for %s (%s)", safe_override_log_value(v), safe_override_log_value(k), vt)
                 continue
             values = v if isinstance(v, list) else [v]
             if any(isinstance(x, str) and any(ord(c) < 32 or ord(c) == 127 for c in x) for x in values):
                 # these values end up on the new server's command line and in its saved config file:
-                log.warn("Warning: ignoring start override with control characters for %s", k)
+                log.warn("Warning: ignoring start override with control characters for %s", safe_override_log_value(k))
                 continue
             if v is not None:
                 fn = k.replace("-", "_")
                 curr = getattr(opts, fn, None)
                 if curr != v:
-                    log("start override: %24s=%-24s (default=%s)", k, v, curr)
+                    log("start override: %24s=%-24s (default=%s)", safe_override_log_value(k), safe_override_log_value(v), safe_override_log_value(curr))
                     setattr(opts, fn, v)
                 else:
-                    log("start override: %24s=%-24s (unchanged)", k, v)
+                    log("start override: %24s=%-24s (unchanged)", safe_override_log_value(k), safe_override_log_value(v))
             else:
-                log("start override: %24s=%-24s (invalid, unchanged)", k, v)
+                log("start override: %24s=%-24s (invalid, unchanged)", safe_override_log_value(k), safe_override_log_value(v))
         opts.attach = False
         opts.start_via_proxy = False
         env = get_proxy_env()
