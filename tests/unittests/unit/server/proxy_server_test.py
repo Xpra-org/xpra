@@ -7,7 +7,7 @@
 import os
 import unittest
 from pathlib import Path
-from stat import S_IFDIR, S_IFLNK, S_IMODE, ST_UID
+from stat import S_IFDIR, S_IFLNK, S_IMODE, S_ISVTX, ST_UID
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
@@ -196,6 +196,7 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                 self.assertEqual(S_IMODE(directory.stat().st_mode), 0o1775)
 
     def test_group_change_failure_preserves_restricted_permissions(self):
+        """Keep group and other access disabled if chown fails; OpenBSD may omit mkdir's sticky bit."""
         from xpra.server.proxy import server
         for exists in (False, True):
             with self.subTest(exists=exists), TemporaryDirectory() as tmpdir:
@@ -216,7 +217,7 @@ class ProxySystemDirectoryTest(unittest.TestCase):
                     with self.assertRaisesRegex(InitException, "failed to prepare the shared socket directory .*cannot set group"):
                         server.ensure_system_socket_dir(str(directory))
                 change_group.assert_called_once_with(ANY, -1, gid)
-                self.assertEqual(S_IMODE(directory.stat().st_mode), 0o700 if exists else 0o1700)
+                self.assertEqual(S_IMODE(directory.stat().st_mode) & ~S_ISVTX, 0o700)
 
 
 class ProxyControlTest(unittest.TestCase):
