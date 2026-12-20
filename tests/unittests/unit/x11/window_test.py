@@ -38,8 +38,11 @@ class FocusStub:
 
     def focus(self, wid: int) -> None:
         """ replay a `window-focus` packet, without a server """
+        self._focus(None, wid, None)
+
+    def _focus(self, *args, **kwargs) -> None:
         from xpra.x11.subsystem.window import SeamlessWindowServer
-        SeamlessWindowServer._focus(self, None, wid, None)
+        SeamlessWindowServer._focus(self, *args, **kwargs)
 
     def _restore_iconic_on_focus(self, wid: int) -> bool:
         from xpra.x11.subsystem.window import SeamlessWindowServer
@@ -452,6 +455,21 @@ class X11WindowTest(ServerTestUtil):
         # and the sink goes away with the window manager:
         wm.cleanup()
         self.assertFalse(wm.get_focus_window())
+
+    def test_unmanage_focused_window(self):
+        model = self.manage_window(self.start_window())
+        wm = Mock()
+        server = FocusStub(wm, {1: model})
+        server.focus(1)
+        self.assertTrue(model.get_property("focused"))
+        model.managed_connect("unmanaged", lambda window, _exiting: server.lose_window(window))
+
+        with patch.object(model, "update_wm_state", wraps=model.update_wm_state) as update_wm_state:
+            model.unmanage()
+        update_wm_state.assert_not_called()
+        wm.reset_x_focus.assert_called_once_with()
+        self.assertEqual(server._has_focus, 0)
+        self.assertIsNone(server.get_window(1))
 
     def test_focus_raises_window(self):
         from xpra.x11.bindings.core import get_root_xid

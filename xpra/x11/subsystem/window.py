@@ -504,7 +504,7 @@ class SeamlessWindowServer(WindowServer):
         window.show()
         return True
 
-    def _focus(self, server_source, wid: int, modifiers) -> None:
+    def _focus(self, server_source, wid: int, modifiers, *, clear_focused_state: bool = True) -> None:
         focuslog("focus wid=%#x has_focus=%#x", wid, self._has_focus)
         # a repeated focus packet must also repair a stale minimized state:
         self._restore_iconic_on_focus(wid)
@@ -522,7 +522,8 @@ class SeamlessWindowServer(WindowServer):
             keyboard = self.get_subsystem("keyboard")
             clear_keys_pressed: Callable[[], None] = getattr(keyboard, "clear_keys_pressed", noop)
             clear_keys_pressed()
-            set_focused_state(had_focus, False)
+            if clear_focused_state:
+                set_focused_state(had_focus, False)
             if wm := self._wm:
                 # X11 has no state we can use to mean "no window has the focus",
                 # so park it on the window manager's focus sink instead:
@@ -589,10 +590,9 @@ class SeamlessWindowServer(WindowServer):
 
     def _lost_window(self, window, wm_exiting=False) -> None:
         wid = self.get_wid(window)
-        # Clear our bookkeeping before notifying clients that the window is
-        # gone.  This prevents stale focus state while WINDOW_DESTROY is sent.
+        # Reset focus before sending WINDOW_DESTROY. The window may already be gone.
         if self._has_focus == wid:
-            self.reset_focus()
+            self._focus(None, 0, None, clear_focused_state=False)
         elif not wm_exiting:
             self.restore_active_window(window)
         wid = self._remove_window(window)
