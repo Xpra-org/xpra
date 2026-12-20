@@ -3813,7 +3813,10 @@ if vpl_decoder_ENABLED:
     ace("xpra.codecs.vpl.decoder,xpra/codecs/vpl/vpl_decode.c",
         extra_link_args=("-lvpl", ))
 if vpl_encoder_ENABLED:
+    vpl_va_drm = LINUX and pkg_config_exists("libva-drm")
     ace("xpra.codecs.vpl.encoder,xpra/codecs/vpl/vpl_encode.c",
+        "libva-drm,libva" if vpl_va_drm else "",
+        define_macros=[("XPRA_VPL_VA_DRM", "1")] if vpl_va_drm else [],
         extra_link_args=("-lvpl", ))
 toggle_packages(libva_ENABLED, "xpra.codecs.libva")
 if libva_encoder_ENABLED:

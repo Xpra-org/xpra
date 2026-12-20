@@ -7,6 +7,13 @@
 
 #include "vpl_encode.h"
 
+#include <vpl/mfxdefs.h>
+#if defined(XPRA_VPL_VA_DRM) && MFX_VERSION >= 2006 && MFX_VERSION < 2010 && !defined(ONEVPL_EXPERIMENTAL)
+/* Extended device IDs were exposed as experimental before API 2.10. */
+#define ONEVPL_EXPERIMENTAL
+#include <vpl/mfxcommon.h>
+#undef ONEVPL_EXPERIMENTAL
+#endif
 #include <vpl/mfxvideo.h>
 #include <vpl/mfxdispatcher.h>
 
@@ -15,12 +22,21 @@
 #include <string.h>
 #include <stdlib.h>
 
+#if defined(XPRA_VPL_VA_DRM) && MFX_VERSION >= 2006
+#define VPL_VA_DRM
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <va/va_drm.h>
+#endif
+
 #ifdef _WIN32
 #include <windows.h>
 #include <malloc.h>
 #endif
 
 static vpl_log_fn g_log_fn = NULL;
+static const mfxU32 h264_impl_index = 0;
 
 void vpl_encode_set_log(vpl_log_fn fn) {
     g_log_fn = fn;
@@ -83,6 +99,10 @@ static void aligned_free32(void *ptr) {
 struct VPLEncoder {
     mfxLoader       loader;
     mfxSession      session;
+#ifdef VPL_VA_DRM
+    VADisplay       va_display;
+    int             drm_fd;
+#endif
     mfxVideoParam   param;
     mfxExtCodingOption3 co3;
     mfxExtVideoSignalInfo vsi;
@@ -112,6 +132,55 @@ struct VPLEncoder {
     mfxStatus       last_sts;
     char            last_error[128];
 };
+
+#ifdef VPL_VA_DRM
+static void attach_va_display(VPLEncoder *enc) {
+    mfxHDL handle = NULL;
+    if (MFXVideoCORE_GetHandle(enc->session, MFX_HANDLE_VA_DISPLAY, &handle) == MFX_ERR_NONE && handle)
+        return;
+
+    mfxHDL description = NULL;
+    mfxStatus sts = MFXEnumImplementations(enc->loader, h264_impl_index, MFX_IMPLCAPS_DEVICE_ID_EXTENDED, &description);
+    if (sts != MFX_ERR_NONE || !description) {
+        vpl_log("vpl encoder: no render node information for the selected implementation (mfxStatus %d)", (int)sts);
+        return;
+    }
+
+    mfxU32 node = ((const mfxExtendedDeviceId *)description)->DRMRenderNodeNum;
+    MFXDispReleaseImplDescription(enc->loader, description);
+    if (!node)
+        return;
+
+    char path[40];
+    snprintf(path, sizeof(path), "/dev/dri/renderD%u", (unsigned)node);
+    int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+        vpl_log("vpl encoder: cannot open %s: %s", path, strerror(errno));
+        return;
+    }
+    VADisplay display = vaGetDisplayDRM(fd);
+    if (display) {
+        int major, minor;
+        VAStatus va_status = vaInitialize(display, &major, &minor);
+        if (va_status == VA_STATUS_SUCCESS) {
+            sts = MFXVideoCORE_SetHandle(enc->session, MFX_HANDLE_VA_DISPLAY, display);
+            if (sts == MFX_ERR_NONE) {
+                enc->va_display = display;
+                enc->drm_fd = fd;
+                vpl_log("vpl encoder: using VA display from %s", path);
+                return;
+            }
+            vpl_log("vpl encoder: cannot attach VA display from %s (mfxStatus %d)", path, (int)sts);
+        } else {
+            vpl_log("vpl encoder: cannot initialize VA display from %s: %s", path, vaErrorStr(va_status));
+        }
+        vaTerminate(display);
+    } else {
+        vpl_log("vpl encoder: no VA display for %s", path);
+    }
+    close(fd);
+}
+#endif
 
 static mfxU16 vpl_profile_id(VPLEncodeProfile profile) {
     switch (profile) {
@@ -197,7 +266,7 @@ static mfxStatus make_h264_session(mfxLoader *loader_out, mfxSession *session_ou
         return sts;
     }
 
-    sts = MFXCreateSession(loader, 0, session_out);
+    sts = MFXCreateSession(loader, h264_impl_index, session_out);
     if (sts != MFX_ERR_NONE) {
         MFXUnload(loader);
         return sts;
@@ -389,6 +458,9 @@ VPLEncodeStatus vpl_encoder_create(VPLEncoder **out, int width, int height,
         vpl_encoder_destroy(enc);
         return VPL_ENC_NOT_AVAILABLE;
     }
+#ifdef VPL_VA_DRM
+    attach_va_display(enc);
+#endif
 
     /* Do not probe ICQ with MFXVideoENCODE_Query here: some libmfxhw
        versions crash inside the driver on a fresh VPL encode session.
@@ -463,6 +535,12 @@ void vpl_encoder_destroy(VPLEncoder *enc) {
     }
     if (enc->loader)
         MFXUnload(enc->loader);
+#ifdef VPL_VA_DRM
+    if (enc->va_display) {
+        vaTerminate(enc->va_display);
+        close(enc->drm_fd);
+    }
+#endif
     aligned_free32(enc->surface_data);
     aligned_free32(enc->bitstream_data);
     free(enc);
