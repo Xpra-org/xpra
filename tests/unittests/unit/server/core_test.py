@@ -353,6 +353,33 @@ class TestServerCore(unittest.TestCase):
             self.assertEqual(len(handling), 4)
             self.assertEqual(len(closed), 2)
 
+    def test_http_handoff_releases_old_protocol_slot(self):
+        from xpra.net import compression, packet_encoding
+        from xpra.net.bytestreams import SocketConnection
+        from xpra.net.protocol.socket_handler import SocketProtocol
+        packet_encoding.init_encoders("none")
+        compression.init_compressors("none")
+        server = ServerCore()
+        server._max_connections = 1
+        conn = Mock(spec=SocketConnection)
+        conn.socktype = conn.socktype_wrapped = "tcp"
+        conn.remote = ("127.0.0.1", 12345)
+        conn.info = conn.options = {}
+        proto = SocketProtocol(conn, Mock())
+        server._potential_protocols.append(proto)
+        self.assertTrue(server.too_many_connections("tcp"))
+
+        with patch.object(server, "can_upgrade", return_value=True), \
+                patch.object(server, "start_http_socket") as start_http, \
+                patch("xpra.server.core.has_websocket_handler", return_value=True):
+            start_http.side_effect = lambda *_args: self.assertNotIn(proto, server._potential_protocols)
+            server.invalid_header(proto, b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+
+        start_http.assert_called_once()
+        self.assertTrue(proto.is_closed())
+        self.assertNotIn(proto, server._potential_protocols)
+        self.assertFalse(server.too_many_connections("tcp"))
+
     def test_local_connections_limit(self):
         from xpra.server import core as network
         server = ServerCore()
