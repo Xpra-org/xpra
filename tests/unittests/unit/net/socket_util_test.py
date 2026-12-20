@@ -594,13 +594,19 @@ class TestGetBindSockpathsAbstract(unittest.TestCase):
         return FakeDotXpra()
 
     def test_explicit_abstract_socket(self):
+        from xpra.net import socket_util
         dotxpra = self._make_dotxpra()
-        with tempfile.TemporaryDirectory() as session_dir:
-            result = get_bind_sockpaths(
-                ["@mysocket"], session_dir, ":7", dotxpra,
-                os.getuid(), os.getgid(),
-            )
-        self.assertIn("@mysocket", result)
+        with tempfile.TemporaryDirectory() as session_dir, patch.object(socket_util, "ABSTRACT_SOCKET_AUTH", "peercred"):
+            for binding, expected in (
+                ("@mysocket", {"auth": "peercred"}),
+                ("@mysocket,foo=bar", {"foo": "bar", "auth": "peercred"}),
+            ):
+                with self.subTest(binding=binding):
+                    result = get_bind_sockpaths(
+                        [binding], session_dir, ":7", dotxpra,
+                        os.getuid(), os.getgid(),
+                    )
+                    self.assertEqual(result["@mysocket"], expected)
 
     def test_abstract_socket_with_options(self):
         dotxpra = self._make_dotxpra()

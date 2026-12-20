@@ -796,6 +796,8 @@ def get_bind_sockpaths(bind: Sequence[str], session_dir: str, display_name, dotx
             sockpath = dotxpra.osexpand(sockpath)
             if not validate_abstract_socketpath(sockpath[1:]):
                 raise ValueError(f"invalid characters in abstract socket name {sockpath!r}")
+            if "auth" not in options:
+                options["auth"] = ABSTRACT_SOCKET_AUTH
             sockpaths[sockpath] = options
         else:
             # explicit paths:
