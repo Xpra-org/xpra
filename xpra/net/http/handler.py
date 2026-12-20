@@ -49,6 +49,10 @@ REQUEST_TIMEOUT = envint("XPRA_HTTP_REQUEST_TIMEOUT", 10)
 # (`http.server` only limits each line to 64KB and the number of headers to 100, so up to 6.5MB in total)
 MAX_HEADER_SIZE = envint("XPRA_HTTP_MAX_HEADER_SIZE", 64 * 1024)  # the request line and headers combined
 MAX_POST_SIZE = envint("XPRA_HTTP_MAX_POST_SIZE", 64 * 1024)
+# HTTP request lines can contain terminal controls even when a request is rejected.
+# Escape them here so HTTP logs remain safe if the global log escaping is disabled.
+HTTP_LOG_ESCAPE = str.maketrans({c: f"\\x{c:02x}" for c in (*range(0x20), *range(0x7f, 0xa0))})
+HTTP_LOG_ESCAPE[ord("\\")] = "\\\\"
 
 
 http_headers_cache: dict[str, str] = {}
@@ -446,7 +450,7 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
             largs = list(args)
             largs[0] = repr_ellipsized(args[0])
             args = tuple(largs)
-        log(fmt, *args)
+        log("%s", (fmt % args).translate(HTTP_LOG_ESCAPE))
 
     def end_headers(self) -> None:
         # magic for querying request header values:
