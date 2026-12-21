@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+# This file is part of Xpra.
+# Copyright (C) 2026 Antoine Martin <antoine@xpra.org>
+# Xpra is released under the terms of the GNU GPL v2, or, at your option, any
+# later version. See the file COPYING for details.
+
+"""
+"Disabled really means unreachable": for every server option that turns a feature off,
+verify that the packet handlers and the `hello` requests are gone,
+and that a client cannot turn the feature back on.
+"""
+
+import os.path
+import subprocess
+import sys
+import unittest
+from glob import glob
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import xpra
+from xpra.net.common import Packet
+from xpra.net.dispatch import PacketDispatcher
+from xpra.scripts.config import make_defaults_struct
+from xpra.server import base, features
+from xpra.server.base import ServerBase
+from xpra.server.core import get_instance_subsystem_classes
+from xpra.server.features import set_server_features
+from xpra.server.source.factory import get_needed_based_classes
+from xpra.server.subsystem.bell import BellServer
+from xpra.server.subsystem.command import ChildCommandServer
+from xpra.util.objects import typedict
+
+from unit.server.subsystem.servermixintest_util import FakeServerBase
+
+# everything that can be turned off is turned on:
+ENABLED = {
+    "backend": "none", "shell": True, "file_transfer": "yes", "printing": "yes", "open_files": "yes", "open_url": "yes",
+    "clipboard": "yes", "webcam": "yes", "remote_logging": "both", "control": True, "commands": True,
+    "start_new_commands": True, "speaker": "on", "microphone": "on", "notifications": True, "bell": True,
+    "cursors": True, "windows": True, "readonly": False, "pings": 5, "gsettings_sync": "yes",
+    "bandwidth_limit": "auto", "bandwidth_detection": True, "audio": True, "gstreamer": True, "dbus": "yes",
+    "http": False, "mdns": False, "ssh": "no", "pulseaudio": False, "landlock": "no", "mmap": "yes",
+}
+
+# options -> the packet types (a trailing `*` matches a whole namespace) and `hello` requests which must be gone:
+DISABLED: dict[str, tuple[dict, tuple[str, ...], tuple[str, ...]]] = {
+    "audio": ({"audio": False}, ("audio-*", ), ()),
+    "gstreamer": ({"gstreamer": False}, ("audio-*", ), ()),
+    "speaker + microphone": ({"speaker": "no", "microphone": "no"}, ("audio-*", ), ()),
+    "bandwidth": ({"bandwidth_limit": "no", "bandwidth_detection": False}, ("bandwidth-*", ), ()),
+    "bell": ({"bell": False}, ("bell-*", ), ()),
+    "clipboard": ({"clipboard": "no"}, ("clipboard-*", ), ()),
+    "commands": ({"commands": False}, ("command-*", ), ("run", "exec")),
+    "start-new-commands": ({"start_new_commands": False}, ("command-start", ), ()),
+    "control": ({"control": False}, ("control-*", ), ("command", )),
+    "cursors": ({"cursors": False}, ("cursor-*", ), ()),
+    "file-transfer": ({"file_transfer": "no"}, ("file-request", ), ()),
+    "file-transfer + printing": ({"file_transfer": "no", "printing": "no"}, ("file-*", "printer-*"), ("print", )),
+    "printing": ({"printing": "no"}, ("printer-*", ), ("print", )),
+    "gsettings-sync": ({"gsettings_sync": "no"}, ("gsettings-*", ), ()),
+    "notifications": ({"notifications": False}, ("notification-*", ), ()),
+    "pings": ({"pings": 0}, ("ping", "ping-*"), ()),
+    "readonly": ({"readonly": True}, ("keyboard-*", "pointer-*"), ()),
+    "readonly + windows": ({"readonly": True, "windows": False}, ("display-*", ), ("screenshot", "icon")),
+    "remote-logging": ({"remote_logging": "no"}, ("logging-*", ), ()),
+    "remote-logging=send": ({"remote_logging": "send"}, ("logging-event", ), ()),
+    "remote-logging=receive": ({"remote_logging": "receive"}, ("logging-control", ), ()),
+    "shell": ({"shell": False}, ("shell-*", ), ()),
+    "webcam": ({"webcam": "no"}, ("webcam-*", ), ()),
+    "windows": ({"windows": False}, ("window-*", ), ()),
+}
+
+# the packets and requests that no option removes, those have to do their own checks:
+ALWAYS_PACKETS = {
+    "encoding-config", "encoding-options", "encoding-set",
+    "info-request", "setting-change", "sharing-lock", "sharing-toggle", "shutdown-server", "suspend",
+    # legacy packets:
+    "exit-server", "readonly-toggled", "resume",
+    "quality", "min-quality", "max-quality", "speed", "min-speed", "max-speed",
+}
+ALWAYS_REQUESTS = {"detach", "exit", "id", "info", "stop", "version"}
+
+# the subsystems with handlers which depend on the options:
+INIT_SUBSYSTEMS = (
+    "audio", "bandwidth", "bell", "clipboard", "command", "control", "cursor", "file",
+    "logging", "notification", "printer", "sharing", "webcam",
+)
+
+# connection classes, and the options which must prevent a client from getting one:
+CONNECTIONS = {
+    "AudioConnection": "audio", "AVSyncConnection": "audio", "BandwidthConnection": "bandwidth",
+    "ClipboardConnection": "clipboard", "ControlConnection": "control", "CursorsConnection": "cursors",
+    "FileConnection": "file-transfer + printing", "PrinterConnection": "printing",
+    "GSettingsConnection": "gsettings-sync", "MenuConnection": "commands",
+    "NotificationConnection": "notifications", "PingConnection": "pings",
+    "KeyboardConnection": "readonly", "PointerConnection": "readonly", "DisplayConnection": "readonly + windows",
+    "ShellConnection": "shell", "WebcamConnection": "webcam", "WindowsConnection": "windows",
+}
+
+# a client which claims to support everything:
+CLAIMS = {
+    "audio": {"async": True, "send": True, "receive": True}, "av-sync": True, "bandwidth": True, "clipboard": {"enabled": True},
+    "control_commands": ("name", ), "cursor": {"encodings": ("png", )}, "file": {"enabled": True}, "printer": {"printing": True},
+    "gsettings": True, "menu": True, "notification": {"enabled": True}, "ping": True, "keyboard": {"enabled": True},
+    "pointer": {"enabled": True}, "display": {"desktop_size": (1, 1)}, "shell": True, "webcam": True,
+    "windows": True, "window": {"enabled": True}, "wants": ("display", ), "share": True, "lock": True, "user": "test",
+}
+
+
+class FakeServer(PacketDispatcher, FakeServerBase):
+    """ the backend selectors of `ServerBase`, without an actual backend """
+    readonly = False
+    _closing = False
+    session_type = "test"
+    unix_socket_paths = ()
+
+    def __init__(self):
+        FakeServerBase.__init__(self)
+        PacketDispatcher.__init__(self)
+        self.hello_request_handlers = {}
+        self._server_sources = {}
+        self.setting_changed = Mock()
+
+    def get_server_source(self, proto):
+        return self._server_sources.get(proto)
+
+    @staticmethod
+    def get_bell_subsystem_class():
+        return BellServer
+
+
+for selector in ("display", "window", "keyboard", "pointer", "cursor", "clipboard"):
+    name = f"get_{selector}_subsystem_class"
+    setattr(FakeServer, name, getattr(ServerBase, name))
+
+
+def make_opts(**overrides):
+    opts = make_defaults_struct()
+    for k, v in (ENABLED | overrides).items():
+        setattr(opts, k, v)
+    return opts
+
+
+def set_features(**overrides):
+    opts = make_opts(**overrides)
+    # don't let missing optional dependencies hide a handler,
+    # and `pings=0` is only honoured without backwards compatibility:
+    with patch("importlib.util.find_spec", return_value=True), patch("xpra.net.common.BACKWARDS_COMPATIBLE", False):
+        set_server_features(opts, "seamless")
+    return opts
+
+
+def matches(name: str, pattern: str) -> bool:
+    return name.startswith(pattern[:-1]) if pattern.endswith("*") else name == pattern
+
+
+class DisabledFeaturesTest(unittest.TestCase):
+
+    def setUp(self):
+        # `set_server_features` updates the module: restore it afterwards
+        for p in (
+            patch.dict(vars(features)),
+            patch.dict("os.environ", {"XPRA_ENFORCE_FEATURES": "0"}),
+            patch.object(base, "POSIX", False),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def make_server(self, **overrides) -> FakeServer:
+        opts = set_features(**overrides)
+        server = FakeServer()
+        server.readonly = opts.readonly
+        for cls in get_instance_subsystem_classes() + ServerBase.get_subsystem_classes(server):
+            instance = cls(server)
+            server.subsystems[cls.PREFIX] = instance
+            if cls.PREFIX in INIT_SUBSYSTEMS:
+                instance.init(opts)
+            if cls.PREFIX in ("command", "sharing"):
+                # some `hello` requests are only registered by `setup`:
+                with patch("xpra.server.subsystem.command.start_thread"):
+                    instance.setup()
+            instance.init_packet_handlers()
+        return server
+
+    @staticmethod
+    def get_packet_types(server) -> set[str]:
+        return set(server.get_packet_types())
+
+    def test_handlers_are_gone(self):
+        server = self.make_server()
+        all_packets = self.get_packet_types(server)
+        all_requests = set(server.hello_request_handlers)
+        removed_packets, removed_requests = set(), set()
+        for name, (overrides, packets, requests) in DISABLED.items():
+            with self.subTest(option=name):
+                for pattern in packets:
+                    self.assertTrue(any(matches(x, pattern) for x in all_packets), f"{pattern!r} is never registered")
+                self.assertLessEqual(set(requests), all_requests)
+                server = self.make_server(**overrides)
+                remaining = self.get_packet_types(server)
+                self.assertEqual({x for x in remaining if any(matches(x, p) for p in packets)}, set())
+                self.assertEqual(set(requests) & set(server.hello_request_handlers), set())
+                removed_packets |= all_packets - remaining
+                removed_requests |= all_requests - set(server.hello_request_handlers)
+        # any new packet or request must be classified:
+        self.assertEqual(all_packets - removed_packets, ALWAYS_PACKETS)
+        self.assertEqual(all_requests - removed_requests, ALWAYS_REQUESTS)
+
+    def test_hello_cannot_enable(self):
+        def get_connections(**overrides) -> set[str]:
+            set_features(**overrides)
+            return {cls.__name__ for cls in get_needed_based_classes(typedict(CLAIMS))}
+
+        connections = get_connections()
+        self.assertEqual(set(CONNECTIONS) - connections, set())
+        for connection, option in CONNECTIONS.items():
+            with self.subTest(option=option, connection=connection):
+                self.assertNotIn(connection, get_connections(**DISABLED[option][0]))
+
+    def test_client_shutdown(self):
+        server = self.make_server()
+        server.clean_quit = Mock()
+        shutdown = server.subsystems["shutdown"]
+        # there is no command line option for this one, see `XPRA_CLIENT_CAN_SHUTDOWN`:
+        shutdown.client_shutdown = False
+        with patch.object(shutdown, "timeout_add") as timeout_add:
+            for request in ("stop", "exit"):
+                self.assertFalse(server.hello_request_handlers[request](object(), typedict()))
+            for args in ((), (True, "reason")):
+                shutdown._process_server(object(), Packet("shutdown-server", *args))
+        timeout_add.assert_not_called()
+
+    def test_blocked_modules_exist(self):
+        # a misspelt or renamed module is silently never blocked:
+        from xpra.client.base import features as client_features
+        for module in (features, client_features):
+            name = "enforce_server_features" if module is features else "enforce_client_features"
+            with patch("xpra.util.pysystem.enforce_features") as enforce, patch("xpra.util.pysystem.may_block_numpy"), \
+                    patch("xpra.scripts.main.no_gi_gtk_modules"):
+                getattr(module, name)()
+            for feature, modules in enforce.call_args.args[1].items():
+                for mod in modules.split(","):
+                    if mod.startswith("xpra."):
+                        with self.subTest(feature=feature, module=mod):
+                            path = os.path.join(os.path.dirname(xpra.__file__), *mod.split(".")[1:])
+                            self.assertTrue(os.path.isdir(path) or glob(path + ".*"), f"{mod!r} does not exist")
+
+    def test_control_disabled_imports(self):
+        # `xpra.net.control` is shared, blocking it breaks the proxy server and other subsystems' `setup`:
+        for mode, module in {"proxy": "xpra.server.proxy.server", "seamless": "xpra.net.control.common"}.items():
+            with self.subTest(mode=mode):
+                script = "\n".join((
+                    "from xpra.scripts.config import make_defaults_struct",
+                    "from xpra.server.features import set_server_features",
+                    "opts = make_defaults_struct()",
+                    "opts.control = False",
+                    f"set_server_features(opts, {mode!r})",
+                    f"import {module}",
+                ))
+                env = dict(os.environ) | {"XPRA_ENFORCE_FEATURES": "1"}
+                proc = subprocess.run((sys.executable, "-c", script), env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    ######################################################################
+    # known gaps: remove `expectedFailure` with the fix
+
+    @unittest.expectedFailure
+    def test_start_new_commands_hello_requests(self):
+        server = self.make_server(start_new_commands=False)
+        for request in ("run", "exec"):
+            with self.subTest(request=request):
+                # the subsystems use `__slots__`, so patch the class:
+                with patch.object(ChildCommandServer, "start_command", return_value=None) as start_command:
+                    if handler := server.hello_request_handlers.get(request):
+                        handler(Mock(), typedict({"run": ("true", )}))
+                start_command.assert_not_called()
+
+    @unittest.expectedFailure
+    def test_toggle_feature_cannot_enable(self):
+        for feature, prefix in {"start-new-commands": "command", "client-shutdown": "shutdown"}.items():
+            with self.subTest(feature=feature):
+                attr = feature.replace("-", "_")
+                server = self.make_server(**{attr: False})
+                control = server.subsystems["control"]
+                control.add_default_control_commands()
+                control.process_control_command(Mock(_conn=Mock(options={})), "toggle-feature", feature, "yes")
+                self.assertFalse(getattr(server.subsystems[prefix], attr))
+
+    @unittest.expectedFailure
+    def test_open_files_data_response(self):
+        from xpra.net.file_transfer import FileTransferHandler, OPEN
+        handler = FileTransferHandler()
+        handler.init_attributes("yes", "1G", "no", "no", "no", "true")
+        self.assertFalse(handler.open_files)
+        # this is what the client claims in its `hello`:
+        handler.parse_file_transfer_caps(typedict({
+            "file": {"enabled": True, "ask": True, "open": True, "ask-timeout": 10, "size-limit": 1024},
+        }))
+        handler.send = Mock()
+        with patch("xpra.net.file_transfer.GLib") as glib, patch.object(handler, "_open_file") as open_file:
+            glib.idle_add.side_effect = lambda fn, *args: fn(*args)
+            handler.send_file("/tmp/uploaded", "", b"data", 4, openit=True, send_id="request")
+            handler._process_data_response(Packet("file-data-response", "request", OPEN))
+        open_file.assert_not_called()
+
+    @unittest.expectedFailure
+    def test_lock_disabled_detach(self):
+        server = self.make_server(lock=False)
+        server.disconnect_client = Mock()
+        other = object()
+        # `lock` comes from the `hello`:
+        server._server_sources[other] = SimpleNamespace(lock=True)
+        server.subsystems["sharing"]._handle_hello_request_detach(object(), typedict())
+        self.assertIn(other, [call.args[0] for call in server.disconnect_client.call_args_list])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -175,9 +175,10 @@ def enforce_server_features() -> None:
         "power": "xpra.server.subsystem.power",
         "suspend": "xpra.server.subsystem.suspend",
         "idle": "xpra.server.subsystem.idle",
-        "control": "xpra.net.control",
-        "mdns": "xpra.net.mdns,xpra.xpra.server.subsystem.mdns",
-        "command": "xpra.server.subsystem.child_command",
+        # `control` is not listed: the other subsystems and the proxy server
+        # use `xpra.net.control` even when the `control` subsystem is disabled
+        "mdns": "xpra.net.mdns,xpra.server.subsystem.mdns",
+        "command": "xpra.server.subsystem.command",
         "menu": "xpra.server.subsystem.menu,xpra.server.source.menu",
         "notification": "xpra.notification,xpra.server.subsystem.notification,xpra.server.source.notification",
         "webcam": "xpra.webcam,xpra.server.subsystem.webcam,xpra.server.source.webcam",
@@ -196,7 +197,7 @@ def enforce_server_features() -> None:
         "x11": "xpra.x11,gi.repository.GdkX11",
         "wayland": "xpra.wayland.server",
         "dbus": "xpra.dbus,xpra.server.dbus,xpra.server.source.dbus",
-        "encoding": "xpra.server.subsystem.encoding,xpra.server.source.encodings",
+        "encoding": "xpra.server.subsystem.encoding,xpra.server.source.encoding",
         "logging": "xpra.server.subsystem.logging",
         "ping": "xpra.server.subsystem.ping,xpra.server.source.ping",
         "gsettings": "xpra.server.subsystem.gsettings,xpra.server.source.gsettings",

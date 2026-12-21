@@ -133,7 +133,7 @@ def enforce_client_features() -> None:
     from xpra.client.base import features
     enforce_features(features, {
         "debug": "xpra.client.base.debug",
-        "control": "xpra.control,xpra.client.base.control",
+        "control": "xpra.net.control,xpra.client.base.control",
         "file": "xpra.net.file_transfer,xpra.client.base.file",
         "printer": "xpra.client.base.printer",
         "display": "xpra.client.subsystem.display",
@@ -159,12 +159,12 @@ def enforce_client_features() -> None:
         "gsettings": "xpra.client.subsystem.gsettings",
         "bandwidth": "xpra.client.subsystem.bandwidth",
         "socket": "xpra.client.subsystem.socket",
-        "ssh_agent": "xpra.client.subssytem.ssh_agent",
-        "encoding": "xpra.client.subsystem.encodings",
+        "ssh_agent": "xpra.client.subsystem.ssh_agent",
+        "encoding": "xpra.client.subsystem.encoding",
         "power": "xpra.client.subsystem.power",
         "progress": "xpra.client.base.progress",
         "encryption": "xpra.client.base.aes",
-        "server_info": "xpra.client.base.server_info",
+        "server_info": "xpra.client.base.remoteinfo",
         "server_events": "xpra.client.base.events",
         "landlock": "xpra.client.base.landlock",
     })
