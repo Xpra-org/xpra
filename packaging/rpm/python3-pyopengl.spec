@@ -77,6 +77,12 @@ pushd pyopengl_accelerate-%{version}
 %patch -p1 -P 0
 %patch -p1 -P 1
 popd
+# old setuptools (el10 and older) cannot parse the PEP 639 SPDX license string,
+# convert it to the legacy table form and drop the PEP 639 license-files list:
+for srcdir in pyopengl-%{version} pyopengl_accelerate-%{version}; do
+    sed -i 's|^license = "BSD-3-Clause"$|license = {text = "BSD-3-Clause"}|' $srcdir/pyproject.toml
+    sed -i '/^license-files = /d' $srcdir/pyproject.toml
+done
 
 
 %build
