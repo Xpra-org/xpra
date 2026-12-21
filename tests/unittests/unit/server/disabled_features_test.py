@@ -322,15 +322,21 @@ class DisabledFeaturesTest(unittest.TestCase):
                         handler._process_data_response(Packet("file-data-response", send_id, OPEN))
                     self.assertEqual(do_open.called, enabled != "no")
 
-    @unittest.expectedFailure
-    def test_lock_disabled_detach(self):
-        server = self.make_server(lock=False)
-        server.disconnect_client = Mock()
-        other = object()
-        # `lock` comes from the `hello`:
-        server._server_sources[other] = SimpleNamespace(lock=True)
-        server.subsystems["sharing"]._handle_hello_request_detach(object(), typedict())
-        self.assertIn(other, [call.args[0] for call in server.disconnect_client.call_args_list])
+    def test_detach_lock(self):
+        # `lock` comes from the client's `hello`, it only counts if the server's option is `auto`:
+        for server_lock, client_lock, detached in (
+            (False, True, True), (False, False, True),
+            (None, True, False), (None, False, True),
+            (True, True, False), (True, False, False),
+        ):
+            with self.subTest(server_lock=server_lock, client_lock=client_lock):
+                server = self.make_server(lock=server_lock)
+                server.disconnect_client = Mock()
+                other = object()
+                server._server_sources[other] = SimpleNamespace(lock=client_lock)
+                server.subsystems["sharing"]._handle_hello_request_detach(object(), typedict())
+                disconnected = [call.args[0] for call in server.disconnect_client.call_args_list]
+                self.assertEqual(other in disconnected, detached)
 
 
 if __name__ == "__main__":
