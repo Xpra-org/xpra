@@ -10,10 +10,10 @@ Autoreq: 0
 %global python3 %{getenv:PYTHON3}
 %global py3rpmname %(echo %{python3} | sed 's/t$/-freethreading/')
 %endif
-%define python3_sitearch %(%{python3} -Ic "from sysconfig import get_path; print(get_path('platlib').replace('/usr/local/', '/usr/'))" 2> /dev/null)
+%define python3_sitelib %(%{python3} -Ic "from sysconfig import get_path; print(get_path('purelib').replace('/usr/local/', '/usr/'))" 2> /dev/null)
 
 Name:           %{py3rpmname}-aioquic
-Version:        1.9.3
+Version:        1.10.0
 Release:        1%{?dist}
 Summary:        aioquic is a library for the QUIC network protocol in Python
 Group:          Development/Languages
@@ -22,10 +22,11 @@ URL:            https://github.com/aiortc/aioquic
 Source0:        https://files.pythonhosted.org/packages/source/a/aioquic/aioquic-%{version}.tar.gz
 Patch0:         aioquic-licensenonsense.patch
 BuildRoot:      %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
+BuildArch:      noarch
 BuildRequires:  %{py3rpmname}-devel
 BuildRequires:  %{py3rpmname}-setuptools
 BuildRequires:  %{py3rpmname}-wheel
-BuildRequires:  gcc
+BuildRequires:  %{py3rpmname}-pip
 Requires:       %{py3rpmname} >= 3.10
 Requires:       %{py3rpmname}-cryptography >= 48.0.0
 Requires:       %{py3rpmname}-certifi
@@ -46,7 +47,7 @@ to read or write HTTP/3 headers compressed with QPACK.
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "fbf52bbff84d7b0fe697fb4526f686a0783aaffe27e0ecf07ebe397f72f44d36" ]; then
+if [ "${sha256}" != "3a97a3e71662b101adb21f1c84ac7a26c007ebfd21e173e1ee4390c2509c570b" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -55,14 +56,12 @@ fi
 
 
 %build
-%{python3} setup.py build
+%{python3} -m pip wheel . --no-deps
 
 
 %install
 rm -rf $RPM_BUILD_ROOT
-%{python3} setup.py install -O1 --skip-build --root $RPM_BUILD_ROOT
-# RHEL stream setuptools bug?
-rm -fr %{buildroot}%{python3_sitearch}/UNKNOWN-*.egg-info
+%{python3} -m pip install . --no-deps --root $RPM_BUILD_ROOT
 
 
 %clean
@@ -72,10 +71,14 @@ rm -rf $RPM_BUILD_ROOT
 %files
 %defattr(-,root,root,-)
 %doc PKG-INFO
-%{python3_sitearch}/aioquic*
+%{python3_sitelib}/aioquic*
 
 
 %changelog
+* Mon Dec 21 2026 Antoine Martin <antoine@xpra.org> - 1.10.0-1
+- new upstream release
+- now pure-python: noarch, built with pip
+
 * Tue Dec 15 2026 Antoine Martin <antoine@xpra.org> - 1.9.3-1
 - new upstream release
 
