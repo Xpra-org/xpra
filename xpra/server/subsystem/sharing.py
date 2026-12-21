@@ -56,8 +56,9 @@ class SharingServer(StubSubsystem):
         count = locked = 0
         for p, ss in tuple(self.server._server_sources.items()):
             if p != proto:
+                # the clients can only lock the session if the server's `lock` option is `auto`,
                 # weak dependency on `SharingConnection` mixin:
-                if getattr(ss, "lock", False):
+                if self.lock is None and getattr(ss, "lock", False):
                     locked += 1
                 else:
                     log("handle_sharing: detaching %s", ss)
