@@ -62,6 +62,7 @@ class RunCommandTest(unittest.TestCase):
         # the server also stands in for the `network` subsystem:
         server.subsystems = {"network": server}
         self.command = ChildCommandServer(server)
+        self.command.start_new_commands = True
 
     def tearDown(self):
         self.command.cleanup()
