@@ -6,7 +6,7 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 from xpra.os_util import POSIX, WIN32
 from xpra.util.objects import typedict
@@ -123,12 +123,17 @@ class ProxyFixTest(unittest.TestCase):
         with (
             patch.object(server, "make_defaults_struct") as defaults,
             patch.object(server, "parse_display_name", side_effect=InterruptedError) as parse,
+            patch.object(proxy, "start_new_session", side_effect=InterruptedError) as start,
             patch.object(server, "get_username_for_uid", return_value="user"),
             patch.object(server, "get_groups", return_value=()),
             patch.dict("os.environ", {"DISPLAY": ":14500"}),
         ):
             proxy.proxy_session(Mock(), typedict({"start-new-session": {"mode": "desktop"}}), {}, session)
-            proxy.send_disconnect.assert_called_once()
+            start.assert_called_once_with("user", None, 1000, 1000, {"mode": "desktop"}, [":100"])
+            start.reset_mock()
+            proxy.proxy_session(Mock(), typedict(), {}, Session(1000, 1000, []))
+            start.assert_called_once_with("user", None, 1000, 1000, {}, [])
+            self.assertEqual(proxy.send_disconnect.call_count, 2)
             defaults.assert_not_called()
             with self.assertRaises(InterruptedError):
                 proxy.proxy_session(Mock(), typedict(), {}, session)
@@ -267,15 +272,26 @@ class ProxyFixTest(unittest.TestCase):
 
     @patch("xpra.server.proxy.server.POSIX", True)
     @patch("xpra.server.proxy.server.getuid", return_value=0)
-    def test_root_cannot_start_session(self, _getuid):
+    def test_root_starts_session_with_proxy_defaults(self, _getuid):
         from xpra.server.proxy.server import ProxyServer
-        with patch("xpra.server.proxy.server.make_defaults_struct") as defaults, \
-                patch("xpra.server.proxy.server.start_server_subprocess") as spawn:
-            for options in ({}, {"mode": "shadow", "display": ":1"}):
-                with self.assertRaises(PermissionError):
-                    ProxyServer.start_new_session(Mock(), "user", None, 1000, 1000, options)
-        defaults.assert_not_called()
-        spawn.assert_not_called()
+        proc = Mock(pid=1234)
+        with (
+            patch("xpra.server.proxy.server.make_defaults_struct", return_value=Mock(attach=True, start_via_proxy=True)) as defaults,
+            patch("xpra.server.proxy.server.start_server_subprocess", return_value=(proc, "/tmp/socket", ":100")) as spawn,
+            patch("xpra.server.proxy.server.get_child_reaper"),
+        ):
+            for options in ({}, {"mode": "desktop", "display": ":100"}):
+                ProxyServer.start_new_session(Mock(), "user", None, 1000, 1000, options)
+            defaults.assert_has_calls([call(), call()])
+            self.assertEqual(defaults.call_count, 2)
+            self.assertEqual(spawn.call_count, 2)
+            for call_args in spawn.call_args_list:
+                self.assertEqual(call_args.args[4:7], ("user", 1000, 1000))
+                self.assertFalse(call_args.args[3].attach)
+                self.assertFalse(call_args.args[3].start_via_proxy)
+            with self.assertRaises(PermissionError):
+                ProxyServer.start_new_session(Mock(), "root", None, 0, 1000, {})
+            self.assertEqual(defaults.call_count, 2)
 
     @patch("xpra.server.proxy.server.getuid", return_value=1000)
     def test_start_override_control_characters(self, _getuid):

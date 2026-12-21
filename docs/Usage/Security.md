@@ -141,7 +141,7 @@ Some specific options have a direct impact on the security of the system:
 * `exit-with-client` to terminate when clients exit
 * `idle-timeout` to prevent unused client sessions from consuming server resources
 * `server-idle-timeout` to prevent unused servers from consuming resources
-* On POSIX, the v7.x root proxy can connect to existing sessions only, even with `proxy-start-sessions=yes`. It uses system configuration for those connections. Start sessions as the session owner with `--start-via-proxy=no`.
+* On POSIX, a root proxy can start sessions for non-root users when `proxy-start-sessions=yes`. It uses the proxy's defaults and client start overrides without reading the session user's config as root. Proxy starts do not launch system D-Bus or CUPS daemons.
 * A server started by root with `--uid` switches permanently to the session user after PAM setup and before sourcing scripts, opening session files, binding sockets or starting the display. Use user-writable log and PID paths and unprivileged ports. Run upgrades as the session owner.
 * `systemd-run` runs the server in a transient systemd scope unit
 * `proxy-start-sessions=yes|no` should be disabled if only existing sessions should be accessed via the proxy server

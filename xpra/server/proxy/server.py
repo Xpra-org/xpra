@@ -570,9 +570,6 @@ class ProxyServer(ServerCore):
         authlog("proxy_session: displays=%s, start_sessions=%s, start-new-session=%s",
                 displays, self._start_sessions, sns)
         if not displays or sns:
-            if POSIX and getuid() == 0:
-                nosession("a root proxy can only connect to existing sessions")
-                return
             if not self._start_sessions:
                 nosession("no displays found")
                 return
@@ -825,10 +822,6 @@ class ProxyServer(ServerCore):
 
     def start_new_session(self, username: str, _password, uid: int, gid: int,
                           sess_options: dict, displays=()) -> tuple[Any, str, str]:
-        # v7 reads the user's defaults and constructs the command in this process.
-        # Do not let a privileged proxy perform these operations on the user's behalf.
-        if POSIX and getuid() == 0:
-            raise PermissionError("a root proxy can only connect to existing sessions")
         log("start_new_session%s", (username, "..", uid, gid, sess_options, displays))
         sns = typedict(sess_options or {})
         mode = sns.strget("mode", "start")
@@ -843,7 +836,14 @@ class ProxyServer(ServerCore):
         if display:
             args = [display]
         # allow the client to override some options:
-        opts = make_defaults_struct(username=username, uid=uid, gid=gid)
+        # A root proxy must not read configuration files controlled by the session user.
+        # The child switches to that user before sourcing scripts and opening session files.
+        if POSIX and getuid() == 0:
+            if uid <= 0 or gid <= 0:
+                raise PermissionError("a root proxy requires a non-root session uid and gid")
+            opts = make_defaults_struct()
+        else:
+            opts = make_defaults_struct(username=username, uid=uid, gid=gid)
         for k, v in sns.items():
             k = bytestostr(k)
             if k in ("mode", "display"):

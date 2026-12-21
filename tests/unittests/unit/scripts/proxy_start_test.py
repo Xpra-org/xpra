@@ -46,6 +46,30 @@ class TestServerDisplayFD(unittest.TestCase):
                     scripts_main.start_server_subprocess("xpra", [display], "seamless", make_defaults_struct())
                 popen.assert_not_called()
 
+    def test_root_start_uses_root_defaults_and_disables_system_daemons(self):
+        opts = make_defaults_struct()
+        opts.min_port = 0
+        process = Mock()
+        dotxpra = Mock()
+        dotxpra.socket_paths.return_value = ()
+        with (
+            patch.object(scripts_main, "getuid", return_value=0),
+            patch.object(scripts_main, "get_start_server_args", return_value=[]) as args,
+            patch.object(scripts_main, "DotXpra", return_value=dotxpra),
+            patch.object(scripts_main, "Popen", return_value=process) as popen,
+            patch.object(scripts_main, "add_process"),
+            patch.object(scripts_main, "identify_new_socket", return_value=("/tmp/xpra-test", ":77")),
+        ):
+            scripts_main.start_server_subprocess("/usr/bin/xpra", [":77"], "seamless", opts,
+                                                 "user", 1000, 1000, {"XPRA_SYSTEM_DBUS": "1", "XPRA_SYSTEM_CUPS": "1"})
+        args.assert_called_once_with(opts, 0, 0)
+        cmd = popen.call_args.args[0]
+        self.assertIn("--uid=1000", cmd)
+        self.assertIn("--gid=1000", cmd)
+        self.assertIn("--min-port=1024", cmd)
+        self.assertEqual(popen.call_args.kwargs["env"]["XPRA_SYSTEM_DBUS"], "0")
+        self.assertEqual(popen.call_args.kwargs["env"]["XPRA_SYSTEM_CUPS"], "0")
+
 
 class TestValidateDisplayArg(unittest.TestCase):
 
