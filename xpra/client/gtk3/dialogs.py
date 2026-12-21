@@ -249,7 +249,9 @@ class GTKDialogClient(StubClientSubsystem):
             cb_answer(accept)
 
         dialog = get_open_requests_window(self.show_file_upload, file_sub.cancel_download)
-        dialog.add_request(rec_answer, send_id, dtype, url, filesize, printit, openit, timeout)
+        # the server refuses to open files or urls if this is disabled:
+        remote_open = file_sub.remote_open_url if dtype == "url" else file_sub.remote_open_files
+        dialog.add_request(rec_answer, send_id, dtype, url, filesize, printit, openit, timeout, remote_open)
         dialog.show()
         self.sub_dialogs["ask-data"] = dialog
 
