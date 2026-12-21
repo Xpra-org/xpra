@@ -10,7 +10,7 @@ from xpra.net.file_transfer import FileTransferHandler
 from xpra.server.source.stub import StubClientConnection
 from xpra.log import Logger
 
-log = Logger("printing")
+log = Logger("file")
 
 
 class FileConnection(FileTransferHandler, StubClientConnection):
@@ -33,11 +33,11 @@ class FileConnection(FileTransferHandler, StubClientConnection):
         FileTransferHandler.parse_file_transfer_caps(self, c)
 
     def accept_data(self, *args, **kwargs) -> tuple[bool, bool, bool]:
-        acceptit, printit, openit = super().accept_data(*args, **kwargs)
-        if printit and getattr(self, "effective_readonly", lambda: False)():
-            log.warn("Warning: printing denied by readonly mode")
+        # all the files we receive go through here, including the ones to print:
+        if getattr(self, "effective_readonly", lambda: False)():
+            log.warn("Warning: file transfer denied by readonly mode")
             return False, False, False
-        return acceptit, printit, openit
+        return super().accept_data(*args, **kwargs)
 
     def get_info(self) -> dict[str, Any]:
         return {

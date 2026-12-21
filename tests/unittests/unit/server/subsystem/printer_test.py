@@ -72,17 +72,18 @@ class PrintRequestTest(unittest.TestCase):
                 printing = self.printer.get_server_features(source)["printer"]["printing"]
                 self.assertEqual(printing, not (server_readonly or client_readonly))
 
-    def test_readonly_denies_file_send_printing(self):
+    def test_readonly_denies_incoming_files(self):
         from xpra.server.source.file import FileConnection
         for readonly in (False, True):
             with self.subTest(readonly=readonly):
                 source = FileConnection()
-                source.init_attributes("yes", "1M", "yes")
+                source.init_attributes("yes", "1M", "yes", "yes", "yes")
                 source.effective_readonly = lambda: readonly
-                accepted = source.accept_data("", "file", "doc.pdf", True, False)
-                self.assertEqual(accepted, (not readonly, not readonly, False))
-                # only printing is refused here:
-                self.assertEqual(source.accept_data("", "file", "doc.pdf", False, False), (True, False, False))
+                for dtype, printit, openit in (
+                    ("file", False, False), ("file", False, True), ("file", True, False), ("url", False, True),
+                ):
+                    accepted = source.accept_data("", dtype, "doc.pdf", printit, openit)
+                    self.assertEqual(accepted, (False, False, False) if readonly else (True, printit, openit))
 
     def test_request_then_file(self):
         proto = Proto()
