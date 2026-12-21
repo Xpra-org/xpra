@@ -24,11 +24,12 @@ from xpra.net.dispatch import PacketDispatcher
 from xpra.scripts.config import make_defaults_struct
 from xpra.server import base, features
 from xpra.server.base import ServerBase
-from xpra.server.core import get_instance_subsystem_classes
+from xpra.server.core import ServerCore, get_instance_subsystem_classes
 from xpra.server.features import set_server_features
 from xpra.server.source.factory import get_needed_based_classes
 from xpra.server.subsystem.bell import BellServer
 from xpra.server.subsystem.command import ChildCommandServer
+from xpra.server.subsystem.notification import NotificationForwarder
 from xpra.util.objects import typedict
 
 from unit.server.subsystem.servermixintest_util import FakeServerBase
@@ -261,6 +262,13 @@ class DisabledFeaturesTest(unittest.TestCase):
                 env = dict(os.environ) | {"XPRA_ENFORCE_FEATURES": "1"}
                 proc = subprocess.run((sys.executable, "-c", script), env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_notify_new_user(self):
+        server = self.make_server()
+        source = object()
+        with patch.object(NotificationForwarder, "notify_new_user") as notify:
+            ServerCore.notify_new_user(server, source)
+        notify.assert_called_once_with(source)
 
     ######################################################################
     # known gaps: remove `expectedFailure` with the fix
