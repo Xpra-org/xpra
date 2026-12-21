@@ -15,6 +15,8 @@
   * [cryptography 51.0.1](https://github.com/Xpra-org/xpra/commit/0efb4e265842ebf72654929b231f03a583e27b35)
   * [PyYAML 6.0.5](https://github.com/Xpra-org/xpra/commit/4f1801a11bdc8e77c9c832dd125c3b63dcdad70b)
   * [pylsqpack 1.2.0](https://github.com/Xpra-org/xpra/commit/bbd79e53f2c877529ec9f27ca170093dc17e0175)
+  * [aioquic 1.10.0](https://github.com/Xpra-org/xpra/commit/eac44662f2f6cf5e3b393c04b1366644bb24e306)
+  * [python3-gobject 3.58.2](https://github.com/Xpra-org/xpra/commit/b0bf03bcee5a4142113f1041a2f5d8ea3a3c3791)
 * 🌈 Encodings:
   * [`libva h264` decoder crash with some specific versions / hardware](https://github.com/Xpra-org/xpra/commit/37f0df9a3e61e837fcbf7adf91eecf06a6cafca9)
   * [`libva h264` encoder errors with i965 driver](https://github.com/Xpra-org/xpra/commit/ef23e33bd2e8057ed5b4b9edb140ee2c49486e83)
@@ -29,6 +31,8 @@
   * [don't enlarge windows to the system minimum size](https://github.com/Xpra-org/xpra/commit/b22ccf1e50b239d153e32786daa0db906f3058bb)
   * [remove the edges of undecorated windows](https://github.com/Xpra-org/xpra/commit/5282f197cbb39f5579d54f5312b5bdb8befdd926)
 * Security:
+  * [send only certificates during TLS upgrades, excluding private keys from certificate data](https://github.com/Xpra-org/xpra/commit/a52d23d582c8cc0091cc27d7b7bf23b723a29024)
+  * [pin the presented certificate after accepting a TLS hostname mismatch and warn when it changes](https://github.com/Xpra-org/xpra/commit/26350707e443935624cb497a83c2ac79b95bc5e6)
   * [prevent users from binding to privileged ports via proxy starts](https://github.com/Xpra-org/xpra/commit/267fcc066c7c1f01137b2454596f279a3f22c4d6)
   * [also validate automatic ports against minimum port contraints](https://github.com/Xpra-org/xpra/commit/9e8f7006d330ffce9249028ba7486172163c153f)
   * [prevent clients from abusing `source`, `source-start` or `sessions-dir` via proxy starts](https://github.com/Xpra-org/xpra/commit/5eb9f428c2e87560ffb627a8e7170c9523686a3c)
@@ -61,6 +65,7 @@
   * [run password proof verification for missing accounts to reduce login timing differences](https://github.com/Xpra-org/xpra/commit/a94828bc591a6fa9b8171ff81577638c017181bf)
   * [apply the original listener's authentication settings when a connection upgrades to SSH](https://github.com/Xpra-org/xpra/commit/d3dd7357fc1dbf88f1f86d4a61a5e41507e53e8b)
 * Proxy:
+  * [allow root proxies to start non-root sessions without reading user configuration as root or launching system daemons](https://github.com/Xpra-org/xpra/commit/7e2005eac357f3770e876002a03cd7f575f07b05)
   * [ignore session start overrides containing control characters](https://github.com/Xpra-org/xpra/commit/eb59671385fc60a0f865a1910261b59d6b934f2e)
   * [accept server registrations only on sockets with `register=on`](https://github.com/Xpra-org/xpra/commit/d42936f1bb25001076dbeb5f75598dc5d2b998be) [and fix the registration test setup](https://github.com/Xpra-org/xpra/commit/24347f9b7e8cd0eb3d0dec1ebb3df5ff602bf5ed)
   * [document that every client of a `live` proxy can reach every registered session](https://github.com/Xpra-org/xpra/commit/dfec515d48e8ad8257efe8cb977880536d3bd0ee)

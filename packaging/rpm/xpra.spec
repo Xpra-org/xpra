@@ -1210,6 +1210,8 @@ fi
    cryptography 51.0.1
    PyYAML 6.0.5
    pylsqpack 1.2.0
+   aioquic 1.10.0
+   python3-gobject 3.58.2
 - 🌈 Encodings:
    `libva h264` decoder crash with some specific versions / hardware
    `libva h264` encoder errors with i965 driver
@@ -1224,6 +1226,8 @@ fi
    don't enlarge windows to the system minimum size
    remove the edges of undecorated windows
 - Security:
+   send only certificates during TLS upgrades, excluding private keys from certificate data
+   pin the presented certificate after accepting a TLS hostname mismatch and warn when it changes
    prevent users from binding to privileged ports via proxy starts
    also validate automatic ports against minimum port contraints
    prevent clients from abusing `source`, `source-start` or `sessions-dir` via proxy starts
@@ -1256,6 +1260,7 @@ fi
    run password proof verification for missing accounts to reduce login timing differences
    apply the original listener's authentication settings when a connection upgrades to SSH
 - Proxy:
+   allow root proxies to start non-root sessions without reading user configuration as root or launching system daemons
    ignore session start overrides containing control characters
    accept server registrations only on sockets with `register=on` and fix the registration test setup
    document that every client of a `live` proxy can reach every registered session
