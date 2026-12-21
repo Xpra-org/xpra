@@ -138,6 +138,38 @@ def check_image_size(width: int, height: int, what: str = "image") -> None:
         raise ValueError(f"{what} size {width}x{height} exceeds the {MAX_IMAGE_DIMENSION} pixel limit")
 
 
+# Packed formats used by the native image paths below.
+RGB_FORMAT_BPP: dict[str, int] = {
+    "r210": 4, "R210": 4,
+    "BGR": 3, "RGB": 3,
+    "BGRA": 4, "BGRX": 4, "RGBA": 4, "RGBX": 4,
+    "ABGR": 4, "ARGB": 4, "XBGR": 4, "XRGB": 4,
+    "BGR565": 2, "RGB565": 2,
+}
+
+
+def check_plane_buffer(size: int, width: int, height: int, rowstride: int, bpp: int, what: str = "image") -> None:
+    """Check that a buffer covers every pixel of a strided plane."""
+    if width <= 0 or height <= 0:
+        raise ValueError(f"invalid {what} size {width}x{height}")
+    if rowstride < width * bpp:
+        raise ValueError(f"invalid {what} rowstride {rowstride} for {width} pixels of {bpp} bytes")
+    if rowstride > MAX_IMAGE_DIMENSION * 8:
+        raise ValueError(f"{what} rowstride {rowstride} exceeds the {MAX_IMAGE_DIMENSION * 8} bytes limit")
+    needed = rowstride * (height - 1) + width * bpp
+    if size < needed:
+        raise ValueError(f"not enough {what} pixel data: {size} bytes, expected {needed}"
+                         f" for {width}x{height} with rowstride={rowstride}")
+
+
+def check_rgb_buffer(rgb_format: str, size: int, width: int, height: int, rowstride: int, what: str = "rgb") -> None:
+    """Check a packed RGB buffer using its format's bytes per pixel."""
+    bpp = RGB_FORMAT_BPP.get(rgb_format, 0)
+    if not bpp:
+        raise ValueError(f"unknown bytes per pixel for {what} format {rgb_format!r}")
+    check_plane_buffer(size, width, height, rowstride, bpp, f"{rgb_format} {what}")
+
+
 def get_subsampling(pixel_format: str) -> str:
     # "YUV420P16" and "YUV420P10" are the same as "YUV420P" when it comes to subsampling:
     return pixel_format.replace("P16", "P").replace("P10", "P")

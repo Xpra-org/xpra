@@ -32,6 +32,7 @@ from cairo import ImageSurface
 from libc.stdint cimport uintptr_t
 from libc.string cimport memcpy, memset
 from xpra.buffers.membuf cimport buffer_context
+from xpra.codecs.constants import check_image_size, check_rgb_buffer, MAX_IMAGE_PIXELS
 
 from xpra.util.env import envbool
 
@@ -119,7 +120,13 @@ CAIRO_FORMATS: Dict[cairo_format_t, Sequence[str]] = {
 
 
 def make_image_surface(fmt, rgb_format: str, pixels, int width, int height, int stride) -> ImageSurface:
-    if len(pixels)<height*stride:
+    check_image_size(width, height, "cairo image")
+    if width > MAX_IMAGE_PIXELS // height:
+        raise ValueError(f"cairo image size {width}x{height} exceeds the {MAX_IMAGE_PIXELS} pixel limit")
+    check_rgb_buffer(rgb_format, len(pixels), width, height, stride, "cairo image")
+    if height > (MAX_IMAGE_PIXELS * 4) // stride:
+        raise ValueError(f"cairo image buffer is too large for {width}x{height} with stride={stride}")
+    if len(pixels) // stride < height:
         raise ValueError(f"pixel buffer is too small for {width}x{height} with stride={stride}:"+
                          f" only {len(pixels)} bytes, expected {height*stride}")
 

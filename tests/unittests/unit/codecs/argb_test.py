@@ -11,7 +11,8 @@ from time import monotonic
 from xpra.util.str_fn import hexstr
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.argb.argb import (     # pylint: disable=no-name-in-module
-    r210_to_rgba, r210_to_rgbx, argb_to_rgba, bgra_to_rgba, rgbx_to_rgba, bgrx_to_bgra,
+    r210_to_rgba, r210_to_rgbx, r210_to_rgb, bit_to_rectangles, get_plane_range,
+    argb_to_rgba, bgra_to_rgba, rgbx_to_rgba, bgrx_to_bgra,
     rgb_to_bgrx, bgrx_to_rgb, rgbx_to_rgb, bgrx_to_l, bgra_to_la, rgb_to_l, bgr_to_l,
     argb_swap, premultiply_argb, unpremultiply_argb,
 )
@@ -69,6 +70,20 @@ class ARGBTest(unittest.TestCase):
         h = 1080
         data = bytes(bytearray(w*h*4))
         measure_fn(r210_to_rgba, data, w, h, w*4, w*4)
+
+    def test_native_geometry_bounds(self):
+        for fn, bpp in ((r210_to_rgba, 4), (r210_to_rgbx, 4), (r210_to_rgb, 3)):
+            self.assertEqual(len(fn(b"\0" * 4, 1, 1, 4, bpp)), bpp)
+            for args in ((1, 1, 0, bpp), (1, 1, 4, bpp - 1), (2, 1, 4, 2 * bpp),
+                         (1, 2, 4, bpp), (1, 2, 2**32 - 4, bpp), (2**32 - 1, 1, 4, bpp)):
+                with self.subTest(fn=fn.__name__, args=args), self.assertRaises(ValueError):
+                    fn(b"\0" * 4, *args)
+        with self.assertRaises(ValueError):
+            bit_to_rectangles(b"\0", 9, 1)
+        self.assertEqual(bit_to_rectangles(b"\x80", 1, 1), [(0, 0, 1, 1)])
+        with self.assertRaises(ValueError):
+            get_plane_range(b"\0", 2, 2, 1)
+        self.assertEqual(get_plane_range(b"\x02\xfe", 2, 2, 1), (2, 254))
 
     def test_r210data_to_rgbx(self):
         cmp((0xff, 0xfe, 0x7f, 0x7e),
