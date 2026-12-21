@@ -16,7 +16,7 @@ log = Logger("csc", "libyuv")
 from xpra.util.str_fn import csv
 from xpra.util.objects import typedict
 from xpra.util.env import envbool
-from xpra.codecs.constants import get_subsampling_divs, get_plane_name, CSCSpec
+from xpra.codecs.constants import get_subsampling_divs, get_plane_name, CSCSpec, check_image_size, check_plane_buffer, MAX_IMAGE_PIXELS
 from xpra.codecs.image import ImageWrapper
 from xpra.buffers.membuf cimport getbuf, MemBuf, memalign, memfree, buffer_context    # pylint: disable=syntax-error
 
@@ -542,8 +542,12 @@ def argb_to_gray(image: ImageWrapper) -> ImageWrapper:
     cdef int stride = image.get_rowstride()
     cdef int width = image.get_width()
     cdef int height = image.get_height()
-    assert iplanes==ImageWrapper.PACKED, "invalid plane input format: %s" % iplanes
-    assert pixels, "failed to get pixels from %s" % image
+    check_image_size(width, height, "grayscale input")
+    if width > MAX_IMAGE_PIXELS // height:
+        raise ValueError(f"grayscale input is too large: {width}x{height}")
+    if iplanes != ImageWrapper.PACKED or image.get_bytesperpixel() != 4:
+        raise ValueError(f"invalid grayscale input format: {image.get_pixel_format()}")
+    check_plane_buffer(len(pixels), width, height, stride, 4, "grayscale input")
     #allocate output buffer:
     cdef int dst_stride = width*4
     cdef MemBuf output_buffer = getbuf(dst_stride*height, 0)
@@ -572,14 +576,18 @@ def argb_scale(image: ImageWrapper, int src_width, int src_height,
     cdef int stride = image.get_rowstride()
     cdef int width = image.get_width()
     cdef int height = image.get_height()
+    check_image_size(src_width, src_height, "scale source")
+    check_image_size(dst_width, dst_height, "scale destination")
+    if src_width > MAX_IMAGE_PIXELS // src_height or dst_width > MAX_IMAGE_PIXELS // dst_height:
+        raise ValueError("scale image exceeds the pixel limit")
     if width<src_width or height<src_height:
         raise ValueError("image is too small to be scaled: %ix%i, expected at least %ix%i" % (
             width, height, src_width, src_height,
         ))
     cdef int bpp = image.get_bytesperpixel()
-    assert bpp in (3, 4), "invalid bytes per pixel: %s" % bpp
-    assert iplanes==ImageWrapper.PACKED, "invalid plane input format: %s" % iplanes
-    assert pixels, "failed to get pixels from %s" % image
+    if bpp != 4 or iplanes != ImageWrapper.PACKED:
+        raise ValueError(f"invalid scale input format: {image.get_pixel_format()}")
+    check_plane_buffer(len(pixels), src_width, src_height, stride, 4, "scale source")
     #allocate output buffer:
     cdef int dst_stride = dst_width*4
     cdef MemBuf output_buffer = getbuf(dst_stride*dst_height, 0)

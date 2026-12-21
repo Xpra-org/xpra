@@ -29,6 +29,17 @@ def surface_to_pil(img) -> Image:
 
 class CairoColorsTest(unittest.TestCase):
 
+    def test_invalid_pixel_geometry(self):
+        for width, height, stride, pixels in (
+            (0, 1, 4, b"\0" * 4),
+            (1, 1, -1, b"\0" * 4),
+            (2, 1, 4, b"\0" * 4),
+            (1, 2, 4, b"\0" * 4),
+            (1, 2, 2**31 - 1, b"\0" * 4),
+        ):
+            with self.subTest(width=width, height=height, stride=stride), self.assertRaises(ValueError):
+                make_image_surface(cairo.Format.ARGB32, "BGRA", pixels, width, height, stride)
+
     def test_compare(self):
         for color_name, hex_pixel in TEST_COLORS.items():
             # color components as integers:

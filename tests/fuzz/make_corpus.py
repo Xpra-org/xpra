@@ -126,6 +126,19 @@ def ssh_seeds() -> Iterable[bytes]:
     yield b"\1" + struct.pack(b">IBB", 12, 10, 20) + b"\0" * 10
 
 
+def image_geometry_seeds() -> Iterable[bytes]:
+    for target in range(6):
+        for width, height, src_stride, dst_stride, pixels in (
+            (1, 1, 4, 4, b"\0" * 4),
+            (2, 2, 8, 8, b"\xff" * 16),
+            (9, 2, 2, 2, b"\x80\0" * 2),
+            (1, 2, 2**32 - 4, 4, b"\0" * 4),
+            (2**32 - 1, 1, 4, 4, b"\0" * 4),
+        ):
+            yield bytes((target,)) + struct.pack("<IIII", width, height, src_stride, dst_stride) + pixels
+    yield b"\5" + struct.pack("<IIII", 8, 4, 12, 4) + b"\1"
+
+
 SEEDS = {
     "rencodeplus_fuzzer": rencodeplus_seeds,
     "decompress_fuzzer": decompress_seeds,
@@ -136,6 +149,7 @@ SEEDS = {
     "rfb_fuzzer": rfb_seeds,
     "rdp_fuzzer": rdp_seeds,
     "ssh_fuzzer": ssh_seeds,
+    "image_geometry_fuzzer": image_geometry_seeds,
 }
 
 

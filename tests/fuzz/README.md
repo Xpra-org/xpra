@@ -1,7 +1,8 @@
 # Fuzz harnesses
 
-[Atheris](https://github.com/google/atheris) harnesses for the decoders that parse network input,
-run continuously by [OSS-Fuzz](https://github.com/google/oss-fuzz/tree/master/projects/xpra), see [#5148](https://github.com/Xpra-org/xpra/issues/5148).
+[Atheris](https://github.com/google/atheris) harnesses for the parsers and native routines that handle network input.
+The protocol harnesses run in [OSS-Fuzz](https://github.com/google/oss-fuzz/tree/master/projects/xpra), see [#5148](https://github.com/Xpra-org/xpra/issues/5148).
+New harnesses need to be added to the OSS-Fuzz project build before they run continuously there.
 
 | harness | target |
 |---|---|
@@ -14,6 +15,7 @@ run continuously by [OSS-Fuzz](https://github.com/google/oss-fuzz/tree/master/pr
 | `rfb_fuzzer.py` | the RFB server handshake and client message parsers |
 | `rdp_fuzzer.py` | RDP TPKT framing and X.224 connection handshakes |
 | `ssh_fuzzer.py` | Paramiko's SSH banner and binary packet parsers |
+| `image_geometry_fuzzer.py` | Cython r210 conversion, bitmap rectangles, plane scanning, and mmap chunk bounds |
 
 `make_corpus.py` generates the seed corpus from valid packets.
 
