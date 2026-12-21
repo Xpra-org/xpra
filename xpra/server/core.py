@@ -23,7 +23,7 @@ from xpra.server.glib_server import GLibServer
 from xpra.util import subsystem as dispatch
 from xpra.util.parsing import TRUE_OPTIONS
 from xpra.net.common import (
-    is_request_allowed, Packet,
+    is_connection_readonly, is_request_allowed, Packet,
     FULL_INFO, LOG_HELLO, MIN_PROTOCOL_VERSION, packet_handler,
 )
 from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
@@ -622,7 +622,25 @@ class ServerCore(GLibServer):
             log.error(f"Error: {msg}")
             self.network.send_disconnect(proto, ConnectionMessage.PERMISSION_ERROR, msg)
             return False
+        if self.is_request_denied_by_readonly(proto, request):
+            msg = f"{request!r} request denied by readonly mode"
+            log.warn(f"Warning: {msg}")
+            self.network.send_disconnect(proto, ConnectionMessage.PERMISSION_ERROR, msg)
+            return False
         return self.do_handle_hello_request(request, proto, caps)
+
+    def is_request_denied_by_readonly(self, proto, request: str) -> bool:
+        # control commands are filtered by the `control` subsystem
+        if request not in ("stop", "exit", "run", "exec", "detach"):
+            return False
+        if not (self.is_readonly(proto) or is_connection_readonly(proto)):
+            return False
+        if request in ("stop", "exit"):
+            # there must be a way of stopping readonly sessions, so allow local connections
+            # (which includes ssh clients, as those connect via the unix domain socket)
+            socktype = getattr(getattr(proto, "_conn", None), "socktype", "")
+            return socktype not in ("socket", "named-pipe")
+        return True
 
     def do_handle_hello_request(self, request: str, proto, caps: typedict) -> bool:
         handler = self.hello_request_handlers.get(request)

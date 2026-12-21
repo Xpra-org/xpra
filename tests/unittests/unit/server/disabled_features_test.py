@@ -14,6 +14,7 @@ import os.path
 import subprocess
 import sys
 import unittest
+from functools import partial
 from glob import glob
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -373,6 +374,42 @@ class DisabledFeaturesTest(unittest.TestCase):
                     else:
                         self.assertRaises(ControlError, command.control_command_start_env, *args)
                 self.assertEqual(command.start_env, {"LD_PRELOAD": "/tmp/evil.so"} if enabled else {"EXISTING": "1"})
+
+    def test_readonly_hello_requests(self):
+        def allowed(request: str, socktype: str, readonly: bool, conn_readonly: str, *command) -> bool:
+            server.readonly = readonly
+            options = {"readonly": conn_readonly} if conn_readonly else {}
+            proto = Mock(_conn=SimpleNamespace(socktype=socktype, options=options))
+            called = []
+            if request != "command":
+                server.hello_request_handlers[request] = lambda *_args: called.append(request) or True
+            server.handle_hello_request(request, proto, typedict({"command_request": command}))
+            if request == "command":
+                return proto.send_now.call_args.args[0][1]["command_response"][0] == ControlCode.OK
+            return bool(called)
+
+        server = self.make_server()
+        server.subsystems["network"] = server.network = Mock()
+        server.subsystems["control"].add_default_control_commands()
+        for name in ("handle_hello_request", "do_handle_hello_request", "is_request_denied_by_readonly", "is_readonly"):
+            setattr(server, name, partial(getattr(ServerCore, name), server))
+        for socktype in ("socket", "named-pipe", "tcp", "ssl", "ssh", "ws", "vsock"):
+            local = socktype in ("socket", "named-pipe")
+            for readonly, conn_readonly in ((False, ""), (False, "no"), (True, ""), (False, "yes"), (True, "no")):
+                writable = not readonly and conn_readonly != "yes"
+                args = (socktype, readonly, conn_readonly)
+                for request, expected in {
+                    "stop": writable or local, "exit": writable or local,
+                    "run": writable, "exec": writable, "detach": writable,
+                    "info": True, "version": True, "id": True,
+                }.items():
+                    with self.subTest(request=request, args=args):
+                        self.assertEqual(allowed(request, *args), expected)
+                for command, expected in {
+                    ("hello", ): True, ("help", ): True, ("toggle-feature", "bell", "no"): writable,
+                }.items():
+                    with self.subTest(command=command, args=args):
+                        self.assertEqual(allowed("command", *args, *command), expected)
 
 
 if __name__ == "__main__":
