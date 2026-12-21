@@ -204,6 +204,34 @@ The code coverage is not currently recorded by sonarqube.
 
 <div class="docs-section-heading" markdown="1">
 
+## OpenSSF Criticality Score
+
+</div>
+
+The [OpenSSF criticality score](https://github.com/ossf/criticality_score) ranges from 0 (least critical) to 1 (most critical)
+and measures how much the open source ecosystem relies on a project, not how secure it is.
+
+Score: **0.645**, updated 2026-12-21, using the default `original_pike` weights:
+
+| Signal | Value | Weight |
+| --- | ---: | ---: |
+| months since the first commit | 189 | 1 |
+| months since the last commit | 0 | 1 |
+| contributors | 114 | 2 |
+| organizations of the top 15 contributors | 3 | 1 |
+| commits per week, last year | 93.8 | 1 |
+| releases, last year | 17 | 0.5 |
+| issues and pull requests updated, last 90 days | 258 | 0.5 |
+| issues and pull requests closed, last 90 days | 234 | 0.5 |
+| comments per updated issue, last 90 days | 1.63 | 1 |
+| commit messages on GitHub mentioning `Xpra-org/xpra` | 632 | 2 |
+
+The `criticality_score` tool itself currently reports 0 for the three issue signals, and a lower score of 0.550:
+GitHub now pages the issue list with a cursor and no longer sends the last page link the tool counts with.
+The issue values above come from the GitHub search API instead.
+
+<div class="docs-section-heading" markdown="1">
+
 ## Github Workflows
 
 </div>
