@@ -21,7 +21,7 @@ class BellServer(StubSubsystem):
     """
     __slots__ = ("bell",)
     PREFIX = "bell"
-    toggle_features = ("bell",)
+    toggle_features = {"bell": "bell"}
 
     def __init__(self, server=None):
         StubSubsystem.__init__(self, server)
@@ -44,7 +44,9 @@ class BellServer(StubSubsystem):
         }
 
     def _process_set(self, proto, packet: Packet) -> None:
-        assert self.bell, "cannot toggle send_bell: the feature is disabled"
+        if not self.bell:
+            log("ignoring %s packet: the bell is disabled", packet.get_type())
+            return
         if ss := self.get_server_source(proto):
             ss.window_bell = packet.get_bool(1)
 

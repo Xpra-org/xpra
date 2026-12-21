@@ -159,7 +159,7 @@ class ChildCommandServer(StubSubsystem):
         "start_new_commands", "start_on_connect", "start_on_disconnect",
         "start_on_last_client_exit", "terminate_children", "_run_requests", "_run_poll_timer",
     )
-    toggle_features = ("start-new-commands",)
+    toggle_features = {"start-new-commands": "start_new_commands"}
     """
     Mixin for servers that start subcommands,
     ie "--start=xterm"

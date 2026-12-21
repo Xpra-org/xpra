@@ -51,7 +51,7 @@ class WebcamServer(StubSubsystem):
         "client_connections", "client_mode", "client_processes", "device", "enabled", "encodings",
         "rgb_formats", "virtual", "virtual_video_devices",
     )
-    toggle_features = ("webcam",)
+    toggle_features = {"webcam": "enabled"}
     """
     Mixin for servers that handle webcam forwarding.
     Supports two modes:
@@ -195,9 +195,11 @@ class WebcamServer(StubSubsystem):
     # Packet handlers
 
     def _process_start(self, proto, packet: Packet) -> None:
+        if not self.enabled:
+            log("ignoring %s packet: webcam forwarding is disabled", packet.get_type())
+            return
         if self.is_readonly(proto):
             return
-        assert self.enabled
         ss = self.get_server_source(proto)
         if not ss:
             log.warn("Warning: invalid client source for webcam start")
@@ -270,6 +272,9 @@ class WebcamServer(StubSubsystem):
                 pass
 
     def _process_frame(self, proto, packet: Packet) -> None:
+        if not self.enabled:
+            log("ignoring %s packet: webcam forwarding is disabled", packet.get_type())
+            return
         if self.is_readonly(proto):
             return
         ss = self.get_server_source(proto)
