@@ -53,7 +53,7 @@ def get_client_subsystems() -> tuple[type, ...]:
     if features.logging:
         from xpra.client.subsystem.logging import LoggingClient
         subsystems.append(LoggingClient)
-    if features.ssh:
+    if features.ssh and features.ssh_agent:
         from xpra.client.subsystem.ssh_agent import SSHAgentClient
         subsystems.append(SSHAgentClient)
     if features.socket:
