@@ -64,6 +64,26 @@ class PrintRequestTest(unittest.TestCase):
                 self.printer._process_devices(Proto(), Packet("printer-devices", {"printer": {}}))
                 self.assertEqual(source.set_printers.called, not (server_readonly or client_readonly))
 
+    def test_readonly_features(self):
+        for server_readonly, client_readonly in ((False, False), (True, False), (False, True)):
+            with self.subTest(server_readonly=server_readonly, client_readonly=client_readonly):
+                self.owner.readonly = server_readonly
+                source = MagicMock(effective_readonly=lambda: client_readonly)
+                printing = self.printer.get_server_features(source)["printer"]["printing"]
+                self.assertEqual(printing, not (server_readonly or client_readonly))
+
+    def test_readonly_denies_file_send_printing(self):
+        from xpra.server.source.file import FileConnection
+        for readonly in (False, True):
+            with self.subTest(readonly=readonly):
+                source = FileConnection()
+                source.init_attributes("yes", "1M", "yes")
+                source.effective_readonly = lambda: readonly
+                accepted = source.accept_data("", "file", "doc.pdf", True, False)
+                self.assertEqual(accepted, (not readonly, not readonly, False))
+                # only printing is refused here:
+                self.assertEqual(source.accept_data("", "file", "doc.pdf", False, False), (True, False, False))
+
     def test_request_then_file(self):
         proto = Proto()
         file_data = b"%PDF" * (128 * 1024)

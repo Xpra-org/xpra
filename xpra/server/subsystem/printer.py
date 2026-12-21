@@ -104,8 +104,10 @@ class PrinterServer(StubSubsystem):
         socket_dir = os.path.dirname(cups_server) if cups_server.startswith("/") else "/run/cups"
         return {"socket": (socket_dir, )}
 
-    def get_server_features(self, _source) -> dict[str, Any]:
+    def get_server_features(self, source) -> dict[str, Any]:
         f = self.file_transfer.get_printer_features()
+        if self.is_readonly() or getattr(source, "effective_readonly", lambda: False)():
+            f["printing"] = False
         f["attributes"] = ("printer-info", "device-uri")
         return {PrinterServer.PREFIX: f}
 

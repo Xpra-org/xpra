@@ -65,7 +65,7 @@ DISABLED: dict[str, tuple[dict, tuple[str, ...], tuple[str, ...]]] = {
     "gsettings-sync": ({"gsettings_sync": "no"}, ("gsettings-*", ), ()),
     "notifications": ({"notifications": False}, ("notification-*", ), ()),
     "pings": ({"pings": 0}, ("ping", "ping-*"), ()),
-    "readonly": ({"readonly": True}, ("keyboard-*", "pointer-*"), ()),
+    "readonly": ({"readonly": True}, ("keyboard-*", "pointer-*", "printer-*"), ("print", )),
     "readonly + windows": ({"readonly": True, "windows": False}, ("display-*", ), ("screenshot", "windowshot", "icon")),
     "remote-logging": ({"remote_logging": "no"}, ("logging-*", ), ()),
     "remote-logging=send": ({"remote_logging": "send"}, ("logging-event", ), ()),

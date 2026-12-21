@@ -124,8 +124,8 @@ def set_server_features(opts, mode: str) -> None:
         features.audio = features.gstreamer and b(opts.audio) and impcheck("audio")
         features.pulseaudio = features.audio and b(opts.pulseaudio) and impcheck("audio.pulseaudio")
         features.av_sync = features.audio and b(opts.av_sync)
-        features.file = b(opts.file_transfer) or b(opts.printing)
-        features.printer = b(opts.printing)
+        features.printer = b(opts.printing) and not opts.readonly
+        features.file = b(opts.file_transfer) or features.printer
         features.keyboard = not opts.readonly and impcheck("keyboard")
         features.pointer = not opts.readonly
         features.logging = b(opts.remote_logging)

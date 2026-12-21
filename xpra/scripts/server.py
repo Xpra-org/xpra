@@ -653,7 +653,7 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = f"unix:path={SYSTEM_DBUS_SOCKET}"
         protected_env["DBUS_SYSTEM_BUS_ADDRESS"] = f"unix:path={SYSTEM_DBUS_SOCKET}"
 
-    if str_to_bool(opts.printing):
+    if str_to_bool(opts.printing) and not opts.readonly:
         start_cupsd()
 
     # Daemonize:

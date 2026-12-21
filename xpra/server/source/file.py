@@ -8,6 +8,9 @@ from typing import Any
 from xpra.util.objects import typedict
 from xpra.net.file_transfer import FileTransferHandler
 from xpra.server.source.stub import StubClientConnection
+from xpra.log import Logger
+
+log = Logger("printing")
 
 
 class FileConnection(FileTransferHandler, StubClientConnection):
@@ -28,6 +31,13 @@ class FileConnection(FileTransferHandler, StubClientConnection):
 
     def parse_client_caps(self, c: typedict) -> None:
         FileTransferHandler.parse_file_transfer_caps(self, c)
+
+    def accept_data(self, *args, **kwargs) -> tuple[bool, bool, bool]:
+        acceptit, printit, openit = super().accept_data(*args, **kwargs)
+        if printit and getattr(self, "effective_readonly", lambda: False)():
+            log.warn("Warning: printing denied by readonly mode")
+            return False, False, False
+        return acceptit, printit, openit
 
     def get_info(self) -> dict[str, Any]:
         return {
