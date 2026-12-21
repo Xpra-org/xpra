@@ -70,7 +70,7 @@ Just like any other xpra server instance, a proxy instance can be also be querie
 
 </div>
 
-You can stop the proxy server just like any other servers with `xpra stop :$PROXYDISPLAY`.
+You can stop the proxy server just like any other servers with `xpra stop :$PROXYDISPLAY`. This is only allowed from local connections (unix domain sockets - which includes `ssh`, and named pipes).
 
 If you want to stop an individual proxy connection instead, you must identify the proxy instance that you want to stop then use `xpra stop :proxy-$PROXYPID`.
 

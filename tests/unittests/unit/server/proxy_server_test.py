@@ -275,7 +275,7 @@ class ProxyControlTest(unittest.TestCase):
         from xpra.server.proxy import server as proxy_server
         from xpra.server.proxy.server import ProxyServer
 
-        def stop_allowed(client_shutdown, can_stop: bool, socktype="tcp", authenticators=(), options=None) -> bool:
+        def stop_allowed(client_shutdown, can_stop: bool, socktype="socket", authenticators=(), options=None) -> bool:
             server = ProxyServer.__new__(ProxyServer)
             server.client_shutdown = client_shutdown
             server._requests = set()
@@ -301,12 +301,18 @@ class ProxyControlTest(unittest.TestCase):
         self.assertTrue(stop_allowed(None, False, socktype="socket", authenticators=(Mock(), )))
         # the option overrides the default policy:
         for can_stop in (False, True):
-            for socktype in ("tcp", "named-pipe", "socket"):
+            for socktype in ("named-pipe", "socket"):
                 self.assertTrue(stop_allowed(True, can_stop, socktype=socktype))
                 self.assertFalse(stop_allowed(False, can_stop, socktype=socktype, authenticators=(Mock(), )))
         # the socket option still has the last word:
         self.assertFalse(stop_allowed(True, True, options={"stop": "no"}))
         self.assertTrue(stop_allowed(False, False, options={"stop": "yes"}))
+        # remote connections are always refused:
+        for socktype in ("tcp", "ssl", "ws", "wss", "ssh", "quic", "vsock"):
+            for client_shutdown in (None, True, False):
+                with self.subTest(socktype=socktype, client_shutdown=client_shutdown):
+                    self.assertFalse(stop_allowed(client_shutdown, True, socktype=socktype,
+                                                  authenticators=(Mock(), ), options={"stop": "yes"}))
 
     def test_register_request_requires_socket_option(self):
         from xpra.net.constants import ConnectionMessage

@@ -514,8 +514,15 @@ class ProxyServer(ServerCore):
                 authlog.estr(e)
 
     def handle_stop_request(self, proto) -> None:
+        socktype = get_socktype(proto)
+        if socktype not in ("socket", "named-pipe"):
+            # this includes ssh clients, as those connect via the unix domain socket
+            msg = "proxy servers can only be stopped from local connections"
+            log.warn(f"Warning: `stop` request denied for {socktype!r} connection")
+            log.warn(f" {msg}")
+            self.network.send_disconnect(proto, ConnectionMessage.PERMISSION_ERROR, msg)
+            return
         if self.client_shutdown is None:
-            socktype = get_socktype(proto)
             default_can_stop = CAN_STOP_PROXY
             default_can_stop |= socktype in STOP_PROXY_SOCKET_TYPES
             default_can_stop |= (socktype in STOP_PROXY_AUTH_SOCKET_TYPES) and bool(proto.authenticators)
