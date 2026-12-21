@@ -117,9 +117,10 @@ class OpenRequestsWindow:
         return btn
 
     def add_request(self, cb_answer, send_id: str, dtype: str, url: str, filesize: int,
-                    printit: bool, openit: bool, timeout: int, icon: tuple | None = None) -> None:
+                    printit: bool, openit: bool, timeout: int, icon: tuple | None = None,
+                    remote_open: bool = False) -> None:
         expires = monotonic() + timeout
-        self.requests.append((cb_answer, send_id, dtype, url, filesize, printit, openit, icon, expires))
+        self.requests.append((cb_answer, send_id, dtype, url, filesize, printit, openit, icon, remote_open, expires))
         self.populate_table()
         if not self.populate_timer:
             self.schedule_timer()
@@ -167,13 +168,13 @@ class OpenRequestsWindow:
             add_style_class(heading, "xpra-heading")
             grid.attach(heading, i, 0, 1, 1)
         row = 1
-        for cb_answer, send_id, dtype, url, filesize, printit, openit, icon, expires in self.requests:
+        for cb_answer, send_id, dtype, url, filesize, printit, openit, icon, remote_open, expires in self.requests:
             details = ""
             if dtype == "file" and filesize > 0:
                 details = "%sB" % std_unit_dec(filesize)
             expires_label = l()
             self.expire_labels[send_id] = (expires_label, expires)
-            buttons = self.action_buttons(cb_answer, send_id, dtype, printit, openit)
+            buttons = self.action_buttons(cb_answer, send_id, dtype, printit, openit, remote_open)
             main_label = l(url)
             if dtype == "url" and url.find("?") > 0 and len(url) > 48:
                 parts = url.split("?", 1)
@@ -212,7 +213,8 @@ class OpenRequestsWindow:
             self.populate_table()
             self.window.resize(1, 1)
 
-    def action_buttons(self, cb_answer: Callable, send_id: str, dtype: str, printit: bool, openit: bool):
+    def action_buttons(self, cb_answer: Callable, send_id: str, dtype: str, printit: bool, openit: bool,
+                       remote_open: bool):
         hbox = Gtk.HBox()
 
         def remove_entry(can_close=False) -> None:
@@ -276,14 +278,16 @@ class OpenRequestsWindow:
         hbox.pack_start(cancel_btn)
         if dtype == "url":
             hbox.pack_start(self.btn("Open Locally", accept, "open.png"))
-            hbox.pack_start(self.btn("Open on server", remote))
+            if remote_open:
+                hbox.pack_start(self.btn("Open on server", remote))
         elif printit:
             hbox.pack_start(self.btn("Print", progressaccept, "printer.png"))
         else:
             hbox.pack_start(self.btn("Download", progress, "download.png"))
             if openit:
                 hbox.pack_start(self.btn("Download and Open", progressaccept, "open.png"))
-                hbox.pack_start(self.btn("Open on server", remote))
+                if remote_open:
+                    hbox.pack_start(self.btn("Open on server", remote))
         return hbox
 
     def schedule_timer(self) -> None:
