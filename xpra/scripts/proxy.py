@@ -176,7 +176,11 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
     log(f"start_server_subprocess: existing_sockets={existing_sockets}")
 
     cmd = [script_file, mode] + args  # ie: ["/usr/bin/xpra", "start-desktop", ":100"]
-    cmd += get_start_server_args(opts, uid, gid)  # ie: ["--exit-with-children", "--start-child=xterm"]
+    root_start = POSIX and getuid() == 0 and uid != 0
+    # Comparing against the target user's defaults here would read their config as root.
+    # The new server also parses its initial defaults as root, before dropping privileges.
+    defaults_uid, defaults_gid = (0, 0) if root_start else (uid, gid)
+    cmd += get_start_server_args(opts, defaults_uid, defaults_gid)  # ie: ["--exit-with-children", "--start-child=xterm"]
     debug_args = os.environ.get("XPRA_SUBPROCESS_DEBUG")
     if debug_args is None:
         debug_args = ",".join(get_debug_args())
@@ -205,6 +209,9 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
             popen_kwargs["process_group"] = 0
             cmd.append("--daemon=yes")
             cmd.append("--systemd-run=no")
+            if root_start:
+                # Early D-Bus and CUPS setup must not launch system daemons as root.
+                env = dict(env, XPRA_SYSTEM_DBUS="0", XPRA_SYSTEM_CUPS="0")
             if getuid() == 0 and (uid != 0 or gid != 0):
                 cmd.append(f"--uid={uid}")
                 cmd.append(f"--gid={gid}")

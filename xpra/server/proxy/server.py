@@ -909,8 +909,13 @@ class ProxyServer(ServerCore):
         args: list[str] = []
         if display:
             args = [display]
-        # allow the client to override some options:
-        opts = make_defaults_struct(username=username, uid=uid, gid=gid)
+        # A root proxy must not read configuration files controlled by the session user.
+        if POSIX and getuid() == 0:
+            if uid <= 0 or gid <= 0:
+                raise PermissionError("a root proxy requires a non-root session uid and gid")
+            opts = make_defaults_struct()
+        else:
+            opts = make_defaults_struct(username=username, uid=uid, gid=gid)
         for k, v in sns.items():
             k = bytestostr(k)
             if k in ("mode", "display"):

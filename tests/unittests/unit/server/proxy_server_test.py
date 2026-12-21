@@ -576,6 +576,26 @@ class ProxyControlTest(unittest.TestCase):
         instance.queue_client_packet.assert_not_called()
         instance.queue_server_packet.assert_not_called()
 
+    @patch("xpra.server.proxy.server.POSIX", True)
+    @patch("xpra.server.proxy.server.getuid", return_value=0)
+    def test_root_starts_session_with_proxy_defaults(self, _getuid):
+        from xpra.server.proxy.server import ProxyServer
+        proc = Mock(pid=1234)
+        with (
+            patch("xpra.server.proxy.server.make_defaults_struct", return_value=Mock(attach=True, start_via_proxy=True)) as defaults,
+            patch("xpra.server.proxy.server.start_server_subprocess", return_value=(proc, "/tmp/socket", ":100")) as spawn,
+            patch("xpra.server.proxy.server.get_child_reaper"),
+        ):
+            ProxyServer.start_new_session(Mock(), "user", None, 1000, 1000, {"mode": "desktop", "display": ":100"})
+            defaults.assert_called_once_with()
+            self.assertEqual(spawn.call_args.args[4:7], ("user", 1000, 1000))
+            self.assertFalse(spawn.call_args.args[3].attach)
+            self.assertFalse(spawn.call_args.args[3].start_via_proxy)
+            with self.assertRaises(PermissionError):
+                ProxyServer.start_new_session(Mock(), "root", None, 0, 1000, {})
+            defaults.assert_called_once_with()
+            spawn.assert_called_once()
+
     def test_start_override_control_characters(self):
         from xpra.server.proxy.server import ProxyServer
         options = {

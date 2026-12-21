@@ -9,6 +9,7 @@
     * [for video](https://github.com/Xpra-org/xpra/issues/5122)
   * [QUIC congestion control](https://github.com/Xpra-org/xpra/issues/4202)
 * 🛡️ Security:
+  * [root proxy session starts no longer read the session user's config as root or launch system daemons](https://github.com/Xpra-org/xpra/commit/7e2005eac357f3770e876002a03cd7f575f07b05)
   * [authentication errors leave clients waiting until they time out](https://github.com/Xpra-org/xpra/commit/b74e8b7943376736812563144c04a5a62f813e85)
   * [GPU security and containers](https://github.com/Xpra-org/xpra/issues/5088): [GPU accelerated secure pods](https://github.com/Xpra-org/xpra/blob/master/packaging/containers/podman/GPU.md), [landlock `+gpu`](https://github.com/Xpra-org/xpra/issues/5086), [SELinux domain for the encoder server](https://github.com/Xpra-org/xpra/issues/5087)
 * 🌈 Encodings:

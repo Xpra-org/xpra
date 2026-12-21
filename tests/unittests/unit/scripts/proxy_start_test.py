@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from xpra.os_util import POSIX, OSX
 
@@ -97,6 +97,31 @@ class TestStartServerSubprocess(unittest.TestCase):
                 with self.assertRaises(InitException, msg=f"{display=}"):
                     self.start([display])
                 popen.assert_not_called()
+
+    def test_root_start_uses_root_defaults_and_disables_system_daemons(self):
+        from xpra.scripts import proxy
+        opts = self.make_opts()
+        opts.min_port = 0
+        process = Mock(pid=1234)
+        with (
+            patch.object(proxy, "getuid", return_value=0),
+            patch.object(proxy, "get_start_server_args", return_value=[]) as args,
+            patch("xpra.platform.dotxpra.DotXpra") as dotxpra,
+            patch.object(proxy, "Popen", return_value=process) as popen,
+            patch.object(proxy, "add_process"),
+            patch.object(proxy, "identify_new_socket", return_value=("/tmp/socket", ":77")),
+            patch("xpra.platform.displayfd.read_displayfd", return_value=b"77\n"),
+        ):
+            dotxpra.return_value.socket_paths.return_value = ()
+            proxy.start_server_subprocess(self.script, [":77"], "seamless", opts,
+                                          "user", 1000, 1000, {"XPRA_SYSTEM_DBUS": "1", "XPRA_SYSTEM_CUPS": "1"})
+        args.assert_called_once_with(opts, 0, 0)
+        cmd = popen.call_args.args[0]
+        self.assertIn("--uid=1000", cmd)
+        self.assertIn("--gid=1000", cmd)
+        self.assertIn("--min-port=1024", cmd)
+        self.assertEqual(popen.call_args.kwargs["env"]["XPRA_SYSTEM_DBUS"], "0")
+        self.assertEqual(popen.call_args.kwargs["env"]["XPRA_SYSTEM_CUPS"], "0")
 
 
 class TestValidateDisplayArg(unittest.TestCase):

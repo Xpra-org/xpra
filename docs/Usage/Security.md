@@ -145,6 +145,7 @@ Some specific options have a direct impact on the security of the system:
 * `idle-timeout` to prevent unused client sessions from consuming server resources
 * `server-idle-timeout` to prevent unused servers from consuming resources
 * `start-via-proxy` causes the sessions to be registered with the system's login service, which usually has the effect of moving them to their own session control group
+* On POSIX, root proxy starts use the proxy's defaults and client start overrides without reading the session user's config as root. These starts do not launch system D-Bus or CUPS daemons.
 * `systemd-run` runs the server in a transient systemd scope unit
 * `proxy-start-sessions=yes|no` should be disabled if only existing sessions should be accessed via the proxy server
 * `daemon`, `chdir`, `pidfile`, `log-dir` and `log-file`: the server's filesystem context
