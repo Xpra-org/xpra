@@ -471,7 +471,14 @@ class ChildCommandServer(StubSubsystem):
 
     def _handle_hello_command(self, proto, caps: typedict, wait_time: int) -> bool:
         command = caps.strtupleget("run")
-        if not command:
+        if not self.start_new_commands:
+            log.warn("Warning: refused request to run a command,")
+            log.warn(" `start-new-commands` is disabled")
+            response = {
+                "code": ExitCode.UNSUPPORTED,
+                "message": "this feature is currently disabled",
+            }
+        elif not command:
             response = {
                 "code": ExitCode.NO_DATA,
                 "message": "missing command",
