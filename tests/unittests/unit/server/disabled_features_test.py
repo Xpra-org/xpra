@@ -400,7 +400,7 @@ class DisabledFeaturesTest(unittest.TestCase):
                 args = (socktype, readonly, conn_readonly)
                 for request, expected in {
                     "stop": writable or local, "exit": writable or local,
-                    "run": writable, "exec": writable, "detach": writable,
+                    "run": writable, "exec": writable, "detach": writable, "print": writable,
                     "info": True, "version": True, "id": True,
                 }.items():
                     with self.subTest(request=request, args=args):

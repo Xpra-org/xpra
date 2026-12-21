@@ -323,6 +323,9 @@ class PrinterServer(StubSubsystem):
             log.error("Error: received printer definitions data")
             log.error(" but this server does not support printer forwarding")
             return
+        if self.is_readonly(proto):
+            log.warn("Warning: printer devices denied by readonly mode")
+            return
         ss = self.get_server_source(proto, PrinterConnection)
         if ss is None:
             return

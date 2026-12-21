@@ -631,7 +631,7 @@ class ServerCore(GLibServer):
 
     def is_request_denied_by_readonly(self, proto, request: str) -> bool:
         # control commands are filtered by the `control` subsystem
-        if request not in ("stop", "exit", "run", "exec", "detach"):
+        if request not in ("stop", "exit", "print", "run", "exec", "detach"):
             return False
         if not (self.is_readonly(proto) or is_connection_readonly(proto)):
             return False

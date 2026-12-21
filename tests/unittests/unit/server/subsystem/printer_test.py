@@ -53,6 +53,17 @@ class PrintRequestTest(unittest.TestCase):
         self.assertEqual(hello[0], "hello")
         return typedict(hello[1]["printer"])
 
+    def test_readonly_denies_printer_devices(self):
+        from xpra.server.source.printer import PrinterConnection
+        for server_readonly, client_readonly in ((False, False), (True, False), (False, True)):
+            with self.subTest(server_readonly=server_readonly, client_readonly=client_readonly):
+                source = MagicMock(spec=PrinterConnection)
+                source.effective_readonly = lambda: client_readonly
+                self.owner.readonly = server_readonly
+                self.owner.get_server_source = lambda *_args: source
+                self.printer._process_devices(Proto(), Packet("printer-devices", {"printer": {}}))
+                self.assertEqual(source.set_printers.called, not (server_readonly or client_readonly))
+
     def test_request_then_file(self):
         proto = Proto()
         file_data = b"%PDF" * (128 * 1024)
