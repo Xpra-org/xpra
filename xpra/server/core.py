@@ -387,8 +387,8 @@ class ServerCore(GLibServer):
             log.info(run_info)
 
     def notify_new_user(self, ss) -> None:
-        if notifications := self.get_subsystem("notifications"):
-            notifications.notify_new_user(ss)
+        if notification := self.get_subsystem("notification"):
+            notification.notify_new_user(ss)
 
     # #####################################################################
     # packets / protocols:
