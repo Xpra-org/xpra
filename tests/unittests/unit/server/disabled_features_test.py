@@ -21,6 +21,7 @@ from unittest.mock import Mock, patch
 import xpra
 from xpra.exit_codes import ExitCode
 from xpra.net.common import Packet
+from xpra.net.control.common import ControlCode
 from xpra.net.dispatch import PacketDispatcher
 from xpra.scripts.config import make_defaults_struct
 from xpra.server import base, features
@@ -296,7 +297,7 @@ class DisabledFeaturesTest(unittest.TestCase):
         notify.assert_called_once_with(source)
 
     ######################################################################
-    # known gaps: remove `expectedFailure` with the fix
+    # disabled options must be honoured by every code path
 
     def test_start_new_commands_hello_requests(self):
         server = self.make_server(start_new_commands=False)
@@ -310,16 +311,22 @@ class DisabledFeaturesTest(unittest.TestCase):
                 response = proto.send_now.call_args.args[0][1]["run_response"]
                 self.assertEqual(response["code"], ExitCode.UNSUPPORTED)
 
-    @unittest.expectedFailure
-    def test_toggle_feature_cannot_enable(self):
+    def test_toggle_feature_one_way(self):
         for feature, prefix in {"start-new-commands": "command", "client-shutdown": "shutdown"}.items():
-            with self.subTest(feature=feature):
-                attr = feature.replace("-", "_")
-                server = self.make_server(**{attr: False})
-                control = server.subsystems["control"]
-                control.add_default_control_commands()
-                control.process_control_command(Mock(_conn=Mock(options={})), "toggle-feature", feature, "yes")
-                self.assertFalse(getattr(server.subsystems[prefix], attr))
+            for enabled in (True, False):
+                with self.subTest(feature=feature, enabled=enabled):
+                    attr = feature.replace("-", "_")
+                    server = self.make_server(**{attr: enabled})
+                    control = server.subsystems["control"]
+                    control.add_default_control_commands()
+
+                    def toggle(state: str) -> int:
+                        proto = Mock(_conn=Mock(options={}))
+                        return control.process_control_command(proto, "toggle-feature", feature, state)[0]
+                    self.assertEqual(toggle("no"), ControlCode.OK)
+                    self.assertFalse(getattr(server.subsystems[prefix], attr))
+                    self.assertEqual(toggle("yes"), ControlCode.FAILED)
+                    self.assertFalse(getattr(server.subsystems[prefix], attr))
 
     def test_open_data_response(self):
         from xpra.net.file_transfer import FileTransferHandler, OPEN
