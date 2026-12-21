@@ -60,6 +60,7 @@ class RunCommandTest(unittest.TestCase):
             idle_add=GLib.idle_add, timeout_add=GLib.timeout_add, source_remove=GLib.source_remove,
         )
         self.command = ChildCommandServer(server)
+        self.command.start_new_commands = True
 
     def tearDown(self):
         self.command.cleanup()
