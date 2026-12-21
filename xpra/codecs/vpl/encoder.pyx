@@ -15,7 +15,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.codecs.constants import (
-    VideoSpec, get_profile, get_level, get_level_value, get_level_tuple, is_screen_content, is_video_content,
+    VideoSpec, EncodingNotSupported, get_profile, get_level, get_level_value, get_level_tuple, is_screen_content, is_video_content,
 )
 from xpra.codecs.image import ImageWrapper
 from xpra.util.objects import typedict, AtomicInteger
@@ -276,8 +276,11 @@ cdef class Encoder:
                                         self.speed, profile_id, level_idc, self.low_power,
                                         self.content_hint, self.full_range)
         if status != VPL_ENC_OK:
-            raise RuntimeError("failed to create VPL encoder (%dx%d): %s" % (
-                self.width, self.height, vpl_encode_status_str(status).decode("latin-1")))
+            msg = "failed to create VPL encoder (%dx%d): %s" % (
+                self.width, self.height, vpl_encode_status_str(status).decode("latin-1"))
+            if status == VPL_ENC_NOT_AVAILABLE:
+                raise EncodingNotSupported(msg)
+            raise RuntimeError(msg)
 
     cdef void reinit_context(self):
         # the colour range is baked into the SPS VUI when the encoder is created,

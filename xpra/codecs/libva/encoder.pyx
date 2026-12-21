@@ -74,6 +74,7 @@ cdef extern from "va_encode.h":
     const char       *libva_encode_get_last_error()
     int               libva_encode_get_major()
     int               libva_encode_get_minor()
+    int               libva_encode_supports(const char *encoding)
 
     LibVAEncodeStatus libva_encoder_create(LibVAEncoder **out, const char *encoding,
                                            const char *profile, int level,
@@ -173,7 +174,7 @@ def get_info() -> dict[str, Any]:
 
 
 def get_encodings() -> Sequence[str]:
-    return tuple(ENCODINGS)
+    return tuple(encoding for encoding in ENCODINGS if libva_encode_supports(encoding.encode("ascii")))
 
 
 MAX_WIDTH, MAX_HEIGHT = 4096, 4096
@@ -196,7 +197,7 @@ def get_specs() -> Sequence[VideoSpec]:
             cpu_cost=35,
             gpu_cost=50,
         )
-        for encoding in ENCODINGS
+        for encoding in get_encodings()
     )
 
 

@@ -707,6 +707,7 @@ static int try_device(const char *device) {
         g_h264_supported = h264_ok;
         g_vp8_supported = vp8_ok;
         g_vp9_supported = vp9_ok;
+        g_error[0] = 0;
         if (h264_ok) {
             libva_log("libva encode: selected H.264 %s profile with %s",
                       h264_profile_name(g_h264_profile), entrypoint_name(g_h264_entrypoint));
@@ -816,6 +817,20 @@ int libva_encode_get_minor(void) {
     return g_minor;
 }
 
+int libva_encode_supports(const char *encoding) {
+    LibVACodec codec;
+    if (!codec_from_name(encoding, &codec))
+        return 0;
+    if (libva_encode_startup() != LIBVA_ENC_OK)
+        return 0;
+    switch (codec) {
+        case LIBVA_CODEC_H264: return g_h264_supported;
+        case LIBVA_CODEC_VP8: return g_vp8_supported;
+        case LIBVA_CODEC_VP9: return g_vp9_supported;
+        default: return 0;
+    }
+}
+
 static void fill_invalid_picture(VAPictureH264 *pic) {
     memset(pic, 0, sizeof(*pic));
     pic->picture_id = VA_INVALID_SURFACE;
@@ -896,10 +911,10 @@ LibVAEncodeStatus libva_encoder_create(LibVAEncoder **out, const char *encoding,
         return LIBVA_ENC_ERROR;
     if (libva_encode_startup() != LIBVA_ENC_OK)
         return LIBVA_ENC_NOT_AVAILABLE;
-    if ((codec == LIBVA_CODEC_H264 && !g_h264_supported) ||
-        (codec == LIBVA_CODEC_VP8 && !g_vp8_supported) ||
-        (codec == LIBVA_CODEC_VP9 && !g_vp9_supported))
+    if (!libva_encode_supports(encoding)) {
+        snprintf(g_error, sizeof(g_error), "%.100s encoding is not supported by the selected VA device", encoding);
         return LIBVA_ENC_NOT_AVAILABLE;
+    }
 
     enc = (LibVAEncoder *)calloc(1, sizeof(LibVAEncoder));
     if (!enc)
