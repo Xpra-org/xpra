@@ -311,22 +311,30 @@ class DisabledFeaturesTest(unittest.TestCase):
                 control.process_control_command(Mock(_conn=Mock(options={})), "toggle-feature", feature, "yes")
                 self.assertFalse(getattr(server.subsystems[prefix], attr))
 
-    @unittest.expectedFailure
-    def test_open_files_data_response(self):
+    def test_open_data_response(self):
         from xpra.net.file_transfer import FileTransferHandler, OPEN
-        handler = FileTransferHandler()
-        handler.init_attributes("yes", "1G", "no", "no", "no", "true")
-        self.assertFalse(handler.open_files)
-        # this is what the client claims in its `hello`:
-        handler.parse_file_transfer_caps(typedict({
-            "file": {"enabled": True, "ask": True, "open": True, "ask-timeout": 10, "size-limit": 1024},
-        }))
-        handler.send = Mock()
-        with patch("xpra.net.file_transfer.GLib") as glib, patch.object(handler, "_open_file") as open_file:
-            glib.idle_add.side_effect = lambda fn, *args: fn(*args)
-            handler.send_file("/tmp/uploaded", "", b"data", 4, openit=True, send_id="request")
-            handler._process_data_response(Packet("file-data-response", "request", OPEN))
-        open_file.assert_not_called()
+        for dtype, url, method in (("file", "/tmp/uploaded", "_open_file"), ("url", "https://example.com", "_open_url")):
+            for enabled in ("yes", "auto", "no"):
+                with self.subTest(dtype=dtype, enabled=enabled):
+                    handler = FileTransferHandler()
+                    handler.init_attributes("yes", "1G", "no", enabled, enabled, "true")
+                    # this is what the client claims in its `hello`:
+                    handler.parse_file_transfer_caps(typedict({
+                        "file": {
+                            "enabled": True, "ask": True, "ask-timeout": 10, "size-limit": 1024,
+                            "open": True, "open-url": True, "open-url-ask": True,
+                        },
+                    }))
+                    handler.send = Mock()
+                    with patch("xpra.net.file_transfer.GLib") as glib, patch.object(handler, method) as do_open:
+                        glib.idle_add.side_effect = lambda fn, *args: fn(*args)
+                        if dtype == "file":
+                            handler.send_file(url, "", b"data", 4, openit=True, send_id="request")
+                        else:
+                            handler.send_open_url(url)
+                        send_id = tuple(handler.pending_send_data)[0]
+                        handler._process_data_response(Packet("file-data-response", send_id, OPEN))
+                    self.assertEqual(do_open.called, enabled != "no")
 
     @unittest.expectedFailure
     def test_lock_disabled_detach(self):

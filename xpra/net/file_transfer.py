@@ -1296,6 +1296,10 @@ class FileTransferHandler(FileTransferAttributes):
                                       spd.printit, spd.openit, spd.options, send_id)
             else:
                 assert spd.openit and accept == OPEN
+                if not self.open_files:
+                    filelog.warn("Warning: refused request to open the file %r", spd.url)
+                    filelog.warn(" opening files is disabled")
+                    return
                 # try to open at this end, on the main thread (it spawns a subprocess):
                 GLib.idle_add(self._open_file, spd.url)
         elif spd.datatype == "url":
@@ -1303,6 +1307,10 @@ class FileTransferHandler(FileTransferAttributes):
                 self.do_send_open_url(spd.url, send_id)
             else:
                 assert accept == OPEN
+                if not self.open_url:
+                    filelog.warn("Warning: refused request to open the url %r", spd.url)
+                    filelog.warn(" opening urls is disabled")
+                    return
                 # open it at this end, on the main thread (it spawns a subprocess):
                 GLib.idle_add(self._open_url, spd.url)
         else:
