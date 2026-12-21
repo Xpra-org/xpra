@@ -21,8 +21,8 @@
 %define python3_version                3.8
 
 Name:           python3-gobject
-Version:        3.58.1
-Release:        2%{?dist}
+Version:        3.58.2
+Release:        1%{?dist}
 Summary:        Python bindings for GObject Introspection
 
 License:        LGPL-2.1-or-later
@@ -73,7 +73,7 @@ This package contains files required to embed PyGObject
 
 %prep
 sha256=`sha256sum %{SOURCE0} | awk '{print $1}'`
-if [ "${sha256}" != "4c80598ade17fbaa7798e01a25d0bf29ce109740786026a074c5c62bb3e79d23" ]; then
+if [ "${sha256}" != "8247a76cf09b259e604d2d57320aecd5f4e904c20ce85604030f8678e3ea49e9" ]; then
 	echo "invalid checksum for %{SOURCE0}"
 	exit 1
 fi
@@ -107,6 +107,9 @@ fi
 %{_libdir}/pkgconfig/pygobject-3.0.pc
 
 %changelog
+* Mon Dec 21 2026 Antoine Martin <antoine@xpra.org> - 3.58.2-1
+- new upstream release
+
 * Mon Oct 19 2026 Antoine Martin <antoine@xpra.org> - 3.58.1-2
 - obsolete the old -gobject-base-noarch subpackage
 
