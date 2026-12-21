@@ -185,12 +185,13 @@ class VideoEncodeTest(unittest.TestCase):
         source.is_cancelled = Mock(return_value=False)
         source.csc_clean = Mock()
         source.ve_clean = Mock()
-        with patch("xpra.server.window.video_compress.videolog.warn") as warn:
+        # `Logger` uses `__slots__`, so patch the whole module logger rather than its `warn` attribute:
+        with patch("xpra.server.window.video_compress.videolog") as videolog:
             self.assertTrue(source.setup_pipeline(((1,), (2,)), 640, 480, "BGRX"))
         self.assertEqual(source.setup_pipeline_option.call_count, 2)
         source.csc_clean.assert_called_once_with(None)
         source.ve_clean.assert_called_once_with(None)
-        warn.assert_not_called()
+        videolog.warn.assert_not_called()
 
     def test_grayscale_conversion(self) -> None:
         if load_codec("csc_libyuv") is None:
