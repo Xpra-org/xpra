@@ -13,7 +13,8 @@ from unittest.mock import MagicMock, patch
 from xpra.net.packet_type import FILE_DATA_RESPONSE
 from xpra.net.common import Packet
 from xpra.net.control.common import ControlError
-from xpra.util.objects import AdHocStruct
+from xpra.exit_codes import ExitCode
+from xpra.util.objects import AdHocStruct, typedict
 from xpra.os_util import POSIX
 from unit.test_util import silence_info
 from unit.server.subsystem.servermixintest_util import ServerMixinTest
@@ -316,6 +317,50 @@ class PrinterLandlockTest(unittest.TestCase):
         self.assertEqual(self.get_paths(env={"CUPS_SERVER": "/shared/cups/cups.sock"}), {"socket": ("/shared/cups", )})
         # a remote cups server does not use a socket path:
         self.assertEqual(self.get_paths(env={"CUPS_SERVER": "localhost:631"}), {"socket": ("/run/cups", )})
+
+
+class PrinterReadonlyTest(unittest.TestCase):
+
+    def test_readonly_denies_printing_and_printer_devices(self):
+        from xpra.server.subsystem.printer import PrinterServer
+
+        for server_readonly, source_readonly, connection_readonly in (
+            (True, False, False), (False, True, False), (False, False, True),
+        ):
+            with self.subTest(server=server_readonly, source=source_readonly, connection=connection_readonly):
+                source = MagicMock()
+                source.effective_readonly.return_value = source_readonly
+                owner = SimpleNamespace(hello_request_handlers={}, readonly=server_readonly,
+                                        get_server_source=lambda _proto: source)
+                printer = PrinterServer(owner)
+                printer.file_transfer.init_attributes("no", "1M", "yes")
+                proto = SimpleNamespace(_conn=SimpleNamespace(options={"readonly": connection_readonly}))
+                with patch.object(PrinterServer, "do_print_file") as do_print:
+                    self.assertFalse(printer._handle_hello_request_print(proto, AdHocStruct()))
+                    printer._process_file(proto, Packet("printer-file"))
+                    printer._process_devices(proto, Packet("printer-devices", {}))
+                do_print.assert_not_called()
+                source.set_printers.assert_not_called()
+                if server_readonly:
+                    code, _message = printer.do_print_file(Packet("printer-file"))
+                    self.assertEqual(code, ExitCode.UNSUPPORTED)
+
+    def test_writable_printing(self):
+        from xpra.server.subsystem.printer import PrinterServer
+
+        source = MagicMock()
+        source.effective_readonly.return_value = False
+        owner = SimpleNamespace(hello_request_handlers={}, readonly=False, subsystems={},
+                                get_server_source=lambda _proto: source, send_disconnect=MagicMock())
+        printer = PrinterServer(owner)
+        printer.file_transfer.init_attributes("no", "1M", "yes")
+        proto = MagicMock(_conn=SimpleNamespace(options={"readonly": "no"}))
+        with patch.object(PrinterServer, "do_print_file", return_value=(ExitCode.OK, "ok")) as do_print:
+            self.assertTrue(printer._handle_hello_request_print(proto, typedict({"print": ("print", "job", b"data")})))
+            printer._process_file(proto, Packet("printer-file", "job", b"data"))
+        self.assertEqual(do_print.call_count, 2)
+        printer._process_devices(proto, Packet("printer-devices", {}))
+        source.set_printers.assert_called_once()
 
 
 class PrinterDefinitionTest(unittest.TestCase):

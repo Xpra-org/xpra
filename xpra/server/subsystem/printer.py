@@ -15,6 +15,7 @@ from xpra.server.source.file import FileConnection
 from xpra.util.stats import to_std_unit
 from xpra.os_util import WIN32, POSIX
 from xpra.util.str_fn import repr_ellipsized, csv
+from xpra.util.parsing import str_to_bool
 from xpra.auth.auth_helper import AuthDef
 from xpra.util.objects import typedict
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
@@ -161,7 +162,14 @@ class PrinterServer(StubSubsystem):
         self.file_transfer.printing = printing
         log("init_printing() printing=%s", printing)
 
+    def _is_readonly_print_request(self, proto) -> bool:
+        options = getattr(getattr(proto, "_conn", None), "options", {}) or {}
+        return self.is_readonly(proto) or bool(str_to_bool(options.get("readonly", False)))
+
     def _handle_hello_request_print(self, proto, caps: typedict) -> bool:
+        if self._is_readonly_print_request(proto):
+            log.warn("Warning: printing denied by readonly mode")
+            return False
         print_packet = caps.tupleget("print")
         if not print_packet:
             raise RuntimeError("print data is missing!")
@@ -177,7 +185,10 @@ class PrinterServer(StubSubsystem):
         self.server.send_disconnect(proto, ConnectionMessage.DONE)
         return True
 
-    def _process_file(self, _proto, packet: Packet) -> None:
+    def _process_file(self, proto, packet: Packet) -> None:
+        if self._is_readonly_print_request(proto):
+            log.warn("Warning: printing denied by readonly mode")
+            return
         code, message = self.do_print_file(packet)
         if code != ExitCode.OK:
             log.warn(message)
@@ -186,6 +197,8 @@ class PrinterServer(StubSubsystem):
         # ie: from the xpraforwarder we call this command:
         # command = ["xpra", "print", "socket:/path/tosocket",
         #           filename, mimetype, source, title, printer, no_copies, print_options]
+        if getattr(self.server, "readonly", False):
+            return ExitCode.UNSUPPORTED, "printing denied by readonly mode"
         assert self.file_transfer.printing
         # log("_process_print(%s, %s)", proto, packet)
         if len(packet) < 3:
@@ -269,6 +282,9 @@ class PrinterServer(StubSubsystem):
         if not self.file_transfer.printing or WIN32:
             log.error("Error: received printer definitions data")
             log.error(" but this server does not support printer forwarding")
+            return
+        if self._is_readonly_print_request(proto):
+            log.warn("Warning: printer devices denied by readonly mode")
             return
         ss = self.get_server_source(proto)
         if ss is None:
