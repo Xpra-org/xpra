@@ -8,7 +8,7 @@ from typing import Any
 from xpra.util.objects import typedict
 from xpra.util.parsing import str_to_bool
 from xpra.util.str_fn import csv
-from xpra.net.common import Packet, PacketElement
+from xpra.net.common import Packet, PacketElement, is_connection_readonly
 from xpra.net.control.common import ControlCode, ControlError, parse_boolean_value
 from xpra.server.common import get_sources_by_type
 from xpra.server.subsystem.stub import StubSubsystem
@@ -81,6 +81,11 @@ class ControlHandler(StubSubsystem):
         command_req = tuple(str(x) for x in caps.tupleget("command_request"))
         if not command_req:
             return False
+        if command_req[0] not in READONLY_CONTROL_COMMANDS and (self.is_readonly(proto) or is_connection_readonly(proto)):
+            msg = f"control command {command_req[0]!r} denied by readonly mode"
+            log.warn(f"Warning: {msg}")
+            proto.send_now(Packet("hello", {"command_response": (int(ControlCode.FAILED), msg)}))
+            return True
         self.handle_command_request(proto, *command_req)
         return True
 

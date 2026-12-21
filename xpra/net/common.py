@@ -462,6 +462,15 @@ def is_request_allowed(proto, request="info", default=True) -> bool:
     return r
 
 
+def is_connection_readonly(proto) -> bool:
+    """
+    Checks the `readonly` socket option,
+    for connections without a client source (see `ReadonlyConnection`): the `hello` requests.
+    """
+    options = getattr(getattr(proto, "_conn", None), "options", None) or {}
+    return str_to_bool(options.get("readonly", False))
+
+
 def parse_thread_getloadavg() -> bool:
     """
     Whether the ping handlers can call `getloadavg()`, they run on the network parse thread.

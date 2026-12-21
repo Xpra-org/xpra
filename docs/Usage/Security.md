@@ -150,7 +150,7 @@ Some specific options have a direct impact on the security of the system:
 * `source=SOURCE` and `env=ENV`: anything that modifies the server's environment variables can potentially be used to subvert the server process
 * `source-start=SOURCE_START`, `start-env=START_ENV`: as above, but for commands started by the server
 * `mdns` will advertise sessions on local networks
-* `readonly` sessions are unable to receive any keyboard or pointer input. Printing requests are also refused.
+* `readonly` sessions are unable to receive any keyboard or pointer input. Requests to print, run commands, detach clients or use `xpra control` are also refused, and only local connections can `stop` or `exit` the server
 * `sharing` and `lock` control if and when sessions are transferred between clients
 * `border`, `min-size`, `max-size`, `modal-windows`: to distinguish and constrain remote windows
 * `challenge-handlers` to restrict the type of authentication mechanisms the client will use (ie: prevent password prompts)
