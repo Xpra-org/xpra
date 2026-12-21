@@ -9,7 +9,7 @@ from xpra.util.objects import typedict
 from xpra.util.parsing import str_to_bool
 from xpra.util.str_fn import csv
 from xpra.net.common import Packet, PacketElement, packet_handler
-from xpra.net.control.common import ControlCode, parse_boolean_value
+from xpra.net.control.common import ControlCode, ControlError, parse_boolean_value
 from xpra.server.common import get_sources_by_type
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.net.packet_type import CONTROL_REQUEST, HELLO
@@ -18,6 +18,8 @@ from xpra.log import Logger
 log = Logger("command")
 
 READONLY_CONTROL_COMMANDS = frozenset(("hello", "help"))
+# security options: these can be disabled at runtime, but never enabled
+ONE_WAY_FEATURES = frozenset(("start-new-commands", "client-shutdown"))
 
 
 class ControlHandler(StubSubsystem):
@@ -167,6 +169,8 @@ class ControlHandler(StubSubsystem):
             msg = f"invalid feature {feature!r}"
             log.warn(msg)
             return msg
+        if state and feature in ONE_WAY_FEATURES:
+            raise ControlError(f"{feature!r} can only be disabled")
         target, attribute = feature_targets[feature]
         cur = getattr(target, attribute)
         setattr(target, attribute, state)
