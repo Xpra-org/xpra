@@ -22,7 +22,7 @@ import xpra
 from xpra.config.defaults import make_defaults_struct
 from xpra.exit_codes import ExitCode
 from xpra.net.common import Packet
-from xpra.net.control.common import ControlCode
+from xpra.net.control.common import ControlCode, ControlError
 from xpra.net.dispatch import get_packet_handler_specs
 from xpra.server import factory, features
 from xpra.server.base import ServerBase
@@ -358,6 +358,21 @@ class DisabledFeaturesTest(unittest.TestCase):
                 server.subsystems["sharing"]._handle_hello_request_detach(object(), typedict())
                 disconnected = [call.args[0] for call in server.disconnect_client.call_args_list]
                 self.assertEqual(other in disconnected, detached)
+
+    def test_start_env(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                server = self.make_server(start_new_commands=enabled)
+                command = server.subsystems["command"]
+                command.start_env = {"EXISTING": "1"}
+                server.get_child_env = command.get_child_env
+                self.assertEqual(command.control_command_start_env("get", "EXISTING"), "EXISTING=1")
+                for args in (("set", "LD_PRELOAD", "/tmp/evil.so"), ("unset", "EXISTING")):
+                    if enabled:
+                        command.control_command_start_env(*args)
+                    else:
+                        self.assertRaises(ControlError, command.control_command_start_env, *args)
+                self.assertEqual(command.start_env, {"LD_PRELOAD": "/tmp/evil.so"} if enabled else {"EXISTING": "1"})
 
 
 if __name__ == "__main__":

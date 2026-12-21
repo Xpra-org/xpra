@@ -592,6 +592,10 @@ class ChildCommandServer(StubSubsystem):
     def control_command_start_env(self, action: str = "set", var_name: str = "", value=None) -> str:
         if action != "get" and not var_name:
             raise RuntimeError("the environment variable name must be specified")
+        if action != "get" and not self.start_new_commands:
+            # the server can still start commands of its own, ie: `start-on-connect`
+            from xpra.net.control.common import ControlError
+            raise ControlError("this feature is currently disabled")
         if action == "unset":
             assert value is None, f"invalid number of arguments for {action}"
             if self.start_env.pop(var_name, None) is None:
