@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import xpra
+from xpra.exit_codes import ExitCode
 from xpra.net.common import Packet
 from xpra.net.dispatch import PacketDispatcher
 from xpra.scripts.config import make_defaults_struct
@@ -273,16 +274,17 @@ class DisabledFeaturesTest(unittest.TestCase):
     ######################################################################
     # known gaps: remove `expectedFailure` with the fix
 
-    @unittest.expectedFailure
     def test_start_new_commands_hello_requests(self):
         server = self.make_server(start_new_commands=False)
         for request in ("run", "exec"):
             with self.subTest(request=request):
                 # the subsystems use `__slots__`, so patch the class:
                 with patch.object(ChildCommandServer, "start_command", return_value=None) as start_command:
-                    if handler := server.hello_request_handlers.get(request):
-                        handler(Mock(), typedict({"run": ("true", )}))
+                    proto = Mock()
+                    self.assertTrue(server.hello_request_handlers[request](proto, typedict({"run": ("true", )})))
                 start_command.assert_not_called()
+                response = proto.send_now.call_args.args[0][1]["run_response"]
+                self.assertEqual(response["code"], ExitCode.UNSUPPORTED)
 
     @unittest.expectedFailure
     def test_toggle_feature_cannot_enable(self):
