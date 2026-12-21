@@ -22,7 +22,7 @@ class ShutdownServer(StubSubsystem):
     """
     __slots__ = ("client_shutdown",)
     PREFIX = "shutdown"
-    toggle_features = ("client-shutdown",)
+    toggle_features = {"client-shutdown": "client_shutdown"}
 
     def __init__(self, server=None):
         super().__init__(server)

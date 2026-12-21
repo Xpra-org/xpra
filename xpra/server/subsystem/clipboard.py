@@ -33,7 +33,7 @@ class ClipboardManager(StubSubsystem):
     """
     __slots__ = ("client", "direction", "enabled", "filter_file", "helper", "selections")
     PREFIX = "clipboard"
-    toggle_features = ("clipboard",)
+    toggle_features = {"clipboard": "enabled"}
 
     def __init__(self, server=None):
         StubSubsystem.__init__(self, server)
@@ -223,7 +223,9 @@ class ClipboardManager(StubSubsystem):
         enabled=lambda self: self.enabled,
     )
     def _process_packet(self, proto, packet: Packet) -> None:
-        assert self.enabled
+        if not self.enabled:
+            log("ignoring %s packet: the clipboard is disabled", packet.get_type())
+            return
         if self.is_readonly(proto):
             return
         ss = self.get_server_source(proto)
@@ -250,7 +252,9 @@ class ClipboardManager(StubSubsystem):
         self.idle_add(ch.process_clipboard_packet, packet)
 
     def _process_status(self, proto, packet: Packet) -> None:
-        assert self.enabled
+        if not self.enabled:
+            log("ignoring %s packet: the clipboard is disabled", packet.get_type())
+            return
         if self.is_readonly(proto):
             return
         clipboard_enabled = packet.get_bool(1)
@@ -278,12 +282,16 @@ class ClipboardManager(StubSubsystem):
             ch.enable_selections()
 
     def clipboard_progress(self, local_requests: int, _remote_requests: int) -> None:
-        assert self.enabled
+        if not self.enabled:
+            log("ignoring clipboard progress: the clipboard is disabled")
+            return
         if self.client:
             self.client.send_clipboard_progress(local_requests)
 
     def send_clipboard_packet(self, packet_type: str, *parts: PacketElement) -> None:
-        assert self.enabled
+        if not self.enabled:
+            log("not sending %s packet: the clipboard is disabled", packet_type)
+            return
         if self.client:
             packet = (packet_type, *parts)
             self.client.send_clipboard(packet)

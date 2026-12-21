@@ -253,6 +253,30 @@ class DisabledFeaturesTest(unittest.TestCase):
                 proc = subprocess.run((sys.executable, "-c", script), env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_toggle_feature(self):
+        server = self.make_server()
+        control = server.subsystems["control"]
+        proto = object()
+        # packets already in flight when the feature is turned off must not be errors,
+        # as those get the client disconnected (see `XPRA_PACKET_ERROR_POLICY`):
+        for feature, prefix, packet in (
+            ("bell", "bell", Packet("bell-set", True)),
+            ("clipboard", "clipboard", Packet("clipboard-status", True)),
+            ("cursors", "cursor", Packet("cursor-set", True)),
+            ("notifications", "notification", Packet("notification-status", True)),
+            ("webcam", "webcam", Packet("webcam-start", 0, 640, 480)),
+        ):
+            with self.subTest(feature=feature):
+                subsystem = server.subsystems[prefix]
+                attribute = subsystem.toggle_features[feature]
+                self.assertTrue(getattr(subsystem, attribute))
+                control.control_command_toggle_feature(feature, False)
+                self.assertFalse(getattr(subsystem, attribute))
+                server.setting_changed.assert_called_with(feature, False)
+                with patch.object(FakeServer, "get_server_source") as get_source:
+                    subsystem.get_packet_handler(packet.get_type().split("-", 1)[1])[0](proto, packet)
+                get_source.assert_not_called()
+
     def test_notify_new_user(self):
         server = self.make_server()
         source = object()

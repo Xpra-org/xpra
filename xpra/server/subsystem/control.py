@@ -155,11 +155,11 @@ class ControlHandler(StubSubsystem):
     def control_command_toggle_feature(self, feature: str, state: str="") -> str:
         log("control_command_toggle_feature(%s, %s)", feature, state)
         targets = [self.server] + list(self.server.subsystems.values())
-        feature_targets: dict[str, object] = {}
+        feature_targets: dict[str, tuple[object, str]] = {}
         for target in targets:
             for cls in type(target).__mro__:
-                for f in cls.__dict__.get("toggle_features", ()):
-                    feature_targets.setdefault(f, target)
+                for f, attribute in cls.__dict__.get("toggle_features", {}).items():
+                    feature_targets.setdefault(f, (target, attribute))
         features = set(feature_targets)
         if feature == "help":
             return "found the following features: %s" % csv(features)
@@ -167,14 +167,9 @@ class ControlHandler(StubSubsystem):
             msg = f"invalid feature {feature!r}"
             log.warn(msg)
             return msg
-        fn = feature.replace("-", "_")
-        target = feature_targets[feature]
-        if not hasattr(target, fn):
-            msg = f"attribute {feature!r} not found - bug?"
-            log.warn(msg)
-            return msg
-        cur = getattr(target, fn, None)
-        setattr(target, fn, state)
+        target, attribute = feature_targets[feature]
+        cur = getattr(target, attribute)
+        setattr(target, attribute, state)
         setting_changed = getattr(target, "setting_changed", self.server.setting_changed)
         assert callable(setting_changed)
         # noinspection calling-non-callable

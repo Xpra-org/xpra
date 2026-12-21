@@ -33,7 +33,7 @@ class NotificationForwarder(StubSubsystem):
     # `notification` for them to be routed to this subsystem (see `add_packet_handler`):
     PREFIX = "notification"
     CAPS_KEY = PREFIX
-    toggle_features = ("notifications",)
+    toggle_features = {"notifications": "enabled"}
 
     def __init__(self, server=None):
         StubSubsystem.__init__(self, server)
@@ -115,7 +115,9 @@ class NotificationForwarder(StubSubsystem):
     def notify_callback(self, dbus_id: str, nid: int, app_name: str, replaces_nid: int, app_icon: str,
                         summary: str, body: str,
                         actions: Sequence[str], hints: dict, expire_timeout: int) -> None:
-        assert self.forwarder and self.enabled
+        if not self.forwarder or not self.enabled:
+            log("ignoring notification %i from %r: forwarder=%s, enabled=%s", nid, app_name, self.forwarder, self.enabled)
+            return
         # make sure that we run in the main thread:
         self.idle_add(self.do_notify_callback, dbus_id, nid,
                       app_name, replaces_nid, app_icon,
@@ -158,13 +160,17 @@ class NotificationForwarder(StubSubsystem):
 
     @packet_handler(NOTIFICATION_STATUS, main_thread=True, enabled=lambda self: self.enabled)
     def _process_status(self, proto, packet: Packet) -> None:
-        assert self.enabled, "cannot toggle notifications: the feature is disabled"
+        if not self.enabled:
+            log("ignoring %s packet: notifications are disabled", packet.get_type())
+            return
         if ss := self.get_server_source(proto):
             ss.send_notifications = packet.get_bool(1)
 
     @packet_handler(NOTIFICATION_CLOSE, main_thread=True, enabled=lambda self: self.enabled)
     def _process_close(self, proto, packet: Packet) -> None:
-        assert self.enabled
+        if not self.enabled:
+            log("ignoring %s packet: notifications are disabled", packet.get_type())
+            return
         nid = packet.get_u64(1)
         reason = packet.get_str(2)
         text = packet.get_str(3)
@@ -186,7 +192,9 @@ class NotificationForwarder(StubSubsystem):
 
     @packet_handler(NOTIFICATION_ACTION, main_thread=True, enabled=lambda self: self.enabled)
     def _process_action(self, proto, packet: Packet) -> None:
-        assert self.enabled
+        if not self.enabled:
+            log("ignoring %s packet: notifications are disabled", packet.get_type())
+            return
         nid = packet.get_u64(1)
         action_key = packet.get_str(2)
         if len(action_key) > MAX_ACTION_KEY or not action_key.isprintable():

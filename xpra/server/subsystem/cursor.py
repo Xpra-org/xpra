@@ -21,7 +21,7 @@ class CursorManager(StubSubsystem):
     """
     __slots__ = ("default_image", "enabled", "last_image", "size", "suspended")
     PREFIX = "cursor"
-    toggle_features = ("cursors",)
+    toggle_features = {"cursors": "enabled"}
 
     def __init__(self, server=None):
         StubSubsystem.__init__(self, server)
@@ -122,7 +122,9 @@ class CursorManager(StubSubsystem):
 
     @packet_handler(CURSOR_SET)
     def _process_set(self, proto, packet: Packet) -> None:
-        assert self.enabled, "cannot toggle send_cursors: the feature is disabled"
+        if not self.enabled:
+            log("ignoring %s packet: cursors are disabled", packet.get_type())
+            return
         if ss := self.get_server_source(proto):
             ss.send_cursors = packet.get_bool(1)
 

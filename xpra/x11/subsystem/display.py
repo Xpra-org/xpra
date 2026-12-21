@@ -126,7 +126,7 @@ class X11DisplayManager(DisplayManager):
         "applied_monitors", "default_resolution", "display_pid", "initial_resolutions", "mirror_client_layout",
         "randr", "randr_exact_size", "randr_sizes_added", "xvfb", "xvfb_cmd",
     )
-    toggle_features = ("randr",)
+    toggle_features = {"randr": "randr"}
     SHARING_LAYOUT_SUPPORTED = True
     """
     Mixin for servers that handle displays.
