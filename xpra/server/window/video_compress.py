@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable, Sequence
 from xpra.os_util import gi_import
 from xpra.net.compression import Compressed, LargeStructure
 from xpra.codecs.constants import (
-    TransientCodecException, get_subsampling,
+    TransientCodecException, EncodingNotSupported, get_subsampling,
     RGB_FORMATS, PIXEL_SUBSAMPLING, COMPRESS_FMT_PREFIX,
     COMPRESS_FMT_SUFFIX, COMPRESS_FMT,
 )
@@ -1926,6 +1926,8 @@ class WindowVideoSource(WindowSource):
                 videolog.warn(" %s:", option)
                 videolog.warn(" %s", e)
                 del e
+            except EncodingNotSupported as e:
+                videolog("video pipeline option %s is unavailable: %s", option, e)
             except (RuntimeError, ValueError) as e:
                 if self.is_cancelled():
                     videolog(f"ignoring {e} in cancelled state")

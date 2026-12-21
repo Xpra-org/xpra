@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from xpra.codecs import openh264
 from xpra.codecs.constants import CSCSpec, VideoSpec
 from xpra.codecs.image import ImageWrapper
+from xpra.codecs.constants import EncodingNotSupported
 from xpra.codecs.loader import load_codec
 from xpra.server.window.compress import WindowSource
 from xpra.server.window.video_compress import WindowVideoSource
@@ -175,6 +176,21 @@ class VideoContextCleanTest(unittest.TestCase):
 
 
 class VideoEncodeTest(unittest.TestCase):
+
+    def test_unavailable_encoder_falls_back_without_warning(self) -> None:
+        source = WindowVideoSource.__new__(WindowVideoSource)
+        source._csc_encoder = None
+        source._video_encoder = None
+        source.setup_pipeline_option = Mock(side_effect=(EncodingNotSupported("hardware unavailable"), True))
+        source.is_cancelled = Mock(return_value=False)
+        source.csc_clean = Mock()
+        source.ve_clean = Mock()
+        with patch("xpra.server.window.video_compress.videolog.warn") as warn:
+            self.assertTrue(source.setup_pipeline(((1,), (2,)), 640, 480, "BGRX"))
+        self.assertEqual(source.setup_pipeline_option.call_count, 2)
+        source.csc_clean.assert_called_once_with(None)
+        source.ve_clean.assert_called_once_with(None)
+        warn.assert_not_called()
 
     def test_grayscale_conversion(self) -> None:
         if load_codec("csc_libyuv") is None:

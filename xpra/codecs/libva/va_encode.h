@@ -48,6 +48,7 @@ const char       *libva_encode_get_vendor(void);
 const char       *libva_encode_get_last_error(void);
 int               libva_encode_get_major(void);
 int               libva_encode_get_minor(void);
+int               libva_encode_supports(const char *encoding);
 
 LibVAEncodeStatus libva_encoder_create(LibVAEncoder **out, const char *encoding,
                                        const char *profile, int level,
