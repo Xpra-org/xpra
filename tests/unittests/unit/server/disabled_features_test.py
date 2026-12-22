@@ -21,7 +21,7 @@ from unittest.mock import Mock, patch
 
 import xpra
 from xpra.exit_codes import ExitCode
-from xpra.net.common import Packet
+from xpra.net.common import BACKWARDS_COMPATIBLE, Packet
 from xpra.net.control.common import ControlCode, ControlError
 from xpra.net.dispatch import PacketDispatcher
 from xpra.scripts.config import make_defaults_struct
@@ -79,6 +79,8 @@ DISABLED: dict[str, tuple[dict, tuple[str, ...], tuple[str, ...]]] = {
 ALWAYS_PACKETS = {
     "encoding-config", "encoding-options", "encoding-set",
     "info-request", "setting-change", "sharing-lock", "sharing-toggle", "shutdown-server", "suspend",
+}
+LEGACY_PACKETS = {
     # legacy packets:
     "exit-server", "readonly-toggled", "resume",
     "quality", "min-quality", "max-quality", "speed", "min-speed", "max-speed",
@@ -208,7 +210,8 @@ class DisabledFeaturesTest(unittest.TestCase):
                 removed_packets |= all_packets - remaining
                 removed_requests |= all_requests - set(server.hello_request_handlers)
         # any new packet or request must be classified:
-        self.assertEqual(all_packets - removed_packets, ALWAYS_PACKETS)
+        expected_packets = ALWAYS_PACKETS | (LEGACY_PACKETS if BACKWARDS_COMPATIBLE else set())
+        self.assertEqual(all_packets - removed_packets, expected_packets)
         self.assertEqual(all_requests - removed_requests, ALWAYS_REQUESTS)
 
     def test_hello_cannot_enable(self):
