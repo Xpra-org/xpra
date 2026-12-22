@@ -373,8 +373,8 @@ class ProxyServer(ServerCore):
         if not is_request_allowed(proto, "register", False):
             authlog.error("Error: rejecting register request from %s", proto)
             authlog.error(" `register` requests are only accepted on sockets bound with `register=on`")
-            self.network.send_disconnect(proto, ConnectionMessage.PERMISSION_ERROR,
-                                         "`register` requests are not enabled on this socket")
+            self.send_disconnect(proto, ConnectionMessage.PERMISSION_ERROR,
+                                 "`register` requests are not enabled on this socket")
             return True
         if not (registry := self.session_registry) or registry.NAME != "live":
             authlog.error("Error: rejecting register request from %s", proto)

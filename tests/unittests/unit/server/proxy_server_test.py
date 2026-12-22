@@ -44,10 +44,8 @@ class ProxyFixTest(unittest.TestCase):
 
         def registered(options: dict) -> bool:
             server = ProxyServer.__new__(ProxyServer)
-            network = Mock()
-            server.subsystems = {"network": network}
-            server.network = network
-            server.send_disconnect = network.send_disconnect
+            server.subsystems = {}
+            server.send_disconnect = Mock()
             server._closing = False
             server.hello_request_handlers = {"register": server._handle_hello_request_register}
             server.session_registry = Registry()
@@ -61,11 +59,11 @@ class ProxyFixTest(unittest.TestCase):
                 server.hello_oked(proto, caps, {})
             sessions = server.session_registry.list_sessions()
             if not sessions:
-                network.send_disconnect.assert_called_once()
-                self.assertEqual(network.send_disconnect.call_args.args[:2], (proto, ConnectionMessage.PERMISSION_ERROR))
+                server.send_disconnect.assert_called_once()
+                self.assertEqual(server.send_disconnect.call_args.args[:2], (proto, ConnectionMessage.PERMISSION_ERROR))
                 self.assertNotIn(proto, server._registered_protos)
                 return False
-            network.send_disconnect.assert_not_called()
+            server.send_disconnect.assert_not_called()
             self.assertEqual([s.session_name for s in sessions], ["demo"])
             source_remove.assert_called_once_with(123)
             self.assertNotIn(proto, server.socket_verify_timer)
