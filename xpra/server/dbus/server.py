@@ -97,7 +97,7 @@ class DBUS_Server(DBUS_Server_Base):
 
     @dbus.service.method(INTERFACE, in_signature='sb')
     def ToggleFeature(self, feature, state):
-        f, s = ns(feature), ns(state)
+        f, s = ns(feature), nb(state)
         self.log(".ToggleFeature(%s, %s)", f, s)
         if control := self.server.get_subsystem("control"):
             control.control_command_toggle_feature(f, s)
