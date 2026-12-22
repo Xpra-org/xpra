@@ -1,9 +1,9 @@
 [Setup]
 AppName=Xpra (64-bit)
 AppId=Xpra_is1
-AppVersion=7.0.3
-AppVerName=Xpra 7.0.3
-UninstallDisplayName=Xpra 7.0.3
+AppVersion=7.0.4
+AppVerName=Xpra 7.0.4
+UninstallDisplayName=Xpra 7.0.4
 AppPublisher=xpra.org
 AppPublisherURL=http:;xpra.org/
 DefaultDirName={commonpf}\Xpra
@@ -16,7 +16,7 @@ OutputBaseFilename=Xpra_Setup
 Compression=lzma2/max
 SolidCompression=yes
 AllowUNCPath=false
-VersionInfoVersion=7.0.3
+VersionInfoVersion=7.0.4
 VersionInfoCompany=xpra.org
 VersionInfoDescription=multi-platform screen and application forwarding system
 WizardImageFile=packaging\MSWindows\xpra-logo.bmp

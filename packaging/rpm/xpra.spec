@@ -88,7 +88,7 @@ autoprov: no
 %endif
 
 Name:				%{package_prefix}
-Version:			7.0.3
+Version:			7.0.4
 # this problematic flag is forced upon us by Fedora:
 # https://github.com/Xpra-org/xpra/issues/4706
 Epoch:				1
@@ -1195,6 +1195,33 @@ fi
 
 
 %changelog
+* Tue Dec 22 2026 Antoine Martin <antoine@xpra.org> 7.0.4-10
+- 🔧 Platforms, build and packaging:
+   make the macOS network permission dialog describe Xpra's local network access
+   fix PyOpenGL builds with older setuptools
+- 🌈 Encodings:
+   filter unavailable hardware video encoders
+   validate native image geometry and buffer boundaries before conversion or decoding
+- Security and feature controls:
+   fix module names used to block disabled client and server features
+   restore new user notifications when the notification subsystem is enabled
+   honor `start-new-commands=no` for `run` and `exec` requests and for `start-env`
+   honor `open-files=no` and `open-url=no` for data responses and hide "Open on server" when disallowed
+   honor `lock=no` when detaching clients
+   fix `toggle-feature` for subsystems using an `enabled` attribute and for Cython builds
+   prevent control requests from enabling disabled `start-new-commands` or `client-shutdown` features
+   deny printing in `readonly` mode and honor `readonly` for `hello` requests
+   apply the `env` option after preparing the session environment
+- Network and proxy:
+   send the correct permission error when refusing a proxy server registration
+   adopt handed over connections before routing registration packets to the server
+   count QUIC WebSocket and WebTransport streams towards the connection limit
+   release the connection slot when handing a connection to the HTTP server
+   fix IPv6 address matching in `ip_match`
+   redirect HTTP directory requests to their URL path instead of a filesystem path
+- D-Bus:
+   include the client UUID in Event signals
+   allow `ToggleFeature` to turn features off
 * Mon Dec 21 2026 Antoine Martin <antoine@xpra.org> 7.0.3-10
 - 🔧 Platforms, build and packaging:
    require Pillow for the GTK RPM and fix directory matching during installation

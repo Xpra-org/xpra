@@ -1,5 +1,33 @@
 # Changelog
 
+## [7.0.4] 2026-12-22
+* 🔧 Platforms, build and packaging:
+  * [make the macOS network permission dialog describe Xpra's local network access](https://github.com/Xpra-org/xpra/commit/915c487df0bb3c5533da7c66589e66932f91b241)
+  * [fix PyOpenGL builds with older setuptools](https://github.com/Xpra-org/xpra/commit/41c456acd60c66619796b35eed947f66b7742288)
+* 🌈 Encodings:
+  * [filter unavailable hardware video encoders](https://github.com/Xpra-org/xpra/commit/704d1cb27734e74b4769a73da702c04cf2b59eb2)
+  * [validate native image geometry and buffer boundaries before conversion or decoding](https://github.com/Xpra-org/xpra/commit/a0450f8aef39b3a9eb514874ab2b1bbf10147ed3)
+* Security and feature controls:
+  * [fix module names used to block disabled client and server features](https://github.com/Xpra-org/xpra/commit/49f25fa8954293e940964ac0c8f7e8d031f15d79)
+  * [restore new user notifications when the notification subsystem is enabled](https://github.com/Xpra-org/xpra/commit/292950de08df4c730370bccd5b2d6b7a8341f1f2)
+  * [honor `start-new-commands=no` for `run` and `exec` requests](https://github.com/Xpra-org/xpra/commit/58a5db2021c3eb7f5c6188310cc2395d95fc3ec0) [and for `start-env`](https://github.com/Xpra-org/xpra/commit/620a99414090ccda6c24fb9851b9b029f8515bf3)
+  * [honor `open-files=no` and `open-url=no` for data responses](https://github.com/Xpra-org/xpra/commit/7d43d0e408a8740c46be8cc9b7840858f56c0585) [and hide "Open on server" when disallowed](https://github.com/Xpra-org/xpra/commit/04c122142084456259f85b16f269e9a2e2901167)
+  * [honor `lock=no` when detaching clients](https://github.com/Xpra-org/xpra/commit/0c77b85714740d28a67378c9102ab67417369ec8)
+  * [fix `toggle-feature` for subsystems using an `enabled` attribute](https://github.com/Xpra-org/xpra/commit/5a093ea7a35da4d8da81fce1820ad6053acb5dd7) [and for Cython builds](https://github.com/Xpra-org/xpra/commit/799e8271fb7553a7e0598635ffe402cc36e3cf1f)
+  * [prevent control requests from enabling disabled `start-new-commands` or `client-shutdown` features](https://github.com/Xpra-org/xpra/commit/0339218e51f3578d095c717c8a51cbbef0701f5c)
+  * [deny printing in `readonly` mode](https://github.com/Xpra-org/xpra/commit/f438ba22317501f98556f6bdbd904ce4a7afa805) [and honor `readonly` for `hello` requests](https://github.com/Xpra-org/xpra/commit/f5c68e5cf949a73031b2950b5a6d68286f41f125)
+  * [apply the `env` option after preparing the session environment](https://github.com/Xpra-org/xpra/commit/00c208820b3dabbaaeebf4877bc2db701832fcff)
+* Network and proxy:
+  * [send the correct permission error when refusing a proxy server registration](https://github.com/Xpra-org/xpra/commit/d5ede996bc6256543a5596d4cf25dc22b44c6bd2)
+  * [adopt handed over connections before routing registration packets to the server](https://github.com/Xpra-org/xpra/commit/baaaa9b356cd8a2e8e1e8570a3719aae1b73923d)
+  * [count QUIC WebSocket and WebTransport streams towards the connection limit](https://github.com/Xpra-org/xpra/commit/e2cb65530a28c98c8e432c69f8c532fb745caaa4)
+  * [release the connection slot when handing a connection to the HTTP server](https://github.com/Xpra-org/xpra/commit/2a01dc9780a2fb153fab8bf0b26c82312ab97985)
+  * [fix IPv6 address matching in `ip_match`](https://github.com/Xpra-org/xpra/commit/c266c0bd5491a6dd32e3c1613e0f691b5bb4c05d)
+  * [redirect HTTP directory requests to their URL path instead of a filesystem path](https://github.com/Xpra-org/xpra/commit/8433d721cd46f2c65c144ea8e802957aa3f00934)
+* D-Bus:
+  * [include the client UUID in Event signals](https://github.com/Xpra-org/xpra/commit/82af6fd54b8ebb12c6d7860663f6f77b52f2b733)
+  * [allow `ToggleFeature` to turn features off](https://github.com/Xpra-org/xpra/commit/6ce9e4971700cf6a6900dab0f5f510b2cda63d57)
+
 ## [7.0.3] 2026-12-21
 * 🔧 Platforms, build and packaging:
   * [require Pillow for the GTK RPM and fix directory matching during installation](https://github.com/Xpra-org/xpra/commit/114c19ab9ef0f1ea6f124b0c35300ce8185df9ae)
