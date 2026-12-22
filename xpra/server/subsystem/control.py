@@ -159,7 +159,7 @@ class ControlHandler(StubSubsystem):
 
         return f"client control command {command!r} forwarded to {count} clients"
 
-    def control_command_toggle_feature(self, feature: str, state: str="") -> str:
+    def control_command_toggle_feature(self, feature: str, state: bool = False) -> str:
         log("control_command_toggle_feature(%s, %s)", feature, state)
         targets = [self.server] + list(self.server.subsystems.values())
         feature_targets: dict[str, tuple[object, str]] = {}
