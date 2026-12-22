@@ -39,7 +39,24 @@ static void test_tile_columns(void) {
     assert(info.tile_cols_log2 == 2 && info.tile_rows_log2 == 0);
 }
 
+static void test_interpolation_filter(void) {
+    /* The two high bits of byte 4 select the fixed filter. */
+    uint8_t fixed[] = {0x87, 0x01, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x24, 0x60};
+    const int expected[] = {1, 0, 2, 3};
+    for (int code = 0; code < 4; code++) {
+        fixed[4] = (uint8_t)(code << 6);
+        struct VP9FrameInfo info = parse_header(128, fixed, sizeof(fixed));
+        assert(info.interpolation_filter == expected[code]);
+    }
+
+    /* Switchable has no two-bit literal, so the partition size moves up. */
+    const uint8_t switchable[] = {0x87, 0x01, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x91, 0x80};
+    struct VP9FrameInfo info = parse_header(128, switchable, sizeof(switchable));
+    assert(info.interpolation_filter == 4);
+}
+
 int main(void) {
     test_tile_columns();
+    test_interpolation_filter();
     return 0;
 }
