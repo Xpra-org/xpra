@@ -6,6 +6,7 @@
 
 # taken from the code I wrote for winswitch
 
+import io
 import os
 import socket
 import ipaddress
@@ -268,9 +269,10 @@ def get_net_sys_config() -> dict[str, Any]:
         return str(v).rstrip("\r").rstrip("\n")
 
     def addproc(procpath: str, subsystem: str, name: str, conv: Callable = stripnl) -> None:
+        """Use io.open so tests can patch file reads when Cython caches the built-in open."""
         assert name
         try:
-            with open(procpath, encoding="latin1") as f:
+            with io.open(procpath, encoding="latin1") as f:
                 data = f.read()
                 subdict = net_sys_config.setdefault(subsystem, {})
                 if name.find("/") > 0:
