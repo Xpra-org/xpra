@@ -55,9 +55,15 @@ class PrintRequestTest(unittest.TestCase):
 
     def test_readonly_denies_printer_devices(self):
         from xpra.server.source.printer import PrinterConnection
+
+        class Source(PrinterConnection):
+            pass
+
         for server_readonly, client_readonly in ((False, False), (True, False), (False, True)):
             with self.subTest(server_readonly=server_readonly, client_readonly=client_readonly):
-                source = MagicMock(spec=PrinterConnection)
+                # must be a real instance: when cythonized, `isinstance` does not honour `Mock(spec=..)`
+                source = Source()
+                source.set_printers = MagicMock()
                 source.effective_readonly = lambda: client_readonly
                 self.owner.readonly = server_readonly
                 self.owner.get_server_source = lambda *_args: source
