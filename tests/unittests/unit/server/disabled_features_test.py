@@ -228,6 +228,11 @@ class DisabledFeaturesTest(unittest.TestCase):
     def test_blocked_modules_exist(self):
         # a misspelt or renamed module is silently never blocked:
         from xpra.client.base import features as client_features
+
+        def exists(mod: str) -> bool:
+            path = os.path.join(os.path.dirname(xpra.__file__), *mod.split(".")[1:])
+            return os.path.isdir(path) or bool(glob(path + ".*"))
+
         for module in (features, client_features):
             name = "enforce_server_features" if module is features else "enforce_client_features"
             with patch("xpra.util.pysystem.enforce_features") as enforce, patch("xpra.util.pysystem.may_block_numpy"), \
@@ -237,8 +242,9 @@ class DisabledFeaturesTest(unittest.TestCase):
                 for mod in modules.split(","):
                     if mod.startswith("xpra."):
                         with self.subTest(feature=feature, module=mod):
-                            path = os.path.join(os.path.dirname(xpra.__file__), *mod.split(".")[1:])
-                            self.assertTrue(os.path.isdir(path) or glob(path + ".*"), f"{mod!r} does not exist")
+                            if feature == "wayland" and not exists("xpra.wayland.server"):
+                                self.skipTest("the wayland server backend is not built")
+                            self.assertTrue(exists(mod), f"{mod!r} does not exist")
 
     def test_control_disabled_imports(self):
         # `xpra.net.control` is shared, blocking it breaks the proxy server and other subsystems' `setup`:
