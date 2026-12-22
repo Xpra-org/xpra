@@ -105,6 +105,13 @@ def get_nvcc_args(nvcc: str, nvcc_version=(0, 0)) -> list[str]:
             print("clang++ not found, compilation may fail")
         else:
             nvcc_cmd.append(f"-ccbin={clangpp}")
+            # clang++ always defines `_GNU_SOURCE`, which makes newer glibc headers declare
+            # `cospi`, `sinpi` and `rsqrt`, conflicting with the CUDA declarations:
+            nvcc_cmd.append("-U_GNU_SOURCE")
+            # libstdc++ 16 uses this builtin if clang has it, but nvcc's own frontend does not,
+            # so use the same fallback value as libstdc++
+            # (variadic because nvcc splits the `-D` arguments on commas):
+            nvcc_cmd.append("-D__reference_converts_from_temporary(...)=false")
     return nvcc_cmd
 
 
@@ -127,11 +134,11 @@ def main(args) -> int:
         cuda_bin = f"fs/share/xpra/cuda/{kernel}.fatbin"
         kbuild_cmd = nvcc_args + ["-c", cuda_src, "-o", cuda_bin]
         print(f"* {kernel}")
-        nvcc_commands.append(kbuild_cmd)
+        nvcc_commands.append((kernel, kbuild_cmd))
     # parallel build:
     nvcc_errors = []
 
-    def nvcc_compile(nvcc_cmd: list[str]) -> None:
+    def nvcc_compile(kernel: str, nvcc_cmd: list[str]) -> None:
         c, stdout, stderr = get_status_output(nvcc_cmd)
         if c != 0:
             nvcc_errors.append(c)
@@ -142,9 +149,9 @@ def main(args) -> int:
             print(stderr or "")
 
     nvcc_threads = []
-    for cmd in nvcc_commands:
+    for kernel_name, cmd in nvcc_commands:
         from threading import Thread
-        t = Thread(target=nvcc_compile, args=(cmd,))
+        t = Thread(target=nvcc_compile, args=(kernel_name, cmd))
         t.start()
         nvcc_threads.append(t)
     for t in nvcc_threads:
