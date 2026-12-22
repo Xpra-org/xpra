@@ -83,7 +83,7 @@ class TestVersionUtilModule(unittest.TestCase):
 
         with patch.object(net_util, "net_sys_config", {}), \
                 patch.object(net_util.os.path, "exists", return_value=True), \
-                patch.object(net_util, "open", fake_open, create=True):
+                patch.object(net_util.io, "open", fake_open):
             config = get_net_sys_config()
         self.assertIs(config["ipv4"]["ip"]["forward"], False)
         self.assertIs(config["ipv4"]["tcp"]["dsack"], True)
