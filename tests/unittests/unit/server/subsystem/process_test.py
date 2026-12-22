@@ -71,14 +71,16 @@ class ProcessServerTest(unittest.TestCase):
     def test_drop_before_session_setup(self):
         from xpra.server.subsystem import process
         server = ProcessServer()
-        server.init(self.make_opts(uid=1000, gid=1000, source=("profile",), env=("XDG_RUNTIME_DIR=/tmp/untrusted",)))
+        server.init(self.make_opts(uid=1000, gid=1000, source=("profile",), env=(
+            "XDG_RUNTIME_DIR=/tmp/untrusted", "XDG_CURRENT_DESKTOP=custom", "DISPLAY=:77",
+        )))
         order = []
 
         def source(scripts):
             self.assertEqual(scripts, ("profile",))
             self.assertEqual(os.environ["HOME"], "/home/alice")
             order.append("source")
-            return {"HOME": "/root", "TEST_PROFILE": "yes"}
+            return {"HOME": "/root", "TEST_PROFILE": "yes", "DESKTOP_SESSION": "profile"}
 
         with (
             patch.dict(os.environ, {}, clear=True),
@@ -96,12 +98,19 @@ class ProcessServerTest(unittest.TestCase):
         ):
             server.prepare_environment(":10", "", True, False, "seamless", {})
             self.assertEqual(order, ["drop", "source"])
+            # starting the display must use the values chosen by the server:
+            self.assertEqual(os.environ["DISPLAY"], ":10")
+            self.assertEqual(os.environ["XDG_CURRENT_DESKTOP"], "")
             server.setup()
             self.assertEqual(order, ["drop", "source"])
             mkdir.assert_called_once_with("/run/user/1000", 1000, 1000)
             self.assertEqual(os.environ["HOME"], "/home/alice")
             self.assertEqual(os.environ["TEST_PROFILE"], "yes")
+            self.assertEqual(os.environ["DESKTOP_SESSION"], "profile")
             self.assertEqual(os.environ["XDG_RUNTIME_DIR"], "/run/user/1000")
+            # but the `env` option has the final say:
+            self.assertEqual(os.environ["DISPLAY"], ":77")
+            self.assertEqual(os.environ["XDG_CURRENT_DESKTOP"], "custom")
 
     def test_get_info(self):
         server = SimpleNamespace()

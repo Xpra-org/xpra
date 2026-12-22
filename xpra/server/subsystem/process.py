@@ -184,7 +184,7 @@ def setup_runtime_dir(opts_env: tuple[str, ...], uid: int, gid: int, protected_e
 
 class ProcessServer(StubSubsystem):
     __slots__ = (
-        "applied", "chdir", "env", "gid", "pam", "protected_env", "source", "uid",
+        "applied", "chdir", "env", "gid", "pam", "protected_env", "source", "switched_user", "uid",
         "wm_name", "xrd", "xvfb",
     )
     PREFIX = "process"
@@ -202,6 +202,7 @@ class ProcessServer(StubSubsystem):
         self.pam = None
         self.xrd = ""
         self.applied = False
+        self.switched_user = False
 
     def init(self, opts) -> None:
         self.uid = int(opts.uid)
@@ -222,6 +223,9 @@ class ProcessServer(StubSubsystem):
         if pam_protected_env:
             self.protected_env = pam_protected_env
 
+        sanitize_env()
+        if not shadowing:
+            os.environ.pop("WAYLAND_DISPLAY", None)
         if POSIX and getuid() == 0 and self.uid:
             # Only provision the login directory under a system-owned parent as root.
             # Even its "xpra" subdirectory is already under the user's control.
@@ -232,14 +236,11 @@ class ProcessServer(StubSubsystem):
                         mkdir_runtime_dir(self.xrd, self.uid, self.gid)
                         self.protected_env["XDG_RUNTIME_DIR"] = self.xrd
                         break
-            self.setup()
+            # the `env` option is only applied later, by `setup()`,
+            # so that it can override the values set below:
+            self.switch_user()
         else:
             self.xrd, self.protected_env = setup_runtime_dir(self.env, self.uid, self.gid, self.protected_env)
-
-        sanitize_env()
-        if not shadowing:
-            os.environ.pop("WAYLAND_DISPLAY", None)
-        if not self.applied:
             os.environ.update(source_env(self.source))
         if POSIX:
             if self.xrd:
@@ -260,35 +261,39 @@ class ProcessServer(StubSubsystem):
             os.environ.pop("DISPLAY", None)
         os.environ.update(self.protected_env)
 
+    def switch_user(self) -> None:
+        """ permanently drop root privileges and take on the identity of the session user """
+        username = get_username_for_uid(self.uid)
+        home = get_home_for_uid(self.uid)
+        log("root: switching to uid=%i, gid=%i", self.uid, self.gid)
+        from xpra.util.daemon import setuidgid
+        setuidgid(self.uid, self.gid)
+        self.switched_user = True
+        identity = {
+            "HOME": home,
+            "USER": username,
+            "LOGNAME": username,
+        }
+        if shell := get_shell_for_uid(self.uid):
+            identity["SHELL"] = shell
+        os.environ.update(self.protected_env)
+        os.environ.update(identity)
+        os.environ.update(source_env(self.source))
+        os.environ.update(identity)
+        if not self.chdir:
+            self.chdir = home
+
     def setup(self) -> None:
         if self.applied:
             return
         self.applied = True
         root = POSIX and getuid() == 0
-        if root and (self.uid != 0 or self.gid != 0):
-            username = get_username_for_uid(self.uid)
-            home = get_home_for_uid(self.uid)
-            log("root: switching to uid=%i, gid=%i", self.uid, self.gid)
-            from xpra.util.daemon import setuidgid
-            setuidgid(self.uid, self.gid)
-            identity = {
-                "HOME": home,
-                "USER": username,
-                "LOGNAME": username,
-            }
-            if shell := get_shell_for_uid(self.uid):
-                identity["SHELL"] = shell
+        if root and not self.switched_user and (self.uid != 0 or self.gid != 0):
+            self.switch_user()
+        # if we've changed uid, it is now safe to honour all the env updates:
+        configure_env(self.env)
+        if self.switched_user:
             os.environ.update(self.protected_env)
-            os.environ.update(identity)
-            os.environ.update(source_env(self.source))
-            os.environ.update(identity)
-            # now we've changed uid, it is safe to honour all the env updates:
-            configure_env(self.env)
-            os.environ.update(self.protected_env)
-            if not self.chdir:
-                self.chdir = home
-        else:
-            configure_env(self.env)
         if self.chdir:
             log(f"chdir({self.chdir})")
             os.chdir(osexpand(self.chdir))

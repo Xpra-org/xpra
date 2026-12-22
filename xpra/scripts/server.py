@@ -735,8 +735,12 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
     assert process
     process.init(opts)
     process.prepare_environment(display_name, xauth_data, start_vfb, shadowing, starting, protected_env)
-    if process.applied:
-        env_script = xpra_env_shell_script(opts.socket_dirs, os.environ.copy())
+    if process.switched_user:
+        # use the environment of the session user, the `env` option is applied to it later by `process.setup()`:
+        save_env = os.environ.copy()
+        save_env.update(parse_env(opts.env))
+        save_env.update(process.protected_env)
+        env_script = xpra_env_shell_script(opts.socket_dirs, save_env)
     pam = process.pam
     protected_env = process.protected_env
 
