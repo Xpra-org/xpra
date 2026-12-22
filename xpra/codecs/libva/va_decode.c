@@ -1901,7 +1901,8 @@ static void vp9_read_tiles(struct VP9BitReader *br, struct VP9FrameInfo *info) {
     int min_log2 = 0, max_log2 = 0;
     while ((64 << min_log2) < sb64_cols)
         min_log2++;
-    while ((sb64_cols >> max_log2) >= 4)
+    /* Another split must leave at least four superblocks per tile. */
+    while ((sb64_cols >> (max_log2 + 1)) >= 4)
         max_log2++;
     info->tile_cols_log2 = min_log2;
     while (info->tile_cols_log2 < max_log2 && vp9_bit(br))
