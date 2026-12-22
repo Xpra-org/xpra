@@ -679,7 +679,7 @@ SWITCHES += [
     "rebuild",
     "docs", "pandoc_lua",
     "annotate", "warn", "strict", "Os",
-    "shadow", "proxy", "rfb", "quic", "http", "ssh", "ssl",
+    "shadow", "proxy", "rfb", "rdp", "quic", "http", "ssh", "ssl",
     "debug", "PIC",
     "Xdummy", "Xdummy_wrapper", "verbose", "tests", "bundle_tests",
     "win32_tools", "dxgi", "websockets_browser_cookie",
