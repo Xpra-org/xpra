@@ -13,6 +13,7 @@ Review a defined newer-branch range against the target maintenance branch and gi
 - Identify prerequisite and follow-up groups. A correction for a new feature is not a standalone backport; concurrency and ownership fixes often need their neighboring fixes applied in order.
 - Separate runtime correctness fixes from tests, version bumps, documentation, feature work, and packaging changes. Mark packaging changes as conditional on the maintained package layout and platforms.
 - State whether a patch applies cleanly only as supporting evidence; a conflict can still be a valuable, small port.
+- Inspect the actual conflicting hunks before estimating port effort. A conflict confined to an import line may only require merging imports and applying the remaining change; distinguish that from conflicts in behavior or APIs.
 - Give a concise per-commit breakdown with hashes, purpose, and the recommended disposition, followed by an ordered candidate set.
 
 ## Apply selected fixes
@@ -22,6 +23,8 @@ Before changing anything, inspect `git status` and preserve unrelated tracked an
 - Apply commits individually or in small dependency groups with provenance (`-x` when using cherry-pick).
 - Never generate a mailbox by passing a list of revisions directly to `git format-patch`; it can be interpreted as ranges and include unintended history. Use one commit per patch or a verified explicit range.
 - When conflicts arise, port the behaviour rather than blindly taking either side. Preserve target-branch logic that is not part of the fix, especially later local changes around lifecycle, threading, or platform-specific code.
+- For an import-only conflict, merge the required imports, then check whether the remaining patch applies as written. Do not classify the whole commit as a substantial manual port because of that one hunk.
+- Audit every name used by ported production code and tests against the target file's imports and definitions, including constants in branches tests may not exercise. Carry over required imports or adapt to the target API; for example, using `HELLO` in `control.py` requires an import in the target even when upstream already has one. Do this for cleanly applied patches too.
 - Do not restore files deleted or superseded on the target solely to satisfy a source-branch patch. Adapt the affected callers instead, or skip the inapplicable portion.
 - If a proposed regression test depends on a different target test lifecycle or environment, keep the production fix but omit or adapt the test; do not leave a known failing test behind.
 - Update the target release's `docs/CHANGELOG.md` for user-facing fixes. Link each entry to its upstream GitHub commit and describe the observed problem rather than the implementation. Reuse the existing headings; add one only for a clear group, and combine links on one line only for tightly coupled fixes or follow-ups.
@@ -31,7 +34,7 @@ Before changing anything, inspect `git status` and preserve unrelated tracked an
 
 - Run `git diff --check` and check for unresolved conflict markers.
 - Run every added or modified test module in full on the target branch after applying the backport, including changes made during conflict resolution. If a changed test module cannot run or fails, report the specific blocker or failure and leave verification incomplete. Compilation, imports, and runs of individual test methods do not satisfy this requirement.
-- Check every changed Python file, including tests, for undefined names with the repository's lint configuration. If linting is unavailable, report that verification is incomplete.
+- Before committing each port, check every Python file it changes, including tests, for undefined names with the repository's lint configuration; standalone Flake8 needs `--max-line-length=150`. Repeat over all ported Python files after the final port. Compilation, imports, and tests that miss a branch do not establish that its names are defined. If linting is unavailable, report that verification is incomplete.
 - Run focused tests for production changes. When there are no test changes and focused tests are unavailable, run a compile/import check for changed Python modules and report the limitation.
 - Report the applied commits, ports/adaptations, intentionally skipped candidates, verification performed, and any tests that could not be used.
 - Preserve pre-existing untracked files and say so when they were present.
