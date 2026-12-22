@@ -31,6 +31,8 @@ password.*
 key.*
 *.key
 *.pem
+private.*
+
 # Either generated or contains binaries:
 packaging/buildah/opt/cuda/
 packaging/buildah/opt/nvenc/
