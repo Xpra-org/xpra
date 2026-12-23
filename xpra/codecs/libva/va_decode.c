@@ -1901,7 +1901,8 @@ static void vp9_read_tiles(struct VP9BitReader *br, struct VP9FrameInfo *info) {
     int min_log2 = 0, max_log2 = 0;
     while ((64 << min_log2) < sb64_cols)
         min_log2++;
-    while ((sb64_cols >> max_log2) >= 4)
+    /* Another split must leave at least four superblocks per tile. */
+    while ((sb64_cols >> (max_log2 + 1)) >= 4)
         max_log2++;
     info->tile_cols_log2 = min_log2;
     while (info->tile_cols_log2 < max_log2 && vp9_bit(br))
@@ -1958,6 +1959,8 @@ static int parse_vp9_frame(LibVADecoder *dec, const uint8_t *data, int size,
             vp9_read_frame_size(&br, &info->frame_width, &info->frame_height);
             vp9_read_render_size(&br, info);
         } else {
+            /* VP9 signals smooth before regular. VA-API numbers regular first. */
+            static const uint8_t filter_map[4] = {1, 0, 2, 3};
             info->refresh_frame_flags = vp9_bits(&br, 8);
             for (int i = 0; i < 3; i++) {
                 info->ref_frame_idx[i] = vp9_bits(&br, 3);
@@ -1974,7 +1977,7 @@ static int parse_vp9_frame(LibVADecoder *dec, const uint8_t *data, int size,
                 vp9_read_frame_size(&br, &info->frame_width, &info->frame_height);
             vp9_read_render_size(&br, info);
             info->allow_high_precision_mv = vp9_bit(&br);
-            info->interpolation_filter = vp9_bit(&br) ? 4 : vp9_bits(&br, 2);
+            info->interpolation_filter = vp9_bit(&br) ? 4 : filter_map[vp9_bits(&br, 2)];
         }
     }
     if (info->frame_type == 0 || info->intra_only || info->error_resilient_mode) {
