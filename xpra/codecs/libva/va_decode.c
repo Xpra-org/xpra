@@ -51,8 +51,28 @@ static int g_vp9_444_supported = 0;
 struct H264Params;
 struct VP8State;
 
-/* VP9 has 8 reference slots, plus the surface we decode into */
-#define MAX_SURFACES 9
+#define H264_MAX_REFS 16
+/* the most references any codec can use, plus the surface we decode into */
+#define MAX_SURFACES (H264_MAX_REFS + 1)
+#define VP9_SURFACES (8 + 1)
+#define MIN_SURFACES 4
+
+struct H264Ref {
+    int surface_index;
+    int frame_num;
+    int poc;
+};
+
+/* this only covers what progressive streams without B-frames need:
+ * short term references, all of them complete frames */
+struct H264Refs {
+    struct H264Ref frames[H264_MAX_REFS];   /* oldest first */
+    int count;
+    int prev_frame_num;
+    int frame_num_offset;
+    int prev_poc_msb;
+    int prev_poc_lsb;
+};
 
 struct LibVADecoder {
     int             fd;
@@ -71,10 +91,7 @@ struct LibVADecoder {
     unsigned int    rt_format;
     int             output_444;
     unsigned long   frames;
-    int             have_reference;
-    int             ref_surface_index;
-    int             ref_frame_num;
-    int             ref_poc_lsb;
+    struct H264Refs h264_refs;
     struct H264Params *h264_params;
     struct VP8State *vp8_state;
     int             vpx_last_surface;
@@ -143,6 +160,11 @@ struct H264Params {
 
 static void init_h264_params(struct H264Params *params);
 
+struct H264RefOp {
+    int op;
+    int value;
+};
+
 struct H264SliceInfo {
     int offset;
     int size;
@@ -154,6 +176,11 @@ struct H264SliceInfo {
     int poc_lsb;
     int num_ref_idx_l0_active_minus1;
     int num_ref_idx_l1_active_minus1;
+    struct H264RefOp ref_mods[32];      /* modification_of_pic_nums_idc, abs_diff_pic_num */
+    int ref_mods_count;
+    int adaptive_ref_marking;
+    int unmark_refs[H264_MAX_REFS];     /* difference_of_pic_nums */
+    int unmark_refs_count;
     int direct_spatial_mv_pred_flag;
     int cabac_init_idc;
     int slice_qp_delta;
@@ -599,7 +626,10 @@ static int is_reference_surface(const LibVADecoder *dec, int index) {
                 return 1;
         return 0;
     }
-    return dec->have_reference && index == dec->ref_surface_index;
+    for (int i = 0; i < dec->h264_refs.count; i++)
+        if (dec->h264_refs.frames[i].surface_index == index)
+            return 1;
+    return 0;
 }
 
 /* golden and altref frames can be kept for a long time, we must not decode over them.
@@ -615,13 +645,52 @@ static int next_surface(LibVADecoder *dec) {
     return index;
 }
 
+static void destroy_surfaces(LibVADecoder *dec) {
+    if (dec->context != VA_INVALID_ID) {
+        vaDestroyContext(dec->display, dec->context);
+        dec->context = VA_INVALID_ID;
+    }
+    for (int i = 0; i < MAX_SURFACES; i++) {
+        if (dec->surfaces[i] != VA_INVALID_SURFACE) {
+            vaDestroySurfaces(dec->display, &dec->surfaces[i], 1);
+            dec->surfaces[i] = VA_INVALID_SURFACE;
+        }
+    }
+}
+
+/* create `surface_count` surfaces and the context that uses them */
+static LibVADecodeStatus create_surfaces(LibVADecoder *dec) {
+    VASurfaceAttrib surface_attrs[2];
+    VAStatus status;
+    memset(surface_attrs, 0, sizeof(surface_attrs));
+    surface_attrs[0].type = VASurfaceAttribPixelFormat;
+    surface_attrs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
+    surface_attrs[0].value.type = VAGenericValueTypeInteger;
+    surface_attrs[0].value.value.i = dec->output_444 ? VA_FOURCC_444P : VA_FOURCC_NV12;
+    surface_attrs[1].type = VASurfaceAttribUsageHint;
+    surface_attrs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
+    surface_attrs[1].value.type = VAGenericValueTypeInteger;
+    surface_attrs[1].value.value.i = VA_SURFACE_ATTRIB_USAGE_HINT_DECODER;
+    status = vaCreateSurfaces(dec->display, dec->rt_format,
+                              (unsigned int)dec->surface_width,
+                              (unsigned int)dec->surface_height,
+                              dec->surfaces, (unsigned int)dec->surface_count, surface_attrs, 2);
+    if (status != VA_STATUS_SUCCESS)
+        return set_error(dec, status, "vaCreateSurfaces");
+    status = vaCreateContext(dec->display, dec->config,
+                             dec->surface_width, dec->surface_height,
+                             VA_PROGRESSIVE, dec->surfaces, dec->surface_count, &dec->context);
+    if (status != VA_STATUS_SUCCESS)
+        return set_error(dec, status, "vaCreateContext");
+    return LIBVA_DEC_OK;
+}
+
 LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
                                        int width, int height, const char *colorspace) {
     LibVACodec codec;
     LibVADecoder *dec;
     VAStatus status;
     VAConfigAttrib attr;
-    VASurfaceAttrib surface_attrs[2];
     int major = 0, minor = 0;
 
     if (!out)
@@ -668,8 +737,9 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
     dec->surface_width = roundup(width, 16);
     dec->surface_height = roundup(height, 16);
     dec->codec = codec;
-    /* VP8 has 3 references, and we only use one with H.264: */
-    dec->surface_count = codec == LIBVA_CODEC_VP9 ? MAX_SURFACES : 4;
+    /* enough for the 3 references VP8 can use,
+     * for H.264 we only find out how many are needed from the SPS: */
+    dec->surface_count = codec == LIBVA_CODEC_VP9 ? VP9_SURFACES : MIN_SURFACES;
     dec->rt_format = VA_RT_FORMAT_YUV420;
     dec->profile = g_h264_420_profile;
     if (codec == LIBVA_CODEC_VP8) {
@@ -718,30 +788,7 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
             }
         }
     }
-    memset(surface_attrs, 0, sizeof(surface_attrs));
-    surface_attrs[0].type = VASurfaceAttribPixelFormat;
-    surface_attrs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
-    surface_attrs[0].value.type = VAGenericValueTypeInteger;
-    surface_attrs[0].value.value.i = dec->output_444 ? VA_FOURCC_444P : VA_FOURCC_NV12;
-    surface_attrs[1].type = VASurfaceAttribUsageHint;
-    surface_attrs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
-    surface_attrs[1].value.type = VAGenericValueTypeInteger;
-    surface_attrs[1].value.value.i = VA_SURFACE_ATTRIB_USAGE_HINT_DECODER;
-    status = vaCreateSurfaces(dec->display, dec->rt_format,
-                              (unsigned int)dec->surface_width,
-                              (unsigned int)dec->surface_height,
-                              dec->surfaces, (unsigned int)dec->surface_count, surface_attrs, 2);
-    if (status != VA_STATUS_SUCCESS) {
-        set_error(dec, status, "vaCreateSurfaces");
-        libva_decoder_destroy(dec);
-        return LIBVA_DEC_ERROR;
-    }
-
-    status = vaCreateContext(dec->display, dec->config,
-                             dec->surface_width, dec->surface_height,
-                             VA_PROGRESSIVE, dec->surfaces, dec->surface_count, &dec->context);
-    if (status != VA_STATUS_SUCCESS) {
-        set_error(dec, status, "vaCreateContext");
+    if (create_surfaces(dec) != LIBVA_DEC_OK) {
         libva_decoder_destroy(dec);
         return LIBVA_DEC_ERROR;
     }
@@ -757,12 +804,7 @@ void libva_decoder_destroy(LibVADecoder *dec) {
     if (!dec)
         return;
     if (dec->display) {
-        if (dec->context != VA_INVALID_ID)
-            vaDestroyContext(dec->display, dec->context);
-        for (int i = 0; i < MAX_SURFACES; i++) {
-            if (dec->surfaces[i] != VA_INVALID_SURFACE)
-                vaDestroySurfaces(dec->display, &dec->surfaces[i], 1);
-        }
+        destroy_surfaces(dec);
         if (dec->config != VA_INVALID_ID)
             vaDestroyConfig(dec->display, dec->config);
         vaTerminate(dec->display);
@@ -927,7 +969,10 @@ static int parse_h264_sps(const uint8_t *nal, int size, struct H264Params *param
         for (unsigned int i = 0; i < count; i++)
             br_se(&br);
     }
-    params->max_num_ref_frames = (int)br_ue(&br);
+    unsigned int max_num_ref_frames = br_ue(&br);
+    if (max_num_ref_frames > H264_MAX_REFS)
+        return 0;
+    params->max_num_ref_frames = (int)max_num_ref_frames;
     params->gaps_in_frame_num_value_allowed_flag = (int)br_bits(&br, 1);
     params->width_mbs_minus1 = (int)br_ue(&br);
     params->height_mbs_minus1 = (int)br_ue(&br);
@@ -1047,49 +1092,186 @@ static void parse_h264_params(const uint8_t *data, int size, struct H264Params *
     }
 }
 
-static int skip_h264_ref_pic_list_modification(struct BitReader *br, int slice_type_mod) {
-    int flags = slice_type_mod == 1 ? 2 : 1;
-    if (slice_type_mod == 2 || slice_type_mod == 4)
+static int parse_h264_ref_pic_list_modification(struct BitReader *br, struct H264SliceInfo *si,
+                                                unsigned int max_frame_num) {
+    if (!br_bits(br, 1))              /* ref_pic_list_modification_flag_l0 */
         return 1;
-    for (int list = 0; list < flags; list++) {
-        if (br_bits(br, 1)) {         /* ref_pic_list_modification_flag_l[01] */
-            unsigned int op;
-            do {
-                op = br_ue(br);       /* modification_of_pic_nums_idc */
-                if (op == 0 || op == 1)
-                    br_ue(br);        /* abs_diff_pic_num_minus1 */
-                else if (op == 2)
-                    br_ue(br);        /* long_term_pic_num */
-                else if (op == 4 || op == 5)
-                    br_ue(br);        /* abs_diff_view_idx_minus1 */
-            } while (op != 3 && br_bits_left(br) > 0);
-        }
+    while (1) {
+        unsigned int op = br_ue(br);  /* modification_of_pic_nums_idc */
+        unsigned int value;
+        if (op == 3)
+            return 1;
+        if (op > 1)                   /* long term, or multiview */
+            return 0;
+        value = br_ue(br);            /* abs_diff_pic_num_minus1 */
+        if (value >= max_frame_num || si->ref_mods_count >= 32)
+            return 0;
+        si->ref_mods[si->ref_mods_count].op = (int)op;
+        si->ref_mods[si->ref_mods_count].value = (int)value + 1;
+        si->ref_mods_count++;
     }
-    return 1;
 }
 
-static void skip_h264_dec_ref_pic_marking(struct BitReader *br, int nal_type, int nal_ref_idc) {
-    if (!nal_ref_idc)
-        return;
-    if (nal_type == 5) {
+static int parse_h264_dec_ref_pic_marking(struct BitReader *br, struct H264SliceInfo *si,
+                                          unsigned int max_frame_num) {
+    if (!si->nal_ref_idc)
+        return 1;
+    if (si->nal_type == 5) {
         br_bits(br, 1);               /* no_output_of_prior_pics_flag */
-        br_bits(br, 1);               /* long_term_reference_flag */
+        return !br_bits(br, 1);       /* long_term_reference_flag */
+    }
+    si->adaptive_ref_marking = (int)br_bits(br, 1);
+    if (!si->adaptive_ref_marking)
+        return 1;
+    while (1) {
+        unsigned int op = br_ue(br);  /* memory_management_control_operation */
+        unsigned int value;
+        if (op == 0)
+            return 1;
+        if (op == 4) {
+            br_ue(br);                /* max_long_term_frame_idx_plus1: there aren't any */
+            if (br_bits_left(br) == 0)
+                return 0;
+            continue;
+        }
+        if (op != 1)                  /* long term references, or reset */
+            return 0;
+        value = br_ue(br);            /* difference_of_pic_nums_minus1 */
+        if (value >= max_frame_num || si->unmark_refs_count >= H264_MAX_REFS)
+            return 0;
+        si->unmark_refs[si->unmark_refs_count++] = (int)value + 1;
+    }
+}
+
+/* PicNum: frames from before frame_num last wrapped around are negative */
+static int h264_pic_num(int ref_frame_num, int frame_num, int max_frame_num) {
+    return ref_frame_num > frame_num ? ref_frame_num - max_frame_num : ref_frame_num;
+}
+
+static int find_h264_ref(const struct H264Refs *refs, int pic_num, int frame_num, int max_frame_num) {
+    for (int i = 0; i < refs->count; i++)
+        if (h264_pic_num(refs->frames[i].frame_num, frame_num, max_frame_num) == pic_num)
+            return i;
+    return -1;
+}
+
+static void remove_h264_ref(struct H264Refs *refs, int index) {
+    refs->count--;
+    for (int i = index; i < refs->count; i++)
+        refs->frames[i] = refs->frames[i + 1];
+}
+
+/* RefPicList0 for P slices (8.2.4), as indexes into refs->frames.
+ * `list` needs one extra entry, which is used for re-ordering.
+ * returns the number of entries, 0 if a reference is missing */
+static int build_h264_ref_list(const struct H264Refs *refs, const struct H264SliceInfo *si,
+                               int max_frame_num, int list[33]) {
+    int size = si->num_ref_idx_l0_active_minus1 + 1;
+    int pred = si->frame_num;
+    int order[H264_MAX_REFS];
+    if (refs->count == 0)
+        return 0;
+    /* highest PicNum first: */
+    for (int i = 0; i < refs->count; i++) {
+        int pic_num = h264_pic_num(refs->frames[i].frame_num, si->frame_num, max_frame_num);
+        int j = i;
+        while (j > 0 && h264_pic_num(refs->frames[order[j - 1]].frame_num, si->frame_num, max_frame_num) < pic_num) {
+            order[j] = order[j - 1];
+            j--;
+        }
+        order[j] = i;
+    }
+    for (int i = 0; i <= size; i++)
+        list[i] = i < size && i < refs->count ? order[i] : -1;
+    for (int m = 0; m < si->ref_mods_count && m < size; m++) {
+        int ref, n;
+        if (si->ref_mods[m].op == 0)
+            pred -= si->ref_mods[m].value;
+        else
+            pred += si->ref_mods[m].value;
+        pred = (pred + max_frame_num) % max_frame_num;
+        ref = find_h264_ref(refs, h264_pic_num(pred, si->frame_num, max_frame_num), si->frame_num, max_frame_num);
+        if (ref < 0)
+            return 0;
+        for (int i = size; i > m; i--)
+            list[i] = list[i - 1];
+        list[m] = ref;
+        n = m + 1;
+        for (int i = m + 1; i <= size; i++)
+            if (list[i] != ref)
+                list[n++] = list[i];
+    }
+    /* never give the driver an invalid surface: */
+    for (int i = 0; i < size; i++)
+        if (list[i] < 0)
+            list[i] = order[0];
+    return size;
+}
+
+/* picture order count (8.2.1).
+ * only type 0 is exact, but without B-frames the values are just used to tell pictures apart */
+static int h264_poc(const struct H264Refs *refs, const struct H264Params *params,
+                    const struct H264SliceInfo *si, int *msb, int *frame_num_offset) {
+    int is_idr = si->nal_type == 5;
+    int max_lsb = 1 << (params->log2_max_pic_order_cnt_lsb_minus4 + 4);
+    int prev_msb = is_idr ? 0 : refs->prev_poc_msb;
+    int prev_lsb = is_idr ? 0 : refs->prev_poc_lsb;
+    *msb = 0;
+    *frame_num_offset = is_idr ? 0 : refs->frame_num_offset;
+    if (params->pic_order_cnt_type == 0) {
+        *msb = prev_msb;
+        if (si->poc_lsb < prev_lsb && prev_lsb - si->poc_lsb >= max_lsb / 2)
+            *msb = (int)((unsigned int)prev_msb + (unsigned int)max_lsb);
+        else if (si->poc_lsb > prev_lsb && si->poc_lsb - prev_lsb > max_lsb / 2)
+            *msb = (int)((unsigned int)prev_msb - (unsigned int)max_lsb);
+        return (int)((unsigned int)*msb + (unsigned int)si->poc_lsb);
+    }
+    if (!is_idr && refs->prev_frame_num > si->frame_num)
+        *frame_num_offset = (int)((unsigned int)*frame_num_offset + (1U << (params->log2_max_frame_num_minus4 + 4)));
+    return (int)(2U * ((unsigned int)*frame_num_offset + (unsigned int)si->frame_num) - (si->nal_ref_idc ? 0U : 1U));
+}
+
+/* reference marking (8.2.5), once the picture has been decoded */
+static void update_h264_refs(struct H264Refs *refs, const struct H264Params *params,
+                             const struct H264SliceInfo *si, int surface_index,
+                             int poc, int poc_msb, int frame_num_offset) {
+    int max_frame_num = 1 << (params->log2_max_frame_num_minus4 + 4);
+    int max_refs = params->max_num_ref_frames > 0 ? params->max_num_ref_frames : 1;
+    refs->prev_frame_num = si->frame_num;
+    refs->frame_num_offset = frame_num_offset;
+    if (!si->nal_ref_idc)
         return;
+    refs->prev_poc_msb = poc_msb;
+    refs->prev_poc_lsb = si->poc_lsb;
+    if (si->nal_type == 5)
+        refs->count = 0;
+    for (int i = 0; i < si->unmark_refs_count; i++) {
+        int ref = find_h264_ref(refs, si->frame_num - si->unmark_refs[i], si->frame_num, max_frame_num);
+        if (ref >= 0)
+            remove_h264_ref(refs, ref);
     }
-    if (br_bits(br, 1)) {             /* adaptive_ref_pic_marking_mode_flag */
-        unsigned int op;
-        do {
-            op = br_ue(br);           /* memory_management_control_operation */
-            if (op == 1 || op == 3)
-                br_ue(br);            /* difference_of_pic_nums_minus1 */
-            if (op == 2)
-                br_ue(br);            /* long_term_pic_num */
-            if (op == 3 || op == 6)
-                br_ue(br);            /* long_term_frame_idx */
-            if (op == 4)
-                br_ue(br);            /* max_long_term_frame_idx_plus1 */
-        } while (op != 0 && br_bits_left(br) > 0);
+    /* sliding window: */
+    while (refs->count >= max_refs) {
+        int oldest = 0;
+        for (int i = 1; i < refs->count; i++)
+            if (h264_pic_num(refs->frames[i].frame_num, si->frame_num, max_frame_num) <
+                h264_pic_num(refs->frames[oldest].frame_num, si->frame_num, max_frame_num))
+                oldest = i;
+        remove_h264_ref(refs, oldest);
     }
+    refs->frames[refs->count].surface_index = surface_index;
+    refs->frames[refs->count].frame_num = si->frame_num;
+    refs->frames[refs->count].poc = poc;
+    refs->count++;
+}
+
+static void fill_h264_ref_picture(VAPictureH264 *pic, const LibVADecoder *dec, const struct H264Ref *ref) {
+    memset(pic, 0, sizeof(*pic));
+    pic->picture_id = dec->surfaces[ref->surface_index];
+    pic->frame_idx = (uint32_t)ref->frame_num;
+    pic->flags = VA_PICTURE_H264_SHORT_TERM_REFERENCE;
+    pic->TopFieldOrderCnt = ref->poc;
+    pic->BottomFieldOrderCnt = ref->poc;
 }
 
 static void init_h264_weight_defaults(struct H264SliceInfo *si) {
@@ -1140,12 +1322,15 @@ static int parse_h264_slice_header(const uint8_t *slice, int size, int nal_type,
     struct BitReader br;
     int pic_parameter_set_id;
     int slice_type_mod;
+    unsigned int max_frame_num = 1U << (params->log2_max_frame_num_minus4 + 4);
     if (size < 2)
         return 0;
     br_init(&br, slice + 1, size - 1);
     si->first_mb = (int)br_ue(&br);
     si->slice_type = (int)br_ue(&br);
     slice_type_mod = si->slice_type % 5;
+    if (slice_type_mod < 0 || slice_type_mod == 1)
+        return 0;                     /* B-frames need re-ordering, which we don't support */
     pic_parameter_set_id = (int)br_ue(&br);
     if (pic_parameter_set_id != 0)
         return 0;
@@ -1172,29 +1357,25 @@ static int parse_h264_slice_header(const uint8_t *slice, int size, int nal_type,
     if (params->redundant_pic_cnt_present_flag)
         br_ue(&br);                   /* redundant_pic_cnt */
     /* Apply PPS defaults only to reference lists used by this slice type. */
-    if (slice_type_mod == 1) {
-        si->num_ref_idx_l1_active_minus1 = params->num_ref_idx_l1_active_minus1;
-        si->direct_spatial_mv_pred_flag = (int)br_bits(&br, 1);
-    }
-    if (slice_type_mod == 0 || slice_type_mod == 1 || slice_type_mod == 3) {
+    if (slice_type_mod == 0 || slice_type_mod == 3) {
         si->num_ref_idx_l0_active_minus1 = params->num_ref_idx_l0_active_minus1;
         int num_ref_idx_active_override_flag = (int)br_bits(&br, 1);
         if (num_ref_idx_active_override_flag) {
             si->num_ref_idx_l0_active_minus1 = (int)br_ue(&br);
-            if (slice_type_mod == 1)
-                si->num_ref_idx_l1_active_minus1 = (int)br_ue(&br);
         }
+        if (si->num_ref_idx_l0_active_minus1 < 0 || si->num_ref_idx_l0_active_minus1 > 31)
+            return 0;
+        if (!parse_h264_ref_pic_list_modification(&br, si, max_frame_num))
+            return 0;
     }
-    if (!skip_h264_ref_pic_list_modification(&br, slice_type_mod))
-        return 0;
-    if ((params->weighted_pred_flag && (slice_type_mod == 0 || slice_type_mod == 3)) ||
-        (params->weighted_bipred_idc == 1 && slice_type_mod == 1)) {
+    if (params->weighted_pred_flag && (slice_type_mod == 0 || slice_type_mod == 3)) {
         if (!parse_h264_pred_weight_table(&br, params, si))
             return 0;
     } else {
         init_h264_weight_defaults(si);
     }
-    skip_h264_dec_ref_pic_marking(&br, nal_type, si->nal_ref_idc);
+    if (!parse_h264_dec_ref_pic_marking(&br, si, max_frame_num))
+        return 0;
     if (params->entropy_coding_mode_flag && slice_type_mod != 2 && slice_type_mod != 4)
         si->cabac_init_idc = (int)br_ue(&br);
     si->slice_qp_delta = br_se(&br);
@@ -2258,6 +2439,8 @@ static LibVADecodeStatus h264_decoder_decode(LibVADecoder *dec,
     int nslices = 0;
     struct H264SliceInfo *first;
     int is_idr;
+    int max_frame_num, max_refs;
+    int poc, poc_msb, frame_num_offset;
     int surface_index;
     VASurfaceID surface;
     VAStatus status;
@@ -2284,23 +2467,36 @@ static LibVADecodeStatus h264_decoder_decode(LibVADecoder *dec,
     for (int i = 0; i < (int)(sizeof(buffers) / sizeof(buffers[0])); i++)
         buffers[i] = VA_INVALID_ID;
     is_idr = first->nal_type == 5;
+    max_frame_num = 1 << (params.log2_max_frame_num_minus4 + 4);
+    max_refs = params.max_num_ref_frames > 0 ? params.max_num_ref_frames : 1;
+    if (is_idr)
+        dec->h264_refs.count = 0;
+    if (max_refs + 1 > dec->surface_count) {
+        if (dec->h264_refs.count > 0)
+            return set_message(dec, LIBVA_DEC_ERROR, "H.264 reference count changed without a keyframe");
+        libva_log("libva H.264 decoder: %d reference frames", max_refs);
+        destroy_surfaces(dec);
+        dec->surface_count = max_refs + 1;
+        dec->surface_index = 0;
+        dstatus = create_surfaces(dec);
+        if (dstatus != LIBVA_DEC_OK)
+            return dstatus;
+    }
+    poc = h264_poc(&dec->h264_refs, &params, first, &poc_msb, &frame_num_offset);
     surface_index = next_surface(dec);
     surface = dec->surfaces[surface_index];
 
     memset(&pic, 0, sizeof(pic));
     pic.CurrPic.picture_id = surface;
     pic.CurrPic.frame_idx = (uint32_t)first->frame_num;
-    pic.CurrPic.flags = VA_PICTURE_H264_SHORT_TERM_REFERENCE;
-    pic.CurrPic.TopFieldOrderCnt = first->poc_lsb;
-    pic.CurrPic.BottomFieldOrderCnt = first->poc_lsb;
-    for (int i = 0; i < 16; i++)
-        fill_invalid_picture(&pic.ReferenceFrames[i]);
-    if (!is_idr && dec->have_reference) {
-        pic.ReferenceFrames[0].picture_id = dec->surfaces[dec->ref_surface_index];
-        pic.ReferenceFrames[0].frame_idx = (uint32_t)dec->ref_frame_num;
-        pic.ReferenceFrames[0].flags = VA_PICTURE_H264_SHORT_TERM_REFERENCE;
-        pic.ReferenceFrames[0].TopFieldOrderCnt = dec->ref_poc_lsb;
-        pic.ReferenceFrames[0].BottomFieldOrderCnt = dec->ref_poc_lsb;
+    pic.CurrPic.flags = first->nal_ref_idc ? VA_PICTURE_H264_SHORT_TERM_REFERENCE : 0;
+    pic.CurrPic.TopFieldOrderCnt = poc;
+    pic.CurrPic.BottomFieldOrderCnt = poc;
+    for (int i = 0; i < 16; i++) {
+        if (i < dec->h264_refs.count)
+            fill_h264_ref_picture(&pic.ReferenceFrames[i], dec, &dec->h264_refs.frames[i]);
+        else
+            fill_invalid_picture(&pic.ReferenceFrames[i]);
     }
     pic.picture_width_in_mbs_minus1 = (uint16_t)(params.valid_sps ?
                                                 params.width_mbs_minus1 :
@@ -2334,7 +2530,7 @@ static LibVADecodeStatus h264_decoder_decode(LibVADecoder *dec,
         (uint32_t)params.deblocking_filter_control_present_flag;
     pic.pic_fields.bits.redundant_pic_cnt_present_flag = (uint32_t)params.redundant_pic_cnt_present_flag;
     pic.pic_fields.bits.constrained_intra_pred_flag = (uint32_t)params.constrained_intra_pred_flag;
-    pic.pic_fields.bits.reference_pic_flag = 1;
+    pic.pic_fields.bits.reference_pic_flag = first->nal_ref_idc != 0;
     pic.frame_num = (uint16_t)first->frame_num;
     status = vaCreateBuffer(dec->display, dec->context, VAPictureParameterBufferType,
                             sizeof(pic), 1, &pic, &buffers[nbuf++]);
@@ -2380,12 +2576,15 @@ static LibVADecodeStatus h264_decoder_decode(LibVADecoder *dec,
             fill_invalid_picture(&slice.RefPicList0[i]);
             fill_invalid_picture(&slice.RefPicList1[i]);
         }
-        if (!is_idr && dec->have_reference) {
-            slice.RefPicList0[0].picture_id = dec->surfaces[dec->ref_surface_index];
-            slice.RefPicList0[0].frame_idx = (uint32_t)dec->ref_frame_num;
-            slice.RefPicList0[0].flags = VA_PICTURE_H264_SHORT_TERM_REFERENCE;
-            slice.RefPicList0[0].TopFieldOrderCnt = dec->ref_poc_lsb;
-            slice.RefPicList0[0].BottomFieldOrderCnt = dec->ref_poc_lsb;
+        if (slice.slice_type == 0 || slice.slice_type == 3) {
+            int list[33];
+            int refs = build_h264_ref_list(&dec->h264_refs, si, max_frame_num, list);
+            if (refs == 0) {
+                destroy_buffers(dec, buffers, nbuf);
+                return set_message(dec, LIBVA_DEC_ERROR, "missing H.264 reference frame");
+            }
+            for (int i = 0; i < refs; i++)
+                fill_h264_ref_picture(&slice.RefPicList0[i], dec, &dec->h264_refs.frames[list[i]]);
         }
         status = vaCreateBuffer(dec->display, dec->context, VASliceParameterBufferType,
                                 sizeof(slice), 1, &slice, &buffers[nbuf++]);
@@ -2422,10 +2621,7 @@ static LibVADecodeStatus h264_decoder_decode(LibVADecoder *dec,
         return dstatus;
     frame->us_submit = (int)(t1 - t0);
     frame->us_sync = (int)(t2 - t1);
-    dec->have_reference = 1;
-    dec->ref_surface_index = surface_index;
-    dec->ref_frame_num = first->frame_num;
-    dec->ref_poc_lsb = first->poc_lsb;
+    update_h264_refs(&dec->h264_refs, &params, first, surface_index, poc, poc_msb, frame_num_offset);
     dec->frames++;
     return LIBVA_DEC_OK;
 }
