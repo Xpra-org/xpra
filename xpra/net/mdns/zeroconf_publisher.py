@@ -21,6 +21,9 @@ IPV6 = envbool("XPRA_ZEROCONF_IPV6", True)
 IPV6_LO = envbool("XPRA_ZEROCONF_IPV6_LOOPBACK", False)
 IPV4_LO = envint("XPRA_ZEROCONF_IPV4_LOOPBACK", 1)
 
+# RFC 1035 limit for a single DNS label:
+MAX_LABEL_BYTES = 63
+
 LOOPBACK_AFAM: dict[str, socket.AddressFamily] = {
     "0.0.0.0": socket.AddressFamily.AF_INET,
     "::": socket.AddressFamily.AF_INET6,
@@ -32,6 +35,27 @@ def get_interface_index(host: str) -> str:
     # so just return the interface name,
     # which is also unique
     return get_iface(host)
+
+
+def get_instance_name(service_name: str) -> str:
+    """
+    Convert a service name into a valid mDNS instance name,
+    ie: `localhost.localdomain :2 (ssl)` -> `localhost-2-ssl`
+
+    If the result is too long for a DNS label, the hostname is shortened first:
+    the display, uuid and mode found in the suffix are what makes the name unique,
+    and the full hostname is still available from the text record.
+    """
+    parts = service_name.split(" ", 1)
+    host = parts[0].split(".")[0]
+    suffix = parts[1] if len(parts) == 2 else ""
+    for old, new in ((":", "-"), (" ", "-"), ("(", ""), (")", "")):
+        host = host.replace(old, new)
+        suffix = suffix.replace(old, new)
+    bsuffix = suffix.encode("utf-8")[-MAX_LABEL_BYTES:]
+    bhost = host.encode("utf-8")[:MAX_LABEL_BYTES - len(bsuffix)]
+    # "ignore" drops any multibyte character that was cut in half:
+    return bhost.decode("utf-8", "ignore") + bsuffix.decode("utf-8", "ignore")
 
 
 def inet_ton(af, addr):
@@ -153,14 +177,7 @@ class ZeroconfMulticast:
         if len(ports) > 1:
             sn += f"-{len(ports)}"
         # ie: sn = localhost.localdomain :2 (ssl)
-        parts = sn.split(" ", 1)
-        regname = parts[0].split(".")[0]
-        if len(parts) == 2:
-            regname += parts[1]
-        regname = regname.replace(":", "-")
-        regname = regname.replace(" ", "-")
-        regname = regname.replace("(", "")
-        regname = regname.replace(")", "")
+        regname = get_instance_name(sn)
         # ie: regname = localhost-2-ssl
         st = service_type + "local."
         regname += "." + st
