@@ -23,6 +23,7 @@ from xpra.net.digest import get_salt, gendigest
 from xpra.platform.paths import get_app_dir, get_system_conf_dirs, get_user_conf_dirs
 from xpra.os_util import POSIX, getuid, gi_import
 from xpra.util.parsing import TRUE_OPTIONS, FALSE_OPTIONS, parse_bool_or
+from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, Ellipsizer, strtobytes, hexstr
 from xpra.util.env import envbool, first_time
 from xpra.common import noerr
@@ -390,7 +391,10 @@ def ssh_password_authenticate(auth_module, socktype: str, conn, username: str, p
             client_salt = get_salt(len(salt))
             combined_salt = gendigest("xor", client_salt, salt)
             xored_password = gendigest("xor", password, combined_salt)
-            r = auth.authenticate(xored_password, client_salt)
+            r = auth.authenticate(typedict({
+                "challenge_response": xored_password,
+                "challenge_client_salt": client_salt,
+            }))
             sshlog("%s.authenticate(..)=%s", auth, r)
             if not r:
                 return False
