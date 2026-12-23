@@ -29,6 +29,12 @@ cdef void libva_log_callback(const char *msg) noexcept with gil:
     log("%s", msg.decode("utf-8", "replace"))
 
 
+cdef void libva_warn_callback(const char *msg) noexcept with gil:
+    log.warn("Warning: %s", msg.decode("utf-8", "replace"))
+    log.warn(" this is not supported by the libva decoder")
+    log.warn(" the picture will be corrupted!")
+
+
 cdef extern from "va_decode.h":
     ctypedef struct LibVADecoder:
         pass
@@ -65,6 +71,7 @@ cdef extern from "va_decode.h":
     ctypedef void (*libva_log_fn)(const char *msg)
 
     void              libva_decode_set_log(libva_log_fn fn)
+    void              libva_decode_set_warn(libva_log_fn fn)
     LibVADecodeStatus libva_decode_startup()
     void              libva_decode_shutdown()
     const char       *libva_decode_get_device()
@@ -101,6 +108,7 @@ def init_module(options: dict = None) -> None:
     log("libva.decoder.init_module()")
     config_libva_logging()
     libva_decode_set_log(libva_log_callback)
+    libva_decode_set_warn(libva_warn_callback)
     cdef LibVADecodeStatus status = libva_decode_startup()
     if status != LIBVA_DEC_OK:
         detail = libva_decode_get_last_error().decode("utf-8", "replace")

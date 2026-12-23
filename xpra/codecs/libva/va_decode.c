@@ -31,6 +31,7 @@
 #define LIBVA_POC_LSB_BITS (LIBVA_LOG2_MAX_PIC_ORDER_CNT_LSB_MINUS4 + 4)
 
 static libva_log_fn g_log_fn = NULL;
+static libva_log_fn g_warn_fn = NULL;
 /* `g_device` is empty on MS Windows - the adapter is picked by the driver rather than
    named by a path - so it cannot double as the "have we probed yet?" flag: */
 static int g_probed = 0;
@@ -98,6 +99,7 @@ struct LibVADecoder {
     int             vpx_golden_surface;
     int             vpx_alt_surface;
     VASurfaceID     vp9_refs[8];
+    int             h264_scaling_warned;
     int             full_range;     /* colour range from the last parsed bitstream headers */
     int             vp9_color_range;
     int             vp9_bit_depth;
@@ -133,6 +135,7 @@ struct H264Params {
     unsigned int pps_id;
     int chroma_format_idc;
     int separate_colour_plane_flag;
+    int seq_scaling_matrix_present_flag;
     int log2_max_frame_num_minus4;
     int pic_order_cnt_type;
     int log2_max_pic_order_cnt_lsb_minus4;
@@ -159,6 +162,7 @@ struct H264Params {
     int pic_init_qs_minus26;
     int chroma_qp_index_offset;
     int second_chroma_qp_index_offset;
+    int pic_scaling_matrix_present_flag;
 };
 
 static void init_h264_params(struct H264Params *params);
@@ -323,6 +327,10 @@ static void init_vp9_state(LibVADecoder *dec);
 
 void libva_decode_set_log(libva_log_fn fn) {
     g_log_fn = fn;
+}
+
+void libva_decode_set_warn(libva_log_fn fn) {
+    g_warn_fn = fn;
 }
 
 static void libva_log(const char *fmt, ...) {
@@ -932,6 +940,7 @@ static int parse_h264_sps(const uint8_t *nal, int size, struct H264Params *param
     params->sps_id = br_ue(&br);
     params->chroma_format_idc = 1;
     params->separate_colour_plane_flag = 0;
+    params->seq_scaling_matrix_present_flag = 0;
     if (profile_idc == 100 || profile_idc == 110 || profile_idc == 122 ||
         profile_idc == 244 || profile_idc == 44 || profile_idc == 83 ||
         profile_idc == 86 || profile_idc == 118 || profile_idc == 128 ||
@@ -942,7 +951,8 @@ static int parse_h264_sps(const uint8_t *nal, int size, struct H264Params *param
         br_ue(&br);                   /* bit_depth_luma_minus8 */
         br_ue(&br);                   /* bit_depth_chroma_minus8 */
         br_bits(&br, 1);              /* qpprime_y_zero_transform_bypass_flag */
-        if (br_bits(&br, 1)) {        /* seq_scaling_matrix_present_flag */
+        params->seq_scaling_matrix_present_flag = (int)br_bits(&br, 1);
+        if (params->seq_scaling_matrix_present_flag) {
             int count = params->chroma_format_idc != 3 ? 8 : 12;
             for (int i = 0; i < count; i++) {
                 if (br_bits(&br, 1))
@@ -1037,9 +1047,11 @@ static int parse_h264_pps(const uint8_t *nal, int size, struct H264Params *param
     params->constrained_intra_pred_flag = (int)br_bits(&br, 1);
     params->redundant_pic_cnt_present_flag = (int)br_bits(&br, 1);
     params->second_chroma_qp_index_offset = params->chroma_qp_index_offset;
+    params->pic_scaling_matrix_present_flag = 0;
     if (br_more_rbsp_data(&br)) {
         params->transform_8x8_mode_flag = (int)br_bits(&br, 1);
-        if (br_bits(&br, 1)) {        /* pic_scaling_matrix_present_flag */
+        params->pic_scaling_matrix_present_flag = (int)br_bits(&br, 1);
+        if (params->pic_scaling_matrix_present_flag) {
             int count = 6;
             if (params->transform_8x8_mode_flag)
                 count += params->chroma_format_idc == 3 ? 6 : 2;
@@ -2466,6 +2478,13 @@ static LibVADecodeStatus h264_decoder_decode(LibVADecoder *dec,
         return set_message(dec, nslices < 0 ? LIBVA_DEC_UNSUPPORTED : LIBVA_DEC_ERROR,
                            nslices < 0 ? "unsupported H.264 slice header" : "no H.264 slice NAL found");
     *dec->h264_params = params;
+    /* even if none of the lists are present, the fallback values are not flat: */
+    if ((params.seq_scaling_matrix_present_flag || params.pic_scaling_matrix_present_flag) &&
+        !dec->h264_scaling_warned) {
+        dec->h264_scaling_warned = 1;
+        if (g_warn_fn)
+            g_warn_fn("this H.264 stream uses custom scaling matrices");
+    }
     first = &slices[0];
 
     for (int i = 0; i < (int)(sizeof(buffers) / sizeof(buffers[0])); i++)

@@ -45,9 +45,11 @@ static void print_h264(struct H264Params *params, const uint8_t *data, int size)
     for (int i = 0; i < count; i++) {
         const struct H264SliceInfo *si = &slices[i];
         printf("first_mb_in_slice=%d slice_type=%d frame_num=%d slice_pic_order_cnt_lsb=%d "
-               "slice_qp_delta=%d disable_deblocking_filter_idc=%d header_bits=%d\n",
+               "slice_qp_delta=%d disable_deblocking_filter_idc=%d header_bits=%d "
+               "seq_scaling_matrix_present_flag=%d pic_scaling_matrix_present_flag=%d\n",
                si->first_mb, si->slice_type, si->frame_num, si->poc_lsb,
-               si->slice_qp_delta, si->disable_deblocking_filter_idc, si->bit_offset);
+               si->slice_qp_delta, si->disable_deblocking_filter_idc, si->bit_offset,
+               params->seq_scaling_matrix_present_flag, params->pic_scaling_matrix_present_flag);
     }
 }
 

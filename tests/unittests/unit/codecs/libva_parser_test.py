@@ -29,6 +29,7 @@ H264_OPTIONS = (
     ("-x264-params", "ref=1:cabac=0"),
     ("-x264-params", "ref=3:weightp=2:slices=3"),
     ("-tune", "zerolatency"),
+    ("-x264-params", "cqm=jvt"),
 )
 SOURCE = Path(os.environ.get("XPRA_SOURCE_DIR") or Path(__file__).resolve().parents[4])
 C_TESTS = SOURCE / "tests" / "xpra" / "codecs"
@@ -173,6 +174,12 @@ class LibvaParserTest(unittest.TestCase):
             for options in H264_OPTIONS:
                 with self.subTest(width=width, options=options):
                     path = self.make_stream("h264.h264", width, 128, "-c:v", "libx264", "-bf", "0", *options)
+                    # each stream only has one of each parameter set:
+                    scaling = {}
+                    for flag in ("seq_scaling_matrix_present_flag", "pic_scaling_matrix_present_flag"):
+                        headers = trace_headers(path, flag)
+                        scaling[flag] = headers[0][flag] if headers else 0
+                    self.assertEqual(any(scaling.values()), "cqm=jvt" in options)
                     expected = []
                     for header in trace_headers(path, "first_mb_in_slice"):
                         ref = {k: header.get(k, 0) for k in (
@@ -180,6 +187,7 @@ class LibvaParserTest(unittest.TestCase):
                             "slice_qp_delta", "disable_deblocking_filter_idc",
                         )}
                         ref["header_bits"] = header["end"]
+                        ref.update(scaling)
                         expected.append(ref)
                     # the parser finds the NAL units, so we don't need to split the frames:
                     self.compare(expected, self.parse("h264", width, 128, [Path(path).read_bytes()]))
