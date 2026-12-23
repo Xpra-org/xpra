@@ -27,6 +27,7 @@ from xpra.codecs.nvidia.nvjpeg.common import (
     )
 from xpra.codecs.nvidia.cuda_context import get_default_device_context
 from xpra.codecs.image_wrapper import ImageWrapper
+from xpra.codecs.codec_constants import check_image_area
 from xpra.log import Logger
 log = Logger("encoder", "nvjpeg")
 
@@ -143,7 +144,8 @@ def decompress_with_device(rgb_format, img_data, options=None):
             with buffer_context(img_data) as bc:
                 if alpha_offset:
                     #decompress up to alpha data:
-                    assert len(bc)>alpha_offset, "invalid alpha offset %i for data length %i" % (alpha_offset, len(bc))
+                    if alpha_offset>=len(bc):
+                        raise ValueError(f"invalid alpha offset {alpha_offset} for data length {len(bc)}")
                     data_len = alpha_offset
                 else:
                     #decompress everything:
@@ -155,6 +157,7 @@ def decompress_with_device(rgb_format, img_data, options=None):
                 log("got image info: %4ix%-4i YUV%s", widths[0], heights[0], CSS_STR.get(subsampling, subsampling))
                 width = widths[0]
                 height = heights[0]
+                check_image_area(width, height, "nvjpeg image")
                 rowstride = width*3
                 for i in range(1, NVJPEG_MAX_COMPONENT):
                     nv_image.channel[i] = NULL
@@ -182,9 +185,8 @@ def decompress_with_device(rgb_format, img_data, options=None):
                                                 nComponents, &subsampling, widths, heights),
                                                 "nvjpegGetImageInfo")
                     log("got image info: %4ix%-4i YUV%s", widths[0], heights[0], CSS_STR.get(subsampling, subsampling))
-                    assert width==widths[0] and height==heights[0], "invalid dimensions for alpha channel, expected %ix%i but found %ix%i" % (
-                        widths[0], heights[0], width, height,
-                        )
+                    if width!=widths[0] or height!=heights[0]:
+                        raise ValueError(f"invalid nvjpeg alpha dimensions {widths[0]}x{heights[0]}, expected {width}x{height}")
                     alpha_size = width*height
                     alpha = mem_alloc(alpha_size)
                     dmem = <uintptr_t> int(alpha)

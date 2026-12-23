@@ -99,6 +99,8 @@ CAIRO_FORMATS = {
     }
 
 def set_image_surface_data(object image_surface, rgb_format, object pixels, int width, int height, int stride):
+    from xpra.codecs.codec_constants import check_image_area, check_rgb_buffer, MAX_IMAGE_PIXELS
+    check_image_area(width, height, "cairo image")
     #convert pixel_data to a C buffer:
     #convert cairo.ImageSurface python object to a cairo_surface_t
     if not isinstance(image_surface, cairo.ImageSurface):
@@ -121,10 +123,13 @@ def set_image_surface_data(object image_surface, rgb_format, object pixels, int 
 
     cdef const unsigned char * cbuf
     with buffer_context(pixels) as bc:
-        cbuf = <const unsigned char *> (<uintptr_t> int(bc))
-        if len(bc)<height*stride:
-            raise ValueError(f"pixel buffer is too small for {width}x{height} with stride={stride}:"+
+        check_rgb_buffer(rgb_format, len(bc), width, height, stride, "cairo image")
+        if height>(MAX_IMAGE_PIXELS*4)//stride:
+            raise ValueError(f"cairo image buffer is too large for {width}x{height} with stride={stride}")
+        if len(bc)//stride<height:
+            raise ValueError(f"pixel buffer is too small for {width}x{height} with stride={stride}:"
                              f" only {len(bc)} bytes, expected {height*stride}")
+        cbuf = <const unsigned char *> (<uintptr_t> int(bc))
         #only deal with the formats we care about:
         if cairo_format==CAIRO_FORMAT_RGB24:
             #cairo's RGB24 format is actually stored as BGR on little endian

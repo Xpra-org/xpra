@@ -9,6 +9,7 @@
 from typing import ByteString, List, Tuple
 
 from xpra.util import first_time
+from xpra.codecs.codec_constants import check_image_area, check_plane_buffer, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS
 from xpra.buffers.membuf cimport getbuf, MemBuf, buffer_context #pylint: disable=syntax-error
 
 from libc.stdint cimport uintptr_t, uint32_t, uint16_t, uint8_t
@@ -73,14 +74,21 @@ cdef bgr565data_to_rgb(const uint16_t* rgb565, const int rgb565_len):
     return memoryview(output_buf)
 
 
+cdef void check_r210_size(unsigned int w, unsigned int h, unsigned int dst_stride, unsigned int bpp):
+    check_image_area(w, h, "r210 image")
+    if w>dst_stride//bpp or dst_stride>MAX_IMAGE_DIMENSION*8:
+        raise ValueError(f"invalid r210 destination stride {dst_stride} for width {w}")
+    if h>(MAX_IMAGE_PIXELS*4)//dst_stride:
+        raise ValueError(f"r210 destination buffer is too large for {w}x{h} with stride={dst_stride}")
+
+
 def r210_to_rgba(buf,
                  const unsigned int w, const unsigned int h,
                  const unsigned int src_stride, const unsigned int dst_stride) -> ByteString:
-    assert w*4<=src_stride, "invalid source stride %i for width %i" % (src_stride, w)
-    assert w*4<=dst_stride, "invalid destination stride %i for width %i" % (dst_stride, w)
+    check_r210_size(w, h, dst_stride, 4)
     cdef unsigned int* r210
     with buffer_context(buf) as bc:
-        assert len(bc)>=<Py_ssize_t>(h*src_stride), "source buffer is %i bytes, which is too small for %ix%i" % (len(bc), src_stride, h)
+        check_plane_buffer(len(bc), w, h, src_stride, 4, "r210 source")
         r210 = <unsigned int*> (<uintptr_t> int(bc))
         return r210data_to_rgba(r210, w, h, src_stride, dst_stride)
 
@@ -104,12 +112,10 @@ cdef r210data_to_rgba(unsigned int* r210,
 def r210_to_rgbx(buf,
                  const unsigned int w, const unsigned int h,
                  const unsigned int src_stride, const unsigned int dst_stride):
-    assert buf, "no buffer"
-    assert w*4<=src_stride, "invalid source stride %i for width %i" % (src_stride, w)
-    assert w*4<=dst_stride, "invalid destination stride %i for width %i" % (dst_stride, w)
+    check_r210_size(w, h, dst_stride, 4)
     cdef unsigned int* r210
     with buffer_context(buf) as bc:
-        assert len(bc)>=<Py_ssize_t>(h*src_stride), "source buffer is %i bytes, which is too small for %ix%i" % (len(bc), src_stride, h)
+        check_plane_buffer(len(bc), w, h, src_stride, 4, "r210 source")
         r210 = <unsigned int*> (<uintptr_t> int(bc))
         return r210data_to_rgbx(r210, w, h, src_stride, dst_stride)
 
@@ -133,12 +139,10 @@ cdef r210data_to_rgbx(unsigned int* r210,
 def r210_to_rgb(buf,
                 const unsigned int w, const unsigned int h,
                 const unsigned int src_stride, const unsigned int dst_stride) -> ByteString:
-    assert buf, "no buffer"
-    assert w*4<=src_stride, "invalid source stride %i for width %i" % (src_stride, w)
-    assert w*3<=dst_stride, "invalid destination stride %i for width %i" % (dst_stride, w)
+    check_r210_size(w, h, dst_stride, 3)
     cdef unsigned int* r210
     with buffer_context(buf) as bc:
-        assert len(bc)>=<Py_ssize_t>(h*src_stride), "source buffer is %i bytes, which is too small for %ix%i" % (len(bc), src_stride, h)
+        check_plane_buffer(len(bc), w, h, src_stride, 4, "r210 source")
         r210 = <unsigned int*> (<uintptr_t> int(bc))
         return r210data_to_rgb(r210, w, h, src_stride, dst_stride)
 
@@ -517,7 +521,7 @@ cdef do_premultiply_argb(unsigned int *buf, Py_ssize_t argb_len):
     cdef unsigned int* argb_out = <unsigned int*> output_buf.get_mem()
     cdef int i                                  #@DuplicateSignature
     with nogil:
-        for 0 <= i < argb_len / 4:
+        for 0 <= i < argb_len // 4:
             argb = buf[i]
             a = (argb >> 24) & 0xff
             r = (argb >> 16) & 0xff
@@ -738,8 +742,11 @@ def argb_swap(image, rgb_formats, supports_transparency=False) -> bool:
 
 
 def bit_to_rectangles(buf, unsigned int w, unsigned int h) -> List[Tuple[int,int,int,int]]:
+    check_image_area(w, h, "bitmap")
     cdef const unsigned char* bits
     with buffer_context(buf) as bc:
+        if len(bc)<((w+7)//8)*h:
+            raise ValueError(f"bitmap buffer is too small for {w}x{h}")
         bits = <const unsigned char*> (<uintptr_t> int(bc))
         return bitdata_to_rectangles(bits, len(bc), w, h)
 

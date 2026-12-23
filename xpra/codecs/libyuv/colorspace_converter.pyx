@@ -13,7 +13,7 @@ from xpra.log import Logger
 log = Logger("csc", "libyuv")
 
 from xpra.util import typedict, csv
-from xpra.codecs.codec_constants import get_subsampling_divs, csc_spec
+from xpra.codecs.codec_constants import get_subsampling_divs, csc_spec, check_image_area, check_plane_buffer
 from xpra.codecs.image_wrapper import ImageWrapper
 from xpra.buffers.membuf cimport getbuf, MemBuf, memalign, buffer_context   #pylint: disable=syntax-error
 
@@ -214,8 +214,10 @@ def argb_to_gray(image):
     cdef int stride = image.get_rowstride()
     cdef int width = image.get_width()
     cdef int height = image.get_height()
-    assert iplanes==ImageWrapper.PACKED, "invalid plane input format: %s" % iplanes
-    assert pixels, "failed to get pixels from %s" % image
+    check_image_area(width, height, "grayscale input")
+    if iplanes!=ImageWrapper.PACKED or image.get_bytesperpixel()!=4:
+        raise ValueError(f"invalid grayscale input format: {image.get_pixel_format()}")
+    check_plane_buffer(len(pixels), width, height, stride, 4, "grayscale input")
     #allocate output buffer:
     cdef int dst_stride = width*4
     cdef MemBuf output_buffer = getbuf(dst_stride*height)
@@ -244,9 +246,11 @@ def argb_scale(image, int dst_width, int dst_height, FilterMode filtermode=kFilt
     cdef int width = image.get_width()
     cdef int height = image.get_height()
     cdef int bpp = image.get_bytesperpixel()
-    assert bpp in (3, 4), "invalid bytes per pixel: %s" % bpp
-    assert iplanes==ImageWrapper.PACKED, "invalid plane input format: %s" % iplanes
-    assert pixels, "failed to get pixels from %s" % image
+    check_image_area(width, height, "scale source")
+    check_image_area(dst_width, dst_height, "scale destination")
+    if bpp!=4 or iplanes!=ImageWrapper.PACKED:
+        raise ValueError(f"invalid scale input format: {image.get_pixel_format()}")
+    check_plane_buffer(len(pixels), width, height, stride, 4, "scale source")
     #allocate output buffer:
     cdef int dst_stride = dst_width*4
     cdef MemBuf output_buffer = getbuf(dst_stride*dst_height)

@@ -87,6 +87,7 @@ PIXEL_SUBSAMPLING : Dict[str,Tuple] = {
 # Dimensions decoded from compressed streams are untrusted and must be
 # bounded before they are used to size or index a buffer.
 MAX_IMAGE_DIMENSION : int = envint("XPRA_MAX_IMAGE_DIMENSION", 16384)
+MAX_IMAGE_PIXELS : int = envint("XPRA_MAX_IMAGE_PIXELS", 8192*8192)
 
 
 def check_image_size(width:int, height:int, what:str="image") -> None:
@@ -94,6 +95,40 @@ def check_image_size(width:int, height:int, what:str="image") -> None:
         raise ValueError(f"invalid {what} size {width}x{height}")
     if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
         raise ValueError(f"{what} size {width}x{height} exceeds the {MAX_IMAGE_DIMENSION} pixel limit")
+
+
+def check_image_area(width:int, height:int, what:str="image") -> None:
+    check_image_size(width, height, what)
+    if width>MAX_IMAGE_PIXELS//height:
+        raise ValueError(f"{what} size {width}x{height} exceeds the {MAX_IMAGE_PIXELS} pixel limit")
+
+
+RGB_FORMAT_BPP : Dict[str,int] = {
+    "r210": 4, "R210": 4,
+    "BGR": 3, "RGB": 3,
+    "BGRA": 4, "BGRX": 4, "RGBA": 4, "RGBX": 4,
+    "ABGR": 4, "ARGB": 4, "XBGR": 4, "XRGB": 4,
+    "BGR565": 2, "RGB565": 2,
+}
+
+
+def check_plane_buffer(size:int, width:int, height:int, rowstride:int, bpp:int, what:str="image") -> None:
+    check_image_area(width, height, what)
+    if rowstride<width*bpp:
+        raise ValueError(f"invalid {what} rowstride {rowstride} for {width} pixels of {bpp} bytes")
+    if rowstride>MAX_IMAGE_DIMENSION*8:
+        raise ValueError(f"{what} rowstride {rowstride} exceeds the {MAX_IMAGE_DIMENSION*8} byte limit")
+    needed = rowstride*(height-1)+width*bpp
+    if size<needed:
+        raise ValueError(f"not enough {what} pixel data: {size} bytes, expected {needed}"
+                         f" for {width}x{height} with rowstride={rowstride}")
+
+
+def check_rgb_buffer(rgb_format:str, size:int, width:int, height:int, rowstride:int, what:str="rgb") -> None:
+    bpp = RGB_FORMAT_BPP.get(rgb_format, 0)
+    if not bpp:
+        raise ValueError(f"unknown bytes per pixel for {what} format {rgb_format!r}")
+    check_plane_buffer(size, width, height, rowstride, bpp, f"{rgb_format} {what}")
 
 
 def get_subsampling_divs(pixel_format:str) -> Tuple[Tuple[int,int],...]:

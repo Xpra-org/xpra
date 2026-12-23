@@ -15,6 +15,7 @@ from threading import Event
 
 from xpra.util import csv, AtomicInteger, typedict
 from xpra.codecs.image_wrapper import ImageWrapper
+from xpra.codecs.codec_constants import check_image_area
 from xpra.codecs.nvidia.cuda_errors import cudacheck, get_error_name
 from xpra.codecs.nvidia.cuda_context import get_default_device_context
 from xpra.log import Logger
@@ -490,6 +491,7 @@ cdef class Decoder:
 
     def init_context(self, encoding, width, height, colorspace, options=None):
         log("nvdec.Decoder.init_context%s", (encoding, width, height, colorspace))
+        check_image_area(width, height, "nvdec image")
         if encoding not in CODEC_MAP:
             raise ValueError(f"invalid encoding {encoding} for nvdec")
         if colorspace not in CS_CHROMA:
