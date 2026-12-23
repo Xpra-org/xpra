@@ -77,6 +77,23 @@ def get_core_encodings() -> Sequence[str]:
     return preforder(core_encodings)
 
 
+def get_b_frames_encodings() -> Sequence[str]:
+    """
+    The video encodings we can decode when the stream uses b-frames.
+    We can't tell which decoder will be used, so all of them must support it.
+    """
+    if not B_FRAMES:
+        return ()
+    vh = getVideoHelper()
+    encodings = []
+    for encoding in vh.get_decodings():
+        specs = [spec for cs_specs in vh.get_decoder_specs(encoding).values() for spec in cs_specs]
+        if specs and all(spec.b_frames for spec in specs):
+            encodings.append(encoding)
+    log("get_b_frames_encodings()=%s", encodings)
+    return tuple(encodings)
+
+
 def get_batch_caps() -> dict[str, Any]:
     # batch options:
     caps = {}
@@ -316,14 +333,11 @@ class Encodings(StubClientSubsystem):
             self.encoding = e
 
     def get_encodings_caps(self) -> dict[str, Any]:
-        video_b_frames: list[str] = []
-        if B_FRAMES:
-            video_b_frames.append("h264")  # only tested with dec_avcodec2
         caps: dict[str, Any] = {
             "options": self.get_encodings(),
             "core": self.get_core_encodings(),
             "window-icon": self.get_window_icon_encodings(),
-            "video_b_frames": video_b_frames,
+            "video_b_frames": get_b_frames_encodings(),
             "video_max_size": self.video_max_size,
             "max-soft-expired": MAX_SOFT_EXPIRED,
             "send-timestamps": SEND_TIMESTAMPS,

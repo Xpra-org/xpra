@@ -158,6 +158,7 @@ def get_specs() -> Sequence[VideoSpec]:
         VideoSpec(
             encoding="h264", input_colorspace="YUV420P", output_colorspaces=("YUV420P", ),
             has_lossless_mode=False,
+            b_frames=True,
             codec_class=Decoder, codec_type=get_type(),
             quality=40, speed=20,
             size_efficiency=40,

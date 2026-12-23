@@ -6,9 +6,10 @@
 
 import unittest
 from importlib import import_module
+from unittest.mock import patch
 
 from xpra.codecs.checks import make_test_image
-from xpra.codecs.constants import EncodingNotSupported
+from xpra.codecs.constants import EncodingNotSupported, VideoSpec
 from xpra.util.objects import typedict
 
 WIDTH, HEIGHT = 640, 480
@@ -56,6 +57,34 @@ class BFramesTest(unittest.TestCase):
                 self.assertEqual(packets[0].get("b-frames"), b_frames)
             for client_options in packets[1:]:
                 self.assertNotIn("b-frames", client_options)
+
+    def test_client_b_frames_encodings(self):
+        from xpra.client.subsystem import encoding
+
+        def spec(name: str, b_frames: bool) -> VideoSpec:
+            return VideoSpec(codec_class=object, codec_type=name, encoding="h264", b_frames=b_frames)
+
+        yes = spec("yes", True)
+        no = spec("no", False)
+        for options, expected in (
+                ({}, ()),
+                ({"h264": {"YUV420P": [yes]}}, ("h264", )),
+                ({"h264": {"YUV420P": [no]}}, ()),
+                ({"h264": {"YUV420P": [yes, no]}}, ()),
+                ({"h264": {"YUV420P": [yes], "YUV444P": [no]}}, ()),
+                ({"h264": {"YUV420P": [yes]}, "vp8": {"YUV420P": [no]}}, ("h264", )),
+        ):
+            with patch.object(encoding, "getVideoHelper") as get_helper:
+                helper = get_helper.return_value
+                helper.get_decodings.return_value = tuple(options)
+                helper.get_decoder_specs.side_effect = options.get
+                self.assertEqual(encoding.get_b_frames_encodings(), expected, f"for {options}")
+                with patch.object(encoding, "B_FRAMES", False):
+                    self.assertEqual(encoding.get_b_frames_encodings(), ())
+
+    def test_decoder_specs(self):
+        for spec in self.load("openh264.decoder").get_specs():
+            self.assertTrue(spec.b_frames)
 
 
 def main():

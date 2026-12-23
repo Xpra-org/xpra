@@ -550,6 +550,8 @@ class VideoSpec(CodecSpec):
     encoding: str = "invalid"
     has_lossless_mode: bool = False
     full_range: bool = True
+    # decoders only: can re-order the pictures of streams that use b-frames
+    b_frames: bool = False
 
     def get_effective_quality(self, quality: int, width: int, height: int) -> int:
         """Return the quality this encoder can provide at the given dimensions."""
