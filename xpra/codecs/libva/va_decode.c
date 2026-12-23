@@ -51,12 +51,16 @@ static int g_vp9_444_supported = 0;
 struct H264Params;
 struct VP8State;
 
+/* VP9 has 8 reference slots, plus the surface we decode into */
+#define MAX_SURFACES 9
+
 struct LibVADecoder {
     int             fd;
     VADisplay       display;
     VAConfigID      config;
     VAContextID     context;
-    VASurfaceID     surfaces[4];
+    VASurfaceID     surfaces[MAX_SURFACES];
+    int             surface_count;
     int             surface_index;
     int             width;
     int             height;
@@ -226,7 +230,7 @@ struct VP8FrameInfo {
     int prob_last;
     int prob_gf;
     int header_bits;
-    uint32_t partition_size[8];
+    uint32_t partition_size[9];     /* the first partition, then up to 8 token partitions */
     struct VP8State probs;
     struct VP8BoolReader bool_state;
 };
@@ -586,6 +590,31 @@ static void destroy_buffers(LibVADecoder *dec, VABufferID *buffers, int count) {
     }
 }
 
+static int is_reference_surface(const LibVADecoder *dec, int index) {
+    if (dec->codec == LIBVA_CODEC_VP8)
+        return index == dec->vpx_last_surface || index == dec->vpx_golden_surface || index == dec->vpx_alt_surface;
+    if (dec->codec == LIBVA_CODEC_VP9) {
+        for (int i = 0; i < 8; i++)
+            if (dec->vp9_refs[i] == dec->surfaces[index])
+                return 1;
+        return 0;
+    }
+    return dec->have_reference && index == dec->ref_surface_index;
+}
+
+/* golden and altref frames can be kept for a long time, we must not decode over them.
+ * there is always one more surface than there are references */
+static int next_surface(LibVADecoder *dec) {
+    int index = dec->surface_index;
+    for (int i = 0; i < dec->surface_count; i++) {
+        index = (dec->surface_index + i) % dec->surface_count;
+        if (!is_reference_surface(dec, index))
+            break;
+    }
+    dec->surface_index = (index + 1) % dec->surface_count;
+    return index;
+}
+
 LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
                                        int width, int height, const char *colorspace) {
     LibVACodec codec;
@@ -626,7 +655,7 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
     dec->fd = -1;
     dec->config = VA_INVALID_ID;
     dec->context = VA_INVALID_ID;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < MAX_SURFACES; i++)
         dec->surfaces[i] = VA_INVALID_SURFACE;
     for (int i = 0; i < 8; i++)
         dec->vp9_refs[i] = VA_INVALID_SURFACE;
@@ -639,6 +668,8 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
     dec->surface_width = roundup(width, 16);
     dec->surface_height = roundup(height, 16);
     dec->codec = codec;
+    /* VP8 has 3 references, and we only use one with H.264: */
+    dec->surface_count = codec == LIBVA_CODEC_VP9 ? MAX_SURFACES : 4;
     dec->rt_format = VA_RT_FORMAT_YUV420;
     dec->profile = g_h264_420_profile;
     if (codec == LIBVA_CODEC_VP8) {
@@ -699,7 +730,7 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
     status = vaCreateSurfaces(dec->display, dec->rt_format,
                               (unsigned int)dec->surface_width,
                               (unsigned int)dec->surface_height,
-                              dec->surfaces, 4, surface_attrs, 2);
+                              dec->surfaces, (unsigned int)dec->surface_count, surface_attrs, 2);
     if (status != VA_STATUS_SUCCESS) {
         set_error(dec, status, "vaCreateSurfaces");
         libva_decoder_destroy(dec);
@@ -708,7 +739,7 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
 
     status = vaCreateContext(dec->display, dec->config,
                              dec->surface_width, dec->surface_height,
-                             VA_PROGRESSIVE, dec->surfaces, 4, &dec->context);
+                             VA_PROGRESSIVE, dec->surfaces, dec->surface_count, &dec->context);
     if (status != VA_STATUS_SUCCESS) {
         set_error(dec, status, "vaCreateContext");
         libva_decoder_destroy(dec);
@@ -728,7 +759,7 @@ void libva_decoder_destroy(LibVADecoder *dec) {
     if (dec->display) {
         if (dec->context != VA_INVALID_ID)
             vaDestroyContext(dec->display, dec->context);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < MAX_SURFACES; i++) {
             if (dec->surfaces[i] != VA_INVALID_SURFACE)
                 vaDestroySurfaces(dec->display, &dec->surfaces[i], 1);
         }
@@ -1441,8 +1472,6 @@ static void vp8_parse_quant(struct VP8BoolReader *br, struct VP8FrameInfo *info)
 
 static int parse_vp8_frame(LibVADecoder *dec, const uint8_t *data, int size,
                            struct VP8FrameInfo *info) {
-    static const uint8_t kf_y[4] = {145, 156, 163, 128};
-    static const uint8_t kf_uv[3] = {142, 114, 183};
     uint32_t tag;
     const uint8_t *part0;
     int part0_size;
@@ -1487,8 +1516,6 @@ static int parse_vp8_frame(LibVADecoder *dec, const uint8_t *data, int size,
         info->refresh_last = 1;
         info->refresh_golden_frame = 1;
         info->refresh_alternate_frame = 1;
-        memcpy(info->probs.y_mode_probs, kf_y, sizeof(kf_y));
-        memcpy(info->probs.uv_mode_probs, kf_uv, sizeof(kf_uv));
     } else {
         info->refresh_golden_frame = vp8_bool_read(&br, 128);
         info->refresh_alternate_frame = vp8_bool_read(&br, 128);
@@ -1541,13 +1568,21 @@ static int parse_vp8_frame(LibVADecoder *dec, const uint8_t *data, int size,
     if (offset > size)
         return 0;
     info->partition_size[n_parts] = (uint32_t)(size - offset);
-    if (info->refresh_entropy_probs)
-        *dec->vp8_state = info->probs;
+    struct VP8State saved = *dec->vp8_state;
+    *dec->vp8_state = info->probs;
+    if (!info->refresh_entropy_probs) {
+        /* only the probabilities are for this frame alone,
+         * the segmentation and loop filter settings always persist: */
+        memcpy(dec->vp8_state->token_probs, saved.token_probs, sizeof(saved.token_probs));
+        memcpy(dec->vp8_state->mv_probs, saved.mv_probs, sizeof(saved.mv_probs));
+        memcpy(dec->vp8_state->y_mode_probs, saved.y_mode_probs, sizeof(saved.y_mode_probs));
+        memcpy(dec->vp8_state->uv_mode_probs, saved.uv_mode_probs, sizeof(saved.uv_mode_probs));
+    }
     return 1;
 }
 
 static VASurfaceID vpx_ref_surface(LibVADecoder *dec, int index) {
-    return index >= 0 ? dec->surfaces[index & 3] : VA_INVALID_SURFACE;
+    return index >= 0 ? dec->surfaces[index] : VA_INVALID_SURFACE;
 }
 
 static void fill_vp8_iq(const struct VP8FrameInfo *info, VAIQMatrixBufferVP8 *iq) {
@@ -1585,7 +1620,7 @@ static LibVADecodeStatus vp8_decoder_decode(LibVADecoder *dec,
         return set_message(dec, LIBVA_DEC_UNSUPPORTED, "unsupported VP8 frame header");
     for (int i = 0; i < (int)(sizeof(buffers) / sizeof(buffers[0])); i++)
         buffers[i] = VA_INVALID_ID;
-    surface_index = dec->surface_index++ & 3;
+    surface_index = next_surface(dec);
     surface = dec->surfaces[surface_index];
 
     memset(&pic, 0, sizeof(pic));
@@ -1621,8 +1656,17 @@ static LibVADecodeStatus vp8_decoder_decode(LibVADecoder *dec,
     pic.prob_intra = (uint8_t)info.prob_intra;
     pic.prob_last = (uint8_t)info.prob_last;
     pic.prob_gf = (uint8_t)info.prob_gf;
-    memcpy(pic.y_mode_probs, info.probs.y_mode_probs, sizeof(pic.y_mode_probs));
-    memcpy(pic.uv_mode_probs, info.probs.uv_mode_probs, sizeof(pic.uv_mode_probs));
+    if (info.key_frame) {
+        /* key frames use fixed mode probabilities,
+         * which must not be saved in the state used by the frames that follow: */
+        static const uint8_t kf_y[4] = {145, 156, 163, 128};
+        static const uint8_t kf_uv[3] = {142, 114, 183};
+        memcpy(pic.y_mode_probs, kf_y, sizeof(pic.y_mode_probs));
+        memcpy(pic.uv_mode_probs, kf_uv, sizeof(pic.uv_mode_probs));
+    } else {
+        memcpy(pic.y_mode_probs, info.probs.y_mode_probs, sizeof(pic.y_mode_probs));
+        memcpy(pic.uv_mode_probs, info.probs.uv_mode_probs, sizeof(pic.uv_mode_probs));
+    }
     memcpy(pic.mv_probs, info.probs.mv_probs, sizeof(pic.mv_probs));
     vp8_bool_state(&info.bool_state, &pic.bool_coder_ctx);
 
@@ -1675,14 +1719,15 @@ static LibVADecodeStatus vp8_decoder_decode(LibVADecoder *dec,
     dstatus = map_output(dec, surface, frame);
     if (dstatus != LIBVA_DEC_OK)
         return dstatus;
-    if (info.copy_buffer_to_golden == 1)
-        dec->vpx_golden_surface = dec->vpx_last_surface;
-    else if (info.copy_buffer_to_golden == 2)
-        dec->vpx_golden_surface = dec->vpx_alt_surface;
+    /* same order as libvpx: altref first, as it may use the previous golden frame */
     if (info.copy_buffer_to_alternate == 1)
         dec->vpx_alt_surface = dec->vpx_last_surface;
     else if (info.copy_buffer_to_alternate == 2)
         dec->vpx_alt_surface = dec->vpx_golden_surface;
+    if (info.copy_buffer_to_golden == 1)
+        dec->vpx_golden_surface = dec->vpx_last_surface;
+    else if (info.copy_buffer_to_golden == 2)
+        dec->vpx_golden_surface = dec->vpx_alt_surface;
     if (info.refresh_golden_frame)
         dec->vpx_golden_surface = surface_index;
     if (info.refresh_alternate_frame)
@@ -1901,7 +1946,8 @@ static void vp9_read_tiles(struct VP9BitReader *br, struct VP9FrameInfo *info) {
     int min_log2 = 0, max_log2 = 0;
     while ((64 << min_log2) < sb64_cols)
         min_log2++;
-    while ((sb64_cols >> max_log2) >= 4)
+    /* Another split must leave at least four superblocks per tile. */
+    while ((sb64_cols >> (max_log2 + 1)) >= 4)
         max_log2++;
     info->tile_cols_log2 = min_log2;
     while (info->tile_cols_log2 < max_log2 && vp9_bit(br))
@@ -1958,6 +2004,8 @@ static int parse_vp9_frame(LibVADecoder *dec, const uint8_t *data, int size,
             vp9_read_frame_size(&br, &info->frame_width, &info->frame_height);
             vp9_read_render_size(&br, info);
         } else {
+            /* VP9 signals smooth before regular. VA-API numbers regular first. */
+            static const uint8_t filter_map[4] = {1, 0, 2, 3};
             info->refresh_frame_flags = vp9_bits(&br, 8);
             for (int i = 0; i < 3; i++) {
                 info->ref_frame_idx[i] = vp9_bits(&br, 3);
@@ -1974,7 +2022,7 @@ static int parse_vp9_frame(LibVADecoder *dec, const uint8_t *data, int size,
                 vp9_read_frame_size(&br, &info->frame_width, &info->frame_height);
             vp9_read_render_size(&br, info);
             info->allow_high_precision_mv = vp9_bit(&br);
-            info->interpolation_filter = vp9_bit(&br) ? 4 : vp9_bits(&br, 2);
+            info->interpolation_filter = vp9_bit(&br) ? 4 : filter_map[vp9_bits(&br, 2)];
         }
     }
     if (info->frame_type == 0 || info->intra_only || info->error_resilient_mode) {
@@ -2001,7 +2049,10 @@ static int parse_vp9_frame(LibVADecoder *dec, const uint8_t *data, int size,
         info->frame_width = dec->width;
     if (info->frame_height <= 0)
         info->frame_height = dec->height;
-    return info->uncompressed_header_bytes <= size;
+    /* the compressed header must be present and fit in the packet,
+     * don't rely on the driver to validate it: */
+    return info->first_partition_size > 0 &&
+           info->uncompressed_header_bytes + info->first_partition_size <= size;
 }
 
 static int vp9_dc_quant(int q, int delta) {
@@ -2072,7 +2123,7 @@ static LibVADecodeStatus vp9_decoder_decode(LibVADecoder *dec,
         return set_message(dec, LIBVA_DEC_UNSUPPORTED, "unsupported VP9 frame header");
     for (int i = 0; i < (int)(sizeof(buffers) / sizeof(buffers[0])); i++)
         buffers[i] = VA_INVALID_ID;
-    surface_index = dec->surface_index++ & 3;
+    surface_index = next_surface(dec);
     surface = dec->surfaces[surface_index];
 
     memset(&pic, 0, sizeof(pic));
@@ -2215,7 +2266,7 @@ static LibVADecodeStatus h264_decoder_decode(LibVADecoder *dec,
     for (int i = 0; i < (int)(sizeof(buffers) / sizeof(buffers[0])); i++)
         buffers[i] = VA_INVALID_ID;
     is_idr = first->nal_type == 5;
-    surface_index = dec->surface_index++ & 3;
+    surface_index = next_surface(dec);
     surface = dec->surfaces[surface_index];
 
     memset(&pic, 0, sizeof(pic));

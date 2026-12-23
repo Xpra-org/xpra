@@ -465,12 +465,12 @@ cdef class Encoder:
             self.codec_control("tile columns", VP9E_SET_TILE_COLUMNS, 0)
         elif encoding=="vp9" and ENABLE_VP9_TILING and width>=256:
             tile_columns = 0
-            if width>=256:
-                tile_columns = 1
+            if width>=1024:
+                tile_columns = 3
             elif width>=512:
                 tile_columns = 2
-            elif width>=1024:
-                tile_columns = 3
+            elif width>=256:
+                tile_columns = 1
             self.codec_control("tile columns", VP9E_SET_TILE_COLUMNS, tile_columns)
         if encoding=="vp9":
             #disable periodic Q boost which causes latency spikes:
