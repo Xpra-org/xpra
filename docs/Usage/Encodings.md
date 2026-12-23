@@ -142,13 +142,51 @@ Choose loaded modules at runtime with `csc-modules`.
 
 ### Video decoders
 
-Xpra ships these decoder modules:
+These are the streams that each decoder module accepts. Everything is 8 bits per
+channel unless stated otherwise. The hardware decoders only support what the
+driver and the GPU support.
 
-- **`openh264`** — `h264`
-- **`vpx`** — `vp8`, `vp9`
-- **`aom`** — `av1`
+| Decoder | Encoding | Chroma | Notes |
+|-|-|-|-|
+| `openh264` | `h264` | 4:2:0 | |
+| `vpx` | `vp8` | 4:2:0 | |
+| `vpx` | `vp9` | 4:2:0, 4:2:2, 4:4:4 | also 10-bit 4:2:0 |
+| `dav1d` | `av1` | 4:2:0, 4:2:2, 4:4:4, monochrome | also 10-bit 4:2:0 |
+| `aom` | `av1` | 4:2:0, 4:2:2, 4:4:4 | also high bit depths |
+| `de265` | `hevc` | 4:2:0, 4:2:2, 4:4:4 | |
+| `libva` | `h264` | 4:2:0, 4:4:4 | hardware, see [limitations](#libva-h264-limitations) |
+| `libva` | `vp8`, `vp9` | 4:2:0 | hardware |
+| `nvdec` | `h264` | 4:2:0 | NVIDIA hardware, not built by default |
+| `mf` | `h264`, `hevc`, `vp9`, `av1` | 4:2:0 | MS Windows |
+| `vt` | `h264`, `hevc` | 4:2:0 | macOS VideoToolbox |
+| `vpl` | `hevc` | 4:4:4 | Intel oneVPL |
 
 Choose which modules are loaded at runtime with `video-decoders`.
+Use `xpra video` to see what is available on your system.
+
+</section>
+
+<section class="docs-card docs-card-wide" markdown="1">
+
+### `libva` H.264 limitations
+
+Most decoders use a library or an operating system component which parses the
+stream. The `libva` decoder has to parse the headers itself, and it only
+supports the features that real-time encoders use:
+
+| Feature | Supported |
+|-|-|
+| I and P frames, multiple slices | yes |
+| multiple reference frames, weighted prediction | yes |
+| B-frames | no, rejected |
+| long term reference frames | no, rejected |
+| interlaced video | no |
+| more than 8 bits per channel | no |
+| custom scaling matrices | no: the picture will be corrupted, and a warning is logged. See [#5235](https://github.com/Xpra-org/xpra/issues/5235) |
+
+The Xpra encoders do not enable custom scaling matrices. If a stream from another
+source needs one of these features, use another decoder, ie:
+`--video-decoders=openh264,vpx`.
 
 </section>
 </div>
