@@ -71,3 +71,7 @@ level the stream it is producing actually requires.
 | `encoding-set` | server to client | properties dictionary | Publish updated encoding and video specifications |
 | `encoding-options` | client to server | options dictionary | Update quality, speed, scaling or batching |
 | `encoding-config` | client to server | encoding capability dictionary | Replace the client's decoder configuration |
+
+On the first video packet of a stream with delayed frames, the `b-frames` draw
+option is `False` when frames are only late and remain in order. When it is
+`True` or absent, the stream may contain out of order frames.

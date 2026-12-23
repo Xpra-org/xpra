@@ -1088,6 +1088,7 @@ cdef class Encoder:
         cdef x264_nal_t *nals = NULL
         cdef int i_nals = 0
         cdef x264_picture_t pic_out
+        cdef x264_param_t param
         assert self.context!=NULL
         cdef double start = monotonic()
 
@@ -1152,6 +1153,11 @@ cdef class Encoder:
             client_options["nals"] = nal_indexes
         if self.frames == 0:
             client_options["profile"] = self.profile
+            if self.delayed_frames > 0:
+                # tell the client if the frames may be out of order, or just late.
+                # (use the real value, as `x264_encoder_reconfig` cannot change it)
+                x264_encoder_parameters(self.context, &param)
+                client_options["b-frames"] = param.i_bframe > 0
         #accounting:
         cdef double end = monotonic()
         self.frames += 1

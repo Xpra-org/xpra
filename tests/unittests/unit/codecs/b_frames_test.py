@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+# This file is part of Xpra.
+# Copyright (C) 2026 Antoine Martin <antoine@xpra.org>
+# Xpra is released under the terms of the GNU GPL v2, or, at your option, any
+# later version. See the file COPYING for details.
+
+import unittest
+from importlib import import_module
+
+from xpra.codecs.checks import make_test_image
+from xpra.codecs.constants import EncodingNotSupported
+from xpra.util.objects import typedict
+
+WIDTH, HEIGHT = 640, 480
+
+
+class BFramesTest(unittest.TestCase):
+
+    def load(self, name: str):
+        try:
+            return import_module(f"xpra.codecs.{name}")
+        except ImportError:
+            self.skipTest(f"{name} is not available")
+
+    def test_libva_refuses_delayed_streams(self):
+        # this is verified before accessing the device, so this does not need a GPU:
+        decoder = self.load("libva.decoder").Decoder()
+        self.addCleanup(decoder.clean)
+        for options in ({"delayed": 2}, {"delayed": 2, "b-frames": True}):
+            with self.assertRaisesRegex(EncodingNotSupported, "out of order"):
+                decoder.init_context("h264", WIDTH, HEIGHT, "YUV420P", typedict(options))
+
+    def test_libva_accepts_late_frames(self):
+        decoder = self.load("libva.decoder").Decoder()
+        self.addCleanup(decoder.clean)
+        try:
+            decoder.init_context("h264", WIDTH, HEIGHT, "YUV420P", typedict({"delayed": 2, "b-frames": False}))
+        except (EncodingNotSupported, RuntimeError) as e:
+            # there may not be a usable device
+            self.assertNotIn("out of order", str(e))
+
+    def test_x264_b_frames_option(self):
+        encoder_class = self.load("x264.encoder").Encoder
+        for b_frames in (False, True):
+            encoder = encoder_class()
+            self.addCleanup(encoder.clean)
+            options = typedict({"b-frames": b_frames, "content-types": ("video", ), "speed": 30, "quality": 50})
+            encoder.init_context("h264", WIDTH, HEIGHT, "YUV420P", options)
+            packets = []
+            for _ in range(20):
+                data, client_options = encoder.compress_image(make_test_image("YUV420P", WIDTH, HEIGHT), options)
+                if data:
+                    packets.append(client_options)
+            self.assertTrue(packets)
+            if packets[0].get("delayed", 0) > 0:
+                self.assertEqual(packets[0].get("b-frames"), b_frames)
+            for client_options in packets[1:]:
+                self.assertNotIn("b-frames", client_options)
+
+
+def main():
+    unittest.main()
+
+
+if __name__ == "__main__":
+    main()
