@@ -1206,7 +1206,8 @@ class ServerCore(GLibServer):
         socktype = conn.socktype_wrapped
         auth_module = self.get_subsystem("auth")
         auth_classes = auth_module.auth_classes if auth_module else {}
-        none_auth = not auth_classes.get(socktype)
+        # the `auth` option of the socket takes precedence, see `make_authenticators`:
+        none_auth = not (socket_options.get("auth") or auth_classes.get(socktype))
         sshlog("handle_ssh_connection(%s, %s) socktype wrapped=%s", conn, socket_options, socktype)
 
         def ssh_password_authenticate(username, password) -> bool:

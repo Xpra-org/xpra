@@ -23,7 +23,7 @@ from xpra.net.common import Packet
 from xpra.net.socket_util import SocketListener
 from xpra.scripts.config import InitExit
 from xpra.server import ServerExitMode
-from xpra.server.auth import AuthenticationManager
+from xpra.server.auth import AuthenticationManager, get_auth_modules
 from xpra.server.core import ServerCore
 from xpra.util.objects import typedict
 from unit.test_util import silence_error
@@ -151,6 +151,34 @@ class TestServerCore(unittest.TestCase):
             self.assertTrue(password_auth("user", "secret"))
             self.assertFalse(password_auth("user", "incorrect"))
         self.assertEqual(authenticator.call_count, 2)
+
+    def test_ssh_socket_authentication(self):
+        cyxor = SimpleNamespace(xor_str=lambda a, b: bytes(x ^ y for x, y in zip(a, b)))
+        for socktype in ("tcp", "socket", "ssh"):
+            for socket_password, type_password, expected_password in (
+                ("socket-secret", "", "socket-secret"),
+                ("", "type-secret", "type-secret"),
+                ("socket-secret", "type-secret", "socket-secret"),
+                ("", "", ""),
+            ):
+                with self.subTest(socktype=socktype, socket_password=socket_password, type_password=type_password):
+                    server = ServerCore.__new__(ServerCore)
+                    auth = AuthenticationManager(server)
+                    auth.auth_classes[socktype] = get_auth_modules(
+                        socktype, [f"password(value={type_password})"] if type_password else [],
+                    )
+                    server.subsystems = {"auth": auth}
+                    socket_options = {"auth": f"password(value={socket_password})"} if socket_password else {}
+                    conn = SimpleNamespace(socktype=socktype, socktype_wrapped=socktype, options=socket_options)
+                    with patch.dict(sys.modules, {"xpra.buffers.cyxor": cyxor}), \
+                            patch("xpra.server.ssh.make_ssh_server_connection") as make_ssh, \
+                            patch("xpra.server.core.POSIX", True), patch("xpra.server.core.getuid", return_value=0):
+                        server.handle_ssh_connection(conn, socket_options)
+                        self.assertEqual(make_ssh.call_args.kwargs["none_auth"], not expected_password)
+                        password_auth = make_ssh.call_args.kwargs["password_auth"]
+                        if expected_password:
+                            self.assertFalse(password_auth("user", "wrong-password"))
+                            self.assertTrue(password_auth("user", expected_password))
 
     def test_start_listen_sockets_shows_vsock_endpoint(self):
         server = ServerCore.__new__(ServerCore)
