@@ -86,6 +86,30 @@ class BFramesTest(unittest.TestCase):
         for spec in self.load("openh264.decoder").get_specs():
             self.assertTrue(spec.b_frames)
 
+    def get_x264_delay(self, frames=12, **kwargs) -> int:
+        encoder = self.load("x264.encoder").Encoder()
+        self.addCleanup(encoder.clean)
+        options = typedict({k.replace("_", "-"): v for k, v in kwargs.items()})
+        encoder.init_context("h264", WIDTH, HEIGHT, "YUV420P", options)
+        delayed = 0
+        for _ in range(frames):
+            _, client_options = encoder.compress_image(make_test_image("YUV420P", WIDTH, HEIGHT), options)
+            delayed = max(delayed, client_options.get("delayed", 0))
+        return delayed
+
+    def test_x264_delayed_frames(self):
+        for speed in (0, 30, 59, 60, 100):
+            for b_frames in (0, 1):
+                for extra in ({}, {"h264.fast-decode": True}, {"bandwidth-limit": 1000 * 1000}):
+                    options = {"speed": speed, "quality": 50, "b-frames": b_frames} | extra
+                    with self.subTest(**options):
+                        video = options | {"content-types": ("video", )}
+                        self.assertLessEqual(self.get_x264_delay(**video), 2)
+                        self.assertEqual(self.get_x264_delay(**video, max_delayed=0), 0)
+                        if not b_frames:
+                            text = options | {"content-types": ("text", )}
+                            self.assertEqual(self.get_x264_delay(**text), 0)
+
 
 def main():
     unittest.main()
