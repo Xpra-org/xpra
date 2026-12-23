@@ -1719,14 +1719,15 @@ static LibVADecodeStatus vp8_decoder_decode(LibVADecoder *dec,
     dstatus = map_output(dec, surface, frame);
     if (dstatus != LIBVA_DEC_OK)
         return dstatus;
-    if (info.copy_buffer_to_golden == 1)
-        dec->vpx_golden_surface = dec->vpx_last_surface;
-    else if (info.copy_buffer_to_golden == 2)
-        dec->vpx_golden_surface = dec->vpx_alt_surface;
+    /* same order as libvpx: altref first, as it may use the previous golden frame */
     if (info.copy_buffer_to_alternate == 1)
         dec->vpx_alt_surface = dec->vpx_last_surface;
     else if (info.copy_buffer_to_alternate == 2)
         dec->vpx_alt_surface = dec->vpx_golden_surface;
+    if (info.copy_buffer_to_golden == 1)
+        dec->vpx_golden_surface = dec->vpx_last_surface;
+    else if (info.copy_buffer_to_golden == 2)
+        dec->vpx_golden_surface = dec->vpx_alt_surface;
     if (info.refresh_golden_frame)
         dec->vpx_golden_surface = surface_index;
     if (info.refresh_alternate_frame)
