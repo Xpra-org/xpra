@@ -1241,7 +1241,10 @@ class ServerCore(GLibServer):
                     client_salt = get_salt(len(salt))
                     combined_salt = gendigest("xor", client_salt, salt)
                     xored_password = gendigest("xor", password, combined_salt)
-                    r = auth.authenticate(xored_password, client_salt)
+                    r = auth.authenticate(typedict({
+                        "challenge_response": xored_password,
+                        "challenge_client_salt": client_salt,
+                    }))
                     sshlog("%s.authenticate(..)=%s", auth, r)
                     if not r:
                         return False

@@ -14,6 +14,7 @@ from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from xpra.auth.password import Authenticator as PasswordAuthenticator
 from xpra.common import noop
 from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.net.constants import MAX_PACKET_SIZE, ConnectionMessage
@@ -131,6 +132,25 @@ class TestServerCore(unittest.TestCase):
         with patch.object(AuthenticationManager, "make_authenticators", return_value=()) as make_authenticators:
             self.assertTrue(auth.init_authenticators(proto, typedict()))
         make_authenticators.assert_called_once_with("tcp", {}, ssh_conn)
+
+    def test_ssh_password_authentication(self):
+        server = ServerCore.__new__(ServerCore)
+        conn = SimpleNamespace(socktype_wrapped="tcp")
+        cyxor = SimpleNamespace(xor_str=lambda a, b: bytes(x ^ y for x, y in zip(a, b)))
+        authenticator = Mock(side_effect=lambda *_args: [PasswordAuthenticator(
+            username="user", value="secret", **{"verify-username": False},
+        )])
+        server.subsystems = {
+            "auth": SimpleNamespace(auth_classes={"tcp": ("password",)}, make_authenticators=authenticator),
+        }
+        with patch.dict(sys.modules, {"xpra.buffers.cyxor": cyxor}), \
+                patch("xpra.server.ssh.make_ssh_server_connection") as make_ssh, \
+                patch("xpra.server.core.POSIX", True), patch("xpra.server.core.getuid", return_value=0):
+            server.handle_ssh_connection(conn, {})
+            password_auth = make_ssh.call_args.kwargs["password_auth"]
+            self.assertTrue(password_auth("user", "secret"))
+            self.assertFalse(password_auth("user", "incorrect"))
+        self.assertEqual(authenticator.call_count, 2)
 
     def test_start_listen_sockets_shows_vsock_endpoint(self):
         server = ServerCore.__new__(ServerCore)
