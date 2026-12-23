@@ -5,6 +5,7 @@
 
 import re
 import os
+import ssl
 import asyncio
 import socket
 import ipaddress
@@ -35,6 +36,7 @@ from xpra.net.common import pretty_socket
 from xpra.net.http.common import format_http_host
 from xpra.net.socket_util import create_udp_socket
 from xpra.net.tls.parsing import parse_ssl_verify_mode
+from xpra.net.tls.socket import get_trust_anchors
 from xpra.net.aio.thread import get_threaded_loop
 from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.common import USER_AGENT, MAX_DATAGRAM_FRAME_SIZE, binary_headers
@@ -295,8 +297,8 @@ def _make_quic_configuration(ssl_cert: str, ssl_key: str, ssl_key_password: str,
         max_datagram_frame_size=MAX_DATAGRAM_FRAME_SIZE,
     )
     configuration.verify_mode = parse_ssl_verify_mode(ssl_server_verify_mode)
-    if ssl_ca_certs := pyopenssl_ca_certs(ssl_ca_certs):
-        configuration.load_verify_locations(ssl_ca_certs)
+    if configuration.verify_mode != ssl.CERT_NONE:
+        load_trust_anchors(configuration, ssl_ca_certs)
     if ssl_cert:
         from pathlib import Path
         cert_path = Path(ssl_cert)
@@ -313,9 +315,15 @@ def _make_quic_configuration(ssl_cert: str, ssl_key: str, ssl_key_password: str,
     return configuration
 
 
-def pyopenssl_ca_certs(ca_certs: str) -> str:
-    if ca_certs and ca_certs != "default":
-        return ca_certs
+def load_trust_anchors(configuration: QuicConfiguration, ssl_ca_certs: str) -> None:
+    cafile, capath, _ = get_trust_anchors(ssl_ca_certs, "")
+    if not cafile and not capath:
+        # no trust anchors specified, use the system's:
+        cafile = find_ca_bundle()
+    configuration.load_verify_locations(cafile or None, capath or None)
+
+
+def find_ca_bundle() -> str:
     # "default" means "use OS cert store" — handled by ssl.load_default_certs()
     # for TCP+SSL, but aioquic uses pyOpenSSL which has no equivalent.
     # Find the CA bundle ourselves instead.
