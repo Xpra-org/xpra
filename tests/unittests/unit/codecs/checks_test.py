@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from xpra.codecs import checks
 from xpra.codecs.constants import EncodingNotSupported
+from xpra.codecs.image import ImageWrapper
 
 
 class DecoderModule:
@@ -90,6 +91,44 @@ class CodecChecksTest(unittest.TestCase):
             checks.testdecoding(decoder_module, "test", "YUV420P", False)
 
         log.error.assert_not_called()
+
+    def test_checksum_ignores_the_pixel_layout(self):
+        y, u, v = bytes(range(8)), b"\x10\x11", b"\x20\x21"
+        yuv420p = ImageWrapper(0, 0, 4, 2, (y, u, v), "YUV420P", 24, (4, 2, 2), planes=ImageWrapper.PLANAR_3)
+        # with padding:
+        nv12 = ImageWrapper(0, 0, 4, 2, (y[:4] + b"pad!" + y[4:] + b"pad!", b"\x10\x20\x11\x21pad!"),
+                            "NV12", 24, (8, 8), planes=ImageWrapper.PLANAR_2)
+        wrong = ImageWrapper(0, 0, 4, 2, (y, v, u), "YUV420P", 24, (4, 2, 2), planes=ImageWrapper.PLANAR_3)
+        self.assertEqual(checks.yuv420p_checksum(yuv420p), checks.yuv420p_checksum(nv12))
+        self.assertNotEqual(checks.yuv420p_checksum(yuv420p), checks.yuv420p_checksum(wrong))
+        self.assertEqual(checks.yuv420p_checksum(ImageWrapper(0, 0, 1, 1, (b"BGRX", ), "BGRX", 24, 4)), -1)
+
+    def test_every_checksum_has_a_frame(self):
+        for (encoding, cs, size), checksums in checks.VIDEO_CHECKSUMS.items():
+            self.assertEqual(len(checks.TEST_COMPRESSED_DATA[encoding][cs][size]), len(checksums))
+
+    def test_incorrect_pixels_are_rejected(self):
+        class Decoder:
+
+            @staticmethod
+            def init_context(*_args):
+                pass
+
+            @staticmethod
+            def decompress_image(*_args):
+                return checks.make_test_image("YUV420P", 208, 128)
+
+            @staticmethod
+            def clean():
+                pass
+
+        decoder_module = SimpleNamespace(
+            Decoder=Decoder,
+            get_min_size=lambda _encoding: (208, 128),
+            get_type=lambda: "test",
+        )
+        with patch.object(checks, "log"), self.assertRaisesRegex(RuntimeError, "incorrect pixels in frame 0"):
+            checks.testdecoding(decoder_module, "vp9", "YUV420P", False)
 
 
 def main():
