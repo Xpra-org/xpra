@@ -171,9 +171,15 @@ def parse_ca_data(ca_data: str) -> str | bytes:
     """
     if not ca_data:
         return b""
-    data = parse_encoded_bin_data(ca_data)
-    if PEM_CERTIFICATE_BEGIN in data:
-        return extract_certificates(data).decode("ascii")
+    try:
+        data = parse_encoded_bin_data(ca_data)
+        if PEM_CERTIFICATE_BEGIN in data:
+            return extract_certificates(data).decode("ascii")
+    except ValueError as e:
+        raise InitException(f"invalid ssl-ca-data: {e}") from None
+    if not data:
+        # don't ignore it: we would end up trusting the system store instead
+        raise InitException("invalid ssl-ca-data: not hex or base64 encoded")
     return data
 
 
