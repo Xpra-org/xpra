@@ -14,7 +14,7 @@ from xpra.net.tls.common import (
     SSL_VERIFY_HOSTNAME_MISMATCH, SSL_VERIFY_CODES, SSLVerifyFailure, CERT_FILENAME, KEY_FILENAME,
 )
 from xpra.net.tls.file import (
-    find_ssl_cert, load_ssl_options,
+    PEM_CERTIFICATE_BEGIN, extract_certificates, find_ssl_cert, load_ssl_options,
     save_ssl_options, find_ssl_config_file, save_ssl_config_file,
 )
 from xpra.net.tls.parsing import (
@@ -164,6 +164,19 @@ def ssl_handshake(ssl_sock, timeout: float = SSL_HANDSHAKE_TIMEOUT, logit=False)
             log("failed to restore the socket timeout", exc_info=True)
 
 
+def parse_ca_data(ca_data: str) -> str | bytes:
+    """
+    Decode the `ssl-ca-data` option, which can be hex or base64 encoded.
+    Returns PEM certificates as a string and DER data as bytes, as expected by `load_verify_locations`.
+    """
+    if not ca_data:
+        return b""
+    data = parse_encoded_bin_data(ca_data)
+    if PEM_CERTIFICATE_BEGIN in data:
+        return extract_certificates(data).decode("ascii")
+    return data
+
+
 def get_ssl_wrap_socket_context(cert: str = "", key: str = "", key_password: str = "",
                                 ca_certs: str = "", ca_data: str = "",
                                 protocol: str = "TLS",
@@ -238,8 +251,7 @@ def get_ssl_wrap_socket_context(cert: str = "", key: str = "", key_password: str
         elif ca_certs == "auto":
             ca_certs = find_ssl_cert("ca-cert.pem")
         log(" ca-certs=%s", ca_certs)
-        # ca_data may be hex encoded:
-        parsed_ca_data = parse_encoded_bin_data(ca_data or "")
+        parsed_ca_data = parse_ca_data(ca_data)
         log(" cadata=%s", Ellipsizer(parsed_ca_data))
 
         if not ca_certs and not parsed_ca_data:

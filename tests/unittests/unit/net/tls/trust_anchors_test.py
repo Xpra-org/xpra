@@ -160,6 +160,16 @@ class TrustAnchorsTest(unittest.TestCase):
         with self.assertRaises(SSLVerifyFailure):
             self.connect(self.serve(self.public_leaf), ca_data=ca_data)
 
+    def test_pem_ca_data(self) -> None:
+        # a hex or base64 encoded PEM file, as documented:
+        with open(self.private_ca[0], "rb") as f:
+            pem = f.read()
+        for ca_data in (pem.hex(), "base64:" + b64encode(pem).decode("ascii")):
+            with self.subTest(ca_data=ca_data[:10]):
+                self.connect(self.serve(self.private_leaf), ca_data=ca_data)
+                with self.assertRaises(SSLVerifyFailure):
+                    self.connect(self.serve(self.public_leaf), ca_data=ca_data)
+
     def test_leaf_certificate_as_trust_anchor(self) -> None:
         # pinning the server certificate, which is not self-signed and whose CA we don't have:
         self.connect(self.serve(self.private_leaf), ca_certs=self.private_leaf[0])
