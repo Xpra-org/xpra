@@ -532,8 +532,7 @@ def publish_displayfd(app, state: VFBStartResult) -> None:
 
 
 def init_virtual_devices(app, devices: dict) -> None:
-    if not devices:
-        return
+    # called even without any `devices`, so that the pointer subsystem can log what it uses instead:
     pointer = app.get_subsystem("pointer")
     if pointer and hasattr(pointer, "init_virtual_devices"):
         pointer.init_virtual_devices(devices)

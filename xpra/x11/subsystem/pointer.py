@@ -36,6 +36,11 @@ class X11PointerManager(PointerManager):
         return None
 
     def init_virtual_devices(self, devices: dict[str, Any]) -> None:
+        if devices:
+            self.init_uinput_devices(devices)
+        log.info("pointer device emulation using %r", str(self.pointer_device))
+
+    def init_uinput_devices(self, devices: dict[str, Any]) -> None:
         # pylint: disable=import-outside-toplevel
         # (this runs in the main thread - before the main loop starts)
         # for the time being, we only use the pointer if there is one:
@@ -45,7 +50,7 @@ class X11PointerManager(PointerManager):
             return
         pointer = devices.get("pointer")
         touchpad = devices.get("touchpad")
-        log("init_virtual_devices(%s) got pointer=%s, touchpad=%s", devices, pointer, touchpad)
+        log("init_uinput_devices(%s) got pointer=%s, touchpad=%s", devices, pointer, touchpad)
         from xpra.x11.server.xtest_pointer import XTestPointerDevice
         xtest = XTestPointerDevice()
         if pointer:
@@ -68,11 +73,6 @@ class X11PointerManager(PointerManager):
                 # `display-geometry-changed` is a subsystem-local signal
                 # owned by `DisplayManager` (via `SignalEmitter`):
                 display.connect("display-geometry-changed", self.update_touchpad_size)
-        if self.pointer_device:
-            try:
-                log.info("pointer device emulation using %r", str(self.pointer_device).replace("PointerDevice", ""))
-            except Exception as e:
-                log("cannot get pointer device class from %s: %s", self.pointer_device, e)
 
     @staticmethod
     def send_dummy_wheel_event(device) -> None:

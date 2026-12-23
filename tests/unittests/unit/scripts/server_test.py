@@ -839,7 +839,7 @@ class TestMain(unittest.TestCase):
         devices = {"pointer": {"device": "/dev/input/event0"}}
         init_virtual_devices(app, {})
         init_virtual_devices(app, devices)
-        assert calls == [devices]
+        assert calls == [{}, devices]
 
     def test_resolve_x11_display_missing_upgrade(self):
         from xpra.exit_codes import ExitCode
