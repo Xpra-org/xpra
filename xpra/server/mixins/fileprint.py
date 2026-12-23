@@ -137,10 +137,13 @@ class FilePrintServer(StubServerMixin):
         self.file_transfer.printing = printing
         printlog("init_printing() printing=%s", printing)
 
-    def _process_print(self, _proto, packet : PacketType) -> None:
+    def _process_print(self, proto, packet : PacketType) -> None:
         #ie: from the xpraforwarder we call this command:
         #command = ["xpra", "print", "socket:/path/tosocket",
         #           filename, mimetype, source, title, printer, no_copies, print_options]
+        if self.is_connection_readonly(proto):
+            printlog.warn("Warning: printing denied by readonly mode")
+            return
         assert self.file_transfer.printing
         #printlog("_process_print(%s, %s)", proto, packet)
         if len(packet)<3:
@@ -238,6 +241,9 @@ class FilePrintServer(StubServerMixin):
             printlog.error("Error: received printer definitions data")
             printlog.error(" but this server does not support printer forwarding")
             return
+        if self.is_connection_readonly(proto):
+            printlog.warn("Warning: printer devices denied by readonly mode")
+            return
         ss = self.get_server_source(proto)
         if ss is None:
             return
@@ -249,6 +255,9 @@ class FilePrintServer(StubServerMixin):
     ######################################################################
     # file transfers:
     def _process_send_file(self, proto, packet : PacketType) -> None:
+        if len(packet)>3 and packet[3] and self.is_connection_readonly(proto):
+            printlog.warn("Warning: printing denied by readonly mode")
+            return
         ss = self.get_server_source(proto)
         if not ss:
             printlog.warn("Warning: invalid client source for send-file packet")

@@ -324,6 +324,8 @@ class ServerBaseControlCommands(StubServerMixin):
         return self.do_control_file_command("send file", client_uuids, filename, "file_transfer", (False, openit))
 
     def control_command_print(self, filename:str, printer:str="", client_uuids="*", maxbitrate:int=0, title:str="", *options_strs) -> str:
+        if self.readonly:
+            return "printing denied by readonly mode"
         #FIXME: printer and bitrate are ignored
         #parse options into a dict:
         options = {}
