@@ -128,6 +128,9 @@ struct BitReader {
 struct H264Params {
     int valid_sps;
     int valid_pps;
+    /* we only keep the last ones received: */
+    unsigned int sps_id;
+    unsigned int pps_id;
     int chroma_format_idc;
     int separate_colour_plane_flag;
     int log2_max_frame_num_minus4;
@@ -926,7 +929,7 @@ static int parse_h264_sps(const uint8_t *nal, int size, struct H264Params *param
     profile_idc = (int)br_bits(&br, 8);
     br_bits(&br, 8);                  /* constraint flags + reserved */
     br_bits(&br, 8);                  /* level_idc */
-    br_ue(&br);                       /* seq_parameter_set_id */
+    params->sps_id = br_ue(&br);
     params->chroma_format_idc = 1;
     params->separate_colour_plane_flag = 0;
     if (profile_idc == 100 || profile_idc == 110 || profile_idc == 122 ||
@@ -1013,8 +1016,11 @@ static int parse_h264_pps(const uint8_t *nal, int size, struct H264Params *param
     if (size < 2)
         return 0;
     br_init(&br, nal + 1, size - 1);
-    br_ue(&br);                       /* pic_parameter_set_id */
-    br_ue(&br);                       /* seq_parameter_set_id */
+    params->pps_id = br_ue(&br);
+    if (br_ue(&br) != params->sps_id) {
+        params->pps_id = 0xffffffffU; /* unusable: this is not a valid id */
+        return 0;
+    }
     params->entropy_coding_mode_flag = (int)br_bits(&br, 1);
     params->pic_order_present_flag = (int)br_bits(&br, 1);
     num_slice_groups_minus1 = (int)br_ue(&br);
@@ -1320,7 +1326,6 @@ static int parse_h264_slice_header(const uint8_t *slice, int size, int nal_type,
                                    const struct H264Params *params,
                                    struct H264SliceInfo *si) {
     struct BitReader br;
-    int pic_parameter_set_id;
     int slice_type_mod;
     unsigned int max_frame_num = 1U << (params->log2_max_frame_num_minus4 + 4);
     if (size < 2)
@@ -1331,9 +1336,8 @@ static int parse_h264_slice_header(const uint8_t *slice, int size, int nal_type,
     slice_type_mod = si->slice_type % 5;
     if (slice_type_mod < 0 || slice_type_mod == 1)
         return 0;                     /* B-frames need re-ordering, which we don't support */
-    pic_parameter_set_id = (int)br_ue(&br);
-    if (pic_parameter_set_id != 0)
-        return 0;
+    if (br_ue(&br) != params->pps_id || params->pps_id > 255)
+        return 0;                     /* pic_parameter_set_id */
     if (params->separate_colour_plane_flag)
         br_bits(&br, 2);              /* colour_plane_id */
     si->frame_num = (int)br_bits(&br, params->log2_max_frame_num_minus4 + 4);
