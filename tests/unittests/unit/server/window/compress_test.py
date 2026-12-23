@@ -149,6 +149,28 @@ class CompressTest(unittest.TestCase):
         source._want_alpha = False
         self.assertEqual(source.get_best_encoding_impl(), source.get_auto_encoding)
 
+    def test_encoders_are_replaced_at_once(self) -> None:
+        source = self.make_source()
+        source.update_encoding_selection = Mock()
+        for k, v in {
+            "wid": 1, "_damage_cancelled": 0, "suspended": False, "_mmap": None, "cuda_device_context": None,
+            "server_core_encodings": ("rgb32", ), "encoding_options": typedict(), "full_csc_modes": typedict(),
+        }.items():
+            setattr(source, k, v)
+        image = Mock(**{"get_width.return_value": 10, "get_height.return_value": 10})
+        rgb = Mock(**{"get_encodings.return_value": ("rgb32", ), "encode.return_value": None})
+
+        def get_codec(name):
+            # encode a frame at each step of the rebuild:
+            if source.update_encoding_selection.called:
+                source.make_data_packet(0, 0, image, "rgb32", 1, typedict())
+            return rgb if name == "enc_rgb" else None
+
+        with patch.object(compress, "get_codec", get_codec):
+            source.init_encoders()
+            source.init_encoders()
+        rgb.encode.assert_called()
+
     @staticmethod
     def make_cancellable_source() -> WindowSource:
         source = object.__new__(WindowSource)

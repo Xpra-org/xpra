@@ -461,22 +461,22 @@ class WindowSource(WindowIconSource):
     def insert_encoder(self, encoder_name: str, encoding: str, encode_fn: Callable) -> None:
         log(f"insert_encoder({encoder_name}, {encoding}, {encode_fn})")
         self._all_encoders.setdefault(encoding, []).insert(0, encode_fn)
-        self._encoders[encoding] = encode_fn
 
     def append_encoder(self, encoding: str, encode_fn: Callable) -> None:
         log("append_encoder(%s, %s)", encoding, encode_fn)
         self._all_encoders.setdefault(encoding, []).append(encode_fn)
-        if encoding not in self._encoders:
-            self._encoders[encoding] = encode_fn
 
     def init_encoders(self) -> None:
         self.do_init_encoders()
+        # the encode thread uses these at any time, so it must never find them incomplete:
+        self._encoders: dict[str, Callable] = {
+            encoding: encoders[0] for encoding, encoders in self._all_encoders.items()
+        }
         self.parse_csc_modes(self.encoding_options.dictget("full_csc_modes", default=None))
         self.update_encoding_selection(self.encoding, init=True)
 
     def do_init_encoders(self) -> None:
         self._all_encoders: dict[str, list[Callable]] = {}
-        self._encoders: dict[str, Callable] = {}
         picture_encodings = set()
 
         def add(encoder_name: str):
