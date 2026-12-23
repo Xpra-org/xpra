@@ -278,7 +278,7 @@ async def get_address_options(host: str, port: int) -> tuple:
 
 
 def _make_quic_configuration(ssl_cert: str, ssl_key: str, ssl_key_password: str,
-                             ssl_ca_certs: str, ssl_server_verify_mode: str,
+                             ssl_ca_certs: str, ssl_ca_data: str, ssl_server_verify_mode: str,
                              ssl_server_name: str, host: str) -> QuicConfiguration:
     configuration = QuicConfiguration(
         alpn_protocols=H3_ALPN,
@@ -287,7 +287,7 @@ def _make_quic_configuration(ssl_cert: str, ssl_key: str, ssl_key_password: str,
     )
     configuration.verify_mode = parse_ssl_verify_mode(ssl_server_verify_mode)
     if configuration.verify_mode != ssl.CERT_NONE:
-        load_trust_anchors(configuration, ssl_ca_certs)
+        load_trust_anchors(configuration, ssl_ca_certs, ssl_ca_data)
     if ssl_cert:
         from pathlib import Path
         cert_path = Path(ssl_cert)
@@ -304,12 +304,21 @@ def _make_quic_configuration(ssl_cert: str, ssl_key: str, ssl_key_password: str,
     return configuration
 
 
-def load_trust_anchors(configuration: QuicConfiguration, ssl_ca_certs: str) -> None:
-    cafile, capath, _ = get_trust_anchors(ssl_ca_certs, "")
-    if not cafile and not capath:
+def load_trust_anchors(configuration: QuicConfiguration, ssl_ca_certs: str, ssl_ca_data: str) -> None:
+    cafile, capath, cadata = get_trust_anchors(ssl_ca_certs, ssl_ca_data)
+    if not cafile and not capath and not cadata:
         # no trust anchors specified, use the system's:
         cafile = find_ca_bundle()
-    configuration.load_verify_locations(cafile or None, capath or None)
+    pem = b""
+    if cadata:
+        # aioquic only accepts PEM, and only parses it during the handshake, so verify it now:
+        from cryptography.x509 import load_pem_x509_certificates
+        pem = (cadata if isinstance(cadata, str) else ssl.DER_cert_to_PEM_cert(cadata)).encode("ascii")
+        try:
+            load_pem_x509_certificates(pem)
+        except ValueError as e:
+            raise InitExit(ExitCode.SSL_FAILURE, f"invalid ssl-ca-data: {e}") from None
+    configuration.load_verify_locations(cafile or None, capath or None, pem or None)
 
 
 def find_ca_bundle() -> str:
@@ -435,14 +444,14 @@ def _quic_connect(create_protocol, host: str, port: int, path: str, fast_open: b
 
 def quic_connect(host: str, port: int, path: str, fast_open: bool,
                  ssl_cert: str, ssl_key: str, ssl_key_password: str,
-                 ssl_ca_certs: str, ssl_server_verify_mode: str, ssl_server_name: str,
+                 ssl_ca_certs: str, ssl_ca_data: str, ssl_server_verify_mode: str, ssl_server_name: str,
                  client_class: type[QuicConnectionProtocol] = WebSocketClient):
     if issubclass(client_class, WebTransportClient) and not MAX_DATAGRAM_FRAME_SIZE:
         # without datagrams, the server would not see a WebTransport capable client:
         raise InitExit(ExitCode.UNSUPPORTED,
                        "WebTransport requires QUIC datagrams, `XPRA_MAX_DATAGRAM_FRAME_SIZE` must not be zero")
     configuration = _make_quic_configuration(ssl_cert, ssl_key, ssl_key_password,
-                                             ssl_ca_certs, ssl_server_verify_mode,
+                                             ssl_ca_certs, ssl_ca_data, ssl_server_verify_mode,
                                              ssl_server_name, host)
 
     def create_protocol() -> QuicConnectionProtocol:

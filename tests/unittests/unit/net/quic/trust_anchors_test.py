@@ -5,18 +5,20 @@
 # later version. See the file COPYING for details.
 
 """
-    The trust anchors given with `ssl-ca-certs` replace the CA bundle with QUIC,
+    The trust anchors given with `ssl-ca-certs` or `ssl-ca-data` replace the CA bundle with QUIC,
     as they do with ssl: these tests use real handshakes and the same certificates.
 """
 
 import asyncio
 import os
 import shutil
+import ssl
 import tempfile
 import unittest
+from base64 import b64encode
 from unittest.mock import patch
 
-from xpra.scripts.config import InitException
+from xpra.scripts.config import InitException, InitExit
 from unit.net.tls import trust_anchors_test as tls_test
 
 try:
@@ -41,9 +43,9 @@ class QuicTrustAnchorsTest(unittest.TestCase):
         self.addCleanup(bundle.stop)
 
     @staticmethod
-    def configure(ca_certs="", verify_mode="required"):
+    def configure(ca_certs="", ca_data="", verify_mode="required"):
         from xpra.net.quic.client import _make_quic_configuration
-        return _make_quic_configuration("", "", "", ca_certs, verify_mode, "127.0.0.1", "127.0.0.1")
+        return _make_quic_configuration("", "", "", ca_certs, ca_data, verify_mode, "127.0.0.1", "127.0.0.1")
 
     def accepts(self, server_cert: tuple[str, str], **options) -> bool:
         from aioquic.asyncio.client import connect
@@ -85,10 +87,46 @@ class QuicTrustAnchorsTest(unittest.TestCase):
         self.run_openssl("rehash", capath)
         self.check_private_only(ca_certs=capath)
 
+    def test_ca_data(self) -> None:
+        with open(self.private_ca[0], "rb") as f:
+            pem = f.read()
+        der = ssl.PEM_cert_to_DER_cert(pem.decode("ascii"))
+        for data in (pem, der):
+            for ca_data in (data.hex(), "base64:" + b64encode(data).decode("ascii")):
+                with self.subTest(ca_data=ca_data[:20]):
+                    self.check_private_only(ca_certs="default", ca_data=ca_data)
+
+    def test_ca_certs_and_ca_data(self) -> None:
+        with open(self.private_ca[0], "rb") as f:
+            ca_data = f.read().hex()
+        for cert in (self.public_leaf, self.private_leaf):
+            self.assertTrue(self.accepts(cert, ca_certs=self.public_ca[0], ca_data=ca_data))
+
     def test_invalid(self) -> None:
-        # must fail before connecting:
+        # must fail before connecting, and not fall back to the CA bundle:
+        for ca_data in ("!!!", "0xzz", b"not a certificate".hex()):
+            with self.subTest(ca_data=ca_data):
+                with self.assertRaises((InitException, InitExit)):
+                    self.configure(ca_data=ca_data)
         with self.assertRaises(InitException):
             self.configure(ca_certs="/does/not/exist.pem")
+
+    def test_connect_to_quic(self) -> None:
+        # the option must make it from the display description to the configuration:
+        from xpra.net import connect
+        from xpra.net.quic import client
+        with open(self.private_ca[0], "rb") as f:
+            pem = f.read()
+        ssl_options = {"ca-certs": "default", "ca-data": pem.hex(), "server-verify-mode": "required"}
+        with patch.object(client, "QuicConnection") as quic_connection, \
+                patch.object(client, "WebSocketClient"), \
+                patch.object(client, "_quic_connect", side_effect=lambda create_protocol, *_args: create_protocol()), \
+                patch.object(client, "issubclass", return_value=False, create=True):
+            connect.connect_to_quic({"type": "quic", "host": "127.0.0.1", "port": 9, "ssl-options": ssl_options})
+        configuration = quic_connection.call_args.kwargs["configuration"]
+        self.assertIsNone(configuration.cafile)
+        self.assertEqual(ssl.PEM_cert_to_DER_cert(configuration.cadata.decode("ascii")),
+                         ssl.PEM_cert_to_DER_cert(pem.decode("ascii")))
 
 
 def main():
