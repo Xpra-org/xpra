@@ -51,6 +51,7 @@ typedef struct {
 typedef void (*libva_log_fn)(const char *msg);
 
 void              libva_decode_set_log(libva_log_fn fn);
+void              libva_decode_set_warn(libva_log_fn fn);
 LibVADecodeStatus libva_decode_startup(void);
 void              libva_decode_shutdown(void);
 const char       *libva_decode_get_device(void);
