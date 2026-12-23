@@ -16,6 +16,25 @@ from xpra.server.server_base import ServerBase
 
 class TestServerBase(unittest.TestCase):
 
+    def test_readonly_hello_requests(self):
+        from xpra.util import typedict
+        server = Mock()
+        server._server_sources = {}
+        server.sanity_checks.return_value = True
+        server.is_connection_readonly.return_value = True
+        server.handle_sharing.return_value = (True, 0, 0)
+        proto = Mock(_conn=SimpleNamespace(socktype="tcp"))
+        with patch.object(server_base.ServerCore, "hello_oked", return_value=False):
+            for request in ("detach", "stop", "exit"):
+                with self.subTest(request=request):
+                    server.disconnect_client.reset_mock()
+                    ServerBase.hello_oked(server, proto, typedict({"request": request}), {})
+                    server.disconnect_client.assert_called_once()
+            server.disconnect_client.reset_mock()
+            proto._conn.socktype = "socket"
+            ServerBase.hello_oked(server, proto, typedict({"request": "exit"}), {})
+            server.disconnect_client.assert_not_called()
+
     def setUp(self):
         self.driver_handler = Mock()
         for patcher in (

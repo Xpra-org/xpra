@@ -791,6 +791,11 @@ class ServerCore:
 
     ######################################################################
     # control commands:
+    def is_connection_readonly(self, proto) -> bool:
+        conn = getattr(proto, "_conn", None)
+        options = getattr(conn, "options", None) or {}
+        return self.readonly or bool(parse_bool("readonly", options.get("readonly", False), False))
+
     def init_control_commands(self) -> None:
         try:
             from xpra.server.control_command import HelloCommand, HelpCommand, DebugControl, DisabledCommand
@@ -810,7 +815,10 @@ class ServerCore:
     def handle_command_request(self, proto, *args) -> None:
         """ client sent a command request as part of the hello packet """
         assert args, "no arguments supplied"
-        code, response = self.process_control_command(*args)
+        if self.is_connection_readonly(proto) and args[0] not in ("hello", "help"):
+            code, response = 127, f"control command {args[0]!r} denied by readonly mode"
+        else:
+            code, response = self.process_control_command(*args)
         hello = {"command_response"  : (code, response)}
         proto.send_now(("hello", hello))
 

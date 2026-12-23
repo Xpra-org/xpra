@@ -52,6 +52,17 @@ class VerifyAuthTest(unittest.TestCase):
             self.assertIs(server.handle_ssh_connection(original, {}), upgraded)
         self.assertEqual(upgraded.socktype_wrapped, "tcp")
 
+    def test_readonly_hello_control_commands(self):
+        server = server_core.ServerCore.__new__(server_core.ServerCore)
+        server.readonly = False
+        server.process_control_command = Mock(return_value=(0, "allowed"))
+        proto = Mock(_conn=SimpleNamespace(options={"readonly": "yes"}))
+        server.handle_command_request(proto, "start", "xterm")
+        self.assertEqual(proto.send_now.call_args.args[0][1]["command_response"][0], 127)
+        server.process_control_command.assert_not_called()
+        server.handle_command_request(proto, "help")
+        server.process_control_command.assert_called_once_with("help")
+
     def verify(self, challenged, result=True, exception=None):
         authenticator = Mock(passed=False, challenge_sent=challenged)
         authenticator.requires_challenge.return_value = challenged

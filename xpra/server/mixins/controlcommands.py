@@ -793,9 +793,12 @@ class ServerBaseControlCommands(StubServerMixin):
         return f"window {wid} moved to {x},{y} and resized to {w}x{h} for {count} clients"
 
 
-    def _process_command_request(self, _proto, packet : PacketType) -> None:
+    def _process_command_request(self, proto, packet : PacketType) -> None:
         """ client sent a command request through its normal channel """
         assert len(packet)>=2, "invalid command request packet (too small!)"
+        if self.is_connection_readonly(proto) and packet[1] not in ("hello", "help"):
+            log.warn("Warning: control command %r denied by readonly mode", packet[1])
+            return
         #packet[0] = "control"
         #this may end up calling do_handle_command_request via the adapter
         code, msg = self.process_control_command(*packet[1:])

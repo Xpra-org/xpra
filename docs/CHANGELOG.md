@@ -10,6 +10,7 @@
   * [exclude private keys and other file contents from certificates sent during TLS upgrades](https://github.com/Xpra-org/xpra/commit/a52d23d582c8cc0091cc27d7b7bf23b723a29024)
 * Server security:
   * [retain the listener's authentication policy after an SSH upgrade](https://github.com/Xpra-org/xpra/commit/d3dd7357fc1dbf88f1f86d4a61a5e41507e53e8b)
+  * [deny control commands and remote stop, exit, or detach requests in readonly mode](https://github.com/Xpra-org/xpra/commit/f5c68e5cf949a73031b2950b5a6d68286f41f125)
 
 ## [5.1.8] 2026-11-24
 * Client and display:

@@ -327,6 +327,15 @@ class ServerBase(ServerBaseClass):
         request = c.strget("request")
         def is_req(mode) -> bool:
             return request==mode or c.boolget("%s_request" % mode, False)
+        readonly_request = next((name for name in ("detach", "stop", "exit") if is_req(name)), "")
+        if readonly_request and self.is_connection_readonly(proto):
+            conn = getattr(proto, "_conn", None)
+            #A local connection can still stop a readonly session.
+            local = getattr(conn, "socktype", "") in ("socket", "named-pipe")
+            if readonly_request=="detach" or not local:
+                self.disconnect_client(proto, ConnectionMessage.PERMISSION_ERROR,
+                                       f"{readonly_request} request denied by readonly mode")
+                return
         if not request:
             #"normal" connection, so log welcome message:
             log.info("Handshake complete; enabling connection")
