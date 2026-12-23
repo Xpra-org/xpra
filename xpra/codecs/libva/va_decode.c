@@ -2004,7 +2004,10 @@ static int parse_vp9_frame(LibVADecoder *dec, const uint8_t *data, int size,
         info->frame_width = dec->width;
     if (info->frame_height <= 0)
         info->frame_height = dec->height;
-    return info->uncompressed_header_bytes <= size;
+    /* the compressed header must be present and fit in the packet,
+     * don't rely on the driver to validate it: */
+    return info->first_partition_size > 0 &&
+           info->uncompressed_header_bytes + info->first_partition_size <= size;
 }
 
 static int vp9_dc_quant(int q, int delta) {

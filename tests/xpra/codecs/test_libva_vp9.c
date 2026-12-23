@@ -7,20 +7,30 @@
 
 #undef NDEBUG
 #include <assert.h>
+#include <string.h>
 
 /* Exercise the static parser without exposing a new decoder API. */
 #include "xpra/codecs/libva/va_decode.c"
 
 /* Synthetic profile 0 inter frames, error resilient, size taken from LAST.
  * The 16-bit first partition size immediately follows the tile bits. */
-static struct VP9FrameInfo parse_header(int width, const uint8_t *data, int size) {
+#define PARTITION_SIZE 0x123
+
+static struct VP9FrameInfo parse_header(int width, const uint8_t *header, int size) {
+    /* the parser requires the whole first partition to be present: */
+    uint8_t data[64 + PARTITION_SIZE] = {0};
     LibVADecoder dec = {0};
     struct VP9FrameInfo info;
+    assert(size <= 64);
+    memcpy(data, header, size);
     dec.width = width;
     dec.height = 256;
     init_vp9_state(&dec);
-    assert(parse_vp9_frame(&dec, data, size, &info));
-    assert(info.first_partition_size == 0x123);
+    assert(parse_vp9_frame(&dec, data, size + PARTITION_SIZE, &info));
+    assert(info.first_partition_size == PARTITION_SIZE);
+    /* one byte short: */
+    assert(!parse_vp9_frame(&dec, data, info.uncompressed_header_bytes + PARTITION_SIZE - 1, &info));
+    assert(parse_vp9_frame(&dec, data, info.uncompressed_header_bytes + PARTITION_SIZE, &info));
     return info;
 }
 
@@ -55,7 +65,19 @@ static void test_interpolation_filter(void) {
     assert(info.interpolation_filter == 4);
 }
 
+static void test_empty_partition(void) {
+    /* same as the `single` header above, with a first partition size of zero */
+    const uint8_t data[64] = {0x87, 0x01, 0x00, 0x08};
+    LibVADecoder dec = {0};
+    struct VP9FrameInfo info;
+    dec.width = 358;
+    dec.height = 256;
+    init_vp9_state(&dec);
+    assert(!parse_vp9_frame(&dec, data, sizeof(data), &info));
+}
+
 int main(void) {
+    test_empty_partition();
     test_tile_columns();
     test_interpolation_filter();
     return 0;
