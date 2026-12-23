@@ -76,7 +76,7 @@ jobs:
                 openssh-client sshpass python3-asyncssh python3-paramiko \
                 python3-setproctitle python3-xdg \
                 libpam-dev xserver-xorg-dev xutils-dev xserver-xorg-video-dummy xvfb keyboard-configuration \
-                python3-kerberos python3-gssapi python3-aioquic \
+                python3-kerberos python3-gssapi \
                 python3-gst-1.0 \
                 gstreamer1.0-pulseaudio gstreamer1.0-alsa \
                 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
@@ -96,6 +96,13 @@ jobs:
       run: |
         sudo apt-get install -y python3-pip
         sudo pip3 install cython --break-system-packages
+
+    - name: Install a recent aioquic
+      run: |
+        # `xpra.net.quic` requires aioquic 1.9 or later, ubuntu 26.04 only has 1.2.0
+        # `--ignore-installed`: aioquic needs a newer cryptography than the system package,
+        # which pip is unable to uninstall - the new one is installed in `/usr/local` and takes precedence
+        sudo pip3 install "aioquic>=1.9" --break-system-packages --ignore-installed
 
     - name: "Build/Install/Test"
       env:
