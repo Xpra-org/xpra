@@ -1,7 +1,7 @@
 #!/bin/bash
 
 MACOS_SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
-LIGHT="${LIGHT:=0}"
+LIGHT="${LIGHT:=1}"
 if [ "${LIGHT}" == "1" ]; then
   APP_NAME="Xpra-Light"
 else
