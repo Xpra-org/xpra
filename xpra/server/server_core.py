@@ -1441,8 +1441,12 @@ class ServerCore:
                     if not r:
                         return False
             return True
-        return make_ssh_server_connection(conn, socket_options,
-                                          none_auth=none_auth, password_auth=ssh_password_authenticate, display_name=self.display_name)
+        ssh_conn = make_ssh_server_connection(conn, socket_options,
+                                              none_auth=none_auth, password_auth=ssh_password_authenticate,
+                                              display_name=self.display_name)
+        if ssh_conn:
+            ssh_conn.socktype_wrapped = socktype
+        return ssh_conn
 
     def try_upgrade_to_rfb(self, proto) -> bool:
         self.cancel_upgrade_to_rfb_timer(proto)

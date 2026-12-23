@@ -42,6 +42,16 @@ class VerifyAuthTest(unittest.TestCase):
                     proto.send_now.assert_not_called()
                     server.disconnect_client.assert_called_once()
 
+    def test_ssh_upgrade_preserves_listener_authentication_type(self):
+        server = server_core.ServerCore.__new__(server_core.ServerCore)
+        server.auth_classes = {"tcp": ("password",)}
+        server.display_name = ":100"
+        original = SimpleNamespace(socktype_wrapped="tcp")
+        upgraded = SimpleNamespace(socktype_wrapped="ssh")
+        with patch("xpra.server.ssh.make_ssh_server_connection", return_value=upgraded):
+            self.assertIs(server.handle_ssh_connection(original, {}), upgraded)
+        self.assertEqual(upgraded.socktype_wrapped, "tcp")
+
     def verify(self, challenged, result=True, exception=None):
         authenticator = Mock(passed=False, challenge_sent=challenged)
         authenticator.requires_challenge.return_value = challenged
