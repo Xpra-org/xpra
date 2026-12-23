@@ -1041,7 +1041,7 @@ def log_ssl_info(ssl_sock) -> None:
             print_nested_dict(ssl_sock.getpeercert(), prefix=" ", print_fn=ssllog)
 
 SSL_VERIFY_EXPIRED = 10
-SSL_VERIFY_WRONG_HOST = 20
+SSL_VERIFY_UNKNOWN_ISSUER = 20
 SSL_VERIFY_SELF_SIGNED = 18
 SSL_VERIFY_UNTRUSTED_ROOT = 19
 SSL_VERIFY_AKID_SKID_MISMATCH = 30
@@ -1049,7 +1049,7 @@ SSL_VERIFY_IP_MISMATCH = 64
 SSL_VERIFY_HOSTNAME_MISMATCH = 62
 SSL_VERIFY_CODES : Dict[int,str] = {
     SSL_VERIFY_EXPIRED          : "expired",    #also revoked!
-    SSL_VERIFY_WRONG_HOST       : "wrong host",
+    SSL_VERIFY_UNKNOWN_ISSUER   : "unknown issuer",
     SSL_VERIFY_SELF_SIGNED      : "self-signed",
     SSL_VERIFY_UNTRUSTED_ROOT   : "untrusted-root",
     SSL_VERIFY_AKID_SKID_MISMATCH : "authority and subject key identifier mismatch",
@@ -1167,8 +1167,11 @@ def get_ssl_wrap_socket_context(cert=None, key=None, key_password=None, ca_certs
     #parse protocol:
     import ssl
     if protocol.upper() == "TLS":
-        protocol = "TLS_SERVER" if server_side else "TLSv1_2"
+        protocol = "TLS_SERVER" if server_side else "TLS_CLIENT"
     proto = getattr(ssl, "PROTOCOL_" + protocol.upper().replace("TLSV", "TLSv"), None)
+    if proto is None and protocol.upper() == "TLSV1_2":
+        #Python 3.15 removed the version-specific protocol constant.
+        proto = ssl.PROTOCOL_TLS_SERVER if server_side else ssl.PROTOCOL_TLS_CLIENT
     if proto is None:
         values = [k[len("PROTOCOL_"):] for k in dir(ssl) if k.startswith("PROTOCOL_")]
         raise InitException(f"invalid ssl-protocol {protocol!r}, must be one of: "+csv(values))
@@ -1252,12 +1255,19 @@ def get_ssl_wrap_socket_context(cert=None, key=None, key_password=None, ca_certs
             ssllog(" check_hostname=%s, server_hostname=%s", check_hostname, server_hostname)
             if context.check_hostname and not server_hostname:
                 raise InitException("ssl error: check-hostname is set but server-hostname is not")
-        ssllog(" load_default_certs(%s)", purpose)
-        context.load_default_certs(purpose)
+        if not ca_certs and not ca_data:
+            ssllog(" load_default_certs(%s)", purpose)
+            context.load_default_certs(purpose)
+        else:
+            #explicit trust anchors replace the system store; a pinned leaf
+            #certificate requires partial-chain verification.
+            partial_chain = getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+            if not partial_chain:
+                raise InitException("SSL certificate pinning requires partial-chain verification")
+            context.verify_flags |= partial_chain
 
-        if not ca_certs or ca_certs.lower()=="default":
-            ssllog(" using default certs")
-            #load_default_certs already calls set_default_verify_paths()
+        if not ca_certs:
+            pass
         elif not os.path.exists(ca_certs):
             raise InitException(f"invalid ssl-ca-certs file or directory: {ca_certs}")
         elif os.path.isdir(ca_certs):
@@ -1405,7 +1415,7 @@ def ssl_retry(e, display_desc:Dict[str,Any]) -> Dict[str,Any]:
         #ie: the server has re-generated its certificate, OpenSSL 3.0 reports this instead:
         verify_code = SSL_VERIFY_SELF_SIGNED
     if verify_code not in (
-        SSL_VERIFY_SELF_SIGNED, SSL_VERIFY_WRONG_HOST,
+        SSL_VERIFY_SELF_SIGNED, SSL_VERIFY_UNKNOWN_ISSUER,
         SSL_VERIFY_IP_MISMATCH, SSL_VERIFY_HOSTNAME_MISMATCH,
         ):
         ssllog("ssl_retry: %s not handled here", SSL_VERIFY_CODES.get(verify_code, verify_code))
@@ -1426,58 +1436,49 @@ def ssl_retry(e, display_desc:Dict[str,Any]) -> Dict[str,Any]:
         return r
     msg = str(e)
     title = "SSL Certificate Verification Failure"
-    #self-signed cert:
-    if verify_code==SSL_VERIFY_SELF_SIGNED:
-        ca_certs = ssl_options.get("ca-certs", "default")
-        #perhaps we already have the certificate for this hostname
-        CERT_FILENAME = "cert.pem"
-        cert_file = find_ssl_config_file(server_hostname, port, CERT_FILENAME)
-        #older Python versions can't tell us which certificate failed, assume it has changed:
-        changed = bool(cert_file) and (not e.cert_data or get_cert_fingerprint(e.cert_data)!=get_cert_file_fingerprint(cert_file))
-        if ca_certs not in ("", "default"):
-            if changed and os.path.abspath(ca_certs)==cert_file:
-                #we have connected with the certificate we saved, and it no longer matches:
-                warn_certificate_changed(cert_file, e.cert_data)
-            else:
-                ssllog("self-signed cert does not match %r", ca_certs)
-            return {}
-        if cert_file:
-            if e.cert_data and changed:
-                #don't retry with a certificate we already know won't match:
-                warn_certificate_changed(cert_file, e.cert_data)
-                return {}
-            ssllog("retrying with %r", cert_file)
+    untrusted = verify_code in (SSL_VERIFY_SELF_SIGNED, SSL_VERIFY_UNKNOWN_ISSUER)
+    ca_certs = ssl_options.get("ca-certs", "default")
+    default_ca_certs = ca_certs in ("", "default", None) and not ssl_options.get("ca-data")
+    cert_file = find_ssl_config_file(server_hostname, port, "cert.pem")
+    if ssl_options.get("ca-data") or (not default_ca_certs and not
+            (cert_file and os.path.abspath(ca_certs)==cert_file)):
+        ssllog("the certificate does not match the explicitly selected trust anchors")
+        return {}
+    if untrusted and cert_file and default_ca_certs and not e.cert_data:
+        ssllog("retrying with %r", cert_file)
+        return {"ca-certs" : cert_file}
+    if cert_file and not default_ca_certs and not e.cert_data:
+        #A pinned certificate failed verification. Without the rejected
+        #certificate, never assume that the old one is still being presented.
+        warn_certificate_changed(cert_file, "")
+        return {}
+    cert_data = e.cert_data or get_server_certificate(display_desc, server_hostname)
+    if not cert_data:
+        ssllog.warn("Warning: failed to get server certificate from %s:%s", host, port)
+        return {}
+    fingerprint = get_cert_fingerprint(cert_data)
+    previous_fingerprint = get_cert_file_fingerprint(cert_file) if cert_file else ""
+    if cert_file and fingerprint!=previous_fingerprint:
+        warn_certificate_changed(cert_file, cert_data)
+        return {}
+    if untrusted and cert_file:
+        if default_ca_certs:
             return {"ca-certs" : cert_file}
-        cert_data = e.cert_data
-        if not cert_data:
-            #older Python versions can't give us the certificate that failed, download it.
-            #This connects by hostname again, so it may reach a different peer (ie: round-robin DNS),
-            #that's fine: the certificate we show the fingerprint of is the one we save and trust,
-            #and the retry is verified against it, whichever peer it reaches:
-            cert_data = get_server_certificate(display_desc, server_hostname)
-            if not cert_data:
-                ssllog.warn("Warning: failed to get server certificate from %s:%s", host, port)
-                return {}
-            ssllog("downloaded ssl cert data for %s:%s: %s", host, port, ellipsizer(cert_data))
-        #ask the user if he wants to accept this certificate:
-        fingerprint = get_cert_fingerprint(cert_data)
-        lines = (msg, f"SHA256 fingerprint: {fingerprint}") if fingerprint else (msg, )
-        if not confirm(lines, title, "Do you want to accept this certificate?"):
-            return {}
-        filename = save_ssl_config_file(server_hostname, port,
-                                        CERT_FILENAME, "certificate", cert_data.encode("latin1"))
-        if not filename:
-            ssllog.warn("Warning: failed to save certificate data")
-            return {}
-        mods = {"ca-certs" : filename}
-    else:
-        #ask the user if he wants to skip verifying the host
-        if not confirm((msg,), title, "Do you want to connect anyway?"):
-            return {}
-        ssllog.info(title)
-        ssllog.info(" user chose to connect anyway")
-        ssllog.info(" retrying without checking the hostname")
-        mods = {"check-hostname" : False}
+        return {}
+    lines = (msg, f"SHA256 fingerprint: {fingerprint}") if fingerprint else (msg, )
+    prompt = "Do you want to accept this certificate?" if untrusted else "Do you want to connect anyway?"
+    if not untrusted:
+        lines += ("Only this certificate will be trusted for this server.",)
+    if not confirm(lines, title, prompt):
+        return {}
+    filename = cert_file or save_ssl_config_file(server_hostname, port,
+                                                  "cert.pem", "certificate", cert_data.encode("latin1"))
+    if not filename:
+        ssllog.warn("Warning: failed to save certificate data")
+        return {}
+    mods = {"ca-certs" : filename}
+    if not untrusted:
+        mods["check-hostname"] = False
     options = load_ssl_options(server_hostname, port)
     options.update(mods)
     save_ssl_options(server_hostname, port, options)
@@ -1509,6 +1510,10 @@ def load_ssl_options(server_hostname:str, port:int) -> Dict[str,Any]:
                         options[k] = v
         except OSError as  e:
             ssllog.warn("Warning: failed to read %r: %s", f, e)
+    if options.get("check-hostname") is False and options.get("ca-certs", "default") in ("", "default") \
+            and not options.get("ca-data"):
+        ssllog.warn("Warning: ignoring 'check-hostname=False' without a certificate in %r", f)
+        options.pop("check-hostname")
     ssllog("load_ssl_options%s=%s (from %r)", (server_hostname, port), options, f)
     return options
 

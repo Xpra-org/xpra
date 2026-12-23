@@ -17,7 +17,9 @@ from time import monotonic
 
 from xpra.net.socket_util import (
     ssl_handshake, ssl_retry, get_server_certificate, warn_certificate_changed,
+    get_ssl_wrap_socket_context, load_ssl_options, save_ssl_options,
     SSLVerifyFailure, SSL_VERIFY_SELF_SIGNED, SSL_VERIFY_AKID_SKID_MISMATCH,
+    SSL_VERIFY_HOSTNAME_MISMATCH,
 )
 from xpra.scripts.config import InitException, InitExit
 from xpra.exit_codes import ExitCode
@@ -224,6 +226,33 @@ class TestServerCertificate(SSLServerTestCase):
 # Python 3.6 has no `SSLCertVerificationError`, so verification failures can't be identified:
 @unittest.skipUnless(hasattr(ssl, "SSLCertVerificationError"), "Python 3.7 or later is required")
 class TestSSLVerifyFailure(SSLServerTestCase):
+
+    def test_hostname_mismatch_pins_only_presented_certificate(self) -> None:
+        with open(self.cert, encoding="latin1") as f:
+            cert_data = f.read()
+        e = SSLVerifyFailure(ExitCode.SSL_CERTIFICATE_VERIFY_FAILURE, "wrong hostname",
+                             SSL_VERIFY_HOSTNAME_MISMATCH, cert_data)
+        mods = ssl_retry(e, self.display_desc)
+        self.assertEqual(mods.get("check-hostname"), False)
+        self.assertTrue(mods.get("ca-certs"))
+        context, _ = get_ssl_wrap_socket_context(server_side=False, ca_certs=mods["ca-certs"],
+                                                  server_hostname="wrong.example", check_hostname=False)
+        self.assertEqual(context.cert_store_stats()["x509_ca"], 1)
+        self.assertFalse(context.check_hostname)
+
+    def test_saved_hostname_bypass_without_certificate_is_ignored(self) -> None:
+        save_ssl_options("localhost", self.port, {"check-hostname": False})
+        self.assertNotIn("check-hostname", load_ssl_options("localhost", self.port))
+
+    def test_explicit_ca_cannot_be_overridden_by_retry(self) -> None:
+        with open(self.cert, encoding="latin1") as f:
+            cert_data = f.read()
+        e = SSLVerifyFailure(ExitCode.SSL_CERTIFICATE_VERIFY_FAILURE, "wrong hostname",
+                             SSL_VERIFY_HOSTNAME_MISMATCH, cert_data)
+        desc = dict(self.display_desc, **{"ssl-options": {"ca-certs": self.cert}})
+        with patch("xpra.scripts.pinentry_wrapper.confirm") as confirm:
+            self.assertEqual(ssl_retry(e, desc), {})
+        confirm.assert_not_called()
 
     def handshake(self, ca_certs: str = "") -> None:
         sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
