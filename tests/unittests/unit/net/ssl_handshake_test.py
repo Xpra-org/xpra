@@ -17,7 +17,7 @@ from time import monotonic
 
 from xpra.net.socket_util import (
     ssl_handshake, ssl_retry, get_server_certificate, warn_certificate_changed,
-    get_ssl_wrap_socket_context, load_ssl_options, save_ssl_options,
+    get_ssl_wrap_socket_context, load_ssl_options, save_ssl_options, extract_certificates,
     SSLVerifyFailure, SSL_VERIFY_SELF_SIGNED, SSL_VERIFY_AKID_SKID_MISMATCH,
     SSL_VERIFY_HOSTNAME_MISMATCH,
 )
@@ -201,6 +201,23 @@ class SSLServerTestCase(unittest.TestCase):
 
 
 class TestServerCertificate(SSLServerTestCase):
+
+    def test_extract_certificates_excludes_private_key(self) -> None:
+        with open(self.cert, "rb") as f:
+            cert_data = f.read()
+        with open(self.key, "rb") as f:
+            key_data = f.read()
+        result = extract_certificates(key_data+b"unrelated data\n"+cert_data+cert_data)
+        self.assertEqual(result.count(b"-----BEGIN CERTIFICATE-----"), 2)
+        self.assertNotIn(b"PRIVATE KEY", result)
+        self.assertNotIn(b"unrelated data", result)
+
+    def test_extract_certificates_rejects_invalid_data(self) -> None:
+        for data in (b"", b"-----BEGIN PRIVATE KEY-----\nkey\n",
+                     b"-----BEGIN CERTIFICATE-----\nmissing end",
+                     b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----"):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                extract_certificates(data)
 
     def check_certificate(self, display_desc: dict) -> None:
         with patch("ssl.get_server_certificate", side_effect=AssertionError("must not bypass the connection path")):

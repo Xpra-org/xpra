@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import unittest
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -13,6 +14,33 @@ from xpra.util import typedict
 
 
 class VerifyAuthTest(unittest.TestCase):
+
+    def test_ssl_upgrade_sends_certificates_only(self):
+        from base64 import b64encode
+        certificate = (b"-----BEGIN CERTIFICATE-----\n"+b64encode(b"certificate")+
+                       b"\n-----END CERTIFICATE-----\n")
+        private_key = b"-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----\n"
+        for contents, valid in ((private_key+certificate, True), (private_key, False)):
+            with self.subTest(valid=valid), tempfile.NamedTemporaryFile() as f:
+                f.write(contents)
+                f.flush()
+                server = server_core.ServerCore.__new__(server_core.ServerCore)
+                server.setup_encryption = Mock(return_value={})
+                server.get_ssl_socket_options = Mock(return_value={"cert": f.name})
+                server.disconnect_client = Mock()
+                conn = SimpleNamespace(socktype="tcp", socktype_wrapped="tcp", options={})
+                proto = Mock(_conn=conn, authenticators=[Mock()])
+                proto.is_closed.return_value = False
+                caps = typedict({"packet-types": ("ssl-upgrade",)})
+                with patch.object(server_core, "SSL_UPGRADE", True):
+                    server.verify_auth(proto, ("hello", caps), caps)
+                if valid:
+                    sent = proto.send_now.call_args.args[0]
+                    self.assertEqual(sent, ("ssl-upgrade", {"cert-data": certificate}))
+                    server.disconnect_client.assert_not_called()
+                else:
+                    proto.send_now.assert_not_called()
+                    server.disconnect_client.assert_called_once()
 
     def verify(self, challenged, result=True, exception=None):
         authenticator = Mock(passed=False, challenge_sent=challenged)

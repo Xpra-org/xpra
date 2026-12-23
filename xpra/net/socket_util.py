@@ -991,6 +991,36 @@ def get_ssl_attributes(opts, server_side:bool=True, overrides:Optional[dict]=Non
         args[attr] = v
     return args
 
+def extract_certificates(data:bytes) -> bytes:
+    """Keep only valid PEM certificate blocks from a combined cert/key file."""
+    import binascii
+    import ssl
+    begin_marker = b"-----BEGIN CERTIFICATE-----"
+    end_marker = b"-----END CERTIFICATE-----"
+    certificates = []
+    offset = 0
+    while True:
+        begin = data.find(begin_marker, offset)
+        if begin<0:
+            break
+        end = data.find(end_marker, begin+len(begin_marker))
+        if end<0:
+            raise ValueError("unterminated PEM certificate block")
+        end += len(end_marker)
+        pem = data[begin:end]
+        try:
+            der = ssl.PEM_cert_to_DER_cert(pem.decode("ascii"))
+        except (UnicodeDecodeError, ValueError, binascii.Error) as e:
+            raise ValueError("invalid PEM certificate block") from e
+        if not der:
+            raise ValueError("empty PEM certificate block")
+        certificates.append(ssl.DER_cert_to_PEM_cert(der).encode("ascii"))
+        offset = end
+    if not certificates:
+        raise ValueError("no PEM certificate blocks found")
+    return b"".join(certificates)
+
+
 def find_ssl_cert(filename:str="cert.pem"):
     from xpra.log import Logger
     ssllog = Logger("ssl")

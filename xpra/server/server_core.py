@@ -426,7 +426,7 @@ class ServerCore:
                 except Exception as e:
                     log("threaded_init()", exc_info=True)
                     log.error("Error in initialization thread callback")
-                    log.error(" calling %s%s", cb, args, exc_info=True)
+                    log.error(" calling %s()", cb, exc_info=True)
                     log.estr(e)
 
     def add_init_thread_callback(self, callback:Callable) -> None:
@@ -2097,7 +2097,13 @@ class ServerCore:
                 cert = ssl_options.get("cert")
                 if cert:
                     log.info(f"sending ssl upgrade for {conn}")
-                    cert_data = load_binary_file(cert)
+                    from xpra.net.socket_util import extract_certificates
+                    try:
+                        cert_data = extract_certificates(load_binary_file(cert))
+                    except (OSError, ValueError) as e:
+                        log.error("Error: cannot load SSL certificates from %r: %s", cert, e)
+                        self.disconnect_client(proto, ConnectionMessage.SERVER_ERROR, "invalid SSL certificate")
+                        return
                     ssl_attrs = {"cert-data" : cert_data}
                     proto.send_now(("ssl-upgrade", ssl_attrs))
                     return
