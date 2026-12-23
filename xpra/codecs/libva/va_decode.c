@@ -1568,8 +1568,16 @@ static int parse_vp8_frame(LibVADecoder *dec, const uint8_t *data, int size,
     if (offset > size)
         return 0;
     info->partition_size[n_parts] = (uint32_t)(size - offset);
-    if (info->refresh_entropy_probs)
-        *dec->vp8_state = info->probs;
+    struct VP8State saved = *dec->vp8_state;
+    *dec->vp8_state = info->probs;
+    if (!info->refresh_entropy_probs) {
+        /* only the probabilities are for this frame alone,
+         * the segmentation and loop filter settings always persist: */
+        memcpy(dec->vp8_state->token_probs, saved.token_probs, sizeof(saved.token_probs));
+        memcpy(dec->vp8_state->mv_probs, saved.mv_probs, sizeof(saved.mv_probs));
+        memcpy(dec->vp8_state->y_mode_probs, saved.y_mode_probs, sizeof(saved.y_mode_probs));
+        memcpy(dec->vp8_state->uv_mode_probs, saved.uv_mode_probs, sizeof(saved.uv_mode_probs));
+    }
     return 1;
 }
 
