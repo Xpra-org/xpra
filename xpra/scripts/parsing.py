@@ -1859,7 +1859,7 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
         do_legacy_bool_parse(cmdline, "delay-tray")
         parser.add_option("--delay-tray", action="store", metavar="yes|no",
                           dest="delay_tray", default=defaults.delay_tray,
-                          help="Waits for the first events before showing the system tray{extra_text}."
+                          help=f"Waits for the first events before showing the system tray{extra_text}."
                                " Default: %s" % enabled_str(defaults.delay_tray))
     group.add_option("--tray-icon", action="store",
                      dest="tray_icon", default=defaults.tray_icon,
