@@ -148,6 +148,7 @@ client how to decode and when to present the result:
 | `frame` | integer | Video only: frame number in the stream, `0` starts a new stream |
 | `type` | string | Video only: frame type, `IDR`, `I`, `P` or `B` |
 | `delayed` | integer | Video only: frames held back by the encoder. A decoder that outputs nothing for this frame is not an error |
+| `b-frames` | boolean | Video only, on the first packet of a stream with `delayed` frames: `False` if the stream does not use B-frames, so that its frames are late but still in order. Older servers do not send it |
 | `paint` | boolean | `False`: decode the frame but do not paint it |
 | `quality` | integer | Informational, the quality used to encode the picture |
 

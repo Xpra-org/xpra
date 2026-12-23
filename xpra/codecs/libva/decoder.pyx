@@ -213,6 +213,11 @@ cdef class Decoder:
         assert colorspace in COLORSPACES[encoding], "invalid colorspace %s for %s" % (colorspace, encoding)
         if width & 1 or height & 1:
             raise ValueError("invalid odd width %i or height %i" % (width, height))
+        # we return one picture for each frame we are given, so we cannot re-order them.
+        # Frames can also be delayed by the encoder's threads, which preserves their order,
+        # but only newer servers tell us that there are no b-frames:
+        if options.intget("delayed", 0) > 0 and options.boolget("b-frames", True):
+            raise EncodingNotSupported("libva cannot decode out of order frames")
         self.encoding = encoding
         self.colorspace = colorspace
         self.width = width
