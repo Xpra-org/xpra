@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from xpra.codecs import video
+from xpra.codecs import loader, video
 
 
 class VideoHelperTest(unittest.TestCase):
@@ -30,6 +30,12 @@ class VideoHelperTest(unittest.TestCase):
         helper = video.VideoHelper()
         helper.set_modules(video_decoders=("libva",))
         self.assertEqual(helper.decoders, {"dec_libva": {}})
+
+    def test_all_the_video_decoders_can_be_loaded(self):
+        # nvjpeg is a picture decoder:
+        decoders = {name for name in video.CODEC_TO_MODULE if name.startswith("dec_") or name == "nvdec"} - {"dec_nvjpeg"}
+        self.assertEqual({video.autoprefix("dec", name) for name in video.ALL_VIDEO_DECODER_OPTIONS}, decoders)
+        self.assertEqual(set(loader.DECODER_VIDEO_CODECS), decoders)
 
     def test_filter_and_option_parsing(self):
         result = video.filt("enc", "encoders", ("x264:quality=80", "no-vpx", "unknown"),

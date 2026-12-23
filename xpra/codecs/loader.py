@@ -85,7 +85,7 @@ DECODER_CODECS: Sequence[str] = gfilt(f"dec_{x}" for x in (
     "pillow", "webp", "jpeg", "nvjpeg", "avif", "jph",
 ))
 DECODER_VIDEO_CODECS: Sequence[str] = gfilt(autoprefix("dec", x) for x in (
-    "vpl", "mf", "nvdec", "libva", "vpx", "openh264", "dav1d", "aom", "de265",
+    "vpl", "mf", "vt", "nvdec", "libva", "vpx", "openh264", "dav1d", "aom", "de265",
 ))
 SOURCES: Sequence[str] = filt("v4l2", "evdi", "drm", "nvfbc")
 
