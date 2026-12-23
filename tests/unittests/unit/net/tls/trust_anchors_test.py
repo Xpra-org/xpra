@@ -22,7 +22,7 @@ from unittest.mock import patch
 
 from xpra.os_util import OPENBSD
 from xpra.net.tls.common import SSLVerifyFailure
-from xpra.config import InitException
+from xpra.scripts.config import InitException
 from xpra.net.tls.socket import get_ssl_wrap_socket_context, ssl_handshake, ssl_wrap_socket
 
 OPENSSL = shutil.which("openssl")

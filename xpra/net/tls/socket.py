@@ -141,6 +141,31 @@ def parse_ca_data(ca_data: str) -> str | bytes:
     return data
 
 
+def get_trust_anchors(ca_certs: str, ca_data: str) -> tuple[str, str, str | bytes]:
+    """
+    Parse the `ssl-ca-certs` and `ssl-ca-data` options into `cafile`, `capath` and `cadata`.
+    The system store should only be used if they are all empty.
+    """
+    log = get_ssl_logger()
+    ca_certs = ca_certs or ""
+    if ca_certs.lower() == "default":
+        ca_certs = ""
+    elif ca_certs == "auto":
+        ca_certs = find_ssl_cert("ca-cert.pem")
+    log(" ca-certs=%s", ca_certs)
+    cadata = parse_ca_data(ca_data)
+    log(" cadata=%s", Ellipsizer(cadata))
+    if not ca_certs:
+        return "", "", cadata
+    if not os.path.exists(ca_certs):
+        raise InitException(f"invalid ssl-ca-certs file or directory: {ca_certs}")
+    if os.path.isdir(ca_certs):
+        return "", ca_certs, cadata
+    if not os.path.isfile(ca_certs):
+        raise InitException(f"{ca_certs!r} is not a valid ca file")
+    return ca_certs, "", cadata
+
+
 def get_ssl_wrap_socket_context(cert: str = "", key: str = "", key_password: str = "",
                                 ca_certs: str = "", ca_data: str = "",
                                 protocol: str = "TLS",
@@ -208,36 +233,16 @@ def get_ssl_wrap_socket_context(cert: str = "", key: str = "", key_password: str
         purpose = ssl.Purpose.CLIENT_AUTH if server_side else ssl.Purpose.SERVER_AUTH
         if not server_side and context.check_hostname and not server_hostname:
             raise InitException("ssl error: check-hostname is set but server-hostname is not")
-        # ca-certs:
-        ca_certs = ca_certs or ""
-        if ca_certs.lower() == "default":
-            ca_certs = ""
-        elif ca_certs == "auto":
-            ca_certs = find_ssl_cert("ca-cert.pem")
-        log(" ca-certs=%s", ca_certs)
-        parsed_ca_data = parse_ca_data(ca_data)
-        log(" cadata=%s", Ellipsizer(parsed_ca_data))
-
-        if not ca_certs and not parsed_ca_data:
+        cafile, capath, cadata = get_trust_anchors(ca_certs, ca_data)
+        if not cafile and not capath and not cadata:
             # no trust anchors specified, use the system store:
             log(" load_default_certs(%s)", purpose)
             context.load_default_certs(purpose)
         else:
             # explicit trust anchors replace the system store and can pin a leaf certificate:
             context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
-        if ca_certs:
-            if not os.path.exists(ca_certs):
-                raise InitException(f"invalid ssl-ca-certs file or directory: {ca_certs}")
-            if os.path.isdir(ca_certs):
-                log(" loading ca certs from directory '%s'", ca_certs)
-                context.load_verify_locations(capath=ca_certs)
-            else:
-                log(" loading ca certs from file '%s'", ca_certs)
-                if not os.path.isfile(ca_certs):
-                    raise InitException(f"{ca_certs!r} is not a valid ca file")
-                context.load_verify_locations(cafile=ca_certs)
-        if parsed_ca_data:
-            context.load_verify_locations(cadata=parsed_ca_data)
+            log(" load_verify_locations: cafile=%r, capath=%r", cafile, capath)
+            context.load_verify_locations(cafile=cafile or None, capath=capath or None, cadata=cadata or None)
     elif check_hostname and not server_side:
         log("cannot check hostname client side with verify mode %s", ssl_cert_reqs)
     return context, kwargs
