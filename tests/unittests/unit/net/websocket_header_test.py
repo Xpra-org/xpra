@@ -47,6 +47,34 @@ class WebsocketHeaderTest(unittest.TestCase):
                         v = decode_hybi(packet[:int(has_mask)*4+i])
                         assert v is None, "got %s" % (v,)
 
+    def test_mask_short_payloads(self):
+        from xpra.net.websockets.mask import hybi_mask, hybi_unmask
+        mask = b"\x12\x34\x56\x78"
+        for size in range(20):
+            payload = bytes(range(1, size+1))
+            expected = bytes(c ^ mask[i & 3] for i, c in enumerate(payload))
+            for padding in range(4):
+                buf = bytearray(padding)+mask+payload
+                self.assertEqual(bytes(hybi_unmask(memoryview(buf), padding, size)), expected)
+                if payload:
+                    data = memoryview(bytearray(padding)+payload)[padding:]
+                    self.assertEqual(bytes(hybi_mask(mask, data)), expected)
+        with self.assertRaises(ValueError):
+            hybi_unmask(mask+b"abc", 0, 4)
+        with self.assertRaises(ValueError):
+            hybi_unmask(mask, 0, 2**32)
+
+    def test_mask_across_frame_items(self):
+        from types import SimpleNamespace
+        from xpra.net.websockets.protocol import WebSocketProtocol
+        for sizes in ((8, 5, 13), (1, 2, 3, 4), (3, 1)):
+            items = [bytes((size+i) & 0xff for i in range(size)) for size in sizes]
+            payload = b"".join(items)
+            header = WebSocketProtocol.make_wsframe_header(SimpleNamespace(ws_mask=True), "test", items)
+            parsed = decode_hybi(header+b"".join(bytes(item) for item in items))
+            self.assertIsNotNone(parsed)
+            self.assertEqual(bytes(parsed[1]), payload)
+
 def main():
     unittest.main()
 

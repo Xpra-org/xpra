@@ -1,5 +1,9 @@
 # Changelog
 
+## [5.1.x] Unreleased
+* 🖧 Network:
+  * [avoid out-of-bounds WebSocket masking on short frames and correct masking across frame fragments](https://github.com/Xpra-org/xpra/commit/92822c60b504cb39e4a79db00b9699bbbbc66e47c)
+
 ## [5.1.8] 2026-11-24
 * Client and display:
   * [resend tray icon geometry when display scaling changes](https://github.com/Xpra-org/xpra/commit/005bd994eadc725da4cf043537eb974d14557bf5) [and accept resize counters in the tray handler](https://github.com/Xpra-org/xpra/commit/6de6bd8e7c8a7eb128c404536791071995d1b2b4)
