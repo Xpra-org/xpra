@@ -425,7 +425,7 @@ class QuicCongestionTest(unittest.TestCase):
         from aioquic.quic.connection import QuicConnection
         from xpra.net.quic.client import _make_quic_configuration
         from xpra.net.quic.congestion import XpraRenoCongestionControl, get_congestion_control
-        config = _make_quic_configuration("", "", "", "", "none", "", "localhost")
+        config = _make_quic_configuration("", "", "", "", "", "none", "", "localhost")
         self.assertIsInstance(get_congestion_control(QuicConnection(configuration=config)), XpraRenoCongestionControl)
 
     def test_debug_logging(self):

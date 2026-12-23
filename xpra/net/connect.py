@@ -124,6 +124,7 @@ def connect_to_quic(display_desc: dict[str, Any]):
     ssl_options = typedict(desc.dictget("ssl-options"))
     ssl_server_verify_mode = ssl_options.strget("server-verify-mode")
     ssl_ca_certs = ssl_options.strget("ca-certs")
+    ssl_ca_data = ssl_options.strget("ca-data")
     ssl_cert = ssl_options.strget("cert")
     ssl_key = ssl_options.strget("key")
     ssl_key_password = ssl_options.strget("key-password")
@@ -137,7 +138,10 @@ def connect_to_quic(display_desc: dict[str, Any]):
     except ImportError as e:
         raise InitExit(ExitCode.SOCKET_CREATION_ERROR, f"cannot use quic sockets: {e}") from None
     fast_open = bool(display_desc.get("fast-open", FAST_OPEN))
-    ssl_args = (ssl_cert, ssl_key, ssl_key_password, ssl_ca_certs, ssl_server_verify_mode, ssl_server_name)
+    ssl_args = (
+        ssl_cert, ssl_key, ssl_key_password,
+        ssl_ca_certs, ssl_ca_data, ssl_server_verify_mode, ssl_server_name,
+    )
     client_class = WebTransportClient if dtype == "wt" else WebSocketClient
     conn = quic_connect(host, port, path, fast_open, *ssl_args, client_class=client_class)
     return conn

@@ -225,7 +225,7 @@ class BindAuthTest(unittest.TestCase):
         from xpra.net.quic.client import WebSocketClient, WebTransportClient, quic_connect
         client_class = WebTransportClient if client == "webtransport" else WebSocketClient
         host, port = address
-        conn = quic_connect(host, port, "/", False, "", "", "", "", "none", "", client_class)
+        conn = quic_connect(host, port, "/", False, "", "", "", "", "", "none", "", client_class)
         self.addCleanup(conn.close)
 
     def get_auth(self, bind_type: str, client: str, socket_auth: str, type_auth: str) -> list[str]:

@@ -44,6 +44,10 @@ pip3.XX install certifi pyOpenSSL cryptography
 SSL encryption is built into the QUIC protocol, so you need to provide the same
 configuration options as [SSL](SSL.md).
 
+The certificates given with `ssl-ca-certs` or `ssl-ca-data` are the only ones trusted, as with SSL,
+but a server certificate issued by a CA cannot be pinned on its own: specify its root CA instead.
+Self-signed certificates can be used directly.
+
 <div class="docs-section-heading" markdown="1">
 
 ## Datagrams

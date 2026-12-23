@@ -181,7 +181,7 @@ class WebTransportWithoutDatagramsTest(unittest.TestCase):
         from xpra.net.quic import client
         with patch.object(client, "MAX_DATAGRAM_FRAME_SIZE", 0):
             with self.assertRaises(InitExit) as cm:
-                client.quic_connect("127.0.0.1", 9, "/", False, "", "", "", "", "", "",
+                client.quic_connect("127.0.0.1", 9, "/", False, "", "", "", "", "", "", "",
                                     client_class=client.WebTransportClient)
         assert cm.exception.status == ExitCode.UNSUPPORTED
         assert "XPRA_MAX_DATAGRAM_FRAME_SIZE" in str(cm.exception)
