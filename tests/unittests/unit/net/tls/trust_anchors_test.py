@@ -22,7 +22,8 @@ from unittest.mock import patch
 
 from xpra.os_util import OPENBSD
 from xpra.net.tls.common import SSLVerifyFailure
-from xpra.net.tls.socket import ssl_handshake, ssl_wrap_socket
+from xpra.config import InitException
+from xpra.net.tls.socket import get_ssl_wrap_socket_context, ssl_handshake, ssl_wrap_socket
 
 OPENSSL = shutil.which("openssl")
 
@@ -169,6 +170,13 @@ class TrustAnchorsTest(unittest.TestCase):
                 self.connect(self.serve(self.private_leaf), ca_data=ca_data)
                 with self.assertRaises(SSLVerifyFailure):
                     self.connect(self.serve(self.public_leaf), ca_data=ca_data)
+
+    def test_invalid_ca_data(self) -> None:
+        # must not fall back to the system store:
+        for ca_data in ("!!!", "0xzz", "base64:A"):
+            with self.subTest(ca_data=ca_data):
+                with self.assertRaises(InitException):
+                    get_ssl_wrap_socket_context(ca_data=ca_data, server_side=False)
 
     def test_leaf_certificate_as_trust_anchor(self) -> None:
         # pinning the server certificate, which is not self-signed and whose CA we don't have:
