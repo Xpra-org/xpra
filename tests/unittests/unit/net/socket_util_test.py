@@ -735,10 +735,14 @@ class TestAcceptConnection(unittest.TestCase):
         client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         client.connect(("127.0.0.1", port))
         try:
-            listener = SocketListener("tcp", server, ("127.0.0.1", port), {}, lambda: None, lambda: None)
+            options = {"auth": "none"}
+            listener = SocketListener("tcp", server, ("127.0.0.1", port), options, lambda: None, lambda: None)
             conn = accept_connection(listener, timeout=1.0)
             assert conn is not None
             assert conn.socktype == "tcp"
+            assert conn.options == options
+            conn.options["http-headers"] = {}
+            assert listener.options == {"auth": "none"}
             conn._socket.close()
         finally:
             client.close()

@@ -993,7 +993,8 @@ class ServerCore(GLibServer):
             Use peek to decide what sort of connection this is,
             and start the appropriate handler for it.
         """
-        socket_options = listener.options
+        # the listener's options are shared by all its connections:
+        socket_options = conn.options
         sock = conn._socket
         address = conn.remote
         socktype = conn.socktype
@@ -1462,10 +1463,11 @@ class ServerCore(GLibServer):
                 from xpra.net.websockets.protocol import WebSocketProtocol
                 wslog("new_websocket_client(%s) socket=%s, headers=%s", wsh, sock, wsh.headers)
                 newsocktype = "wss" if is_ssl else "ws"
-                socket_options["http-headers"] = dict(wsh.headers)
+                # authentication modules read the headers from this connection:
+                conn.options["http-headers"] = dict(wsh.headers)
                 # Restore the regular timeout after the HTTP request timeout.
                 set_socket_timeout(conn, self._socket_timeout)
-                self.make_protocol(newsocktype, conn, socket_options, WebSocketProtocol)
+                self.make_protocol(newsocktype, conn, conn.options, WebSocketProtocol)
 
             scripts = self.get_http_scripts()
             conn.socktype = "wss" if is_ssl else "ws"
