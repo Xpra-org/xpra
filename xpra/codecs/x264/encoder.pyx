@@ -30,7 +30,7 @@ from xpra.buffers.membuf cimport memalign, memfree
 
 
 MB_INFO = envbool("XPRA_X264_MB_INFO", False)
-MAX_DELAYED_FRAMES = envint("XPRA_X264_MAX_DELAYED_FRAMES", 4)
+MAX_DELAYED_FRAMES = envint("XPRA_X264_MAX_DELAYED_FRAMES", 2)
 THREADS = envint("XPRA_X264_THREADS", min(4, max(1, os.cpu_count()//2)))
 MIN_SLICED_THREADS_SPEED = envint("XPRA_X264_SLICED_THREADS", 60)
 LOGGING = os.environ.get("XPRA_X264_LOGGING", "WARNING")
@@ -588,7 +588,7 @@ cdef class Encoder:
         self.content_types = options.strtupleget("content-types", ())      #ie: ("video", )
         self.b_frames = 0 if MB_INFO else options.intget("b-frames", 0)
         self.fast_decode = options.boolget("h264.fast-decode", False)
-        self.max_delayed = options.intget("max-delayed", MAX_DELAYED_FRAMES) * int(not self.fast_decode) * int(self.b_frames)
+        self.max_delayed = max(0, options.intget("max-delayed", MAX_DELAYED_FRAMES))
         self.preset = get_x264_preset(self.speed)
         self.src_format = src_format
         self.csc_format = COLORSPACES[src_format]
@@ -694,13 +694,19 @@ cdef class Encoder:
         self.init_encoder(typedict())
 
     cdef void tune_param(self, x264_param_t *param, options: typedict) noexcept:
+        cdef int b_frames = min(self.b_frames, self.max_delayed)
         param.i_lookahead_threads = 0
         if MIN_SLICED_THREADS_SPEED>0 and self.speed>=MIN_SLICED_THREADS_SPEED and not self.fast_decode:
             param.b_sliced_threads = 1
             param.i_threads = THREADS
+        elif param.b_sliced_threads:
+            # `zerolatency` uses sliced threads, which do not delay frames,
+            # so let x264 choose how many to use:
+            param.i_threads = 0
         else:
-            #cap i_threads since i_thread_frames will be set to i_threads
-            param.i_threads = min(self.max_delayed, THREADS)
+            # each extra frame thread delays the output by one frame, and so does each b-frame.
+            # (never use 0 here: x264 would then use 1.5 threads per cpu core)
+            param.i_threads = max(1, min(self.max_delayed + 1 - b_frames, THREADS))
         #we never lose frames or use seeking, so no need for regular I-frames:
         param.i_keyint_max = X264_KEYINT_MAX_INFINITE
         #we don't want IDR frames either:
@@ -714,7 +720,7 @@ cdef class Encoder:
         param.i_level_idc = get_level_value(self.level, "h264") if self.level else -1
         param.b_open_gop = 1        #allow open gop
         #param.b_opencl = self.opencl
-        param.i_bframe = self.b_frames
+        param.i_bframe = b_frames
         if self.bandwidth_limit>0 and self.bandwidth_limit<=5*1000*1000:
             #CBR mode:
             param.rc.i_rc_method = X264_RC_ABR
@@ -724,9 +730,9 @@ cdef class Encoder:
             param.rc.f_vbv_buffer_init = 1
         else:
             param.rc.i_rc_method = X264_RC_CRF
-        param.rc.i_lookahead = min(param.rc.i_lookahead, self.b_frames-1)
+        param.rc.i_lookahead = min(param.rc.i_lookahead, max(0, b_frames-1))
         param.b_vfr_input = 0
-        if not self.b_frames:
+        if not b_frames:
             param.i_sync_lookahead = 0
             param.rc.b_mb_tree = 0
         else:
