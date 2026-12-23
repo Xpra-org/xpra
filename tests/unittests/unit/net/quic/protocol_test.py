@@ -61,10 +61,12 @@ class ConnectionTerminatedTest(unittest.TestCase):
 
         async def check() -> None:
             # the subclasses must call `XpraQuicConnectionProtocol.quic_event_received`:
-            for protocol_class in (WebSocketClient, WebTransportClient, HttpServerProtocol):
+            for protocol_class, kwargs in (
+                    (WebSocketClient, {}), (WebTransportClient, {}), (HttpServerProtocol, {"socket_options": {}}),
+            ):
                 with self.subTest(protocol=protocol_class.__name__):
                     configuration = QuicConfiguration(alpn_protocols=H3_ALPN, max_datagram_frame_size=MAX_DATAGRAM_FRAME_SIZE)
-                    protocol = protocol_class(QuicConnection(configuration=configuration))
+                    protocol = protocol_class(QuicConnection(configuration=configuration), **kwargs)
                     assert protocol.connection_terminated is None
                     protocol.quic_event_received(ProtocolNegotiated(alpn_protocol=H3_ALPN[0]))
                     assert protocol.connection_terminated is None

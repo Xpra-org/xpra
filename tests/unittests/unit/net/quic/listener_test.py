@@ -26,6 +26,7 @@ def _make_protocol(xpra_server=None):
         xpra_server = MagicMock()
         xpra_server.too_many_connections.return_value = False
     protocol._xpra_server = xpra_server
+    protocol.socket_options = {}
     protocol.http_origin = "auto"
     protocol._handlers = {}
     protocol._http = None
@@ -43,6 +44,20 @@ class TestHttpServerProtocolInit(unittest.TestCase):
         p = _make_protocol()
         assert p._handlers == {}
         assert p._http is None
+
+    def test_socket_options_stored(self):
+        from aioquic.h3.connection import H3_ALPN
+        from aioquic.quic.configuration import QuicConfiguration
+        from aioquic.quic.connection import QuicConnection
+        from xpra.net.quic.listener import HttpServerProtocol
+
+        async def check():
+            quic = QuicConnection(configuration=QuicConfiguration(alpn_protocols=H3_ALPN))
+            options = {"auth": "reject"}
+            protocol = HttpServerProtocol(quic, socket_options=options)
+            assert protocol.socket_options is options
+
+        asyncio.run(check())
 
     def test_xpra_server_stored(self):
         server = MagicMock()
@@ -197,6 +212,25 @@ class TestNewHttpHandler(unittest.TestCase):
                 )
                 p._xpra_server.make_protocol.assert_not_called()
 
+    def test_socket_options(self):
+        from xpra.server.auth import AuthenticationManager
+        options = {"auth": "reject", "readonly": "yes"}
+        for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):
+            with self.subTest(protocol=protocol):
+                p = self._make_protocol_with_http()
+                p.socket_options = options
+                conn = p.new_http_handler(self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra))
+                assert conn.options == options
+                assert conn.options is not options
+                assert p._xpra_server.make_protocol.call_args.args[2] is conn.options
+                other = p.new_http_handler(self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra))
+                assert other.options == options
+                assert other.options is not conn.options
+                manager = AuthenticationManager(MagicMock())
+                manager.auth_classes = {"quic": ()}
+                authenticators = manager.make_authenticators(conn.socktype_wrapped, {}, conn)
+                assert [type(a).__module__ for a in authenticators] == ["xpra.auth.reject"]
+
     def test_http_get_handler(self):
         from xpra.net.quic.http import HttpRequestHandler
         p = self._make_protocol_with_http()
@@ -316,7 +350,7 @@ class TestDoListen(unittest.TestCase):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.bind(("127.0.0.1", 0))
         try:
-            result = asyncio.run(do_listen(sock, MagicMock(), "/nonexistent/cert.pem", None, False))
+            result = asyncio.run(do_listen(sock, MagicMock(), "/nonexistent/cert.pem", None, False, {}))
             assert result is None
         finally:
             sock.close()
@@ -326,7 +360,7 @@ class TestDoListen(unittest.TestCase):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.bind(("127.0.0.1", 0))
         try:
-            result = asyncio.run(do_listen(sock, MagicMock(), "/no/cert.pem", "/no/key.pem", False))
+            result = asyncio.run(do_listen(sock, MagicMock(), "/no/cert.pem", "/no/key.pem", False, {}))
             assert result is None
         finally:
             sock.close()

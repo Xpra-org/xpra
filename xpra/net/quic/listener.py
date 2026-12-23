@@ -48,6 +48,8 @@ Handler = HttpRequestHandler | ServerWebSocketConnection | ServerWebTransportCon
 class HttpServerProtocol(XpraQuicConnectionProtocol):
     def __init__(self, *args, **kwargs):
         self._xpra_server = kwargs.pop("xpra_server", None)
+        # the options of the listening socket, ie: `auth`
+        self.socket_options: dict = kwargs.pop("socket_options")
         log(f"HttpServerProtocol({args}, {kwargs}) xpra-server={self._xpra_server}")
         self.http_origin: str = getattr(self._xpra_server, "http_origin", "auto")
         super().__init__(*args, **kwargs)
@@ -193,9 +195,9 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
             }
             wsc = ServerWebSocketConnection(connection=self._http, scope=scope,
                                             stream_id=event.stream_id,
-                                            transmit=self.transmit)
-            socket_options = {}
-            self._xpra_server.make_protocol("quic", wsc, socket_options, protocol_class=WebSocketProtocol)
+                                            transmit=self.transmit,
+                                            options=dict(self.socket_options))
+            self._xpra_server.make_protocol("quic", wsc, wsc.options, protocol_class=WebSocketProtocol)
             return wsc
 
         if method == "CONNECT" and protocol == "webtransport":
@@ -209,9 +211,9 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
             log.info("WebTransport request at %s", path)
             wtc = ServerWebTransportConnection(connection=self._http, scope=scope,
                                                stream_id=event.stream_id,
-                                               transmit=self.transmit)
-            socket_options = {}
-            self._xpra_server.make_protocol("webtransport", wtc, socket_options, protocol_class=SocketProtocol)
+                                               transmit=self.transmit,
+                                               options=dict(self.socket_options))
+            self._xpra_server.make_protocol("webtransport", wtc, wtc.options, protocol_class=SocketProtocol)
             return wtc
         scope |= {
             "scheme": "https",
@@ -225,11 +227,11 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                                   transmit=self.transmit)
 
 
-async def do_listen(sock, xpra_server, cert: str, key: str | None, retry: bool):
-    log(f"do_listen({sock}, {xpra_server}, {cert}, {key}, {retry})")
+async def do_listen(sock, xpra_server, cert: str, key: str | None, retry: bool, socket_options: dict):
+    log(f"do_listen({sock}, {xpra_server}, {cert}, {key}, {retry}, {socket_options})")
 
     def create_protocol(*args, **kwargs):
-        return HttpServerProtocol(*args, xpra_server=xpra_server, **kwargs)
+        return HttpServerProtocol(*args, xpra_server=xpra_server, socket_options=socket_options, **kwargs)
 
     configuration = QuicConfiguration(
         alpn_protocols=H3_ALPN,
@@ -297,7 +299,7 @@ def listen_quic(sock, xpra_server, socket_options: dict) -> Callable[[], None]:
 
     async def start_listener() -> None:
         nonlocal endpoint
-        endpoint = await do_listen(sock, xpra_server, cert, key, retry)
+        endpoint = await do_listen(sock, xpra_server, cert, key, retry, socket_options)
         if closing:
             close_endpoint()
 
