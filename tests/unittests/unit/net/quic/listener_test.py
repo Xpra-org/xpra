@@ -392,7 +392,7 @@ class TestListenQuic(unittest.TestCase):
     def test_client_verify_mode(self):
         # client certificates cannot be verified, so we must not listen if they are required:
         from xpra.net.quic import listener
-        from xpra.config import InitExit
+        from xpra.scripts.config import InitExit
         from xpra.server.network_util import get_ssl_socket_options
         for global_mode, socket_mode, allowed in (
             ("none", "", True),
