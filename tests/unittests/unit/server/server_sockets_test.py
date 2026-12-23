@@ -262,7 +262,8 @@ class ServerSocketsTest(ServerTestUtil):
                                            )
 
                 def tc(socktype: str, exit_code: ExitCode, *client_args):
-                    self.verify_connect(f"{socktype}://127.0.0.1:{port}/", exit_code, *client_args)
+                    # `auth=allow` accepts any password, but the client does have to supply one:
+                    self.verify_connect(f"{socktype}://foo:bar@127.0.0.1:{port}/", exit_code, *client_args)
 
                 # asyncio makes it too difficult to emit the correct exception here:
                 # we should be getting ExitCode.SSL_CERTIFICATE_VERIFY_FAILURE..
