@@ -77,6 +77,9 @@
 		${prefix}/lib/libavif.*.dylib
 	</binary>
 	<binary>
+		${prefix}/lib/libopenjph.*.dylib
+	</binary>
+	<binary>
 		${prefix}/lib/libwebp*dylib
 	</binary>
 	<binary>
