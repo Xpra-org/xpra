@@ -822,6 +822,8 @@ static unsigned int br_ue(struct BitReader *br) {
         zeros++;
     if (zeros == 0)
         return 0;
+    if (zeros == 32)
+        return 0xffffffffU;           /* invalid, or past the end of the data */
     return ((1U << zeros) - 1U) + br_bits(br, zeros);
 }
 
@@ -903,16 +905,26 @@ static int parse_h264_sps(const uint8_t *nal, int size, struct H264Params *param
             }
         }
     }
-    params->log2_max_frame_num_minus4 = (int)br_ue(&br);
+    /* these limits are from the specification,
+     * the values are used as bit counts and loop counters: */
+    unsigned int log2_max_frame_num_minus4 = br_ue(&br);
+    if (log2_max_frame_num_minus4 > 12)
+        return 0;
+    params->log2_max_frame_num_minus4 = (int)log2_max_frame_num_minus4;
     params->pic_order_cnt_type = (int)br_ue(&br);
     if (params->pic_order_cnt_type == 0) {
-        params->log2_max_pic_order_cnt_lsb_minus4 = (int)br_ue(&br);
+        unsigned int log2_max_pic_order_cnt_lsb_minus4 = br_ue(&br);
+        if (log2_max_pic_order_cnt_lsb_minus4 > 12)
+            return 0;
+        params->log2_max_pic_order_cnt_lsb_minus4 = (int)log2_max_pic_order_cnt_lsb_minus4;
     } else if (params->pic_order_cnt_type == 1) {
         params->delta_pic_order_always_zero_flag = (int)br_bits(&br, 1);
         br_se(&br);                   /* offset_for_non_ref_pic */
         br_se(&br);                   /* offset_for_top_to_bottom_field */
-        int count = (int)br_ue(&br);
-        for (int i = 0; i < count; i++)
+        unsigned int count = br_ue(&br);
+        if (count > 255)
+            return 0;
+        for (unsigned int i = 0; i < count; i++)
             br_se(&br);
     }
     params->max_num_ref_frames = (int)br_ue(&br);
@@ -1093,12 +1105,15 @@ static void init_h264_weight_defaults(struct H264SliceInfo *si) {
     }
 }
 
-static void parse_h264_pred_weight_table(struct BitReader *br, const struct H264Params *params,
+static int parse_h264_pred_weight_table(struct BitReader *br, const struct H264Params *params,
                                          struct H264SliceInfo *si) {
     int l0_refs = clamp_int(si->num_ref_idx_l0_active_minus1, 0, 31);
-    si->luma_log2_weight_denom = (int)br_ue(br);
-    if (params->chroma_format_idc != 0)
-        si->chroma_log2_weight_denom = (int)br_ue(br);
+    unsigned int luma_denom = br_ue(br);
+    unsigned int chroma_denom = params->chroma_format_idc != 0 ? br_ue(br) : 0;
+    if (luma_denom > 7 || chroma_denom > 7)
+        return 0;
+    si->luma_log2_weight_denom = (int)luma_denom;
+    si->chroma_log2_weight_denom = (int)chroma_denom;
     init_h264_weight_defaults(si);
     for (int i = 0; i <= l0_refs; i++) {
         if (br_bits(br, 1)) {
@@ -1116,6 +1131,7 @@ static void parse_h264_pred_weight_table(struct BitReader *br, const struct H264
             }
         }
     }
+    return 1;
 }
 
 static int parse_h264_slice_header(const uint8_t *slice, int size, int nal_type,
@@ -1172,10 +1188,12 @@ static int parse_h264_slice_header(const uint8_t *slice, int size, int nal_type,
     if (!skip_h264_ref_pic_list_modification(&br, slice_type_mod))
         return 0;
     if ((params->weighted_pred_flag && (slice_type_mod == 0 || slice_type_mod == 3)) ||
-        (params->weighted_bipred_idc == 1 && slice_type_mod == 1))
-        parse_h264_pred_weight_table(&br, params, si);
-    else
+        (params->weighted_bipred_idc == 1 && slice_type_mod == 1)) {
+        if (!parse_h264_pred_weight_table(&br, params, si))
+            return 0;
+    } else {
         init_h264_weight_defaults(si);
+    }
     skip_h264_dec_ref_pic_marking(&br, nal_type, si->nal_ref_idc);
     if (params->entropy_coding_mode_flag && slice_type_mod != 2 && slice_type_mod != 4)
         si->cabac_init_idc = (int)br_ue(&br);
