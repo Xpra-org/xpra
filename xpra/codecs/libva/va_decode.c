@@ -1441,8 +1441,6 @@ static void vp8_parse_quant(struct VP8BoolReader *br, struct VP8FrameInfo *info)
 
 static int parse_vp8_frame(LibVADecoder *dec, const uint8_t *data, int size,
                            struct VP8FrameInfo *info) {
-    static const uint8_t kf_y[4] = {145, 156, 163, 128};
-    static const uint8_t kf_uv[3] = {142, 114, 183};
     uint32_t tag;
     const uint8_t *part0;
     int part0_size;
@@ -1487,8 +1485,6 @@ static int parse_vp8_frame(LibVADecoder *dec, const uint8_t *data, int size,
         info->refresh_last = 1;
         info->refresh_golden_frame = 1;
         info->refresh_alternate_frame = 1;
-        memcpy(info->probs.y_mode_probs, kf_y, sizeof(kf_y));
-        memcpy(info->probs.uv_mode_probs, kf_uv, sizeof(kf_uv));
     } else {
         info->refresh_golden_frame = vp8_bool_read(&br, 128);
         info->refresh_alternate_frame = vp8_bool_read(&br, 128);
@@ -1621,8 +1617,17 @@ static LibVADecodeStatus vp8_decoder_decode(LibVADecoder *dec,
     pic.prob_intra = (uint8_t)info.prob_intra;
     pic.prob_last = (uint8_t)info.prob_last;
     pic.prob_gf = (uint8_t)info.prob_gf;
-    memcpy(pic.y_mode_probs, info.probs.y_mode_probs, sizeof(pic.y_mode_probs));
-    memcpy(pic.uv_mode_probs, info.probs.uv_mode_probs, sizeof(pic.uv_mode_probs));
+    if (info.key_frame) {
+        /* key frames use fixed mode probabilities,
+         * which must not be saved in the state used by the frames that follow: */
+        static const uint8_t kf_y[4] = {145, 156, 163, 128};
+        static const uint8_t kf_uv[3] = {142, 114, 183};
+        memcpy(pic.y_mode_probs, kf_y, sizeof(pic.y_mode_probs));
+        memcpy(pic.uv_mode_probs, kf_uv, sizeof(pic.uv_mode_probs));
+    } else {
+        memcpy(pic.y_mode_probs, info.probs.y_mode_probs, sizeof(pic.y_mode_probs));
+        memcpy(pic.uv_mode_probs, info.probs.uv_mode_probs, sizeof(pic.uv_mode_probs));
+    }
     memcpy(pic.mv_probs, info.probs.mv_probs, sizeof(pic.mv_probs));
     vp8_bool_state(&info.bool_state, &pic.bool_coder_ctx);
 
