@@ -497,7 +497,7 @@ class WindowVideoSource(WindowSource):
                     encoding = "stream"
                     if first_time(f"gpu-stream-{self.wid:#x}"):
                         videolog.info(f"found GPU accelerated encoders for: {csv(common_accel)}")
-                        videolog.info(f"switching to {encoding!r} encoding for {self.content_types!r} window {self.wid:#x}")
+                        videolog.info(f"switching to {encoding!r} encoding for {csv(self.content_types)} window {self.wid:#x}")
         super().update_encoding_selection(encoding, exclude, init)
         self.supports_scrolling = "scroll" in self.common_encodings
 
