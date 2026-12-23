@@ -59,8 +59,8 @@ class WebSocketConnection(XpraQuicConnection):
 
 class ServerWebSocketConnection(WebSocketConnection):
     def __init__(self, connection, scope: dict,
-                 stream_id: int, transmit: Callable[[], None]):
-        super().__init__(connection, stream_id, transmit, "", 0, "wss", info=None, options=None)
+                 stream_id: int, transmit: Callable[[], None], options: dict):
+        super().__init__(connection, stream_id, transmit, "", 0, "wss", info=None, options=options)
         self.scope: dict = scope
 
     def get_info(self) -> dict[str, Any]:

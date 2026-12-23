@@ -708,7 +708,7 @@ class QuicDatagramNegotiationTest(unittest.TestCase):
         assert "datagram-packet-types" not in get_network_caps()
         conns = (
             ClientWebTransportConnection(MagicMock(), 0, MagicMock(), "localhost", ADDR[1]),
-            ServerWebTransportConnection(MagicMock(), {}, 0, MagicMock()),
+            ServerWebTransportConnection(MagicMock(), {}, 0, MagicMock(), {}),
         )
         for conn in conns:
             with self.subTest(conn=type(conn).__name__):

@@ -25,8 +25,9 @@ log = Logger("quic")
 
 
 class ServerWebTransportConnection(XpraQuicConnection):
-    def __init__(self, connection: H3Connection, scope: dict, stream_id: int, transmit: Callable[[], None]):
-        super().__init__(connection, stream_id, transmit, "", 0, "webtransport")
+    def __init__(self, connection: H3Connection, scope: dict, stream_id: int, transmit: Callable[[], None],
+                 options: dict):
+        super().__init__(connection, stream_id, transmit, "", 0, "webtransport", options=options)
         self.http_event_queue: SimpleQueue[DataReceived] = SimpleQueue()
         # self.read_datagram_queue = SimpleQueue()
         # incoming datagrams are ignored (see `http_event_received`):

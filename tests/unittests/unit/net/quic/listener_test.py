@@ -28,6 +28,7 @@ def _make_protocol(xpra_server=None):
         xpra_server = MagicMock()
         xpra_server.too_many_connections.return_value = False
     protocol._xpra_server = xpra_server
+    protocol.socket_options = {}
     protocol.http_origin = "auto"
     protocol.http_hosts = DEFAULT_HTTP_HOSTS
     protocol._handlers = {}
@@ -200,6 +201,25 @@ class TestNewHttpHandler(unittest.TestCase):
         assert isinstance(handler, ServerWebTransportConnection)
         assert p._xpra_server.make_protocol.called
 
+    def test_socket_options(self):
+        # the options of the listening socket apply to its connections, ie: `auth`
+        from xpra.server.auth import AuthenticationManager
+        options = {"auth": "reject", "readonly": "yes"}
+        for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):
+            with self.subTest(protocol=protocol):
+                p = self._make_protocol_with_http()
+                p.socket_options = options
+                conn = p.new_http_handler(self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra))
+                assert conn.options == options
+                # each connection has its own copy:
+                assert conn.options is not options
+                assert p._xpra_server.make_protocol.call_args.args[2] == options
+                manager = AuthenticationManager(MagicMock())
+                # no `--quic-auth`:
+                manager.auth_classes = {"quic": ()}
+                authenticators = manager.make_authenticators(conn.socktype_wrapped, {}, conn)
+                assert [type(a).__module__ for a in authenticators] == ["xpra.auth.reject"]
+
     def test_too_many_connections(self):
         # websocket and WebTransport streams count towards the connection limit:
         for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):
@@ -361,7 +381,7 @@ class TestDoListen(unittest.TestCase):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.bind(("127.0.0.1", 0))
         try:
-            result = asyncio.run(do_listen(sock, MagicMock(), "/nonexistent/cert.pem", None, False))
+            result = asyncio.run(do_listen(sock, MagicMock(), "/nonexistent/cert.pem", None, False, {}))
             assert result is None
         finally:
             sock.close()
@@ -371,7 +391,7 @@ class TestDoListen(unittest.TestCase):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.bind(("127.0.0.1", 0))
         try:
-            result = asyncio.run(do_listen(sock, MagicMock(), "/no/cert.pem", "/no/key.pem", False))
+            result = asyncio.run(do_listen(sock, MagicMock(), "/no/cert.pem", "/no/key.pem", False, {}))
             assert result is None
         finally:
             sock.close()

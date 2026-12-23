@@ -223,12 +223,14 @@ class QuicCongestionTest(unittest.TestCase):
         from xpra.net.quic.listener import HttpServerProtocol
 
         async def check_protocols():
-            for protocol_class in (WebSocketClient, WebTransportClient, HttpServerProtocol):
+            for protocol_class, kwargs in (
+                    (WebSocketClient, {}), (WebTransportClient, {}), (HttpServerProtocol, {"socket_options": {}}),
+            ):
                 with self.subTest(protocol=protocol_class.__name__):
                     quic = self.make_quic()
                     quic.configuration.alpn_protocols = ["h3"]
                     quic.connect(("127.0.0.1", 443), now=asyncio.get_running_loop().time())
-                    protocol = protocol_class(quic)
+                    protocol = protocol_class(quic, **kwargs)
                     protocol.connection_made(MagicMock())
                     control = get_congestion_control(quic)
                     try:
