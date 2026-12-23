@@ -958,14 +958,20 @@ class FileTransferHandler(FileTransferAttributes):
             if accept==ACCEPT:
                 self.do_send_file(url, mimetype, data, filesize, printit, openit, options, send_id)
             else:
-                assert openit and accept==OPEN
+                if not openit or not self.open_files:
+                    filelog.warn("Warning: refused request to open the file %r", url)
+                    filelog.warn(" opening this file is not permitted")
+                    return
                 #try to open at this end:
                 self._open_file(url)
         elif dtype=="url":
             if accept==ACCEPT:
                 self.do_send_open_url(url, send_id)
             else:
-                assert accept==OPEN
+                if not self.open_url:
+                    filelog.warn("Warning: refused request to open the url %r", url)
+                    filelog.warn(" opening urls is disabled")
+                    return
                 #open it at this end:
                 self._open_url(url)
         else:

@@ -8,12 +8,14 @@ import os
 import tempfile
 import unittest
 from time import monotonic
+from unittest.mock import patch
 
 from xpra.util import typedict
 from xpra.net.file_transfer import (
     basename, safe_open_download_file,
     FileTransferAttributes, FileTransferHandler,
     ReceiveChunkState, URL_PREFIXES,
+    OPEN,
     )
 
 
@@ -83,6 +85,24 @@ class MinimalFTH(FileTransferHandler):
             if p and p[0]==packet_type:
                 return p
         return None
+
+
+class TestOpenResponseRestrictions(unittest.TestCase):
+
+    def test_file_open_response_honours_local_setting(self):
+        h = MinimalFTH(open_files="no")
+        h.pending_send_data["file"] = ("file", "/tmp/example", "", b"data", 4, False, True, {})
+        with patch.object(h, "_open_file") as open_file:
+            h._process_send_data_response(("send-data-response", "file", OPEN))
+        open_file.assert_not_called()
+        self.assertNotIn("file", h.pending_send_data)
+
+    def test_url_open_response_honours_local_setting(self):
+        h = MinimalFTH(open_url="no")
+        h.pending_send_data["url"] = ("url", "https://example.org", "", b"", 0, False, True, {})
+        h._process_send_data_response(("send-data-response", "url", OPEN))
+        self.assertEqual(h.opened_urls, [])
+        self.assertNotIn("url", h.pending_send_data)
 
 
 class TestDownloadPathSafety(unittest.TestCase):
