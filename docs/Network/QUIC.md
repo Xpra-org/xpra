@@ -44,6 +44,11 @@ The certificates given with `ssl-ca-certs` or `ssl-ca-data` are the only ones tr
 but a server certificate issued by a CA cannot be pinned on its own: specify its root CA instead.
 Self-signed certificates can be used directly.
 
+QUIC servers cannot verify client certificates: with `ssl-client-verify-mode=required`,
+the server refuses to listen on its QUIC sockets. Use `--bind-ssl` or `--bind-wss` for those clients,
+or set `ssl-client-verify-mode=none` on the QUIC socket and use [authentication](../Usage/Authentication.md) instead:
+`--bind-quic=0.0.0.0:10000,ssl-client-verify-mode=none,auth=...`
+
 <div class="docs-section-heading" markdown="1">
 
 ## Notes

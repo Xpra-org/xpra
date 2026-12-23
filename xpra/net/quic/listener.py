@@ -269,10 +269,15 @@ async def do_listen(sock, xpra_server, cert: str, key: str | None, retry: bool, 
 
 
 def listen_quic(sock, xpra_server, socket_options: dict) -> Callable[[], None]:
+    from ssl import CERT_REQUIRED
     from xpra.net.tls.file import find_ssl_cert
     from xpra.net.tls.common import CERT_FILENAME, KEY_FILENAME
+    from xpra.net.tls.parsing import parse_ssl_verify_mode
     log(f"listen_quic({sock}, {xpra_server}, {socket_options})")
     ssl_socket_options = xpra_server.get_ssl_socket_options(socket_options)
+    if parse_ssl_verify_mode(ssl_socket_options.get("client_verify_mode") or "none") == CERT_REQUIRED:
+        # aioquic servers cannot verify client certificates, so we would accept every client:
+        raise InitExit(ExitCode.SSL_FAILURE, "QUIC does not support `ssl-client-verify-mode=required`")
     cert = ssl_socket_options.get("cert", "") or find_ssl_cert(CERT_FILENAME)
     key = ssl_socket_options.get("key", "") or find_ssl_cert(KEY_FILENAME)
     if not cert:
