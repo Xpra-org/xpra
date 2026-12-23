@@ -12,6 +12,22 @@ from xpra.server.server_core import ServerCore
 
 class CoreConnectionTest(unittest.TestCase):
 
+    def test_quic_admission_uses_connection_limit(self):
+        server = ServerCore.__new__(ServerCore)
+        server._potential_protocols = [object(), object()]
+        server._untracked_quic_sessions = set()
+        server._max_connections = 2
+        self.assertTrue(server.too_many_connections("quic"))
+        self.assertTrue(server.too_many_connections("webtransport"))
+        self.assertFalse(server.too_many_connections("socket"))
+        server._potential_protocols.pop()
+        self.assertFalse(server.too_many_connections("quic"))
+        handler = object()
+        server.register_untracked_quic_session(handler)
+        self.assertTrue(server.too_many_connections("quic"))
+        server.unregister_untracked_quic_session(handler)
+        self.assertFalse(server.too_many_connections("quic"))
+
     def test_http_handover_releases_admission_slot(self):
         server = ServerCore.__new__(ServerCore)
         server._rfb_upgrade = 0

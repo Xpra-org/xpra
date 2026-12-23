@@ -177,6 +177,8 @@ class ServerCore:
         #networking bits:
         self._socket_info : Dict = {}
         self._potential_protocols : List[SocketProtocol] = []
+        # Older WebTransport handlers do not create SocketProtocol instances.
+        self._untracked_quic_sessions = set()
         self._rfb_upgrade : int = 0
         self._ssl_attributes : Dict = {}
         self._accept_timeout : int = SOCKET_TIMEOUT + 1
@@ -489,6 +491,7 @@ class ServerCore:
             self.stop_dbus_server()
         self.cleanup_all_protocols(force=True)
         self._potential_protocols = []
+        self._untracked_quic_sessions.clear()
         if self.pidfile:
             netlog("cleanup removing pidfile %s", self.pidfile)
             rm_pidfile(self.pidfile, self.pidinode)
@@ -1107,6 +1110,20 @@ class ServerCore:
         if cleanup:
             self.socket_cleanup.append(cleanup)
 
+    def too_many_connections(self, socktype:str) -> bool:
+        # QUIC streams bypass _new_connection, so they must use this check too.
+        count = len(self._potential_protocols) + len(self._untracked_quic_sessions)
+        if socktype == "socket" or count < self._max_connections:
+            return False
+        netlog.error("Error: too many connections (%i)", count)
+        return True
+
+    def register_untracked_quic_session(self, handler) -> None:
+        self._untracked_quic_sessions.add(handler)
+
+    def unregister_untracked_quic_session(self, handler) -> None:
+        self._untracked_quic_sessions.discard(handler)
+
     def _new_connection(self, socktype:str, listener, handle:int=0):
         """
             Accept the new connection,
@@ -1134,8 +1151,7 @@ class ServerCore:
         if conn is None:
             return True
         #limit number of concurrent network connections:
-        if socktype!="socket" and len(self._potential_protocols)>=self._max_connections:
-            netlog.error("Error: too many connections (%i)", len(self._potential_protocols))
+        if self.too_many_connections(socktype):
             netlog.error(" ignoring new one: %s", conn.endpoint)
             conn.close()
             return True

@@ -22,6 +22,7 @@ from aioquic.h3.events import (
 from aioquic.quic.events import DatagramFrameReceived, ProtocolNegotiated, QuicEvent
 
 from xpra.net.quic.common import MAX_DATAGRAM_FRAME_SIZE
+from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.http import HttpRequestHandler
 from xpra.net.quic.websocket import ServerWebSocketConnection
 from xpra.net.quic.webtransport import WebTransportHandler
@@ -30,11 +31,12 @@ from xpra.net.quic.asyncio_thread import get_threaded_loop
 from xpra.net.websockets.protocol import WebSocketProtocol
 from xpra.scripts.config import InitExit
 from xpra.exit_codes import ExitCode
-from xpra.util import ellipsizer
+from xpra.util import ellipsizer, envint
 from xpra.log import Logger
 log = Logger("quic")
 
 quic_logger = QuicLogger()
+MAX_SESSIONS = envint("XPRA_QUIC_MAX_SESSIONS", 2)
 
 HttpConnection = Union[H0Connection, H3Connection]
 Handler = Union[HttpRequestHandler, ServerWebSocketConnection, WebTransportHandler]
@@ -47,6 +49,13 @@ class HttpServerProtocol(QuicConnectionProtocol):
         super().__init__(*args, **kwargs)
         self._handlers: Dict[int, Handler] = {}
         self._http: Optional[HttpConnection] = None
+
+    def connection_lost(self, exc: Optional[Exception]) -> None:
+        for handler in self._handlers.values():
+            if isinstance(handler, WebTransportHandler):
+                self._xpra_server.unregister_untracked_quic_session(handler)
+        self._handlers.clear()
+        super().connection_lost(exc)
 
     def quic_event_received(self, event: QuicEvent) -> None:
         log("hsp:quic_event_received(%s)", ellipsizer(event))
@@ -69,22 +78,42 @@ class HttpServerProtocol(QuicConnectionProtocol):
         log(f"hsp:http_event_received(%s) handler {hid}: {handler}", ellipsizer(event))
         if isinstance(event, HeadersReceived) and not handler:
             handler = self.new_http_handler(event)
-            handler.xpra_server = self._xpra_server
-            self._handlers[event.stream_id] = handler
+            if handler:
+                handler.xpra_server = self._xpra_server
+                self._handlers[event.stream_id] = handler
             #asyncio.ensure_future(handler.run_asgi(self.app))
             #return
         if isinstance(event, (DataReceived, HeadersReceived)) and handler:
             handler.http_event_received(event)
-            return
-        if isinstance(event, DatagramReceived):
-            handler = self._handlers[event.flow_id]
-            handler.http_event_received(event)
-            return
-        if isinstance(event, WebTransportStreamDataReceived):
-            handler = self._handlers[event.session_id]
-            handler.http_event_received(event)
+        elif isinstance(event, DatagramReceived):
+            handler = self._handlers.get(event.flow_id)
+            if handler:
+                handler.http_event_received(event)
+        elif isinstance(event, WebTransportStreamDataReceived):
+            handler = self._handlers.get(event.session_id)
+            if handler:
+                handler.http_event_received(event)
+        if getattr(event, "stream_ended", False):
+            handler = self._handlers.pop(hid, None)
+            if isinstance(handler, WebTransportHandler):
+                self._xpra_server.unregister_untracked_quic_session(handler)
+            if isinstance(handler, XpraQuicConnection) and not isinstance(handler, ServerWebSocketConnection):
+                handler.close()
 
-    def new_http_handler(self, event) -> Handler:
+    def too_many_sessions(self) -> bool:
+        sessions = sum(1 for h in self._handlers.values()
+                       if isinstance(h, XpraQuicConnection) and not h.closed)
+        if sessions < MAX_SESSIONS:
+            return False
+        log.warn("Warning: refused a new session, this QUIC connection already has %i", sessions)
+        return True
+
+    def refuse(self, stream_id:int, status:int) -> None:
+        self._http.send_headers(stream_id=stream_id,
+                                headers=[(b":status", b"%i" % status)], end_stream=True)
+        self.transmit()
+
+    def new_http_handler(self, event) -> Optional[Handler]:
         authority = None
         headers = []
         raw_path = b""
@@ -128,6 +157,9 @@ class HttpServerProtocol(QuicConnectionProtocol):
             "transport-info" : einfo,
         }
         if method == "CONNECT" and protocol == "websocket":
+            if self.too_many_sessions() or self._xpra_server.too_many_connections("quic"):
+                self.refuse(event.stream_id, 503)
+                return None
             subprotocols: List[str] = []
             for header, value in event.headers:
                 if header == b"sec-websocket-protocol":
@@ -145,14 +177,19 @@ class HttpServerProtocol(QuicConnectionProtocol):
             return wsc
 
         if method == "CONNECT" and protocol == "webtransport":
+            if self.too_many_sessions() or self._xpra_server.too_many_connections("webtransport"):
+                self.refuse(event.stream_id, 503)
+                return None
             scope.update({
                 "scheme"        : "https",
                 "type"          : "webtransport",
             })
             log.info("WebTransport request at %s", path)
-            return WebTransportHandler(connection=self._http, scope=scope,
-                                       stream_id=event.stream_id,
-                                       transmit=self.transmit)
+            handler = WebTransportHandler(connection=self._http, scope=scope,
+                                          stream_id=event.stream_id,
+                                          transmit=self.transmit)
+            self._xpra_server.register_untracked_quic_session(handler)
+            return handler
         #extensions: Dict[str, Dict] = {}
         #if isinstance(self._http, H3Connection):
         #    extensions["http.response.push"] = {}
