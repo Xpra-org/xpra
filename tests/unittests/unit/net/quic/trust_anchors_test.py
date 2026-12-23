@@ -22,12 +22,13 @@ from xpra.config import InitException, InitExit
 from unit.net.tls import trust_anchors_test as tls_test
 
 try:
-    import aioquic
+    # also raises ImportError if aioquic is too old:
+    from xpra.net.quic import common as quic_common
 except ImportError:
-    aioquic = None
+    quic_common = None
 
 
-@unittest.skipUnless(aioquic, "aioquic not available")
+@unittest.skipUnless(quic_common, "aioquic is missing or too old")
 @unittest.skipUnless(tls_test.OPENSSL, "openssl is required to generate test certificates")
 class QuicTrustAnchorsTest(unittest.TestCase):
     run_openssl = tls_test.TrustAnchorsTest.__dict__["run_openssl"]
