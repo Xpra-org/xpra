@@ -3,6 +3,7 @@
 ## [5.1.x] Unreleased
 * 🖧 Network:
   * [avoid out-of-bounds WebSocket masking on short frames and correct masking across frame fragments](https://github.com/Xpra-org/xpra/commit/92822c60b504cb39e4a79db00b9699bbbbc66e47c)
+  * [release connection capacity when an HTTP request takes over a socket](https://github.com/Xpra-org/xpra/commit/2a01dc9780a2fb153fab8bf0b26c82312ab97985)
 * 🌈 Encodings:
   * [reject unsafe image dimensions and short pixel buffers before native conversion and decoding](https://github.com/Xpra-org/xpra/commit/a0450f8aef39b3a9eb514874ab2b1bbf10147ed3)
 * SSL:
