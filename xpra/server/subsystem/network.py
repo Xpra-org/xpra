@@ -401,7 +401,8 @@ class NetworkServer(StubSubsystem):
             Use peek to decide what sort of connection this is,
             and start the appropriate handler for it.
         """
-        socket_options = listener.options
+        # not `listener.options`, which is shared by all the connections of this listener:
+        socket_options = conn.options
         sock = conn._socket
         address = conn.remote
         socktype = conn.socktype
@@ -793,10 +794,11 @@ class NetworkServer(StubSubsystem):
                 from xpra.net.websockets.protocol import WebSocketProtocol
                 wslog("new_websocket_client(%s) socket=%s, headers=%s", wsh, sock, wsh.headers)
                 newsocktype = "wss" if is_ssl else "ws"
-                socket_options["http-headers"] = dict(wsh.headers)
+                # the authentication modules find the headers in `conn.options`:
+                conn.options["http-headers"] = dict(wsh.headers)
                 # restore the regular socket timeout, rather than the longer `_ws_timeout` used for the http request:
                 set_socket_timeout(conn, self._socket_timeout)
-                self.make_protocol(newsocktype, conn, socket_options, WebSocketProtocol)
+                self.make_protocol(newsocktype, conn, conn.options, WebSocketProtocol)
 
             scripts = self.get_http_scripts()
             conn.socktype = "wss" if is_ssl else "ws"

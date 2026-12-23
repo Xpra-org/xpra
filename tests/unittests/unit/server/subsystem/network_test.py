@@ -359,6 +359,47 @@ class NetworkServerTest(unittest.TestCase):
             self.assertEqual(len(handling), 4)
             self.assertEqual(len(closed), 2)
 
+    def test_http_headers_are_not_shared(self):
+        # the headers of a websocket client must only be used to authenticate that client
+        import socket
+        from xpra.net.socket_util import SocketListener, accept_connection
+        make_protocol = Mock()
+        for options in ({}, {"auth": "http-header(property=X-User,value=bob)"}):
+            with self.subTest(options=options), \
+                    patch.object(NetworkServer, "make_protocol", make_protocol), \
+                    patch.object(NetworkServer, "get_http_scripts", return_value={}):
+                make_protocol.reset_mock()
+                server = NetworkServer(SimpleNamespace(_closing=False, subsystems={}))
+                server._socket_timeout = 5
+                sock = socket.create_server(("127.0.0.1", 0))
+                self.addCleanup(sock.close)
+                listener = SocketListener("ws", sock, sock.getsockname(), dict(options), lambda: None, sock.close)
+
+                def connect(headers: dict):
+                    client = socket.create_connection(listener.address, timeout=5)
+                    self.addCleanup(client.close)
+                    conn = accept_connection(listener, 5)
+                    self.addCleanup(conn.close)
+
+                    def handler(_sock, _frominfo, new_websocket_client, *_args, **_kwargs) -> None:
+                        new_websocket_client(SimpleNamespace(headers=headers))
+
+                    def start_http_socket(_self, socktype, conn, socket_options, is_ssl=False, _peek_data=b"") -> None:
+                        with patch("xpra.net.websockets.handler.WebSocketRequestHandler", side_effect=handler):
+                            server.start_http(socktype, conn, socket_options, is_ssl, "ws", b"", conn.remote)
+
+                    client.sendall(b"GET / HTTP/1.1\r\n\r\n")
+                    with patch.object(NetworkServer, "start_http_socket", start_http_socket):
+                        server.do_handle_new_connection(listener, conn)
+                    return conn
+
+                bob = connect({"X-User": "bob"})
+                other = connect({})
+                self.assertEqual(make_protocol.call_count, 2)
+                self.assertEqual(bob.options, options | {"http-headers": {"X-User": "bob"}})
+                self.assertEqual(other.options, options | {"http-headers": {}})
+                self.assertEqual(listener.options, options)
+
     def test_local_connections_limit(self):
         from xpra.server.subsystem import network
         server = NetworkServer(SimpleNamespace(_closing=False))

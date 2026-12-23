@@ -262,7 +262,9 @@ def accept_connection(listener: SocketListener, timeout: float | int | None = No
         peername = address
     sock.settimeout(timeout)
     sockname = sock.getsockname()
-    conn = SocketConnection(sock, sockname, address, peername, listener.socktype, None, listener.options)
+    # each connection needs its own copy, ie: websocket connections add their `http-headers`
+    options = dict(listener.options or {})
+    conn = SocketConnection(sock, sockname, address, peername, listener.socktype, None, options)
     log("accept_connection%s=%s", (listener, timeout), conn)
     return conn
 
