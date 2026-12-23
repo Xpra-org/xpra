@@ -226,7 +226,7 @@ struct VP8FrameInfo {
     int prob_last;
     int prob_gf;
     int header_bits;
-    uint32_t partition_size[8];
+    uint32_t partition_size[9];     /* the first partition, then up to 8 token partitions */
     struct VP8State probs;
     struct VP8BoolReader bool_state;
 };
