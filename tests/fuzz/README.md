@@ -16,6 +16,7 @@ New harnesses need to be added to the OSS-Fuzz project build before they run con
 | `rdp_fuzzer.py` | RDP TPKT framing and X.224 connection handshakes |
 | `ssh_fuzzer.py` | Paramiko's SSH banner and binary packet parsers |
 | `image_geometry_fuzzer.py` | Cython r210 conversion, bitmap rectangles, plane scanning, and mmap chunk bounds |
+| `libva_parser_fuzzer.c` | the vp8, vp9 and h264 header parsers of the libva decoder, and its h264 reference tracking |
 
 `make_corpus.py` generates the seed corpus from valid packets.
 
@@ -28,7 +29,15 @@ python3 setup.py build_ext --inplace
 PYTHONPATH=. python3 tests/fuzz/make_corpus.py /tmp/corpus
 PYTHONPATH=. python3 tests/fuzz/rencodeplus_fuzzer.py -max_total_time=60 /tmp/corpus/rencodeplus_fuzzer
 ```
-This only instruments the Python code. To also get coverage and sanitizer checks for the native code,
+`libva_parser_fuzzer.c` is a [libFuzzer](https://llvm.org/docs/LibFuzzer.html) harness,
+it does not need a GPU or a build of xpra:
+```sh
+clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -I. tests/fuzz/libva_parser_fuzzer.c \
+    $(pkg-config --cflags --libs libva libva-drm) -o /tmp/libva_parser_fuzzer
+/tmp/libva_parser_fuzzer -max_total_time=60 -timeout=5 /tmp/corpus/libva_parser_fuzzer
+```
+
+The Atheris command above only instruments the Python code. To also get coverage and sanitizer checks for the native code,
 use the OSS-Fuzz tooling with a local checkout:
 ```sh
 python3 infra/helper.py build_image xpra

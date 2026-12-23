@@ -139,6 +139,15 @@ def image_geometry_seeds() -> Iterable[bytes]:
     yield b"\5" + struct.pack("<IIII", 8, 4, 12, 4) + b"\1"
 
 
+def libva_parser_seeds():
+    # the same frames that the codec self tests use:
+    from xpra.codecs.checks import TEST_COMPRESSED_DATA
+    for index, encoding in enumerate(("vp8", "vp9", "h264")):
+        for samples in TEST_COMPRESSED_DATA[encoding].values():
+            for frames in samples.values():
+                yield bytes((index, )) + b"\xff\xfe\xfd\xfc".join(frame[0] for frame in frames)
+
+
 SEEDS = {
     "rencodeplus_fuzzer": rencodeplus_seeds,
     "decompress_fuzzer": decompress_seeds,
@@ -150,6 +159,7 @@ SEEDS = {
     "rdp_fuzzer": rdp_seeds,
     "ssh_fuzzer": ssh_seeds,
     "image_geometry_fuzzer": image_geometry_seeds,
+    "libva_parser_fuzzer": libva_parser_seeds,
 }
 
 
