@@ -5,7 +5,9 @@
 # later version. See the file COPYING for details.
 
 import asyncio
-import importlib.util
+import os
+import subprocess
+import sys
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -24,24 +26,35 @@ def terminated(error_code: int, reason_phrase: str = ""):
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
 class AioquicVersionTest(unittest.TestCase):
 
-    def load_common(self, version: str) -> None:
-        # a separate copy, so that the module everything else uses is not modified:
-        spec = importlib.util.spec_from_file_location("quic_common_copy", common.__file__)
-        module = importlib.util.module_from_spec(spec)
-        with patch("aioquic.__version__", version):
-            spec.loader.exec_module(module)
+    @staticmethod
+    def load_common(version: str) -> subprocess.CompletedProcess[str]:
+        # import in a fresh process under the module's real name, including for compiled extensions:
+        code = (
+            "import aioquic, importlib.util, sys\n"
+            "aioquic.__version__ = sys.argv[1]\n"
+            "import xpra.net.quic\n"
+            "spec = importlib.util.spec_from_file_location('xpra.net.quic.common', sys.argv[2])\n"
+            "module = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(module)\n"
+            "print(module.__file__)\n"
+        )
+        env = os.environ.copy()
+        env["PYTHONPATH"] = os.pathsep.join(sys.path)
+        return subprocess.run((sys.executable, "-c", code, version, common.__file__), capture_output=True, text=True, env=env, check=False)
 
     def test_too_old(self):
         for version in ("1.2.0", "1.8.0"):
             with self.subTest(version=version):
-                with self.assertRaises(ImportError) as cm:
-                    self.load_common(version)
-                assert f"aioquic {version} is too old" in str(cm.exception)
+                result = self.load_common(version)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"ImportError: aioquic {version} is too old", result.stderr)
 
     def test_supported(self):
         for version in ("1.9.0", "1.10.1", "2.0.0"):
             with self.subTest(version=version):
-                self.load_common(version)
+                result = self.load_common(version)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(os.path.realpath(result.stdout.strip()), os.path.realpath(common.__file__))
 
 
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
