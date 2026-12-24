@@ -1,12 +1,21 @@
 # Changelog
 
-## [7.0.4] 2026-12-22
+## [7.0.4] 2026-12-24
 * 🔧 Platforms, build and packaging:
   * [make the macOS network permission dialog describe Xpra's local network access](https://github.com/Xpra-org/xpra/commit/915c487df0bb3c5533da7c66589e66932f91b241)
   * [fix PyOpenGL builds with older setuptools](https://github.com/Xpra-org/xpra/commit/41c456acd60c66619796b35eed947f66b7742288)
+  * [add the missing RDP build switch](https://github.com/Xpra-org/xpra/commit/5d5ae424f9dac4bc54ee4bf496d2d3c5e070db6f)
+  * [fix CUDA kernel builds with glibc 2.44 and libstdc++ 16](https://github.com/Xpra-org/xpra/commit/b026c6c396635f2a2e48516b46e8547aa31c8e87)
+  * [include the PangoCairo typelib in macOS builds](https://github.com/Xpra-org/xpra/commit/5e30682284ce90243bc82b084e8fcda53cffe38e)
+  * [bundle the OpenJPH codec library on macOS](https://github.com/Xpra-org/xpra/commit/1bc72081c3e4a55bf1ef3ae04378d665649693b4)
 * 🌈 Encodings:
   * [filter unavailable hardware video encoders](https://github.com/Xpra-org/xpra/commit/704d1cb27734e74b4769a73da702c04cf2b59eb2)
   * [validate native image geometry and buffer boundaries before conversion or decoding](https://github.com/Xpra-org/xpra/commit/a0450f8aef39b3a9eb514874ab2b1bbf10147ed3)
+  * [correct libva VP8 and VP9 decoding and validate VP9 headers](https://github.com/Xpra-org/xpra/commit/4becc3446e55a37d86e64991d5eb24493bef38a2)
+  * [correct libva H.264 reference frames and validate bitstream headers](https://github.com/Xpra-org/xpra/commit/15784466c3baed3d74c9c790af3c08a9d80c867e)
+  * [make the VideoToolbox decoder available to the macOS client](https://github.com/Xpra-org/xpra/commit/abffc5556c1d501a0109467eeb4d260545e668b0)
+  * [reject out-of-order frames in libva decoding and identify frames delayed by x264](https://github.com/Xpra-org/xpra/commit/f1487a39e87339abf3a3cdd3c53b9720c40cc8b5)
+  * [limit x264 output delay to two frames](https://github.com/Xpra-org/xpra/commit/9e72ef47677ad8a5e5e3d2ef7766ae822919f4be)
 * Security and feature controls:
   * [fix module names used to block disabled client and server features](https://github.com/Xpra-org/xpra/commit/49f25fa8954293e940964ac0c8f7e8d031f15d79)
   * [restore new user notifications when the notification subsystem is enabled](https://github.com/Xpra-org/xpra/commit/292950de08df4c730370bccd5b2d6b7a8341f1f2)
@@ -17,6 +26,13 @@
   * [prevent control requests from enabling disabled `start-new-commands` or `client-shutdown` features](https://github.com/Xpra-org/xpra/commit/0339218e51f3578d095c717c8a51cbbef0701f5c)
   * [deny printing in `readonly` mode](https://github.com/Xpra-org/xpra/commit/f438ba22317501f98556f6bdbd904ce4a7afa805) [and honor `readonly` for `hello` requests](https://github.com/Xpra-org/xpra/commit/f5c68e5cf949a73031b2950b5a6d68286f41f125)
   * [apply the `env` option after preparing the session environment](https://github.com/Xpra-org/xpra/commit/00c208820b3dabbaaeebf4877bc2db701832fcff)
+  * [fix SSH password authentication](https://github.com/Xpra-org/xpra/commit/844a27b3853e23162cd2ced0a47d211f3fe60036)
+  * [honor per-socket SSH authentication settings](https://github.com/Xpra-org/xpra/commit/d3bdf0e1b9aa9ffbadbd56ee125d9d5da2ce23e1)
+  * [accept encoded PEM certificates in `ssl-ca-data`](https://github.com/Xpra-org/xpra/commit/63ee477d8edf88136e299ef96198bade70830eb3)
+  * [reject invalid `ssl-ca-data` instead of trusting system CAs](https://github.com/Xpra-org/xpra/commit/263d7e3620671b2ba35c687a9034a2800c2e5d0b)
+  * [parse QUIC `ssl-ca-certs` paths the same way as TLS paths](https://github.com/Xpra-org/xpra/commit/df704803c4ee5d0abf0f971f5f558f4ef15d28d1)
+  * [honor `ssl-ca-data` for QUIC connections](https://github.com/Xpra-org/xpra/commit/6968c60ae411115389e124d816fdbed7f311f5c2)
+  * [refuse QUIC listeners when client certificate verification is required](https://github.com/Xpra-org/xpra/commit/5e70b0d79c8fcad82c6ca966d84bd8f728171e75)
 * Network and proxy:
   * [send the correct permission error when refusing a proxy server registration](https://github.com/Xpra-org/xpra/commit/d5ede996bc6256543a5596d4cf25dc22b44c6bd2)
   * [adopt handed over connections before routing registration packets to the server](https://github.com/Xpra-org/xpra/commit/baaaa9b356cd8a2e8e1e8570a3719aae1b73923d)
@@ -24,9 +40,24 @@
   * [release the connection slot when handing a connection to the HTTP server](https://github.com/Xpra-org/xpra/commit/2a01dc9780a2fb153fab8bf0b26c82312ab97985)
   * [fix IPv6 address matching in `ip_match`](https://github.com/Xpra-org/xpra/commit/c266c0bd5491a6dd32e3c1613e0f691b5bb4c05d)
   * [redirect HTTP directory requests to their URL path instead of a filesystem path](https://github.com/Xpra-org/xpra/commit/8433d721cd46f2c65c144ea8e802957aa3f00934)
+  * [report disabled IPv4 system settings as false](https://github.com/Xpra-org/xpra/commit/79513ccc4c8e1fce54f6a3d8e4788eca69b6b469)
+  * [apply QUIC listener socket options to each WebSocket and WebTransport connection](https://github.com/Xpra-org/xpra/commit/6124c218e63d380ac5e98a9554cc05cbe2187d83)
+  * [keep HTTP headers separate for each connection](https://github.com/Xpra-org/xpra/commit/6d40d15c5f95322d9ba0882d49cba4475645f234)
+  * [shorten long mDNS instance names so services can be published](https://github.com/Xpra-org/xpra/commit/99b6be6d43cbac64f2d2e9efe539e93700f969c5)
 * D-Bus:
   * [include the client UUID in Event signals](https://github.com/Xpra-org/xpra/commit/82af6fd54b8ebb12c6d7860663f6f77b52f2b733)
   * [allow `ToggleFeature` to turn features off](https://github.com/Xpra-org/xpra/commit/6ce9e4971700cf6a6900dab0f5f510b2cda63d57)
+* Maintenance:
+  * [adapt disabled-feature tests when legacy compatibility is disabled](https://github.com/Xpra-org/xpra/commit/2663420309c8e0828cbfac6460c9741af56e522d)
+  * [skip the Wayland module check when its backend is not built](https://github.com/Xpra-org/xpra/commit/15bb9e7c23c17edf8b6f700f344527375a5e418d)
+  * [make the network settings test work with Cythonized modules](https://github.com/Xpra-org/xpra/commit/8e912a5f55bc37a4a2e1ca65809433373cb56d4e)
+  * [show the correct extra text in `--delay-tray` help](https://github.com/Xpra-org/xpra/commit/2cdf5e4a7eb07067198cd2abfa1cf10e3a0f773d)
+  * [install a supported aioquic version for CI tests](https://github.com/Xpra-org/xpra/commit/24f5e78fdd853a31aa42ca108f5db495bdfebbc7)
+  * [skip QUIC trust anchor tests when aioquic is too old](https://github.com/Xpra-org/xpra/commit/5b748a54c561802c6e87eb9eecdeb80d5f7cffb5)
+  * [supply credentials for `auth=allow` in the server socket test](https://github.com/Xpra-org/xpra/commit/d7aad04bb918e10a429273ab0f6f22f584556026)
+  * [fix the QUIC listener test's `InitExit` import](https://github.com/Xpra-org/xpra/commit/f723e478f619910a190a89e0ccf14d726a78200f)
+  * [adapt QUIC listener and trust anchor tests to the 7.x APIs and Cythonized classes](https://github.com/Xpra-org/xpra/commit/96d6f6fbdd3338fb489f6da7fc16f8c151647080)
+  * [run QUIC version tests with Cythonized modules](https://github.com/Xpra-org/xpra/commit/dedf86829c107166b48cebb015c4ce82f456e0b1)
 
 ## [7.0.3] 2026-12-21
 * 🔧 Platforms, build and packaging:

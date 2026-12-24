@@ -1195,13 +1195,22 @@ fi
 
 
 %changelog
-* Tue Dec 22 2026 Antoine Martin <antoine@xpra.org> 7.0.4-10
+* Thu Dec 24 2026 Antoine Martin <antoine@xpra.org> 7.0.4-10
 - 🔧 Platforms, build and packaging:
    make the macOS network permission dialog describe Xpra's local network access
    fix PyOpenGL builds with older setuptools
+   add the missing RDP build switch
+   fix CUDA kernel builds with glibc 2.44 and libstdc++ 16
+   include the PangoCairo typelib in macOS builds
+   bundle the OpenJPH codec library on macOS
 - 🌈 Encodings:
    filter unavailable hardware video encoders
    validate native image geometry and buffer boundaries before conversion or decoding
+   correct libva VP8 and VP9 decoding and validate VP9 headers
+   correct libva H.264 reference frames and validate bitstream headers
+   make the VideoToolbox decoder available to the macOS client
+   reject out-of-order frames in libva decoding and identify frames delayed by x264
+   limit x264 output delay to two frames
 - Security and feature controls:
    fix module names used to block disabled client and server features
    restore new user notifications when the notification subsystem is enabled
@@ -1212,6 +1221,13 @@ fi
    prevent control requests from enabling disabled `start-new-commands` or `client-shutdown` features
    deny printing in `readonly` mode and honor `readonly` for `hello` requests
    apply the `env` option after preparing the session environment
+   fix SSH password authentication
+   honor per-socket SSH authentication settings
+   accept encoded PEM certificates in `ssl-ca-data`
+   reject invalid `ssl-ca-data` instead of trusting system CAs
+   parse QUIC `ssl-ca-certs` paths the same way as TLS paths
+   honor `ssl-ca-data` for QUIC connections
+   refuse QUIC listeners when client certificate verification is required
 - Network and proxy:
    send the correct permission error when refusing a proxy server registration
    adopt handed over connections before routing registration packets to the server
@@ -1219,9 +1235,24 @@ fi
    release the connection slot when handing a connection to the HTTP server
    fix IPv6 address matching in `ip_match`
    redirect HTTP directory requests to their URL path instead of a filesystem path
+   report disabled IPv4 system settings as false
+   apply QUIC listener socket options to each WebSocket and WebTransport connection
+   keep HTTP headers separate for each connection
+   shorten long mDNS instance names so services can be published
 - D-Bus:
    include the client UUID in Event signals
    allow `ToggleFeature` to turn features off
+- Maintenance:
+   adapt disabled-feature tests when legacy compatibility is disabled
+   skip the Wayland module check when its backend is not built
+   make the network settings test work with Cythonized modules
+   show the correct extra text in `--delay-tray` help
+   install a supported aioquic version for CI tests
+   skip QUIC trust anchor tests when aioquic is too old
+   supply credentials for `auth=allow` in the server socket test
+   fix the QUIC listener test's `InitExit` import
+   adapt QUIC listener and trust anchor tests to the 7.x APIs and Cythonized classes
+   run QUIC version tests with Cythonized modules
 * Mon Dec 21 2026 Antoine Martin <antoine@xpra.org> 7.0.3-10
 - 🔧 Platforms, build and packaging:
    require Pillow for the GTK RPM and fix directory matching during installation
