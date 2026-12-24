@@ -393,7 +393,7 @@ class TestListenQuic(unittest.TestCase):
         # client certificates cannot be verified, so we must not listen if they are required:
         from xpra.net.quic import listener
         from xpra.scripts.config import InitExit
-        from xpra.server.network_util import get_ssl_socket_options
+        from xpra.server.core import ServerCore
         for global_mode, socket_mode, allowed in (
             ("none", "", True),
             ("optional", "", True),
@@ -405,7 +405,8 @@ class TestListenQuic(unittest.TestCase):
             with self.subTest(global_mode=global_mode, socket_mode=socket_mode):
                 attrs = {"cert": "/some/cert.pem", "key": "/some/key.pem", "client-verify-mode": global_mode}
                 server = MagicMock()
-                server.get_ssl_socket_options = lambda opts: get_ssl_socket_options(attrs, opts)
+                server._ssl_attributes = attrs
+                server.get_ssl_socket_options = ServerCore.get_ssl_socket_options.__get__(server)
                 options = {"ssl-client-verify-mode": socket_mode} if socket_mode else {}
                 with patch.object(listener, "get_threaded_loop") as loop:
                     # don't leave an un-awaited coroutine behind:

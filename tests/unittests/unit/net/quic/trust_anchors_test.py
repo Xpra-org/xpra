@@ -119,10 +119,14 @@ class QuicTrustAnchorsTest(unittest.TestCase):
         with open(self.private_ca[0], "rb") as f:
             pem = f.read()
         ssl_options = {"ca-certs": "default", "ca-data": pem.hex(), "server-verify-mode": "required"}
+
+        class FakeWebSocketClient:
+            def __init__(self, _connection):
+                pass
+
         with patch.object(client, "QuicConnection") as quic_connection, \
-                patch.object(client, "WebSocketClient"), \
-                patch.object(client, "_quic_connect", side_effect=lambda create_protocol, *_args: create_protocol()), \
-                patch.object(client, "issubclass", return_value=False, create=True):
+                patch.object(client, "WebSocketClient", FakeWebSocketClient), \
+                patch.object(client, "_quic_connect", side_effect=lambda create_protocol, *_args: create_protocol()):
             connect.connect_to_quic({"type": "quic", "host": "127.0.0.1", "port": 9, "ssl-options": ssl_options})
         configuration = quic_connection.call_args.kwargs["configuration"]
         self.assertIsNone(configuration.cafile)
