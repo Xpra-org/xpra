@@ -142,6 +142,10 @@ def parse_connection_url(display_name: str) -> parse.ParseResult:
 
 def get_host_port(parsed: parse.ParseResult, default_port: int) -> dict[str, Any]:
     host = parsed.hostname or "127.0.0.1"
+    if parsed.scheme in ("ssh", "vnc+ssh") and ":" not in host:
+        # hostname is always lowercase, but ssh host aliases are case-sensitive
+        # (IPv6 addresses contain ":" and don't need this)
+        host = parsed.netloc.split("@")[-1].split(":")[0] or host
     port = parsed.port or default_port
     fields = {"host": host, "local": is_local(host)}
     if port:
