@@ -536,7 +536,9 @@ class TestDigestReplay(unittest.TestCase):
     def test_full_cache_makes_older_nonces_stale(self):
         from xpra.net.http import handler
         with patch.object(handler, "AUTH_DIGEST_MAX_NONCES", 2):
-            nonces = [handler.make_digest_nonce(issued) for issued in range(handler.nonce_time() - 2, handler.nonce_time() + 1)]
+            # read the clock only once, or we may end up with more than three nonces:
+            now = handler.nonce_time()
+            nonces = [handler.make_digest_nonce(issued) for issued in range(now - 2, now + 1)]
             for nonce in nonces:
                 assert _digest_auth(nonce)[0] is True
             # the third nonce did not fit, so all three are now stale:
