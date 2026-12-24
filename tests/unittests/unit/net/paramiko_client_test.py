@@ -84,6 +84,32 @@ class TestVerifyHostkey(unittest.TestCase):
                                     addkey=False)
         assert result == ""
 
+    def test_hostname_case(self):
+        # known_hosts entries are lowercase when saved by OpenSSH,
+        # but xpra may also have saved some using mixed case:
+        from xpra.net.ssh.paramiko.client import verify_hostkey
+        from paramiko.hostkeys import HostKeys
+        key = self._gen_key()
+        other_key = self._gen_key()
+
+        def verify(saved: str, host_key) -> str:
+            host_keys = HostKeys()
+            host_keys.add(saved, key.get_name(), key)
+            with patch("xpra.net.ssh.paramiko.client.load_host_keys", return_value=("", host_keys)):
+                with patch("xpra.net.ssh.paramiko.client.confirm", return_value=False):
+                    return verify_hostkey("[MyHost.Example]:2222", host_key,
+                                          verifyhostkeydns=False,
+                                          stricthostkeychecking=False,
+                                          addkey=False)
+        for saved in (
+            "[myhost.example]:2222",
+            HostKeys.hash_host("[myhost.example]:2222"),
+            "[MyHost.Example]:2222",
+        ):
+            self.assertEqual(verify(saved, key), "")
+            # must be reported as a changed key, not as an unknown host:
+            self.assertEqual(verify(saved, other_key), "SSH Host key has changed")
+
     def test_different_key_unknown_host(self):
         # host not in known_hosts → prompts; mock confirm() to return False
         from xpra.net.ssh.paramiko.client import verify_hostkey

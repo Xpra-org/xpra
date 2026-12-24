@@ -645,7 +645,10 @@ def lookup_host_keys(host_keys, host: str) -> dict:
 
 def verify_hostkey(host: str, host_key, verifyhostkeydns: bool, stricthostkeychecking: bool, addkey: bool) -> str:
     host_keys_filename, host_keys = load_host_keys()
-    keys = lookup_host_keys(host_keys, host)
+    # OpenSSH stores hostnames in lowercase, but paramiko's lookup is case-sensitive
+    # (try the original case as well: we may have saved it that way)
+    lhost = host.lower()
+    keys = lookup_host_keys(host_keys, lhost) or lookup_host_keys(host_keys, host)
     known_host_key = keys.get(host_key.get_name())
 
     def keyname() -> str:
@@ -726,7 +729,7 @@ def verify_hostkey(host: str, host_key, verifyhostkeydns: bool, stricthostkeyche
         # we can't save it
         return ""
     if addkey:
-        host_keys.add(host, host_key.get_name(), host_key)
+        host_keys.add(lhost, host_key.get_name(), host_key)
         save_host_key(host_keys, host_keys_filename)
     return ""
 

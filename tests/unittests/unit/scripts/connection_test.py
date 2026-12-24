@@ -61,6 +61,13 @@ class ConnectionGrammarTest(unittest.TestCase):
         for address, default, expected in (
             ("tcp:///", 10000, {"host": "127.0.0.1", "local": True, "port": 10000}),
             ("ssh://host/", 0, {"host": "host", "local": False}),
+            # ssh host aliases are case-sensitive:
+            ("ssh://MyServer/", 0, {"host": "MyServer", "local": False}),
+            ("ssh://User:Pass@MyServer:2222/10", 0, {"host": "MyServer", "local": False, "port": 2222}),
+            ("vnc+ssh://User@MyServer/", 0, {"host": "MyServer", "local": False}),
+            ("ssh://LocalHost/", 0, {"host": "LocalHost", "local": True}),
+            ("ssh:///", 0, {"host": "127.0.0.1", "local": True}),
+            ("tcp://MyServer/", 10000, {"host": "myserver", "local": False, "port": 10000}),
             ("ssh://[::1]:2222/", 0, {"host": "::1", "local": True, "port": 2222}),
         ):
             self.assertEqual(connection.get_host_port(connection.parse_connection_url(address), default), expected)

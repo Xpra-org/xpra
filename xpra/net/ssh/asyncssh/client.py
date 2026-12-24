@@ -91,6 +91,8 @@ class HostKeyManager:
         self.verify_dns = verify_dns
 
     def validate(self, host: str, addr: str, port: int, key) -> bool:
+        # OpenSSH stores hostnames in lowercase:
+        host = host.lower()
         matched = self.known_hosts.match(host, addr, port if port != 22 else None)
         known_keys = matched[0]
         changed = bool(known_keys)
