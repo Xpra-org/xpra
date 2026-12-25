@@ -695,34 +695,37 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
                                                 delete,
                                                 xreq_type, &xactual_type,
                                                 &actual_format, &nitems, &bytes_after, &prop)
-        if status != Success:
-            raise PropertyError("no such window")
-        if xactual_type == XNone:
-            return None
-        if xreq_type and xreq_type != xactual_type:
-            raise BadPropertyType("expected %s but got %s" % (req_type, self.get_atom_name(xactual_type)))
-        # This should only occur for bad property types:
-        assert not (bytes_after and not nitems)
-        if bytes_after and not incr:
-            raise PropertyOverflow("reserved %i bytes for %s buffer, but data is bigger by %i bytes!" % (buffer_size, req_type, bytes_after))
-        # actual_format is in (8, 16, 32), and is the number of bits in a logical
-        # element.  However, this doesn't mean that each element is stored in that
-        # many bits, oh no.  On a 32-bit machine it is, but on a 64-bit machine,
-        # iff the output array contains 32-bit integers, than each one is given
-        # 64-bits of space.
-        assert actual_format > 0
-        if actual_format == 8:
-            bytes_per_item = 1
-        elif actual_format == 16:
-            bytes_per_item = sizeof(short)
-        elif actual_format == 32:
-            bytes_per_item = sizeof(long)
-        else:
-            assert False
-        cdef int nbytes = bytes_per_item * nitems
-        data = (<char *> prop)[:nbytes]
-        XFree(prop)
-        return data
+        cdef int nbytes
+        try:
+            if status != Success:
+                raise PropertyError("no such window")
+            if xactual_type == XNone:
+                return None
+            if xreq_type and xreq_type != xactual_type:
+                raise BadPropertyType("expected %s but got %s" % (req_type, self.get_atom_name(xactual_type)))
+            # This should only occur for bad property types:
+            assert not (bytes_after and not nitems)
+            if bytes_after and not incr:
+                raise PropertyOverflow("reserved %i bytes for %s buffer, but data is bigger by %i bytes!" % (buffer_size, req_type, bytes_after))
+            # actual_format is in (8, 16, 32), and is the number of bits in a logical
+            # element.  However, this doesn't mean that each element is stored in that
+            # many bits, oh no.  On a 32-bit machine it is, but on a 64-bit machine,
+            # iff the output array contains 32-bit integers, than each one is given
+            # 64-bits of space.
+            assert actual_format > 0
+            if actual_format == 8:
+                bytes_per_item = 1
+            elif actual_format == 16:
+                bytes_per_item = sizeof(short)
+            elif actual_format == 32:
+                bytes_per_item = sizeof(long)
+            else:
+                assert False
+            nbytes = bytes_per_item * nitems
+            return (<char *> prop)[:nbytes]
+        finally:
+            if prop!=NULL:
+                XFree(prop)
 
     def GetWindowPropertyType(self, Window xwindow, property, incr=False) -> tuple[str, int]:
         #as above, but for any property type
@@ -745,17 +748,20 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
                                      False,
                                      xreq_type, &xactual_type,
                                      &actual_format, &nitems, &bytes_after, &prop)
-        if status != Success:
-            raise XError("XGetWindowProperty status: %s" % status)
-        if xactual_type == XNone:
-            raise BadPropertyType("None type")
-        # This should only occur for bad property types:
-        assert not (bytes_after and not nitems)
-        if bytes_after and not incr:
-            raise BadPropertyType("incomplete data: %i bytes after" % bytes_after)
-        assert actual_format in (8, 16, 32)
-        XFree(prop)
-        return self.get_atom_name(xactual_type), actual_format
+        try:
+            if status != Success:
+                raise XError("XGetWindowProperty status: %s" % status)
+            if xactual_type == XNone:
+                raise BadPropertyType("None type")
+            # This should only occur for bad property types:
+            assert not (bytes_after and not nitems)
+            if bytes_after and not incr:
+                raise BadPropertyType("incomplete data: %i bytes after" % bytes_after)
+            assert actual_format in (8, 16, 32)
+            return self.get_atom_name(xactual_type), actual_format
+        finally:
+            if prop!=NULL:
+                XFree(prop)
 
     def XDeleteProperty(self, Window xwindow, property) -> None:
         self.context_check("XDeleteProperty")
