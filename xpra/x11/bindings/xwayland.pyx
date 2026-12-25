@@ -9,7 +9,7 @@ from contextlib import redirect_stderr
 from xpra.x11.bindings.xlib cimport (
     Success,
     Display, Window, Atom, Status,
-    XInternAtom,
+    XInternAtom, XFree,
     XOpenDisplay, XCloseDisplay,
     XQueryExtension,
     XGetWindowProperty, XDefaultRootWindow,
@@ -110,24 +110,29 @@ cdef str get_xstring(Display *display, name="XPRA_SERVER_UUID", prop_type="STRIN
                                             False,
                                             xtype, &xactual_type,
                                             &actual_format, &nitems, &bytes_after, &prop_data)
-    if status != Success:
-        return fail(f"XGetWindowProperty failed")
-    if xactual_type == XNone:
-        return fail(f"no actual type")
-    if xtype != xactual_type:
-        return fail(f"actual type differs")
-    if nitems==0:
-        return fail(f"no data")
-    if bytes_after:
-        return fail(f"more data than expected")
-    if actual_format == 8:
-        bytes_per_item = 1
-    elif actual_format == 16:
-        bytes_per_item = sizeof(short)
-    elif actual_format == 32:
-        bytes_per_item = sizeof(long)
-    else:
-        raise RuntimeError(f"unexpected format value: {actual_format}")
-    cdef int nbytes = bytes_per_item * nitems
-    data = (<char *> prop_data)[:nbytes]
-    return data.decode("latin1")
+    cdef int nbytes
+    try:
+        if status != Success:
+            return fail(f"XGetWindowProperty failed")
+        if xactual_type == XNone:
+            return fail(f"no actual type")
+        if xtype != xactual_type:
+            return fail(f"actual type differs")
+        if nitems==0:
+            return fail(f"no data")
+        if bytes_after:
+            return fail(f"more data than expected")
+        if actual_format == 8:
+            bytes_per_item = 1
+        elif actual_format == 16:
+            bytes_per_item = sizeof(short)
+        elif actual_format == 32:
+            bytes_per_item = sizeof(long)
+        else:
+            raise RuntimeError(f"unexpected format value: {actual_format}")
+        nbytes = bytes_per_item * nitems
+        data = (<char *> prop_data)[:nbytes]
+        return data.decode("latin1")
+    finally:
+        if prop_data!=NULL:
+            XFree(prop_data)

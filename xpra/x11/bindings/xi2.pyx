@@ -452,44 +452,51 @@ cdef dict get_devices(Display *display, show_all=True, show_disabled=False):
     else:
         device_types = XIAllMasterDevices
     cdef XIDeviceInfo *devices = XIQueryDevice(display, device_types, &ndevices)
+    if devices==NULL:
+        return {}
     dinfo = {}
-    for i in range(ndevices):
-        device = &devices[i]
-        if not device.enabled and not show_disabled:
-            continue
-        info = {
-            "name"          : device.name,
-            "use"           : XI_USE.get(device.use, "unknown use: %i" % device.use),
-            "attachment"    : device.attachment,
-            "enabled"       : device.enabled,
-            }
-        classes = {}
-        for j in range(device.num_classes):
-            clazz = device.classes[j]
-            classes[j] = get_class_info(display, clazz)
-        info["classes"] = classes
-        properties = get_device_properties(display, device.deviceid)
-        if properties:
-            info["properties"] = properties
-        log("[%i] %s: %s", device.deviceid, device.name, info)
-        dinfo[device.deviceid] = info
-    XIFreeDeviceInfo(devices)
+    try:
+        for i in range(ndevices):
+            device = &devices[i]
+            if not device.enabled and not show_disabled:
+                continue
+            info = {
+                "name"          : device.name,
+                "use"           : XI_USE.get(device.use, "unknown use: %i" % device.use),
+                "attachment"    : device.attachment,
+                "enabled"       : device.enabled,
+                }
+            classes = {}
+            for j in range(device.num_classes):
+                clazz = device.classes[j]
+                classes[j] = get_class_info(display, clazz)
+            info["classes"] = classes
+            properties = get_device_properties(display, device.deviceid)
+            if properties:
+                info["properties"] = properties
+            log("[%i] %s: %s", device.deviceid, device.name, info)
+            dinfo[device.deviceid] = info
+    finally:
+        XIFreeDeviceInfo(devices)
     return dinfo
 
 
 cdef dict get_device_properties(Display *display, int deviceid):
     cdef int nprops, i
     cdef Atom *atoms = XIListProperties(display, deviceid, &nprops)
-    if atoms==NULL or nprops==0:
+    if atoms==NULL:
         return {}
     props = {}
     cdef Atom atom
-    for i in range(nprops):
-        atom = atoms[i]
-        value = get_device_property(display, deviceid, atom)
-        if value is not None:
-            atom_name = atom_str(display, atom)
-            props[atom_name] = value
+    try:
+        for i in range(nprops):
+            atom = atoms[i]
+            value = get_device_property(display, deviceid, atom)
+            if value is not None:
+                atom_name = atom_str(display, atom)
+                props[atom_name] = value
+    finally:
+        XFree(atoms)
     return props
 
 
@@ -509,22 +516,26 @@ cdef object get_device_property(Display *display, int deviceid, Atom property):
                            False,
                            xreq_type, &xactual_type,
                            &actual_format, &nitems, &bytes_after, &prop)
-    if status != Success:
-        raise RuntimeError("failed to retrieve XI property")
-    if xactual_type == XNone:
-        return None
-    if xreq_type and xreq_type != xactual_type:
-        raise RuntimeError("expected %s but got %s" % (xreq_type, xactual_type))
-    # This should only occur for bad property types:
-    assert not (bytes_after and not nitems)
-    if bytes_after:
-        raise RuntimeError("reserved %i bytes for buffer, but data is bigger by %i bytes!" % (buffer_size, bytes_after))
-    assert actual_format > 0
-    #unlike XGetProperty, we don't need to special case 64-bit:
-    cdef int bytes_per_item = actual_format // 8
-    cdef int nbytes = bytes_per_item * nitems
-    data = (<char *> prop)[:nbytes]
-    XFree(prop)
+    cdef int bytes_per_item, nbytes
+    try:
+        if status != Success:
+            raise RuntimeError("failed to retrieve XI property")
+        if xactual_type == XNone:
+            return None
+        if xreq_type and xreq_type != xactual_type:
+            raise RuntimeError("expected %s but got %s" % (xreq_type, xactual_type))
+        # This should only occur for bad property types:
+        assert not (bytes_after and not nitems)
+        if bytes_after:
+            raise RuntimeError("reserved %i bytes for buffer, but data is bigger by %i bytes!" % (buffer_size, bytes_after))
+        assert actual_format > 0
+        #unlike XGetProperty, we don't need to special case 64-bit:
+        bytes_per_item = actual_format // 8
+        nbytes = bytes_per_item * nitems
+        data = (<char *> prop)[:nbytes]
+    finally:
+        if prop!=NULL:
+            XFree(prop)
     prop_type = atom_str(display, xactual_type)
 
     log("hex=%s (type=%s, nitems=%i, bytes per item=%i, actual format=%i)",
