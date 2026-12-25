@@ -96,6 +96,36 @@ class FakeMenu:
         pass
 
 
+class FakeCheckItem(FakeMenuItem):
+    """ like `Gtk.CheckMenuItem`, `set_active` fires the callback if the state changes """
+
+    def __init__(self, label="", callback=None):
+        super().__init__(label)
+        self.callback = callback
+        self.blocked = 0
+        self.sensitive = True
+
+    def set_active(self, active) -> None:
+        if active != self.active:
+            self.active = active
+            if not self.blocked:
+                self.callback(self)
+
+    def activate(self) -> None:
+        self.set_active(not self.active)
+
+    def set_sensitive(self, sensitive) -> None:
+        self.sensitive = sensitive
+
+    def handler_block_by_func(self, func) -> None:
+        assert func == self.callback
+        self.blocked += 1
+
+    def handler_unblock_by_func(self, func) -> None:
+        assert func == self.callback
+        self.blocked -= 1
+
+
 def ensure_item_selected(menu, item) -> None:
     if item.get_active():
         for child in menu.get_children():
@@ -285,6 +315,67 @@ class TrayMenuTest(unittest.TestCase):
         items[2].get_submenu().get_children()[0].activate()
         self.assertEqual(audio.calls, ["start"])
         self.assertTrue(items[0].get_active())
+
+    def make_toggle_item(self, name: str, **attrs):
+        # returns the menu item, the client and a function which simulates a change made by the server
+        from xpra.client.gtk3 import tray_menu
+        callbacks = {}
+        client = SimpleNamespace(readonly=False, sent=[], **attrs)
+        client.on_server_setting_changed = lambda setting, cb: callbacks.setdefault(setting, []).append(cb)
+        client.send_sharing_enabled = lambda: client.sent.append(client.client_supports_sharing)
+        client.send_lock_enabled = lambda: client.sent.append(client.client_lock)
+        client.send_cursors_enabled = lambda: client.sent.append(client.cursor.enabled)
+        client.get_subsystem = lambda subsystem: getattr(client, subsystem)
+        helper = object.__new__(tray_menu.GTKTrayMenu)
+        helper.client = client
+        helper.after_handshake = lambda callback, *args: callback(*args)
+        with patch.object(tray_menu, "checkitem", FakeCheckItem), \
+                patch.object(tray_menu, "set_sensitive", FakeCheckItem.set_sensitive):
+            item = getattr(helper, f"make_{name}menuitem")()
+
+        def server_change(setting: str, target, attr: str, value: bool) -> None:
+            setattr(target, attr, value)
+            with patch.object(tray_menu, "set_sensitive", FakeCheckItem.set_sensitive):
+                for cb in callbacks[setting]:
+                    cb(setting, value)
+        return item, client, server_change
+
+    def verify_server_toggle(self, item, client, change, preference) -> None:
+        self.assertTrue(item.get_active())
+        self.assertTrue(item.sensitive)
+        change(False)
+        self.assertFalse(item.get_active())
+        self.assertFalse(item.sensitive)
+        self.assertTrue(preference(), "the user's preference must not be modified")
+        change(True)
+        self.assertTrue(item.get_active())
+        self.assertTrue(item.sensitive)
+        self.assertEqual(client.sent, [])
+        # but the user can still change it:
+        item.activate()
+        self.assertFalse(preference())
+        self.assertEqual(client.sent, [False])
+
+    def test_server_disables_cursors(self):
+        cursor = SimpleNamespace(enabled=True, server_enabled=True, client_supports=True, reset_cursor=lambda: None)
+        item, client, server_change = self.make_toggle_item("cursors", cursor=cursor)
+        self.verify_server_toggle(item, client,
+                                  lambda v: server_change("cursors", cursor, "server_enabled", v),
+                                  lambda: cursor.enabled)
+
+    def test_server_disables_sharing(self):
+        item, client, server_change = self.make_toggle_item(
+            "sharing", client_supports_sharing=True, server_sharing=True, server_sharing_toggle=True)
+        self.verify_server_toggle(item, client,
+                                  lambda v: server_change("sharing", client, "server_sharing", v),
+                                  lambda: client.client_supports_sharing)
+
+    def test_server_disables_lock(self):
+        item, client, server_change = self.make_toggle_item(
+            "lock", client_lock=True, server_lock=True, server_lock_toggle=True)
+        self.verify_server_toggle(item, client,
+                                  lambda v: server_change("lock", client, "server_lock", v),
+                                  lambda: client.client_lock)
 
     def test_send_keys_menu(self):
         from xpra.client.gtk3 import tray_menu

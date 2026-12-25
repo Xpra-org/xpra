@@ -154,6 +154,19 @@ def sens_tooltip(menuitem, sensitive: bool, ontext: str, offtext: str) -> None:
     menuitem.set_tooltip_text(ontext if sensitive else offtext)
 
 
+def update_checkitem(item, toggled_cb: Callable, active: bool) -> None:
+    """
+    Show the current state without calling `toggled_cb`:
+    that is only for changes made by the user,
+    it would overwrite the user's preference and tell the server about it.
+    """
+    item.handler_block_by_func(toggled_cb)
+    try:
+        item.set_active(bool(active))
+    finally:
+        item.handler_unblock_by_func(toggled_cb)
+
+
 def _hide_window(win) -> None:
     skip_pager = win.get_skip_pager_hint()
     skip_taskbar = win.get_skip_taskbar_hint()
@@ -363,8 +376,9 @@ class GTKTrayMenu(GTKMenuHelper):
             log("set_sharing_menuitem%s client_supports_sharing=%s, server_sharing_toggle=%s, server_sharing=%s",
                 args, self.client.client_supports_sharing,
                 self.client.server_sharing_toggle, self.client.server_sharing)
-            sharing.set_active(self.client.server_sharing and self.client.client_supports_sharing)
-            set_sensitive(sharing, self.client.server_sharing_toggle)
+            update_checkitem(sharing, sharing_toggled,
+                             self.client.server_sharing and self.client.client_supports_sharing)
+            set_sensitive(sharing, self.client.server_sharing and self.client.server_sharing_toggle)
             if not self.client.server_sharing:
                 sharing.set_tooltip_text(_("Sharing is disabled on the server"))
             elif not self.client.server_sharing_toggle:
@@ -391,8 +405,8 @@ class GTKTrayMenu(GTKMenuHelper):
         def set_lock_menuitem(*args) -> None:
             log("set_lock_menuitem%s client_lock=%s, server_lock_toggle=%s, server lock=%s",
                 args, self.client.client_lock, self.client.server_lock_toggle, self.client.server_lock)
-            lock.set_active(self.client.server_lock and self.client.client_lock)
-            set_sensitive(lock, self.client.server_lock_toggle)
+            update_checkitem(lock, lock_toggled, self.client.server_lock and self.client.client_lock)
+            set_sensitive(lock, self.client.server_lock and self.client.server_lock_toggle)
             if not self.client.server_lock:
                 lock.set_tooltip_text(_("Session locking is disabled on this server"))
             elif not self.client.server_lock_toggle:
@@ -471,7 +485,7 @@ class GTKTrayMenu(GTKMenuHelper):
             cur = self.get_subsystem("cursor")
             can_toggle_cursors = features.cursor and cur and cur.server_enabled and cur.client_supports
             log("set_cursors_menuitem%s can_toggle_cursors=%s", args, can_toggle_cursors)
-            cursors.set_active(can_toggle_cursors and cur.enabled)
+            update_checkitem(cursors, cursors_toggled, can_toggle_cursors and cur.enabled)
             sens_tooltip(cursors, can_toggle_cursors,
                          _("Forward custom mouse cursors"),
                          _("Cannot forward mouse cursors: the feature is disabled"))
