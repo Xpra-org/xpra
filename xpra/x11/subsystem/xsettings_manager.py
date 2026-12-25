@@ -116,7 +116,7 @@ class XSettingsWatcher(XSettingsHelper, GObject.GObject):
             add_event_receiver(owner, self)
 
     def do_x11_client_message_event(self, event: X11Event) -> None:
-        if event.window is rxid and event.message_type == "MANAGER" and event.data[1] == self._selection_atom:
+        if event.window == rxid and event.message_type == "MANAGER" and event.data[1] == self._selection_atom:
             log("XSettings manager changed")
             self._add_watch()
             self.emit("xsettings-changed")
