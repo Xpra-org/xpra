@@ -136,17 +136,26 @@ class DatabaseUtilBase:
         sql = "SELECT %s FROM users" % csv(fields)
         self.exec_database_sql_script(cursor_callback, sql)
 
-    def authenticate(self, username: str, password: str) -> None:
-        auth_class = self.get_authenticator_class()
-        a = auth_class(username, self.uri)
+    def authenticate(self, username: str, password: str) -> bool:
+        a = self.get_authenticator(username)
         passwords = a.get_passwords()
-        assert passwords
+        if not passwords:
+            print(f"no password found for username {username!r}")
+            return False
         log("authenticate: got %i passwords", len(passwords))
-        assert password in passwords
+        if password not in passwords:
+            print(f"incorrect password for username {username!r}")
+            return False
         a.password_used = password
         sessions = a.get_sessions()
-        assert sessions, "no sessions found"
-        log("sql authentication success, found sessions: %s", sessions)
+        if not sessions:
+            print(f"no sessions found for username {username!r}")
+            return False
+        print(f"success, found sessions: {sessions}")
+        return True
+
+    def get_authenticator(self, username: str) -> SQLAuthenticator:
+        return self.get_authenticator_class()(username=username, uri=self.uri)
 
     def get_authenticator_class(self) -> type:
         raise NotImplementedError()
@@ -191,7 +200,7 @@ def run_dbutil(database_util_class=DatabaseUtilBase, conn_str="databaseURI", arg
         elif cmd == "authenticate":
             if nargs != 5:
                 return usage()
-            dbutil.authenticate(*argv[3:])
+            return int(not dbutil.authenticate(*argv[3:]))
         else:
             return usage("invalid command '%s'" % cmd)
     return 0

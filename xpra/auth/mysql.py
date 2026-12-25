@@ -78,7 +78,7 @@ class MySQLDatabaseUtil(DatabaseUtilBase):
         db = db_from_uri(self.uri)
         cursor = db.cursor()
         log("%s.execute%s", cursor, (sql, sqlargs))
-        cursor.execute(sql, sqlargs)
+        cursor.execute(sql, *sqlargs)
         if cursor_cb:
             cursor_cb(cursor)
         db.commit()

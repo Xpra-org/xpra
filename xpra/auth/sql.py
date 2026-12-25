@@ -11,22 +11,28 @@ from xpra.auth.sqlauthbase import SQLAuthenticator, DatabaseUtilBase, run_dbutil
 from xpra.auth.sys_auth_base import log
 
 
+def db_from_uri(uri: str):
+    from sqlalchemy import create_engine  # pylint: disable=import-outside-toplevel
+    # we use plain SQL strings, with the database driver's own parameter style:
+    return create_engine(uri).raw_connection()
+
+
 class Authenticator(SQLAuthenticator):
 
-    __slots__ = ("uri",)
+    __slots__ = ("db", "uri")
 
     def __init__(self, **kwargs):
+        self.db = None
         self.uri = kwargs.pop("uri", None)
         super().__init__(**kwargs)
         assert self.uri, "missing database uri"
 
     def db_cursor(self, sql: str, *sqlargs):
-        from sqlalchemy import create_engine  # pylint: disable=import-outside-toplevel
-        db = create_engine(self.uri)
-        cursor = db.cursor()
+        # keep a reference to the connection so that it doesn't get garbage collected just yet
+        # (not all the drivers allow us to store it in the cursor):
+        self.db = db_from_uri(self.uri)
+        cursor = self.db.cursor()
         cursor.execute(sql, sqlargs)
-        # keep reference to db so that it doesn't get garbage collected just yet:
-        cursor.db = db
         log("db_cursor(%s)=%s", sqlargs, cursor)
         return cursor
 
@@ -40,19 +46,17 @@ class SQLDatabaseUtil(DatabaseUtilBase):
 
     def __init__(self, uri):
         super().__init__(uri)
-        # from sqlalchemy import create_engine
-        # db = create_engine(self.uri)
         self.param = os.environ.get("PARAMSTYLE", "%s")
 
     def exec_database_sql_script(self, cursor_cb, sql: str, *sqlargs):
-        from sqlalchemy import create_engine  # pylint: disable=import-outside-toplevel
-        db = create_engine(self.uri)
-        log("%s.execute%s", db, (sql, sqlargs))
-        result = db.execute(sql, *sqlargs)
-        log("result=%s", result)
+        db = db_from_uri(self.uri)
+        cursor = db.cursor()
+        log("%s.execute%s", cursor, (sql, sqlargs))
+        cursor.execute(sql, *sqlargs)
         if cursor_cb:
-            cursor_cb(result)
-        return result
+            cursor_cb(cursor)
+        db.commit()
+        return cursor
 
     def get_authenticator_class(self) -> type:
         return Authenticator

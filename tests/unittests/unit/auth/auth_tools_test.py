@@ -4,11 +4,16 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from importlib import import_module
+from importlib.util import find_spec
 from io import StringIO
 from unittest.mock import patch
+
+from xpra.util.env import OSEnvContext
 
 
 def run_tool(name: str, *args) -> tuple[int, str]:
@@ -40,6 +45,42 @@ class AuthToolsTest(unittest.TestCase):
                     check.assert_called_once_with(value)
                     self.assertEqual(r, int(not success))
                     self.assertIn(f"success: {success}", out)
+
+    def verify_database(self, name: str, uri: str) -> None:
+        self.assertEqual(run_tool(name, uri, "create")[0], 0)
+        self.assertEqual(run_tool(name, uri, "add", "foo", "secret")[0], 0)
+        r, out = run_tool(name, uri, "list")
+        self.assertEqual(r, 0)
+        self.assertIn("1 rows found", out)
+        for username, password, code, message in (
+            ("foo", "secret", 0, "success"),
+            ("foo", "wrong", 1, "incorrect password"),
+            ("bar", "secret", 1, "no password found"),
+        ):
+            with self.subTest(username=username, password=password):
+                r, out = run_tool(name, uri, "authenticate", username, password)
+                self.assertEqual(r, code)
+                self.assertIn(message, out)
+        self.assertEqual(run_tool(name, uri, "remove", "foo")[0], 0)
+        self.assertIn("no rows found", run_tool(name, uri, "list")[1])
+
+    def test_sqlite(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.verify_database("sqlite", os.path.join(directory, "test.sdb"))
+
+    @unittest.skipUnless(find_spec("sqlalchemy"), "sqlalchemy is not installed")
+    def test_sqlalchemy(self) -> None:
+        from xpra.auth import sql
+        real_class = sql.Authenticator
+
+        def authenticator(**kwargs):
+            # the sqlite driver uses a different parameter style:
+            return real_class(password_query="SELECT password FROM users WHERE username=(?)",
+                              sessions_query="SELECT uid, gid, displays, env_options, session_options "
+                                             "FROM users WHERE username=(?) AND password=(?)", **kwargs)
+        with tempfile.TemporaryDirectory() as directory, OSEnvContext(PARAMSTYLE="?"):
+            with patch.object(sql, "Authenticator", authenticator):
+                self.verify_database("sql", "sqlite:///" + os.path.join(directory, "test.sdb"))
 
 
 def main():
