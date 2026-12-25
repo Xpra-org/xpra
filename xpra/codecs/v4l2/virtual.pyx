@@ -461,7 +461,7 @@ cdef class VirtualWebcam:
             if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError(f"failed to read pixel data from {type(planes[i])}")
             min_len = input_strides[i]*(image.get_height()//divs[i][1])
-            assert py_buf.len>=min_len, "buffer for Y plane is too small: %s bytes, expected at least %s" % (py_buf.len, min_len)
+            assert py_buf[i].len>=min_len, "buffer for %s plane is too small: %s bytes, expected at least %s" % ("YUV"[i], py_buf[i].len, min_len)
 
         cdef unsigned char *Ybuf = <unsigned char *> py_buf[0].buf
         cdef unsigned char *Ubuf = <unsigned char *> py_buf[1].buf
