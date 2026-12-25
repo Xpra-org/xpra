@@ -61,11 +61,6 @@ cdef extern from "sys/shm.h":
     int shmctl(int shmid, int cmd, shmid_ds *buf)
 
 
-cdef extern from "errno.h" nogil:
-    int errno
-    int EINVAL
-
-
 DEF XNone = 0
 
 

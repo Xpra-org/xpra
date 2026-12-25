@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 from libc.stdint cimport uint32_t, uint64_t
+from libc.stdlib cimport free
 from cpython.bytes cimport PyBytes_FromStringAndSize
 
 cdef extern from "pipewire/pipewire.h":
@@ -176,7 +177,6 @@ cdef extern from *:
     uint32_t xpra_chunk_size(pw_buffer *, uint32_t)
     int xpra_chunk_stride(pw_buffer *, uint32_t)
     int xpra_is_dmabuf(uint32_t)
-    void free(void *)
 
 
 cdef class BufferLease:

@@ -8,8 +8,7 @@
 
 from time import monotonic
 
-cdef extern from "math.h":
-    double log(double x) noexcept nogil
+from libc.math cimport log
 
 from math import sqrt
 def logp(double x) -> float:

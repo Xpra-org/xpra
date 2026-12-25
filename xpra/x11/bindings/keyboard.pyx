@@ -21,7 +21,8 @@ from xpra.x11.bindings.xlib cimport (
     MappingBusy, GrabModeAsync, AnyKey, AnyModifier, NoSymbol,
 )
 from xpra.x11.bindings.core cimport X11CoreBindingsInstance, import_check
-from libc.stdint cimport uintptr_t      # pylint: disable=syntax-error
+from libc.locale cimport LC_ALL, setlocale      # pylint: disable=syntax-error
+from libc.stdint cimport uintptr_t
 from libc.stdlib cimport free, malloc
 
 from xpra.util.str_fn import csv
@@ -34,13 +35,6 @@ log = Logger("x11", "bindings", "keyboard")
 DEF PATH_MAX = 1024
 DEF DFLT_XKB_RULES_FILE = "base"
 
-
-###################################
-# Headers, python magic
-###################################
-cdef extern from "locale.h":
-    char *setlocale(int category, const char *locale)
-    int LC_ALL
 
 ######
 # Xlib primitives and constants

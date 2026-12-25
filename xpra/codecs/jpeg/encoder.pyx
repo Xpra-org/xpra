@@ -9,6 +9,7 @@ from typing import Any
 from collections.abc import Sequence
 from time import monotonic
 
+from libc.math cimport round, sqrt
 from libc.stdint cimport uintptr_t
 from xpra.codecs.image import ImageWrapper
 from xpra.buffers.membuf cimport makebuf, MemBuf, buffer_context     # pylint: disable=syntax-error
@@ -28,10 +29,6 @@ cdef int JPEGA = envbool("XPRA_TURBOJPEG_JPEGA", True)
 
 ctypedef int TJSAMP
 ctypedef int TJPF
-
-cdef extern from "math.h":
-    double sqrt(double arg) nogil
-    double round(double arg) nogil
 
 cdef extern from "turbojpeg.h":
     TJSAMP  TJSAMP_444

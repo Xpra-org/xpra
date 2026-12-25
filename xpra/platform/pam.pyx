@@ -17,17 +17,12 @@ from ctypes import addressof, create_string_buffer, sizeof
 
 from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uintptr_t   # pylint: disable=syntax-error
-from libc.string cimport memset
+from libc.stdlib cimport calloc
+from libc.string cimport memset, strdup
 
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-
-cdef extern from "string.h":
-    char *strdup(const char *s1)
-
-cdef extern from "stdlib.h":
-    void *calloc(size_t nitems, size_t size)
 
 cdef extern from "security/pam_misc.h":
     ctypedef struct pam_handle_t:
