@@ -24,8 +24,8 @@ def get_shape_rectangles(logit=False) -> list:
     log_fn = shapelog.debug
     if logit or envbool("XPRA_SHAPE_DEBUG", False):
         log_fn = shapelog.info
-    taskbar = FindWindowA("Shell_TrayWnd", None)
-    log_fn("taskbar window=%#x", taskbar)
+    taskbar = FindWindowA(b"Shell_TrayWnd", None)
+    log_fn("taskbar window=%#x", taskbar or 0)
     ourpid = os.getpid()
     log_fn("our pid=%i", ourpid)
     rectangles = []
