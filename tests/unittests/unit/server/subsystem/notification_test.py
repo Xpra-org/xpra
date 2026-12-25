@@ -101,6 +101,27 @@ class NotificationForwarderMixinTest(ServerMixinTest):
         forwarder.notification_closed(nid, 2)
         self.assertFalse(action("reply"))
 
+    def test_close_reason(self):
+        from xpra.net.common import Packet
+        from xpra.server.subsystem.notification import NotificationForwarder
+        source = AdHocStruct()
+        source.notification_callbacks = {}
+        server = AdHocStruct()
+        server.get_server_source = lambda _proto: source
+        nf = NotificationForwarder(server)
+        nf.enabled = True
+        nf.forwarder = forwarder = Mock()
+        for reason in (2, "2"):
+            nf._process_close(None, Packet("notification-close", 1, reason, ""))
+            forwarder.notification_closed.assert_called_once_with(1, 2)
+            forwarder.reset_mock()
+        # these could crash dbus:
+        for reason in (-1, 2**32, "test", ""):
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(ValueError, "invalid notification close reason"):
+                    nf._process_close(None, Packet("notification-close", 1, reason, ""))
+                forwarder.notification_closed.assert_not_called()
+
     def test_replies_after_disconnect(self):
         from xpra.net.common import Packet
         from xpra.server.subsystem.notification import NotificationForwarder

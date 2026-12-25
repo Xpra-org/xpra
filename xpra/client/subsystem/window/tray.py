@@ -137,7 +137,8 @@ class WindowTray(StubClientSubsystem):
         tray_widget = self.make_system_tray(app_id, None, title, "",
                                             tray_geometry, tray_click, tray_mouseover, tray_exit)
         log("setup_system_tray%s tray_widget=%s", (client, app_id, wid, w, h, title), tray_widget)
-        assert tray_widget, "could not instantiate a system tray for tray id %s" % wid
+        if not tray_widget:
+            raise RuntimeError("could not instantiate a system tray for window %#x" % wid)
         tray_widget.show()
         from xpra.client.gui.client_tray import ClientTray
         # the mmap read area is owned by the `mmap` subsystem:

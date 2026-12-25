@@ -17,7 +17,7 @@ from xpra.client.base.record import RecordClient, can_focus
 from xpra.net.common import Packet
 from xpra.config.defaults import make_defaults_struct
 from xpra.util.objects import typedict
-from unit.test_util import silence_warn
+from unit.test_util import silence_error, silence_warn
 
 
 class FakeGLib:
@@ -103,6 +103,12 @@ class RecordClientTest(unittest.TestCase):
         """ flush the pending sync timers and return the last sync point of this window """
         self.glib.fire_all()
         return self.last_event(wid, "sync")
+
+    def test_invalid_window_size(self):
+        for wid, w, h in ((1, 0, 100), (2, 100, 0), (3, 32768, 100), (4, 100, 65535)):
+            with self.subTest(w=w, h=h), silence_error(record_module):
+                self.process("window-create", wid, 0, 0, w, h, {})
+                self.assertEqual(self.client._id_to_window[wid].geometry[2:4], (1, 1))
 
     def test_startup_creates_the_desktop_window(self):
         self.assertIn(0, self.client._id_to_window)

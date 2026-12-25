@@ -7,21 +7,17 @@
 from typing import Any
 from collections.abc import Callable
 from xpra.net.device_info import (
+    AUTO_BANDWIDTH_PCT,
     get_NM_adapter_type, get_device_value, guess_adapter_type,
     jitter_for_adapter_type, guess_bandwidth_limit,
 )
 from xpra.util.objects import typedict
-from xpra.util.env import envint
 from xpra.client.base.stub import StubClientSubsystem
 from xpra.util.parsing import parse_with_unit
 from xpra.net.packet_type import BANDWIDTH_LIMIT
 from xpra.log import Logger
 
 log = Logger("network", "bandwidth")
-
-
-AUTO_BANDWIDTH_PCT: int = envint("XPRA_AUTO_BANDWIDTH_PCT", 80)
-assert 1 < AUTO_BANDWIDTH_PCT <= 100, "invalid value for XPRA_AUTO_BANDWIDTH_PCT: %i" % AUTO_BANDWIDTH_PCT
 
 
 def parse_speed(v) -> int:

@@ -63,7 +63,9 @@ def main(argv: list[str]) -> int:
             error = info = printmsgs
 
         key_handle_filenames = [os.path.join(d, "u2f-keyhandle.hex") for d in get_user_conf_dirs()]
-        assert key_handle_filenames
+        if not key_handle_filenames:
+            error("No user configuration directory to save the U2F key to")
+            return 1
         for filename in key_handle_filenames:
             p = osexpand(filename)
             if load_binary_file(p).rstrip(b" \n\r").decode("latin1"):
@@ -98,7 +100,9 @@ def main(argv: list[str]) -> int:
         challenge = b'01234567890123456789012345678901'  # unused
         rr = dev.Register(APP_ID, challenge, registered_keys)
         b = rr.registration_data
-        assert b[0] == 5
+        if not b or b[0] != 5:
+            error("Failed to register U2F device:", "invalid registration data: %s" % (hexstr(b[:16]) if b else "none"))
+            return 1
         pubkey = bytes(b[1:66])
         khl = b[66]
         key_handle = bytes(b[67:67 + khl])

@@ -4,6 +4,7 @@
 # later version. See the file COPYING for details.
 
 from typing import Any
+from xpra.net.device_info import AUTO_BANDWIDTH_PCT
 from xpra.util.objects import typedict
 from xpra.util.env import envint, envbool
 from xpra.server.source.stub import StubClientConnection
@@ -11,8 +12,6 @@ from xpra.log import Logger
 
 log = Logger("network", "bandwidth")
 
-AUTO_BANDWIDTH_PCT = envint("XPRA_AUTO_BANDWIDTH_PCT", 80)
-assert 1 < AUTO_BANDWIDTH_PCT <= 100, "invalid value for XPRA_AUTO_BANDWIDTH_PCT: %i" % AUTO_BANDWIDTH_PCT
 BANDWIDTH_DETECTION = envbool("XPRA_BANDWIDTH_DETECTION", True)
 MIN_BANDWIDTH = envint("XPRA_MIN_BANDWIDTH", 5 * 1024 * 1024)
 

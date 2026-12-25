@@ -46,6 +46,13 @@ class AuthToolsTest(unittest.TestCase):
                     self.assertEqual(r, int(not success))
                     self.assertIn(f"success: {success}", out)
 
+    @unittest.skipUnless(find_spec("pyotp"), "pyotp is not installed")
+    def test_otp_secret(self) -> None:
+        from xpra.auth.otp import Authenticator
+        with self.assertRaisesRegex(ValueError, "the OTP secret is empty"):
+            Authenticator(username="foo", secret="")
+        self.assertEqual(Authenticator(username="foo", secret="JBSWY3DP").secret, "JBSWY3DP")
+
     def verify_database(self, name: str, uri: str) -> None:
         self.assertEqual(run_tool(name, uri, "create")[0], 0)
         self.assertEqual(run_tool(name, uri, "add", "foo", "secret")[0], 0)

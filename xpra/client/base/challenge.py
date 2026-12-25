@@ -319,7 +319,6 @@ class Challenge(StubClientSubsystem):
         # `aes` is a soft dependency: absent when encryption is disabled entirely
         aes = self.get_subsystem("aes")
         if aes and aes.get_encryption():
-            assert len(packet) >= 3, "challenge does not contain encryption details to use for the response"
             server_cipher = typedict(packet.get_dict(2))
             key = aes.get_encryption_key()
             if not aes.set_server_encryption(server_cipher, key):

@@ -25,6 +25,13 @@ WIRELESS_JITTER: int = envint("XPRA_WIRELESS_JITTER", 1000)
 WIFI_LIMIT: int = envint("XPRA_WIFI_LIMIT", 10 * 1000 * 1000)
 ADSL_LIMIT: int = envint("XPRA_WIFI_LIMIT", 1000 * 1000)
 
+# how much of the socket speed we use when the bandwidth limit is detected automatically:
+AUTO_BANDWIDTH_PCT: int = envint("XPRA_AUTO_BANDWIDTH_PCT", 80)
+if not 1 < AUTO_BANDWIDTH_PCT <= 100:
+    log.warn("Warning: invalid value for XPRA_AUTO_BANDWIDTH_PCT: %i", AUTO_BANDWIDTH_PCT)
+    log.warn(" it must be between 2 and 100, using 80")
+    AUTO_BANDWIDTH_PCT = 80
+
 
 def get_NM_adapter_type(device_name, ignore_inactive=True) -> str:
     if not NM_API:

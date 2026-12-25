@@ -65,7 +65,9 @@ def main(argv: list[str]) -> int:
             error = info = printmsgs
 
         key_handle_filenames = [os.path.join(d, "fido2-keyhandle.hex") for d in get_user_conf_dirs()]
-        assert key_handle_filenames
+        if not key_handle_filenames:
+            error("No user configuration directory to save the FIDO2 key to")
+            return ExitCode.FAILURE
         for filename in key_handle_filenames:
             p = osexpand(filename)
             data = load_binary_file(p)
@@ -124,7 +126,9 @@ def main(argv: list[str]) -> int:
                 error("Failed to register FIDO2 device:", "%s" % (str(e) or type(e)))
                 return ExitCode.AUTHENTICATION_FAILED
 
-        assert b[0] == 5
+        if not b or b[0] != 5:
+            error("Failed to register FIDO2 device:", "invalid registration data: %s" % (hexstr(b[:16]) if b else "none"))
+            return ExitCode.FAILURE
         pubkey = bytes(b[1:66])
         khl = b[66]
         key_handle = bytes(b[67:67 + khl])

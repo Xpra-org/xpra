@@ -585,6 +585,13 @@ class WindowManagerTest(ClientMixinTest):
             self.mixin.send_window_stacking((2, 1))
             self.assertEqual(len(self.packets), packet_count)
 
+    def test_tray_not_available(self):
+        from xpra.client.subsystem.window.tray import WindowTray
+        tray = Mock()
+        tray.make_system_tray.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "could not instantiate a system tray for window 0x10"):
+            WindowTray.setup_system_tray(tray, tray, 16, 16, 24, 24, typedict())
+
 
 def main():
     unittest.main()

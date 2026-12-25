@@ -359,14 +359,13 @@ class RecordClient(GObjectClientAdapter, XpraClientBase):
         y = packet.get_i16(3)
         w = packet.get_u16(4)
         h = packet.get_u16(5)
-        assert 0 <= w < 32768 and 0 <= h < 32768
         metadata = typedict(packet.get_dict(6))
         # newer versions use metadata only:
         override_redirect |= metadata.boolget("override-redirect", False)
         metadata["override_redirect"] = override_redirect
         if wid in self._id_to_window:
             raise ValueError("we already have a window %#x: %s" % (wid, self.get_window(wid)))
-        if w < 1 or h < 1:
+        if w < 1 or w >= 32768 or h < 1 or h >= 32768:
             log.error("Error: window %#x dimensions %ix%i are invalid", wid, w, h)
             w, h = 1, 1
         rel_pos = metadata.inttupleget("relative-position")

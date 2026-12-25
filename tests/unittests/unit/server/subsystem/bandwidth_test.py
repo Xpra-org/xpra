@@ -5,6 +5,8 @@
 # later version. See the file COPYING for details.
 
 import os
+import subprocess
+import sys
 import unittest
 from xpra.util.objects import typedict, AdHocStruct
 from xpra.util.env import OSEnvContext
@@ -55,6 +57,23 @@ class BandwidthTest(ServerMixinTest):
             with silence_info(bandwidth):
                 self.handle_packet(("bandwidth-limit", MAX_BANDWIDTH_LIMIT+1))
             self.assertEqual(min(capped_at, MAX_BANDWIDTH_LIMIT), get_info_limit(self.source))
+
+    def test_invalid_env_values(self):
+        # invalid values must not prevent the subsystems from loading:
+        for module, attr, env_name, valid, default, invalid in (
+            ("xpra.net.device_info", "AUTO_BANDWIDTH_PCT", "XPRA_AUTO_BANDWIDTH_PCT", 50, 80, (-1, 1, 101)),
+            ("xpra.server.source.audio", "VOLUME", "XPRA_NEW_STREAM_VOLUME", 0.5, 0.1, (-1, 0, 2, "nan")),
+        ):
+            code = f"from {module} import {attr}; print({attr})"
+            for value in (valid, *invalid):
+                with self.subTest(name=env_name, value=value):
+                    env = os.environ | {env_name: str(value)}
+                    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    lines = r.stdout.splitlines()
+                    self.assertEqual(lines[-1], str(valid if value == valid else default))
+                    warned = f"invalid value for {env_name}" in r.stdout + r.stderr
+                    self.assertEqual(warned, value != valid)
 
 
 def main():

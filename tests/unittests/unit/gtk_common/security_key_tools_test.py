@@ -70,6 +70,18 @@ class SecurityKeyToolsTest(unittest.TestCase):
                     self.assertNotEqual(self.register(name, [d])[0], 0)
                     os.unlink(os.path.join(d, handle))
 
+    def test_errors(self) -> None:
+        for name in ("u2f", "fido2"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
+                for data, text in ((b"", "none"), (b"\4junk", b"\4junk".hex())):
+                    r, out = self.register(name, [d], data)
+                    self.assertNotEqual(r, 0)
+                    self.assertIn(f"invalid registration data: {text}", out)
+                    self.assertEqual(os.listdir(d), [])
+                r, out = self.register(name, [])
+                self.assertNotEqual(r, 0)
+                self.assertIn("No user configuration directory", out)
+
 
 def main():
     unittest.main()

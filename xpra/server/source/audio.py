@@ -35,7 +35,10 @@ NEW_STREAM_SAMPLE = os.environ.get("XPRA_NEW_STREAM_SAMPLE", "bell.wav")
 NEW_STREAM_SOUND = envbool("XPRA_NEW_STREAM_SOUND", True)
 NEW_STREAM_SOUND_STOP = envint("XPRA_NEW_STREAM_SOUND_STOP", 20)
 VOLUME = envfloat("XPRA_NEW_STREAM_VOLUME", 0.1)  # 0.0 to 1.0
-assert 0 < VOLUME < 2
+if not 0 < VOLUME < 2:
+    log.warn("Warning: invalid value for XPRA_NEW_STREAM_VOLUME: %s", VOLUME)
+    log.warn(" it must be more than 0 and less than 2, using 0.1")
+    VOLUME = 0.1
 
 
 class FakeSink:

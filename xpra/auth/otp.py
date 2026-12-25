@@ -18,8 +18,10 @@ SHOW_URI = envbool("XPRA_OTP_SHOW_URI", False)
 
 
 def b32(s):
+    if not s:
+        raise ValueError("the OTP secret is empty")
     try:
-        assert base64.b32decode(s, casefold=True)
+        base64.b32decode(s, casefold=True)
         return s
     except binascii.Error:
         return base64.b32encode(s.encode())

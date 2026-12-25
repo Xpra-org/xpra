@@ -185,9 +185,11 @@ class NotificationForwarder(StubSubsystem):
             if self.forwarder:
                 # regular notification forwarding:
                 # an invalid type of the arguments can crash dbus!
-                assert int(nid) >= 0
-                assert int(reason) >= 0
-                closed = self.forwarder.notification_closed(nid, reason)
+                try:
+                    reason_code = packet.get_u32(2)
+                except ValueError:
+                    raise ValueError(f"invalid notification close reason {reason!r}") from None
+                closed = self.forwarder.notification_closed(nid, reason_code)
                 log("notification-close nid=%s, reason=%s, text=%s, closed=%s", nid, reason, text, closed)
 
     @packet_handler(NOTIFICATION_ACTION, main_thread=True, enabled=lambda self: self.enabled)

@@ -85,7 +85,9 @@ def main(filename) -> int:
     from xpra.gtk.util import get_default_root_window
     root = get_default_root_window()
     data = take_png_screenshot(root)
-    assert data
+    if not data:
+        print("failed to capture a screenshot of the root window")
+        return 1
     with open(filename, "wb") as f:
         f.write(data[-1])
     return 0
