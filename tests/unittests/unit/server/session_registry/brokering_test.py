@@ -213,7 +213,7 @@ class TestBrokerHandover(unittest.TestCase):
         client = MagicMock(compression_level=1, large_packets=[])
         server = MagicMock(large_packets=[])
         pit = ProxyInstanceThread({}, 0, client, server._conn, {"type": "tcp", "display": "demo"},
-                                  "", "", b"", typedict({"uuid": "client-uuid"}), server_protocol=server)
+                                  typedict({"uuid": "client-uuid"}), server_protocol=server)
         pit.run()
         server.set_packet_source.assert_called_once_with(pit.get_server_packet)
         server.send_now.assert_not_called()
