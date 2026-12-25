@@ -203,7 +203,6 @@ class SystemTray(GObject.GObject):
                 mid = event.data[2]
                 log.info("tray cancel message for mid=%s - not handled yet!", mid)
         elif event.message_type == "_NET_SYSTEM_TRAY_MESSAGE_DATA":
-            assert event.format == 8
             log.info("tray message data - not handled yet!")
         elif event.message_type in IGNORED_MESSAGE_TYPES:
             log("do_x11_client_message_event(%s) in ignored message type list", event)

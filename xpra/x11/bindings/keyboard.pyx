@@ -300,7 +300,10 @@ cdef class X11KeyboardBindingsInstance(X11CoreBindingsInstance):
         # Let the rules file do the magic:
         cdef Bool r = XkbRF_GetComponents(rules, &rdefs, &rnames)
         log("XkbRF_GetComponents(%#x, %#x, %#x)=%s", <uintptr_t> rules, <uintptr_t> &rdefs, <uintptr_t> &rnames, bool(r))
-        assert r, "failed to get components"
+        if not r:
+            log.error("Error: no keyboard components found in rules file %r", rules_name)
+            log.error(" for model=%r, layout=%r, variant=%r, options=%r", model, layout, variant, options)
+            return False
         props = self.getXkbProperties()
         if rnames.keycodes:
             props["keycodes"] = s(rnames.keycodes)
@@ -457,7 +460,8 @@ cdef class X11KeyboardBindingsInstance(X11CoreBindingsInstance):
         cdef XModifierKeymap *xmodmap = NULL
         try:
             xmodmap = XGetModifierMapping(self.display)
-            assert xmodmap
+            if xmodmap==NULL:
+                raise RuntimeError("failed to retrieve the modifier mapping")
             keycode_array = []
             for i in range(8 * xmodmap.max_keypermod):
                 keycode_array.append(xmodmap.modifiermap[i])
@@ -933,9 +937,9 @@ cdef class X11KeyboardBindingsInstance(X11CoreBindingsInstance):
                     keysyms = line[2]
                     if keycode==0:
                         # keycode=0 means "any", ie: 'keycode any = Shift_L'
-                        assert len(keysyms)==1
-                        new_keysyms.append(keysyms[0])
-                        continue
+                        if len(keysyms)==1:
+                            new_keysyms.append(keysyms[0])
+                            continue
                     elif keycode>0:
                         keycodes[keycode] = keysyms
                         continue

@@ -162,6 +162,8 @@ class X11WindowTest(ServerTestUtil):
             self.assertIsNone(XClassHintBindings().getClassHint(xid))
             XClassHintBindings().setClassHint(xid, "class", "name")
             self.assertEqual(XClassHintBindings().getClassHint(xid), (b"name", b"class"))
+            with self.assertRaises(ValueError):
+                X11WindowBindings().XChangeProperty(xid, "FOO", "CARDINAL", 32, b"12345")
             X11WindowBindings().DestroyWindow(xid)
 
     def test_dismiss_grabbed_popup(self):

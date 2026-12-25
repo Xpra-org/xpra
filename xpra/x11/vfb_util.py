@@ -557,7 +557,8 @@ def set_initial_resolution(resolutions, dpi: int = 0) -> None:
             monitors = {}
             x, y = 0, 0
             for i, res in enumerate(resolutions):
-                assert len(res) == 3
+                if len(res) != 3:
+                    raise ValueError(f"resolution must be width, height and refresh rate, found: {res}")
                 if not all(isinstance(v, int) for v in res):
                     raise ValueError(f"resolution values must be ints, found: {res} ({csv(type(v) for v in res)})")
                 w, h, hz = res

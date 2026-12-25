@@ -16,7 +16,8 @@ cdef class X11ClassHintBindingsInstance(X11CoreBindingsInstance):
     def setClassHint(self, Window xwindow, wmclass: str, wmname: str) -> None:
         self.context_check("setClassHint")
         cdef XClassHint *classhints = XAllocClassHint()
-        assert classhints!=NULL
+        if classhints==NULL:
+            raise MemoryError("failed to allocate the window class hint")
         res_class = wmclass.encode("latin1")
         res_name = wmname.encode("latin1")
         classhints.res_class = res_class
@@ -27,7 +28,8 @@ cdef class X11ClassHintBindingsInstance(X11CoreBindingsInstance):
     def getClassHint(self, Window xwindow) -> tuple[str, str] | None:
         self.context_check("getClassHint")
         cdef XClassHint *classhints = XAllocClassHint()
-        assert classhints!=NULL
+        if classhints==NULL:
+            raise MemoryError("failed to allocate the window class hint")
         cdef Status s = XGetClassHint(self.display, xwindow, classhints)
         if not s:
             XFree(classhints)

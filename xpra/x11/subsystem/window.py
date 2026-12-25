@@ -742,7 +742,10 @@ class SeamlessWindowServer(WindowServer):
 
     def _initiate_moveresize(self, window, event) -> None:
         geomlog("initiate_moveresize(%s, %s)", window, event)
-        assert len(event.data) == 5
+        if len(event.data) != 5:
+            geomlog.warn("Warning: ignoring invalid _NET_WM_MOVERESIZE message")
+            geomlog.warn(" expected 5 values but got %i: %s", len(event.data), event.data)
+            return
         wid = self.get_wid(window)
         wsources = self.window_sources()
         if not wsources:

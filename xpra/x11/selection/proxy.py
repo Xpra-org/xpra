@@ -584,7 +584,9 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
         # ie: atom="PRIMARY-TARGETS", atom="PRIMARY-STRING"
         atom = event.atom
         parts = atom.split("-", 1)
-        assert len(parts) == 2
+        if len(parts) != 2:
+            log("ignoring property %r, which is not a selection conversion", atom)
+            return
         # selection = parts[0]        # ie: PRIMARY
         target = parts[1]  # ie: VALUE
         # only the chunks written to this very property belong to its transfer:
@@ -597,8 +599,10 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
                 # all the code below deals with INCRemental transfers:
                 if dtype == "INCR" and incr is None:
                     # start of an incremental transfer, extract the size
-                    assert dformat == 32
-                    size = struct.unpack("@L", data)[0]
+                    # the size is only a hint, so carry on if the owner did not give us a valid one:
+                    size = 0
+                    if dformat == 32 and data:
+                        size = struct.unpack_from("@L", data)[0]
                     log("incremental clipboard data of size %s on %r", size, atom)
                     self.incr_transfers[atom] = IncrTransfer(size)
                     self.reschedule_incr_timer(atom)

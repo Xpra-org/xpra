@@ -341,7 +341,8 @@ def prop_encode(etype : list | tuple | str, value):
 
 def prop_encode_scalar(etype: str, value) -> tuple[str, int, bytes]:
     pytype, atom, formatbits, serialize = PROP_TYPES[etype][:4]
-    assert isinstance(value, pytype), "value for atom %s is not a %s: %s" % (atom, pytype, type(value))
+    if not isinstance(value, pytype):
+        raise TypeError(f"value for {atom} property must be of type {pytype}, not {type(value)}")
     return atom, formatbits, serialize(value)
 
 
@@ -365,7 +366,8 @@ def prop_decode(etype: str | list | tuple, data: bytes):
 def prop_decode_scalar(etype: str, data: bytes):
     pytype, _, _, _, deserialize, _ = PROP_TYPES[etype]
     value = deserialize(data)
-    assert value is None or isinstance(value, pytype), "expected a %s but value is a %s" % (pytype, type(value))
+    if value is not None and not isinstance(value, pytype):
+        raise TypeError(f"expected {etype!r} property to be of type {pytype}, not {type(value)}")
     return value
 
 

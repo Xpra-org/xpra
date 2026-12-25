@@ -524,10 +524,12 @@ cdef object get_device_property(Display *display, int deviceid, Atom property):
         if xreq_type and xreq_type != xactual_type:
             raise RuntimeError("expected %s but got %s" % (xreq_type, xactual_type))
         # This should only occur for bad property types:
-        assert not (bytes_after and not nitems)
+        if bytes_after and not nitems:
+            raise RuntimeError("no data, but %i bytes remaining" % bytes_after)
         if bytes_after:
             raise RuntimeError("reserved %i bytes for buffer, but data is bigger by %i bytes!" % (buffer_size, bytes_after))
-        assert actual_format > 0
+        if actual_format not in (8, 16, 32):
+            raise RuntimeError("invalid XI property format: %i" % actual_format)
         #unlike XGetProperty, we don't need to special case 64-bit:
         bytes_per_item = actual_format // 8
         nbytes = bytes_per_item * nitems

@@ -704,7 +704,8 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
             if xreq_type and xreq_type != xactual_type:
                 raise BadPropertyType("expected %s but got %s" % (req_type, self.get_atom_name(xactual_type)))
             # This should only occur for bad property types:
-            assert not (bytes_after and not nitems)
+            if bytes_after and not nitems:
+                raise BadPropertyType("no data, but %i bytes remaining" % bytes_after)
             if bytes_after and not incr:
                 raise PropertyOverflow("reserved %i bytes for %s buffer, but data is bigger by %i bytes!" % (buffer_size, req_type, bytes_after))
             # actual_format is in (8, 16, 32), and is the number of bits in a logical
@@ -712,7 +713,6 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
             # many bits, oh no.  On a 32-bit machine it is, but on a 64-bit machine,
             # iff the output array contains 32-bit integers, than each one is given
             # 64-bits of space.
-            assert actual_format > 0
             if actual_format == 8:
                 bytes_per_item = 1
             elif actual_format == 16:
@@ -720,7 +720,7 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
             elif actual_format == 32:
                 bytes_per_item = sizeof(long)
             else:
-                assert False
+                raise BadPropertyType("invalid format: %i" % actual_format)
             nbytes = bytes_per_item * nitems
             return (<char *> prop)[:nbytes]
         finally:
@@ -754,10 +754,12 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
             if xactual_type == XNone:
                 raise BadPropertyType("None type")
             # This should only occur for bad property types:
-            assert not (bytes_after and not nitems)
+            if bytes_after and not nitems:
+                raise BadPropertyType("no data, but %i bytes remaining" % bytes_after)
             if bytes_after and not incr:
                 raise BadPropertyType("incomplete data: %i bytes after" % bytes_after)
-            assert actual_format in (8, 16, 32)
+            if actual_format not in (8, 16, 32):
+                raise BadPropertyType("invalid format: %i" % actual_format)
             return self.get_atom_name(xactual_type), actual_format
         finally:
             if prop!=NULL:
@@ -775,7 +777,8 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
         cdef unsigned char nbytes = dformat//8
         if dformat==32:
             nbytes = sizeof(long)
-        assert len(data) % nbytes == 0, "size of data is not a multiple of %s" % nbytes
+        if len(data) % nbytes != 0:
+            raise ValueError(f"invalid data for property {property}: {len(data)} bytes is not a multiple of {nbytes}")
         cdef int nitems = len(data) // nbytes
         cdef char * data_str = data
         XChangeProperty(self.display, xwindow,
@@ -789,7 +792,8 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
     def setRootIconSizes(self, int w, int h) -> None:
         cdef Window root = XDefaultRootWindow(self.display);
         cdef XIconSize *icon_size = XAllocIconSize()
-        assert icon_size
+        if icon_size==NULL:
+            raise MemoryError("failed to allocate the icon size")
         icon_size.min_width = w
         icon_size.max_width = w
         icon_size.width_inc = 0
@@ -843,7 +847,8 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
         self.context_check("getSizeHints")
         cdef XSizeHints *size_hints = XAllocSizeHints()
         cdef long supplied_return   #ignored!
-        assert size_hints!=NULL
+        if size_hints==NULL:
+            raise MemoryError("failed to allocate the size hints")
         if not XGetWMNormalHints(self.display, xwindow, size_hints, &supplied_return):
             XFree(size_hints)
             return {}
@@ -874,7 +879,8 @@ cdef class X11WindowBindingsInstance(X11CoreBindingsInstance):
     def setSizeHints(self, Window xwindow, hints : dict[str,Any]) -> None:
         self.context_check("setSizeHints")
         cdef XSizeHints *size_hints = XAllocSizeHints()
-        assert size_hints!=NULL
+        if size_hints==NULL:
+            raise MemoryError("failed to allocate the size hints")
         position = hints.get("position")
         if position is not None:
             size_hints.flags |= USPosition | PPosition

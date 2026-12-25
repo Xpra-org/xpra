@@ -408,7 +408,7 @@ cdef class X11CoreBindingsInstance:
         assert self.display
         return XScreenCount(self.display)
 
-    cdef Atom str_to_atom(self, atomstr) noexcept:
+    cdef Atom str_to_atom(self, atomstr) except? 0:
         """Returns the X atom corresponding to the given Python string or Python
         integer (assumed to already be an X atom)."""
         cdef bint cache = atom_cache_valid(self.display)
@@ -419,7 +419,8 @@ cdef class X11CoreBindingsInstance:
             if atom:
                 return atom
         self.context_check("str_to_atom")
-        assert self.display!=NULL, "display is closed"
+        if self.display==NULL:
+            raise RuntimeError("cannot access atom %r: the display is closed" % (atomstr, ))
         cdef char* string = bstr
         # `only-if-exists=False`: the atom always exists afterwards, so it is safe to cache:
         atom = XInternAtom(self.display, string, False)
@@ -428,7 +429,7 @@ cdef class X11CoreBindingsInstance:
             atom_to_name[atom] = bstr.decode("latin1")
         return atom
 
-    cdef Atom xatom(self, str_or_int) noexcept:
+    cdef Atom xatom(self, str_or_int) except? 0:
         """Returns the X atom corresponding to the given Python string or Python
         integer (assumed to already be an X atom)."""
         if isinstance(str_or_int, int):
@@ -446,9 +447,12 @@ cdef class X11CoreBindingsInstance:
         if count == 0:
             return
         cdef char** names = <char **> malloc(sizeof(uintptr_t)*(count+1))
-        assert names!=NULL
+        if names==NULL:
+            raise MemoryError("failed to allocate memory for %i atom names" % count)
         cdef Atom* atoms_return = <Atom*> malloc(sizeof(Atom)*(count+1))
-        assert atoms_return!=NULL
+        if atoms_return==NULL:
+            free(names)
+            raise MemoryError("failed to allocate memory for %i atoms" % count)
         from ctypes import create_string_buffer, addressof
         str_names = [create_string_buffer(x.encode("latin1")) for x in missing]
         cdef uintptr_t ptr
@@ -466,7 +470,8 @@ cdef class X11CoreBindingsInstance:
                     name_to_atom[name.encode("latin1")] = atom
                     atom_to_name[atom] = name
         free(atoms_return)
-        assert s!=0, "failed to intern some atoms"
+        if s==0:
+            raise RuntimeError("failed to intern some of the atoms: %s" % (missing, ))
 
     def get_existing_atoms(self, atom_names: Sequence[str]) -> Sequence[str]:
         """
@@ -486,9 +491,12 @@ cdef class X11CoreBindingsInstance:
             return tuple(existing)
         self.context_check("get_existing_atoms")
         cdef char** names = <char **> malloc(sizeof(uintptr_t)*(count+1))
-        assert names!=NULL
+        if names==NULL:
+            raise MemoryError("failed to allocate memory for %i atom names" % count)
         cdef Atom* atoms_return = <Atom*> malloc(sizeof(Atom)*(count+1))
-        assert atoms_return!=NULL
+        if atoms_return==NULL:
+            free(names)
+            raise MemoryError("failed to allocate memory for %i atoms" % count)
         from ctypes import create_string_buffer, addressof
         str_names = [create_string_buffer(x.encode("latin1")) for x in missing]
         cdef uintptr_t ptr

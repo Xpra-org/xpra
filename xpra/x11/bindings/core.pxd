@@ -10,8 +10,8 @@ cdef class X11CoreBindingsInstance:
     cdef Display * display
     cdef object display_name
     cdef bint is_stale(self) noexcept
-    cdef Atom xatom(self, str_or_int) noexcept
-    cdef Atom str_to_atom(self, atomstr) noexcept
+    cdef Atom xatom(self, str_or_int) except? 0
+    cdef Atom str_to_atom(self, atomstr) except? 0
 #    def get_error_text(self, code)
 
 cdef void import_check(modname)

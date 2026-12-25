@@ -944,7 +944,6 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
         self.context_check("add_screen_mode")
         log("add_screen_mode(%s, %i, %i, %i)", name, w, h, hz)
         cdef XRRModeInfo *new_mode = self.calculate_mode(name, w, h, hz)
-        assert new_mode!=NULL
         cdef RRMode mode = self._added_modes.get(name, 0)
         if mode:
             XRRFreeModeInfo(new_mode)
@@ -970,7 +969,7 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                 log("failed to remove older mode", exc_info=True)
         return mode
 
-    cdef XRRModeInfo *calculate_mode(self, name, unsigned int w, unsigned int h, double vrefresh) noexcept:
+    cdef XRRModeInfo *calculate_mode(self, name, unsigned int w, unsigned int h, double vrefresh):
         log("calculate_mode(%s, %i, %i, %f)", name, w, h, vrefresh)
         if vrefresh <= 0 or vrefresh > 500:
             log.warn("Warning: invalid vertical refresh rate specified: %i", vrefresh)
@@ -988,7 +987,8 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
 
         bname = name.encode("latin1")
         cdef XRRModeInfo *mode = XRRAllocModeInfo(bname, len(bname))
-        assert mode!=NULL
+        if mode==NULL:
+            raise MemoryError(f"failed to allocate mode {name!r}")
 
         xFront = round(w * timeHFront)
         xSync = round(w * timeHSync)
@@ -1007,10 +1007,9 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
         modeMinClock = max(minHSync * xTotal, minVSync * xTotal * yTotal * yFactor)
         # If minimum clock > maximum clock, the mode is impossible...
         if modeMinClock > modeMaxClock:
-            log.warn(f"Warning: cannot add mode {name}")
-            log.warn(f" clock {modeMinClock}Hz is above maximum value {modeMaxClock}Hz")
-            log.warn(" no suitable clocks could be found")
-            return NULL
+            XRRFreeModeInfo(mode)
+            raise ValueError(f"no suitable clock for mode {name!r}: "
+                             f"the minimum is {modeMinClock}Hz but the maximum is {modeMaxClock}Hz")
 
         idealClock = idealVSync * xTotal * yTotal * yFactor
         cdef unsigned long clock = min(modeMaxClock, max(modeMinClock, idealClock))
@@ -1054,7 +1053,8 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
         self.context_check("get_current_output")
         cdef Window window = XDefaultRootWindow(self.display)
         cdef XRRScreenResources *rsc = XRRGetScreenResourcesCurrent(self.display, window)
-        assert rsc!=NULL
+        if rsc==NULL:
+            raise RuntimeError("cannot access the screen resources")
         try:
             log("get_current_output() screen_resources: crtcs=%s, outputs=%s, modes=%s", rsc.ncrtc, rsc.noutput, rsc.nmode)
             if rsc.noutput==0:
@@ -1387,7 +1387,8 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
             for i in range(rsc.ncrtc):
                 m = monitor_defs.get(i, {})
                 crtc = rsc.crtcs[i]
-                assert rsc.noutput>i
+                if i>=rsc.noutput:
+                    raise RuntimeError(f"no output for crtc {i}, this display only has {rsc.noutput}")
                 output = rsc.outputs[i]
                 log(f"{i}: crtc {crtc} and output {output}: {m}")
                 crtc_info = XRRGetCrtcInfo(self.display, rsc, crtc)
@@ -1422,7 +1423,6 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                         mode_name = f"{width}x{height}@{hzstr}"
                         log("calculating mode %r", mode_name)
                         match_mode = self.calculate_mode(mode_name, width, height, hz)
-                        assert match_mode, "no mode to match"
                         #find an existing mode matching this resolution + vrefresh:
                         for j in range(output_info.nmode):
                             #find this exact RRMode in the screen modes info:
@@ -1462,7 +1462,6 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                                         continue
                                     else:
                                         new_modes[mode_name] = mode
-                            assert mode!=0, f"mode {width}x{height}@{hz} not found"
                             XRRAddOutputMode(self.display, output, mode)
                             log(f"mode {mode_name!r} ({mode:#x}) added to output {i} ({output})")
                     else:
@@ -1569,7 +1568,6 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                     monitor.height = height
                     monitor.mwidth = m.get("width-mm", dpi96(monitor.width))
                     monitor.mheight = m.get("height-mm", dpi96(monitor.height))
-                    assert rsc.noutput>i, f"only {rsc.noutput} outputs, cannot set {i}"
                     output = rsc.outputs[i]
                     monitor.outputs = &output
                     monitor.noutput = 1

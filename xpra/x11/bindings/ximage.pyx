@@ -413,7 +413,8 @@ cdef class XImageWrapper:
         self.bytesperpixel = bytesperpixel
 
     def set_pixel_format(self, pixel_format) -> None:
-        assert pixel_format is not None and pixel_format in RGB_FORMATS, "invalid pixel format: %s" % pixel_format
+        if pixel_format not in RGB_FORMATS:
+            raise ValueError(f"invalid pixel format: {pixel_format!r}")
         self.pixel_format = pixel_format
 
     def set_pixels(self, pixels: Sequence[Buffer]) -> None:

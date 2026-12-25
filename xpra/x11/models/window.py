@@ -367,7 +367,8 @@ class WindowModel(BaseWindowModel):
             X11Window.MapWindow(self.xid)
         # this is here to trigger X11 errors if any are pending
         # or if the window is deleted already:
-        assert X11Window.getGeometry(self.xid)
+        if not X11Window.getGeometry(self.xid):
+            raise Unmanageable(f"window {self.xid:x} disappeared during setup")
         self._internal_set_property("shown", False)
         self._internal_set_property("client-geometry", None)
 
@@ -390,7 +391,8 @@ class WindowModel(BaseWindowModel):
         self.desktop_geometry = (width, height)
         with xsync:
             geom = X11Window.getGeometry(self.corral_xid)
-            assert geom
+            if not geom:
+                raise XError(f"no geometry for corral window {self.corral_xid:x}")
             x, y, w, h = geom[:4]
             nx, ny = self._clamp_to_desktop(x, y, w, h)
             if nx != x or ny != y:
@@ -622,7 +624,8 @@ class WindowModel(BaseWindowModel):
         with xlog:
             if self.corral_xid:
                 geom = X11Window.getGeometry(self.corral_xid)
-                assert geom
+                if not geom:
+                    raise XError(f"no geometry for corral window {self.corral_xid:x}")
                 cx, cy, cw, ch = geom[:4]
                 if cx != x or cy != y or cw != w or ch != h:
                     X11Window.MoveResizeWindow(self.corral_xid, x, y, w, h)

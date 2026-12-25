@@ -59,7 +59,8 @@ def bytes_to_xsettings(d: bytes) -> tuple[int, list[tuple[int, str, Any, int]]]:
     DEBUG_XSETTINGS = envbool("XPRA_XSETTINGS_DEBUG", False)
     # parse xsettings according to
     # http://standards.freedesktop.org/xsettings-spec/xsettings-spec-0.5.html
-    assert len(d) >= 12, "_XSETTINGS_SETTINGS property is too small: %s" % len(d)
+    if len(d) < 12:
+        raise ValueError(f"_XSETTINGS_SETTINGS property is too small: {len(d)} bytes")
     if DEBUG_XSETTINGS:
         log("bytes_to_xsettings(%s)", tuple(d))
     byte_order, _, _, _, serial, n_settings = struct.unpack(b"=BBBBII", d[:12])
@@ -143,7 +144,8 @@ def xsettings_to_bytes(d: tuple[int, Sequence[tuple[int, str, Any, int]]]) -> by
             x += b'\0'*pad_len
             x += struct.pack(b"=I", last_change_serial)
             if setting_type == XSettingsType.Integer:
-                assert isinstance(value, int), f"invalid value type: integer wanted, not {type(value)}"
+                if not isinstance(value, int):
+                    raise TypeError(f"invalid value type: integer wanted, not {type(value)}")
                 x += struct.pack(b"=I", int(value))
             elif setting_type == XSettingsType.String:
                 value = strtobytes(value)
