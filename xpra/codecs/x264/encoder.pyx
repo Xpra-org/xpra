@@ -18,7 +18,7 @@ from xpra.util.str_fn import csv
 from xpra.util.objects import typedict, AtomicInteger
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.constants import (
-    VideoSpec, get_profile, get_level, get_level_value, get_level_tuple,
+    VideoSpec, CodecStateException, get_profile, get_level, get_level_value, get_level_tuple,
     get_x264_quality, get_x264_preset, get_subsampling_divs,
 )
 from collections import deque
@@ -697,11 +697,12 @@ cdef class Encoder:
         self.tune_param(&param, options)
 
         self.context = x264_encoder_open(&param)
+        if self.context == NULL:
+            raise CodecStateException(f"x264 context initialization failed for {self.width}x{self.height} {self.src_format}")
         cdef int maxd = x264_encoder_maximum_delayed_frames(self.context)
         log("x264 context=%#x, %7s %4ix%-4i quality=%i, speed=%i, content_types=%s", <uintptr_t> self.context, self.src_format, self.width, self.height, self.quality, self.speed, self.content_types)
         log("x264 maximum_delayed_frames=%i", maxd)
         log("x264 params: %s", self.get_param_info(&param))
-        assert self.context!=NULL,  "context initialization failed for format %s" % self.src_format
 
     cdef void reinit_encoder(self):
         # close and reopen the context so the SPS VUI is regenerated with the current
