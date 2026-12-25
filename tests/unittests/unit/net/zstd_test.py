@@ -55,7 +55,7 @@ class TestZstd(unittest.TestCase):
                 zstd.stream_compressor().compress, zstd.stream_decompressor().decompress,
             ):
                 with self.subTest(value=v, fn=fn):
-                    with self.assertRaises(Exception):
+                    with self.assertRaises(TypeError):
                         fn(v)
 
     def test_invalid_data(self) -> None:

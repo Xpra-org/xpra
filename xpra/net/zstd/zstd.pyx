@@ -17,6 +17,7 @@ log = Logger("zstd")
 
 
 cdef extern from "Python.h":
+    int PyObject_CheckBuffer(object obj)
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
     void PyBuffer_Release(Py_buffer *view)
     int PyBUF_ANY_CONTIGUOUS
@@ -131,6 +132,8 @@ cdef class compressor:
         cdef uint8_t* out_ptr
         cdef size_t r
 
+        if not PyObject_CheckBuffer(data):
+            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
             raise ValueError(f"failed to read data from {type(data)}")
         try:
@@ -177,6 +180,8 @@ cdef class decompressor:
         cdef uint8_t* out_ptr
         cdef size_t r
 
+        if not PyObject_CheckBuffer(data):
+            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
             raise ValueError(f"failed to read data from {type(data)}")
         try:
@@ -236,6 +241,8 @@ cdef class stream_compressor:
 
         if out_size == 0:
             out_size = 65536
+        if not PyObject_CheckBuffer(data):
+            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
             raise ValueError(f"failed to read data from {type(data)}")
         try:
@@ -326,6 +333,8 @@ cdef class stream_decompressor:
 
         if out_size == 0:
             out_size = 65536
+        if not PyObject_CheckBuffer(data):
+            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
             raise ValueError(f"failed to read data from {type(data)}")
         try:
@@ -362,6 +371,8 @@ def decompress(data: SizedBuffer, maxsize: int = MAX_DECOMPRESSED_SIZE):
     cdef const uint8_t* in_ptr
     cdef unsigned long long frame_size
 
+    if not PyObject_CheckBuffer(data):
+        raise TypeError(f"a bytes-like object is required, not {type(data)}")
     if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
         raise ValueError(f"failed to read data from {type(data)}")
     try:
