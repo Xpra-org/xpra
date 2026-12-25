@@ -26,8 +26,6 @@ XSETTINGS: Final[str] = "_XSETTINGS_SETTINGS"
 # constant type in prop.py:
 XSETTINGS_TYPE: Final[str] = "xsettings-settings"
 
-rxid: Final[int] = get_root_xid()
-
 XNone: Final[int] = 0
 
 
@@ -105,18 +103,18 @@ class XSettingsWatcher(XSettingsHelper, GObject.GObject):
     def __init__(self):
         GObject.GObject.__init__(self)
         XSettingsHelper.__init__(self)
-        add_event_receiver(rxid, self)
+        add_event_receiver(get_root_xid(), self)
         self._add_watch()
 
     def cleanup(self) -> None:
-        remove_event_receiver(rxid, self)
+        remove_event_receiver(get_root_xid(), self)
 
     def _add_watch(self) -> None:
         if owner := self.xsettings_owner():
             add_event_receiver(owner, self)
 
     def do_x11_client_message_event(self, event: X11Event) -> None:
-        if event.window == rxid and event.message_type == "MANAGER" and event.data[1] == self._selection_atom:
+        if event.window == get_root_xid() and event.message_type == "MANAGER" and event.data[1] == self._selection_atom:
             log("XSettings manager changed")
             self._add_watch()
             self.emit("xsettings-changed")
@@ -130,13 +128,15 @@ class XSettingsWatcher(XSettingsHelper, GObject.GObject):
 GObject.type_register(XSettingsWatcher)
 
 
-def main() -> None:
+def main() -> int:
     # pylint: disable=import-outside-toplevel
     from xpra.x11.subsystem.xsettings_prop import XSettingsNames
     from xpra.x11.bindings.display_source import init_display_source
     init_display_source()
     s = XSettingsHelper().get_settings()
-    assert s
+    if not s:
+        print("no XSettings found")
+        return 1
     seq, data = s
     print(f"XSettings: (sequence {seq})")
     for vtype, prop, value, serial in data:
@@ -147,7 +147,9 @@ def main() -> None:
         if serial > 0:
             vstr += f" (serial={serial:x})"
         print("%8s: %32s = %-32s" % (XSettingsNames.get(vtype, "?"), prop.decode(), vstr))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    sys.exit(main())
