@@ -18,7 +18,7 @@ from xpra.log import Logger
 with numpy_import_context("OpenGL: glx context", True):
     from OpenGL import GLX
     from OpenGL.GL import GL_VENDOR, GL_RENDERER, glGetString
-    from OpenGL.raw.GLX._types import struct__XDisplay, struct___GLXcontextRec
+    from OpenGL.raw.GLX._types import struct__XDisplay, GLXContext as GLXContextPointer
 
 log = Logger("opengl")
 
@@ -278,7 +278,7 @@ class GLXContext:
             glXCreateContextAttribsARB = GLX.glXGetProcAddress("glXCreateContextAttribsARB")
             log(f"{glXCreateContextAttribsARB=} {context_attrs=}")
             glXCreateContextAttribsARB.argtypes = [POINTER(struct__XDisplay), c_void_p, c_int, c_int, POINTER(c_int)]
-            glXCreateContextAttribsARB.restype = POINTER(struct___GLXcontextRec)
+            glXCreateContextAttribsARB.restype = GLXContextPointer
             self.context = glXCreateContextAttribsARB(self.xdisplay, fbconfig, 0, True, context_attrs)
         else:
             self.context = GLX.glXCreateNewContext(self.xdisplay, fbconfig, GLX.GLX_RGBA_TYPE, None, True)
