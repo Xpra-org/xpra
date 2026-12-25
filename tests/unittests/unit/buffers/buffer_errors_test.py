@@ -82,6 +82,10 @@ class BufferErrorsTest(unittest.TestCase):
             NotABuffer: TypeError, strided: BufferError, released: ValueError,
             NoneType: TypeError, int: TypeError,
         })
+        # only accepts `MemBuf` instances:
+        self.verify("xpra.buffers.membuf", lambda m, v: m.MemBufContext(v), {
+            NotABuffer: TypeError, NoneType: TypeError, bytes: TypeError,
+        })
 
 
 def main():

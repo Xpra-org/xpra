@@ -161,7 +161,7 @@ cdef class MemBufContext:
 
     def __init__(self, membuf):
         if not isinstance(membuf, MemBuf):
-            raise ValueError(f"{membuf!r} is not a MemBuf instance: {type(membuf)}")
+            raise TypeError(f"{membuf!r} is not a MemBuf instance: {type(membuf)}")
         self.membuf = membuf
 
     def is_readonly(self) -> bool:
