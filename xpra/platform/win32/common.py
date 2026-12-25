@@ -7,7 +7,7 @@
 from typing import Any
 
 from ctypes import (
-    WinDLL, WINFUNCTYPE, GetLastError,  # @UnresolvedImport
+    WinDLL, WINFUNCTYPE, WinError, GetLastError, get_last_error,  # @UnresolvedImport
     POINTER, Structure, Union,
     c_ulong, c_ushort, c_ubyte, c_int, c_long, c_void_p, c_size_t, c_ssize_t, c_char,
     byref, sizeof,
@@ -275,7 +275,7 @@ def GetMonitorInfo(hmonitor) -> dict[str, Any]:
     info.szDevice = ""
     info.cbSize = sizeof(MONITORINFOEX)
     if not GetMonitorInfoW(hmonitor, byref(info)):
-        raise OSError()  # @UndefinedVariable
+        raise WinError(get_last_error())
     monitor = info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.bottom
     work = info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom
     return {

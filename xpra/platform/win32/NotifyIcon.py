@@ -392,7 +392,8 @@ class win32NotifyIcon:
             iconPathName = iconPathName.replace("/", "\\")
         icon_flags = win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE
         try:
-            assert os.path.exists(iconPathName), "icon '%s' not found" % iconPathName
+            if not os.path.exists(iconPathName):
+                raise FileNotFoundError(f"icon {iconPathName!r} not found")
             img_type = win32con.IMAGE_ICON
             if iconPathName.lower().split(".")[-1] in ("png", "bmp"):
                 img_type = win32con.IMAGE_BITMAP
@@ -404,7 +405,8 @@ class win32NotifyIcon:
                 }.get(img_type))
             niwc = get_notifyicon_wnd_class()
             v = LoadImageW(niwc.hInstance, iconPathName, img_type, 0, 0, icon_flags)
-            assert v is not None
+            if not v:
+                raise WinError(get_last_error())
         except Exception:
             log.error("Error: failed to load icon '%s'", iconPathName, exc_info=True)
             return None
@@ -505,7 +507,8 @@ def get_notifyicon_wnd_class():
     global _notifyicon_wnd_class
     if _notifyicon_wnd_class is None:
         hmodule = HMODULE(0)
-        assert GetModuleHandleExA(0, None, byref(hmodule))
+        if not GetModuleHandleExA(0, None, byref(hmodule)):
+            raise WinError(get_last_error())
         log("GetModuleHandleExA(..)=%#x", int(hmodule.value))
 
         NIwc = WNDCLASSEX()

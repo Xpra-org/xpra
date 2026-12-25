@@ -101,7 +101,8 @@ def get_error() -> str:
 
 
 def do_print_pdf(hdc, title=b"PDF Print Test", pdf_data=None) -> int:
-    assert pdf_data, "no pdf data"
+    if not pdf_data:
+        raise ValueError("no pdf data to print")
     from xpra.log import Logger
     log = Logger("printing", "win32")
     log("pdfium=%s", pdfium)

@@ -655,7 +655,8 @@ cdef class D3D11DeviceContext:
     cdef ID3D11DeviceContext *context
 
     def __init__(self, devptr: uintptr_t):
-        assert devptr, "no device"
+        if not devptr:
+            raise ValueError("no D3D11 device")
         self.device = <ID3D11Device *> devptr
         self.context = NULL
 
@@ -720,7 +721,8 @@ cdef class D3D11Device:
     cdef object texture_pool
 
     def __init__(self, devptr: uintptr_t):
-        assert devptr, "no device"
+        if not devptr:
+            raise ValueError("no D3D11 device")
         self.device = <ID3D11Device *> devptr
         self.texture_pool = None
 

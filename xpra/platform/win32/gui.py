@@ -583,6 +583,8 @@ def get_workarea() -> tuple[int, int, int, int] | None:
             mi = GetMonitorInfo(m)
             mx1, my1, mx2, my2 = mi['Monitor']
             monitors.append((mx1, my1, mx2, my2))
+        if not monitors:
+            raise RuntimeError("no monitors found")
         minmx = min(x[0] for x in monitors)
         minmy = min(x[1] for x in monitors)
         maxmx = max(x[2] for x in monitors)
@@ -595,7 +597,8 @@ def get_workarea() -> tuple[int, int, int, int] | None:
             # absolute workarea / monitor coordinates:
             wx1, wy1, wx2, wy2 = mi['Work']
             workareas.append((wx1, wy1, wx2, wy2))
-        assert len(workareas) > 0
+        if not workareas:
+            raise RuntimeError("no monitor workareas found")
         minwx = min(w[0] for w in workareas)
         minwy = min(w[1] for w in workareas)
         maxwx = max(w[2] for w in workareas)

@@ -3,7 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-from ctypes import sizeof, byref, c_char
+from ctypes import WinError, get_last_error, sizeof, byref, c_char  # @UnresolvedImport
 from ctypes.wintypes import MAX_PATH
 
 from xpra.util.str_fn import strtobytes
@@ -42,7 +42,7 @@ def monochrome_cursor_pixels(hbmMask) -> tuple[bytes, int, int] | None:
     """
     bm = Bitmap()
     if not GetObjectA(hbmMask, sizeof(Bitmap), byref(bm)):
-        raise OSError()  # @UndefinedVariable
+        raise WinError(get_last_error())
     log("cursor mask bitmap: width=%i, height=%i, width bytes=%i, planes=%i, bits pixel=%i",
         bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, bm.bmPlanes, bm.bmBitsPixel)
     if bm.bmBitsPixel != 1 or bm.bmPlanes != 1 or bm.bmHeight % 2 or bm.bmWidth <= 0:
@@ -97,7 +97,7 @@ def get_cursor_data(hCursor) -> list | None:
     try:
         ii = ICONINFO()
         if not GetIconInfo(hCursor, byref(ii)):
-            raise OSError()  # @UndefinedVariable
+            raise WinError(get_last_error())
         icon_bitmaps += [handle for handle in (ii.hbmColor, ii.hbmMask) if handle]
         x = ii.xHotspot
         y = ii.yHotspot
@@ -106,7 +106,7 @@ def get_cursor_data(hCursor) -> list | None:
         iie = ICONINFOEXW()
         iie.cbSize = sizeof(ICONINFOEXW)
         if not GetIconInfoExW(hCursor, byref(iie)):
-            raise OSError()  # @UndefinedVariable
+            raise WinError(get_last_error())
         icon_bitmaps += [handle for handle in (iie.hbmColor, iie.hbmMask) if handle]
         name = iie.szResName[:MAX_PATH]
         log("wResID=%#x, sxModName=%s, szResName=%s", iie.wResID, iie.sxModName[:MAX_PATH], name)
@@ -119,17 +119,20 @@ def get_cursor_data(hCursor) -> list | None:
             return [0, 0, mono_w, mono_h, x, y, hCursor, mono_pixels, strtobytes(name)]
         bm = Bitmap()
         if not GetObjectA(ii.hbmColor, sizeof(Bitmap), byref(bm)):
-            raise OSError()  # @UndefinedVariable
+            raise WinError(get_last_error())
         log("cursor bitmap: type=%i, width=%i, height=%i, width bytes=%i, planes=%i, bits pixel=%i, bits=%#x",
             bm.bmType, bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, bm.bmPlanes, bm.bmBitsPixel, bm.bmBits or 0)
         w = bm.bmWidth
         h = bm.bmHeight
         dc = GetDC(None)
-        assert dc, "failed to get a drawing context"
+        if not dc:
+            raise RuntimeError("failed to get a drawing context")
         memdc = CreateCompatibleDC(dc)
-        assert memdc, "failed to get a compatible drawing context from %s" % dc
+        if not memdc:
+            raise RuntimeError("failed to get a compatible drawing context from %#x" % dc)
         bitmap = CreateCompatibleBitmap(dc, w, h)
-        assert bitmap, "failed to get a compatible bitmap from %s" % dc
+        if not bitmap:
+            raise RuntimeError("failed to get a %ix%i bitmap compatible with %#x" % (w, h, dc))
         old_handle = SelectObject(memdc, bitmap)
 
         # check if icon is animated:
@@ -138,7 +141,7 @@ def get_cursor_data(hCursor) -> list | None:
 
         # if not DrawIcon(memdc, 0, 0, hCursor):
         if not DrawIconEx(memdc, 0, 0, hCursor, w, h, 0, 0, win32con.DI_NORMAL):
-            raise OSError()  # @UndefinedVariable
+            raise WinError(get_last_error())
 
         buf_size = bm.bmWidthBytes * h
         buftype = c_char * buf_size

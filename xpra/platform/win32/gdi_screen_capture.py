@@ -59,7 +59,8 @@ def set_dwm_composition(value=DWM_EC_DISABLECOMPOSITION) -> bool:
 def get_desktop_bit_depth() -> int:
     desktop_wnd = GetDesktopWindow()
     dc = GetWindowDC(desktop_wnd)
-    assert dc, "failed to get a drawing context from the desktop window %s" % desktop_wnd
+    if not dc:
+        raise RuntimeError("failed to get a drawing context from the desktop window %#x" % (desktop_wnd or 0))
     bit_depth = GetDeviceCaps(dc, win32con.BITSPIXEL)
     log("get_desktop_bit_depth()=%i", bit_depth)
     ReleaseDC(desktop_wnd, dc)
@@ -273,12 +274,14 @@ def main(argv) -> int:
         consume_verbose_argv(argv, "win32")
         capture = GDICapture()
         image = capture.take_screenshot()
-        assert image, "failed to capture screenshot"
+        capture.clean()
+        if not image:
+            log.error("Error: failed to capture a screenshot")
+            return 1
         from xpra.platform.paths import get_download_dir
         filename = os.path.join(get_download_dir(), "gdi-screenshot-%i.png" % time.time())
         with open(filename, "wb") as f:
             f.write(image[4])
-        capture.clean()
     return 0
 
 
