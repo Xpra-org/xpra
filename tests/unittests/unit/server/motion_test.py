@@ -188,6 +188,18 @@ class TestMotion(unittest.TestCase):
             v = scroll_values(0, 0, x2, y2)
             assert not v, "scroll values %s found for images at %s and %s" % (v, (0, 0), (x2, y2))
 
+    def test_tall_image(self):
+        # more than 16383 lines used to loop forever:
+        H, N = 20000, 10
+        lines = b"".join((i+1).to_bytes(8, "little") for i in range(H+N))
+        sd = motion.ScrollData()
+        sd.update(lines[:H*8], 0, 0, 2, H, 8)
+        sd.update(lines[N*8:], 0, 0, 2, H, 8)
+        sd.calculate()
+        scrolls, non_scrolls = sd.get_scroll_values()
+        self.assertEqual(scrolls, {-N: {N: H-N}})
+        self.assertEqual(non_scrolls, {H-N: N})
+
     def test_csum_data(self):
         a1=[
             5992220345606009987, 15040563112965825180, 420530012284267555, 3380071419019115782, 14243596304267993264, 834861281570233459, 10803583843784306120, 1379296002677236226,
