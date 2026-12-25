@@ -5,8 +5,10 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from unittest.mock import Mock
 
 from xpra.net.common import Packet
+from xpra.net.control.common import ControlError
 from xpra.server.subsystem.sharing import SharingServer
 from xpra.server.subsystem.settings import SettingsServer
 from xpra.server.subsystem.stub import StubSubsystem
@@ -110,28 +112,58 @@ class SettingsTest(unittest.TestCase):
         self.server.setting_changed = self.settings.setting_changed
         sharing = SharingServer(self.server)
 
-        for arg, expected in (("no", False), ("yes", True)):
+        for arg, expected in (("no", False), ("yes", True), ("auto", None)):
             with self.subTest(arg=arg):
                 source.settings.clear()
-                self.assertEqual(sharing.control_command_set_lock(arg), f"lock set to {expected}")
+                self.assertEqual(sharing.control_command_set_lock(arg), f"lock set to {arg}")
                 self.assertIs(sharing.lock, expected)
-                self.assertEqual(source.settings, [("lock", expected), ("lock-toggle", False)])
+                self.assertEqual(source.settings, [("lock", expected is not False), ("lock-toggle", expected is None)])
+
+        source.settings.clear()
+        sharing.lock = True
+        with self.assertRaises(ControlError):
+            sharing.control_command_set_lock("flase")
+        self.assertIs(sharing.lock, True)
+        self.assertEqual(source.settings, [])
 
     def test_set_sharing_reports_parsed_value(self) -> None:
         source = FakeSource("one")
         self.server.sources[object()] = source
         self.server.setting_changed = self.settings.setting_changed
 
-        for arg, expected in (("no", False), ("yes", True)):
-            for current in (None, not expected, expected):
+        for arg, expected in (("no", False), ("yes", True), ("auto", None)):
+            for current in (None, False, True):
                 with self.subTest(arg=arg, current=current):
                     source.settings.clear()
                     sharing = SharingServer(self.server)
                     sharing.sharing = current
-                    self.assertEqual(sharing.control_command_set_sharing(arg), f"sharing set to {expected}")
+                    self.assertEqual(sharing.control_command_set_sharing(arg), f"sharing set to {arg}")
                     self.assertIs(sharing.sharing, expected)
-                    changed = [] if current is expected else [("sharing", expected), ("sharing-toggle", False)]
+                    changed = [] if current is expected else [
+                        ("sharing", expected is not False), ("sharing-toggle", expected is None),
+                    ]
                     self.assertEqual(source.settings, changed)
+
+        source.settings.clear()
+        sharing.sharing = False
+        with self.assertRaises(ControlError):
+            sharing.control_command_set_sharing("flase")
+        self.assertIs(sharing.sharing, False)
+        self.assertEqual(source.settings, [])
+
+    def test_set_sharing_disconnects(self) -> None:
+        self.server.disconnect_client = Mock()
+        source1, source2 = FakeSource("one"), FakeSource("two")
+        source1.counter, source2.counter = 1, 2
+        self.server.sources.update({1: source1, 2: source2})
+        self.server.setting_changed = self.settings.setting_changed
+        for arg, count in (("no", 1), ("auto", 0)):
+            with self.subTest(arg=arg):
+                self.server.disconnect_client.reset_mock()
+                sharing = SharingServer(self.server)
+                sharing.sharing = True
+                sharing.control_command_set_sharing(arg)
+                self.assertEqual(self.server.disconnect_client.call_count, count)
 
 
 def main():
