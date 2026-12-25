@@ -217,7 +217,7 @@ class SharingServer(StubSubsystem):
 
     def control_command_set_sharing(self, sharing) -> str:
         sharing = str_to_bool(sharing)
-        message = f"sharing set to {self.sharing}"
+        message = f"sharing set to {sharing}"
         if sharing == self.sharing:
             return message
         self.sharing = sharing

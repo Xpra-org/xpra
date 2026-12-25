@@ -33,6 +33,9 @@ class FakeSource:
     def set_client_readonly(self, readonly: bool) -> None:
         self.client_readonly = readonly
 
+    def requires_sharing(self) -> bool:
+        return True
+
 
 class FakeServer(FakeServerBase):
     """ stands in for the source lookups `ServerCore` delegates to `client-session` """
@@ -40,6 +43,7 @@ class FakeServer(FakeServerBase):
     def __init__(self):
         super().__init__()
         self.sources: dict = {}
+        self._server_sources = self.sources
 
     def get_server_source(self, proto):
         return self.sources.get(proto)
@@ -112,6 +116,22 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(sharing.control_command_set_lock(arg), f"lock set to {expected}")
                 self.assertIs(sharing.lock, expected)
                 self.assertEqual(source.settings, [("lock", expected), ("lock-toggle", False)])
+
+    def test_set_sharing_reports_parsed_value(self) -> None:
+        source = FakeSource("one")
+        self.server.sources[object()] = source
+        self.server.setting_changed = self.settings.setting_changed
+
+        for arg, expected in (("no", False), ("yes", True)):
+            for current in (None, not expected, expected):
+                with self.subTest(arg=arg, current=current):
+                    source.settings.clear()
+                    sharing = SharingServer(self.server)
+                    sharing.sharing = current
+                    self.assertEqual(sharing.control_command_set_sharing(arg), f"sharing set to {expected}")
+                    self.assertIs(sharing.sharing, expected)
+                    changed = [] if current is expected else [("sharing", expected), ("sharing-toggle", False)]
+                    self.assertEqual(source.settings, changed)
 
 
 def main():
