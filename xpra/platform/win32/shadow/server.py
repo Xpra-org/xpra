@@ -627,7 +627,7 @@ class ShadowServer(ShadowServerBase):
             if self.capture not in self._captures:
                 self._captures.append(self.capture)
         ourpid = os.getpid()
-        taskbar = FindWindowA("Shell_TrayWnd", None)
+        taskbar = FindWindowA(b"Shell_TrayWnd", None)
         windows: dict[int, tuple[str, tuple[int, int, int, int]]] = {}
 
         def enum_windows_cb(hwnd, lparam):

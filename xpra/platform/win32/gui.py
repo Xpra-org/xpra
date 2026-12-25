@@ -799,8 +799,9 @@ def show_desktop(b) -> None:
     else:
         v = MIN_ALL_UNDO
     try:
-        root = FindWindowA("Shell_TrayWnd", None)
-        assert root is not None, "cannot find 'Shell_TrayWnd'"
+        root = FindWindowA(b"Shell_TrayWnd", None)
+        if not root:
+            raise RuntimeError("cannot find the taskbar window 'Shell_TrayWnd'")
         SendMessageA(root, win32con.WM_COMMAND, v, 0)
     except Exception as e:
         log.warn("failed to call show_desktop(%s): %s", b, e)
