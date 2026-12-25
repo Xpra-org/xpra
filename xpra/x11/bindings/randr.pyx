@@ -947,6 +947,7 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
         assert new_mode!=NULL
         cdef RRMode mode = self._added_modes.get(name, 0)
         if mode:
+            XRRFreeModeInfo(new_mode)
             return mode
         cdef Window window = XDefaultRootWindow(self.display)
         try:
@@ -1357,12 +1358,15 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
             return False
         if max(monitor_defs.keys())>=rsc.ncrtc or min(monitor_defs.keys())<0:
             log.error("Error: invalid monitor indexes in %s", csv(monitor_defs.keys()))
+            XRRFreeScreenResources(rsc)
             return False
         if rsc.ncrtc<count:
             log.error(f"Error: only {rsc.ncrtc} crtcs for {count} monitors")
+            XRRFreeScreenResources(rsc)
             return False
         if rsc.noutput<count:
             log.error(f"Error: only {rsc.noutput} outputs for {count} monitors")
+            XRRFreeScreenResources(rsc)
             return False
         cdef RRMode mode
         cdef XRRModeInfo *match_mode = NULL
@@ -1430,7 +1434,7 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                                     rsc.modes[k].dotClock==match_mode.dotClock
                                     ):
                                     mode = output_info.modes[j]
-                                    mode_name = s(rsc.modes[j].name)
+                                    mode_name = s(rsc.modes[k].name)
                                     log("using existing output mode %r (%#x) for %ix%i",
                                         mode_name, mode, width, height)
                                     break
@@ -1461,7 +1465,6 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                             assert mode!=0, f"mode {width}x{height}@{hz} not found"
                             XRRAddOutputMode(self.display, output, mode)
                             log(f"mode {mode_name!r} ({mode:#x}) added to output {i} ({output})")
-                        XRRFreeModeInfo(match_mode)
                     else:
                         noutput = 0
 
@@ -1499,6 +1502,9 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                         log.info(f"setting dummy crtc and output {i} to:")
                         log.info(f" {width}x{height} {hz}Hz ({mmw}x{mmh} mm, {dpiinfo}){posinfo}")
                 finally:
+                    if match_mode:
+                        XRRFreeModeInfo(match_mode)
+                        match_mode = NULL
                     if output_info:
                         XRRFreeOutputInfo(output_info)
                         output_info = NULL
