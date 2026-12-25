@@ -559,6 +559,7 @@ cdef class Encoder:
     def compress_image(self, image: ImageWrapper, options: typedict) -> Tuple[bytes, Dict]:
         cdef MFEncodedFrame frame
         cdef MFEncodeStatus status
+        cdef MFTuningInfo tuning
 
         assert self.context != NULL, "encoder is closed"
 
@@ -647,6 +648,12 @@ cdef class Encoder:
             client_options["type"] = "IDR"
         if frame.delayed > 0:
             client_options["delayed"] = frame.delayed
+            if self.frames == 0:
+                mf_encoder_get_tuning_info(self.context, &tuning)
+                if tuning.bframes == 0:
+                    # the frames are late, but still in order.
+                    # (if the MFT did not let us turn b-frames off, then we cannot tell)
+                    client_options["b-frames"] = False
         if self.frames == 0:
             client_options["profile"] = self.profile
         self.frames += 1
@@ -656,6 +663,7 @@ cdef class Encoder:
         """ ask the encoder for a frame it is still holding (see `mf_encoder_flush`) """
         cdef MFEncodedFrame frame
         cdef MFEncodeStatus status
+        cdef MFTuningInfo tuning
         if self.context == NULL:
             return b"", {}
         with nogil:
@@ -675,6 +683,12 @@ cdef class Encoder:
             client_options["type"] = "IDR"
         if frame.delayed > 0:
             client_options["delayed"] = frame.delayed
+            if self.frames == 0:
+                mf_encoder_get_tuning_info(self.context, &tuning)
+                if tuning.bframes == 0:
+                    # the frames are late, but still in order.
+                    # (if the MFT did not let us turn b-frames off, then we cannot tell)
+                    client_options["b-frames"] = False
         self.frames += 1
         log("mf flushed %8d bytes keyframe=%s delayed=%d",
             frame.data_len, bool(frame.is_keyframe), frame.delayed)
