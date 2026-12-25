@@ -81,7 +81,13 @@ def query() -> dict[str, Any]:
         return info
     cdef drmDevicePtr[16] devices
     count = drmGetDevices(devices, 16)
-    assert 0<count<16
+    if count<0:
+        log.error(f"Error querying drm devices: {count}")
+        return info
+    if count>16:
+        # `drmGetDevices` returns the number of devices found, but it only fills the array we give it:
+        log.warn(f"Warning: found {count} drm devices, only using the first 16")
+        count = 16
     log(f"{count} drm devices found")
     cdef char *path
     cdef int fd
