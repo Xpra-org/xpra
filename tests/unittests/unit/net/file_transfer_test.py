@@ -683,6 +683,17 @@ class TestFileTransferHandler(unittest.TestCase):
         self.assertFalse(result)
         fth.cleanup()
 
+    def test_send_file_truncated(self):
+        from xpra.net import file_transfer
+        fth = MinimalFTH()
+        fth.file_transfer = True
+        fth.remote_file_transfer = True
+        with patch.object(file_transfer, "filelog") as log:
+            self.assertFalse(fth.send_file("f.txt", "", b"data", 5))
+        self.assertEqual(log.error.call_count, 2)
+        self.assertEqual(fth.sent, [])
+        fth.cleanup()
+
     def test_send_file_success(self):
         fth = MinimalFTH()
         fth.file_transfer = True

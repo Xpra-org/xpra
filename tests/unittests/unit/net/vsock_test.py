@@ -60,6 +60,14 @@ class VsockTest(unittest.TestCase):
             listener.accept()
         self.assertEqual(count_fds(), fds)
 
+    def test_invalid_arguments(self) -> None:
+        for fn in (self.vsock.bind_vsocket, self.vsock.connect_vsocket):
+            for port in (0, 65536):
+                with self.assertRaisesRegex(ValueError, f"invalid vsock port {port}"):
+                    fn(port=port)
+            with self.assertRaisesRegex(ValueError, "invalid vsock socket type 99"):
+                fn(sock_type=99, port=1000)
+
     def test_errors(self) -> None:
         listener, port = self.listen()
         fds = count_fds()

@@ -82,7 +82,8 @@ def get_digest_module(digest: str) -> Callable | None:
 
 
 def choose_digest(options: Sequence[str]) -> str:
-    assert len(options) > 0, "no digest options"
+    if not options:
+        raise ValueError("no digest options")
     log(f"choose_digest({options})")
     # prefer stronger hashes:
     for h in ("sha512", "sha384", "sha256", "sha224"):
@@ -99,7 +100,10 @@ def choose_digest(options: Sequence[str]) -> str:
 
 
 def gendigest(digest: str, password_in, salt_in: SizedBuffer) -> bytes:
-    assert password_in and salt_in
+    if not password_in:
+        raise ValueError(f"no value to use with digest {digest!r}")
+    if not salt_in:
+        raise ValueError(f"no salt to use with digest {digest!r}")
     salt: bytes = memoryview_to_bytes(salt_in)
     password: bytes = strtobytes(password_in)
     if digest == "des":

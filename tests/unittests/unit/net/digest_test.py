@@ -30,6 +30,16 @@ class TestDigest(unittest.TestCase):
             except TypeError:
                 pass
 
+    def test_missing_arguments(self):
+        for args, message in (
+            (("xor", "", b"0" * 16), "no value"),
+            (("xor", "bar", b""), "no salt"),
+        ):
+            with self.assertRaisesRegex(ValueError, message):
+                gendigest(*args)
+        with self.assertRaisesRegex(ValueError, "no digest options"):
+            choose_digest(())
+
     # noinspection PyTypeChecker
     def test_all_digests(self):
         for digest in get_digests():

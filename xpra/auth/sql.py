@@ -25,7 +25,8 @@ class Authenticator(SQLAuthenticator):
         self.db = None
         self.uri = kwargs.pop("uri", None)
         super().__init__(**kwargs)
-        assert self.uri, "missing database uri"
+        if not self.uri:
+            raise ValueError("sql authentication requires a database `uri`")
 
     def db_cursor(self, sql: str, *sqlargs):
         # keep a reference to the connection so that it doesn't get garbage collected just yet

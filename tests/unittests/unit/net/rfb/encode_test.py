@@ -28,11 +28,13 @@ class RFBEncodeTest(unittest.TestCase):
             with self.subTest(length=length):
                 self.assertEqual(len(encode.tight_header(RFBEncoding.TIGHT, 0, 0, 1, 1, 0x90, length)),
                                  len(encode.make_header(RFBEncoding.TIGHT, 0, 0, 1, 1)) + suffix_size)
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(ValueError):
             encode.tight_header(RFBEncoding.TIGHT, 0, 0, 1, 1, 0, 4_194_303)
 
     def test_raw_pixels_and_rowstride(self):
         self.assertEqual(encode.raw_pixels(None), b"")
+        with self.assertRaisesRegex(ValueError, "expected 8 bytes for 2x1 BGRX but got 7"):
+            encode.raw_pixels(image(b"1234567"))
         pixels = b"abcdefghPAD!ijklmnopPAD!"
         img = image(pixels, width=2, height=2, rowstride=12)
         self.assertEqual(encode.raw_pixels(img), b"abcdefghijklmnop")

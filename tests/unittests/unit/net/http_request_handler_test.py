@@ -842,7 +842,7 @@ class TestFindBackgroundPath(unittest.TestCase):
 
     def test_invalid_format_raises(self):
         from xpra.net.http.handler import find_background_path
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(ValueError):
             find_background_path("gif")
 
     def test_returns_string_for_png(self):

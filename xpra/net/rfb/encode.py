@@ -72,9 +72,10 @@ def raw_pixels(img: ImageWrapper | None) -> SizedBuffer:
     if img.get_rowstride() != w * Bpp:
         img.restride(w * Bpp)
     pixels = img.get_plane(0)
-    assert len(pixels) >= Bpp * w * h, "expected %i pixels for %ix%i-%i but got %i" % (
-        Bpp * w * h, w, h, Bpp, len(pixels))
-    return pixels[:Bpp * w * h]
+    size = Bpp * w * h
+    if len(pixels) < size:
+        raise ValueError(f"expected {size} bytes for {w}x{h} {img.get_pixel_format()} but got {len(pixels)}")
+    return pixels[:size]
 
 
 def zlib_encode(window: Any, x: int, y: int, w: int, h: int, compressor: Any = None) -> Sequence[bytes]:
@@ -124,7 +125,8 @@ def tight_header(encoding: int, x: int, y: int, w: int, h: int, control: int, le
     elif length < 16383:
         header += struct.pack(b"!BB", 0x80 + (length & 0x7F), length >> 7)
     else:
-        assert length < 4194303
+        if length >= 4194303:
+            raise ValueError(f"{length} bytes is too big for tight encoding")
         header += struct.pack(b"!BBB", 0x80 + (length & 0x7F), 0x80 + ((length >> 7) & 0x7F), length >> 14)
     log("tight header for %i bytes %s", length, hexstr(header))
     return header

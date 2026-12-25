@@ -321,7 +321,8 @@ def directory_location(url: str) -> str:
 
 
 def find_background_path(fmt="png") -> str:
-    assert fmt in ("png", "jpg"), f"unsupported background image type: {fmt!r}"
+    if fmt not in ("png", "jpg"):
+        raise ValueError(f"unsupported background image type: {fmt!r}")
     from xpra.platform.paths import get_desktop_background_paths
     paths = get_desktop_background_paths()
     path = ""
@@ -429,7 +430,10 @@ def load_path(accept_encoding: list[str], path: str) -> tuple[int, dict[str, Any
             # read pre-gzipped file:
             with open(compressed_path, "rb") as cf:
                 content = read_file(cf, compressed_path, os.fstat(cf.fileno()))
-            assert content, f"no data in {compressed_path!r}"
+            if not content:
+                # ie: it is being re-generated
+                log.warn(f"Warning: no data in {compressed_path!r}")
+                continue
             extra_headers["Content-Encoding"] = enc
             break
         if not content:

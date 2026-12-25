@@ -767,7 +767,8 @@ class SocketProtocol:
 
     def enable_default_encoder(self) -> None:
         opts = packet_encoding.get_enabled_encoders()
-        assert opts, "no packet encoders available!"
+        if not opts:
+            raise RuntimeError("no packet encoders available")
         self.enable_encoder(opts[0])
 
     def enable_encoder_from_caps(self, caps: typedict) -> bool:

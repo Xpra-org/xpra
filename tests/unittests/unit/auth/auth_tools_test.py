@@ -64,6 +64,11 @@ class AuthToolsTest(unittest.TestCase):
         self.assertEqual(run_tool(name, uri, "remove", "foo")[0], 0)
         self.assertIn("no rows found", run_tool(name, uri, "list")[1])
 
+    def test_missing_uri(self) -> None:
+        for name in ("sql", "mysql"):
+            with self.assertRaisesRegex(ValueError, f"{name} authentication requires a database"):
+                import_module(f"xpra.auth.{name}").Authenticator(username="foo")
+
     def test_sqlite(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             self.verify_database("sqlite", os.path.join(directory, "test.sdb"))

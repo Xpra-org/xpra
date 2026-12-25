@@ -1141,7 +1141,11 @@ class FileTransferHandler(FileTransferAttributes):
                 else:
                     ask |= self.remote_open_files_ask
                     action = "open"
-        assert len(data) >= filesize, "data is smaller then the given file size!"
+        if len(data) < filesize:
+            # ie: the file was truncated whilst we were reading it
+            logger.error("Error: cannot %s %r", action, filename)
+            logger.error(" expected %i bytes but only got %i", filesize, len(data))
+            return False
         data = data[:filesize]  # gio may null terminate it
         logger("send_file%s action=%s, ask=%s",
                (filename, mimetype, type(data), f"{filesize} bytes", printit, openit, options), action, ask)

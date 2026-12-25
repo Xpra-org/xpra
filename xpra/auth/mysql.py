@@ -48,7 +48,8 @@ class Authenticator(SQLAuthenticator):
     def __init__(self, **kwargs):
         self.uri = kwargs.pop("uri", "")
         super().__init__(**kwargs)
-        assert self.uri, "missing database uri"
+        if not self.uri:
+            raise ValueError("mysql authentication requires a database `uri`")
 
     def db_cursor(self, sql: str, *sqlargs):
         db = db_from_uri(self.uri)

@@ -233,7 +233,10 @@ def delete_service(service, protocol: str, socktype: str,
                    internal_port: int,
                    external_ip: str, external_port: int, remote_host: str) -> None:
     delete = get_action(service, "DeletePortMapping")
-    assert delete, "cannot find delete action"
+    if not delete:
+        log.error("Error: cannot remove the UPnP port mapping for external port %i", external_port)
+        log.error(" service %s does not support 'DeletePortMapping'", service)
+        return
     try:
         kwargs: dict[str, Any] = {
             "NewRemoteHost": remote_host,

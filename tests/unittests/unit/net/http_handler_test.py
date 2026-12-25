@@ -240,6 +240,26 @@ class TestLoadPath(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_pre_compressed_file_truncated(self):
+        # the pre-compressed file may be truncated just before we read it
+        from xpra.net.http import handler
+        raw = b"hello"
+
+        def read_file(f, path, *args) -> bytes:
+            return b"" if path.endswith(".gzip") else f.read()
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "data.html")
+            for filename, data in ((path, raw), (path + ".gzip", b"compressed")):
+                with open(filename, "wb") as f:
+                    f.write(data)
+            with patch.object(handler, "HTTP_ACCEPT_ENCODING", ("gzip", )), \
+                    patch.object(handler, "read_file", read_file), patch.object(handler, "log") as log:
+                code, headers, content = load_path(["gzip"], path)
+            log.warn.assert_called_once()
+        self.assertEqual((code, content), (200, raw))
+        self.assertNotIn("Content-Encoding", headers)
+
     def test_pre_compressed_file_used(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "data.html")
