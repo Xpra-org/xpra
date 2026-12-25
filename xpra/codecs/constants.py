@@ -170,6 +170,13 @@ def check_rgb_buffer(rgb_format: str, size: int, width: int, height: int, rowstr
     check_plane_buffer(size, width, height, rowstride, bpp, f"{rgb_format} {what}")
 
 
+def get_sample_size(pixel_format: str) -> int:
+    """Return the number of bytes per sample for a planar pixel format."""
+    if pixel_format.endswith(("P10", "P16", "LE")):
+        return 2
+    return 1
+
+
 def get_subsampling(pixel_format: str) -> str:
     # "YUV420P16" and "YUV420P10" are the same as "YUV420P" when it comes to subsampling:
     return pixel_format.replace("P16", "P").replace("P10", "P")

@@ -305,13 +305,33 @@ class Test_CSC_Colorspace(unittest.TestCase):
             converter.init_context(w, h, "YUV420P", w, h, "BGRX", typedict())
             out = converter.convert_image(image)
             stride = out.get_rowstride()
-            pixels = memoryview_to_bytes(out.get_plane(0))
+            pixels = memoryview_to_bytes(out.get_pixels())
             # every pixel is the same grey, including the last row and column:
             expected = pixels[:4] * w
             self.assertEqual(expected[3], 255)
             with self.subTest(width=w, height=h):
                 for y in range(h):
                     self.assertEqual(pixels[y * stride:y * stride + w * 4], expected)
+
+    def test_csc_cython_rejects_invalid_planar_buffers(self):
+        csc = loader.load_codec("csc_cython")
+        if not csc:
+            self.skipTest("csc_cython is not available")
+        for pixel_format, strides, plane_sizes in (
+            ("YUV420P", (4, 1, 2), (16, 4, 4)),  # U rowstride is too short
+            ("YUV420P", (4, 2, 2), (16, 3, 4)),  # U buffer is too short
+            ("YUV420P10", (8, 4, 4), (32, 7, 8)),  # 16-bit U buffer is too short
+        ):
+            with self.subTest(pixel_format=pixel_format, strides=strides, plane_sizes=plane_sizes):
+                image = ImageWrapper(0, 0, 4, 4, tuple(bytes(size) for size in plane_sizes),
+                                     pixel_format, 24, strides, planes=ImageWrapper.PLANAR_3)
+                converter = csc.Converter()
+                converter.init_context(4, 4, pixel_format, 4, 4, "BGRX", typedict())
+                try:
+                    with self.assertRaises(ValueError):
+                        converter.convert_image(image)
+                finally:
+                    converter.clean()
 
     def test_libyuv_downscale_thin_lines(self):
         # 1-pixel lines every 5 pixels must come out as the same grey when downscaling by 5,

@@ -13,7 +13,7 @@ from typing import Any, Tuple, Dict
 from collections.abc import Sequence
 
 from xpra.util.objects import typedict
-from xpra.codecs.constants import CSCSpec, get_subsampling_divs, get_plane_name
+from xpra.codecs.constants import CSCSpec, get_subsampling_divs, get_plane_name, get_sample_size, check_plane_buffer
 from xpra.codecs.image import ImageWrapper
 
 from xpra.log import Logger
@@ -1322,21 +1322,17 @@ cdef class Converter:
         assert image.get_width()>=self.src_width, "invalid image width: %s (minimum is %s)" % (image.get_width(), self.src_width)
         assert image.get_height()>=self.src_height, "invalid image height: %s (minimum is %s)" % (image.get_height(), self.src_height)
         assert image.get_pixels(), "failed to get pixels from %s" % image
-        # each plane is read for `src_height/ydiv` rows of `rowstride` bytes,
-        # so check that the buffers really are that big:
+        # each plane is read for `src_height/ydiv` rows of `src_width/xdiv` samples,
+        # so check that the rowstrides and buffers really are that big:
         planes = image.get_pixels()
         strides = image.get_rowstride()
         divs = get_subsampling_divs(self.src_format)
-        cdef unsigned int ydiv, plane_height
-        cdef Py_ssize_t min_len
+        sample_size = get_sample_size(self.src_format)
         for i in range(3):
-            ydiv = divs[i][1]
-            plane_height = (self.src_height + ydiv - 1) // ydiv
-            min_len = <Py_ssize_t> strides[i] * plane_height
+            xdiv, ydiv = divs[i]
             with buffer_context(planes[i]) as bc:
-                if len(bc) < min_len:
-                    raise ValueError("buffer for plane %s is too small: %i bytes, %i needed" % (
-                        get_plane_name(self.src_format, i), len(bc), min_len))
+                check_plane_buffer(len(bc), (self.src_width + xdiv - 1) // xdiv, (self.src_height + ydiv - 1) // ydiv,
+                                   strides[i], sample_size, f"{self.src_format} plane {get_plane_name(self.src_format, i)}")
 
     def GBRP10_to_r210(self, image: ImageWrapper) -> CythonImageWrapper:
         self.validate_planar3_image(image)
