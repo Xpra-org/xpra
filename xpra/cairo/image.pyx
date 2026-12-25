@@ -28,6 +28,7 @@ from collections.abc import Sequence
 
 from cairo import ImageSurface
 
+from cpython.pycapsule cimport PyCapsule_Import
 from libc.stdint cimport uintptr_t
 from libc.string cimport memcpy, memset
 from xpra.buffers.membuf cimport buffer_context
@@ -41,7 +42,6 @@ RGB24_RESET_ALPHA = envbool("XPRA_RGB24_RESET_ALPHA", False)
 cdef extern from "Python.h":
     ctypedef struct PyObject:
         pass
-    void * PyCapsule_Import(const char *name, int no_block)
 
 cdef extern from "cairo/cairo.h":
     ctypedef struct cairo_surface_t:
