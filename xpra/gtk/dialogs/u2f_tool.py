@@ -74,7 +74,7 @@ def main(argv: list[str]) -> int:
                 return 1
         public_key_filenames = []
         for d in get_user_conf_dirs():
-            public_key_filenames += glob.glob(os.path.join(d, "u2f*.pub"))
+            public_key_filenames += glob.glob(os.path.join(d, "u2f*-pub.hex"))
         if public_key_filenames:
             info(" found %i existing public keys" % (len(public_key_filenames)),
                  *((" - %s" % x) for x in public_key_filenames))
@@ -110,12 +110,11 @@ def main(argv: list[str]) -> int:
         # find a filename we can use for this public key:
         i = 1
         while True:
-            c = ""
-            if i > 1:
-                c = "-%i"
+            c = "" if i == 1 else "-%i" % i
             public_key_filename = os.path.join(conf_dir, "u2f%s-pub.hex" % c)
             if not os.path.exists(public_key_filename):
                 break
+            i += 1
         with open(public_key_filename, "wb") as f:
             f.write(hexstr(pubkey).encode("latin1"))
         info(
