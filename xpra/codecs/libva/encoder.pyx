@@ -27,13 +27,9 @@ from xpra.log import Logger
 
 log = Logger("encoder", "libva")
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint8_t, uintptr_t
 from libc.string cimport memset
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 cdef void libva_log_callback(const char *msg) noexcept with gil:
@@ -421,10 +417,8 @@ cdef class Encoder:
         memset(&y_buf, 0, sizeof(Py_buffer))
         memset(&uv_buf, 0, sizeof(Py_buffer))
         try:
-            if PyObject_GetBuffer(pixels[0], &y_buf, PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read NV12 Y plane from %s" % type(pixels[0]))
-            if PyObject_GetBuffer(pixels[1], &uv_buf, PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read NV12 UV plane from %s" % type(pixels[1]))
+            PyObject_GetBuffer(pixels[0], &y_buf, PyBUF_ANY_CONTIGUOUS)
+            PyObject_GetBuffer(pixels[1], &uv_buf, PyBUF_ANY_CONTIGUOUS)
             check_plane_buffer(y_buf.len, self.width, self.height, y_stride, 1, "NV12 Y plane")
             # the UV plane has half the rows, each with `width / 2` pairs of samples:
             check_plane_buffer(uv_buf.len, self.width, self.height // 2, uv_stride, 1, "NV12 UV plane")

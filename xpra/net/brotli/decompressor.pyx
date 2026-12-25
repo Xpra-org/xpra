@@ -3,7 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint8_t, uint32_t
 from xpra.buffers.membuf cimport MemBuf, getbuf
 
@@ -11,9 +11,6 @@ from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.log import Logger
 log = Logger("brotli")
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "brotli/decode.h":
     ctypedef enum BrotliDecoderResult:
@@ -84,8 +81,7 @@ def decompress(data, maxsize=MAX_DECOMPRESSED_SIZE) -> bytes:
     cdef BrotliDecoderResult r
     chunks = []
 
-    if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-        raise ValueError("failed to read data from %s" % type(data))
+    PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
     in_ptr = <const uint8_t*> in_buf.buf
     available_in = in_buf.len
     log("brotli.decompress(%i bytes, %i)", available_in, maxsize)

@@ -6,7 +6,7 @@
 # cython: wraparound=False
 
 
-from cpython.buffer cimport PyObject_CheckBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyObject_CheckBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint32_t, uint8_t
 
 from xpra.buffers.membuf cimport MemBuf, getbuf
@@ -15,10 +15,6 @@ from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.log import Logger
 
 log = Logger("zstd")
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 cdef extern from "zstd.h":
@@ -132,8 +128,7 @@ cdef class compressor:
 
         if not PyObject_CheckBuffer(data):
             raise TypeError(f"a bytes-like object is required, not {type(data)}")
-        if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError(f"failed to read data from {type(data)}")
+        PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input_size = in_buf.len
             bound = ZSTD_compressBound(in_buf.len)
@@ -180,8 +175,7 @@ cdef class decompressor:
 
         if not PyObject_CheckBuffer(data):
             raise TypeError(f"a bytes-like object is required, not {type(data)}")
-        if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError(f"failed to read data from {type(data)}")
+        PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input_size = in_buf.len
             in_ptr = <const uint8_t*> in_buf.buf
@@ -241,8 +235,7 @@ cdef class stream_compressor:
             out_size = 65536
         if not PyObject_CheckBuffer(data):
             raise TypeError(f"a bytes-like object is required, not {type(data)}")
-        if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError(f"failed to read data from {type(data)}")
+        PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input.src = in_buf.buf
             input.size = in_buf.len
@@ -341,8 +334,7 @@ cdef class stream_decompressor:
             out_size = 65536
         if not PyObject_CheckBuffer(data):
             raise TypeError(f"a bytes-like object is required, not {type(data)}")
-        if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError(f"failed to read data from {type(data)}")
+        PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input.src = in_buf.buf
             input.size = in_buf.len
@@ -382,8 +374,7 @@ def decompress(data: SizedBuffer, maxsize: int = MAX_DECOMPRESSED_SIZE):
 
     if not PyObject_CheckBuffer(data):
         raise TypeError(f"a bytes-like object is required, not {type(data)}")
-    if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-        raise ValueError(f"failed to read data from {type(data)}")
+    PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
     try:
         in_ptr = <const uint8_t*> in_buf.buf
         frame_size = ZSTD_getFrameContentSize(in_ptr, in_buf.len)

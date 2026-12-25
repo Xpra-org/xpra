@@ -17,16 +17,13 @@ from xpra.util.io import path_permission_info
 from xpra.util.str_fn import print_nested_dict
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.constants import get_subsampling_divs
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from xpra.buffers.membuf cimport memalign, memfree, buffer_context    # pylint: disable=syntax-error
 
 
 from libc.stdint cimport uint32_t, uint8_t
 from libc.string cimport memset, memcpy
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "sys/ioctl.h":
     int ioctl(int fd, unsigned long request, ...)
@@ -465,8 +462,7 @@ cdef class VirtualWebcam:
 
         cdef Py_buffer py_buf[3]
         for i in range(3):
-            if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError(f"failed to read pixel data from {type(planes[i])}")
+            PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
 
         cdef unsigned char *Ybuf = <unsigned char *> py_buf[0].buf
         cdef unsigned char *Ubuf = <unsigned char *> py_buf[1].buf

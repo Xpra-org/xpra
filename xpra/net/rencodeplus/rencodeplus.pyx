@@ -30,16 +30,12 @@ from collections.abc import Sequence, Mapping
 
 from xpra.common import SizedBuffer
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from cpython cimport bool
 from libc.stdlib cimport realloc, free
 from libc.string cimport memcpy
 
 __version__ = ("Cython", 1, 0, 10)
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 cdef bool big_endian = sys.byteorder != "little"
@@ -245,8 +241,7 @@ cdef inline void encode_float64(char **buf, unsigned int *pos, double x):
 
 cdef inline void encode_memoryview(char **buf, unsigned int *pos, mem):
     cdef Py_buffer mv
-    if PyObject_GetBuffer(mem, &mv, PyBUF_ANY_CONTIGUOUS):
-        raise ValueError(f"failed to read data from {type(mem)}")
+    PyObject_GetBuffer(mem, &mv, PyBUF_ANY_CONTIGUOUS)
     cdef int lx = mv.len
     cdef char *p
     try:

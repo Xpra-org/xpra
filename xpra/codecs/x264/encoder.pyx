@@ -23,7 +23,7 @@ from xpra.codecs.constants import (
 )
 from collections import deque
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.string cimport memset
 from libc.stdint cimport int64_t, uint64_t, uint8_t, uintptr_t
 from xpra.buffers.membuf cimport memalign, memfree
@@ -51,10 +51,6 @@ DATAGRAM_DPB_SIZE = envint("XPRA_X264_DATAGRAM_DPB_SIZE", 4)
 
 
 DEF X264_MBINFO_CONSTANT = 1
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 cdef extern from "string.h":
@@ -1097,8 +1093,7 @@ cdef class Encoder:
             if self.src_format.find("RGB")>=0 or self.src_format.find("BGR")>=0:
                 if len(pixels)==0 or istrides<=0:
                     raise ValueError("invalid image: %i bytes with rowstride %i" % (len(pixels), istrides))
-                if PyObject_GetBuffer(pixels, &py_buf[0], PyBUF_ANY_CONTIGUOUS):
-                    raise ValueError(f"failed to read pixel data from {type(pixels)}")
+                PyObject_GetBuffer(pixels, &py_buf[0], PyBUF_ANY_CONTIGUOUS)
                 # x264 reads `i_stride * height` bytes from the plane, so make sure
                 # the buffer really is that big - the image metadata cannot be trusted
                 # to match the buffer it came with:
@@ -1115,8 +1110,7 @@ cdef class Encoder:
                 divs = get_subsampling_divs(self.src_format)
                 for i in range(3):
                     xdiv, ydiv = divs[i]
-                    if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                        raise ValueError(f"failed to read pixel data from {type(pixels[i])}")
+                    PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
                     if istrides[i] < self.width // xdiv:
                         raise ValueError("invalid stride %i for width %i of plane %s" % (
                             istrides[i], self.width // xdiv, "YUV"[i]))

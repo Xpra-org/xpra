@@ -9,16 +9,13 @@
 import struct
 
 from xpra.common import SizedBuffer
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uintptr_t
 from xpra.buffers.membuf cimport MemBuf, getbuf
 
 from xpra.log import Logger
 log = Logger("lz4")
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "lz4_compat.h":
     int LZ4_versionNumber()
@@ -52,8 +49,7 @@ cdef class compressor:
 
     def compress(self, data: SizedBuffer, int acceleration=1, int max_size=0, int store_size=True) -> memoryview:
         cdef Py_buffer in_buf
-        if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError("failed to read data from %s" % type(data))
+        PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         if in_buf.len > LZ4_MAX_INPUT_SIZE:
             PyBuffer_Release(&in_buf)
             log("input is too large")
@@ -101,8 +97,7 @@ def decompress(data: SizedBuffer, int max_size=0, int size=0) -> memoryview:
     if size > LZ4_MAX_INPUT_SIZE:
         raise ValueError("data would overflow lz4 max input size %i" % LZ4_MAX_INPUT_SIZE)
     cdef Py_buffer in_buf
-    if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-        raise ValueError("failed to read data from %s" % type(data))
+    PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
     cdef MemBuf out_buf = getbuf(size, 0)
     cdef char *in_ptr = <char*> ((<uintptr_t> in_buf.buf) + size_header)
     cdef char *out_ptr = <char *> out_buf.get_mem()

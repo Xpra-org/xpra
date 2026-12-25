@@ -15,14 +15,11 @@
 
 #cython: wraparound=False
 
-from cpython.buffer cimport PyBuffer_FillInfo, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS    # pylint: disable=syntax-error
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_FillInfo, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS    # pylint: disable=syntax-error
 from libc.stdlib cimport free
 from libc.string cimport memset
 from libc.stdint cimport uintptr_t
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "memalign.h":
     void *xmemalign(size_t size) nogil
@@ -136,8 +133,10 @@ cdef class BufferContext:
     def __enter__(self):
         if self.py_buf.buf != NULL:
             raise RuntimeError("invalid state: buffer has already been obtained")
-        if PyObject_GetBuffer(self.obj, &self.py_buf, PyBUF_ANY_CONTIGUOUS):
-            raise RuntimeError(f"failed to access buffer of {type(self.obj)}")
+        try:
+            PyObject_GetBuffer(self.obj, &self.py_buf, PyBUF_ANY_CONTIGUOUS)
+        except (TypeError, BufferError) as e:
+            raise ValueError(f"failed to access buffer of {type(self.obj)}: {e}") from e
         return self
 
     def __exit__(self, *_args):

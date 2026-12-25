@@ -27,7 +27,7 @@ from xpra.codecs.constants import (
     VideoSpec, get_profile, get_level, get_level_value, get_level_tuple, unsupported_level, is_screen_content,
 )
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.string cimport memset, memcpy
 from libc.stdint cimport uint8_t, int32_t, int64_t, uintptr_t
 
@@ -582,8 +582,7 @@ cdef class Encoder:
         try:
             for plane in range(nplanes):
                 memset(&py_buf, 0, sizeof(Py_buffer))
-                if PyObject_GetBuffer(planes[plane], &py_buf, PyBUF_ANY_CONTIGUOUS):
-                    raise ValueError(f"failed to read pixel data from plane {plane}")
+                PyObject_GetBuffer(planes[plane], &py_buf, PyBUF_ANY_CONTIGUOUS)
                 try:
                     src_stride = plane_strides[plane]
                     if nplanes == 1:

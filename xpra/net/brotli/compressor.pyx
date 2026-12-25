@@ -3,16 +3,13 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint8_t, uint32_t
 from xpra.buffers.membuf cimport MemBuf, getbuf
 
 from xpra.log import Logger
 log = Logger("brotli")
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "brotli/encode.h":
     ctypedef enum BrotliEncoderMode:
@@ -87,8 +84,7 @@ def compress(data, int quality=1) -> memoryview:
     cdef uint8_t *out = <uint8_t *> out_buf.get_mem()
 
     cdef Py_buffer in_buf
-    if PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS):
-        raise ValueError(f"failed to read data from {type(data)}")
+    PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
     cdef const uint8_t *in_ptr = <const uint8_t*> in_buf.buf
 
     cdef size_t out_size = max_size

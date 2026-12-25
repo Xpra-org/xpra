@@ -19,7 +19,7 @@ from xpra.util.env import envbool, envint, first_time
 from xpra.util.objects import AtomicInteger, typedict
 from xpra.log import Logger
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from cpython.mem cimport PyMem_Free
 from cpython.unicode cimport PyUnicode_AsWideCharString
 from libc.stddef cimport wchar_t
@@ -239,10 +239,6 @@ RATE_CONTROL_STR["hevc"] = RATE_CONTROL_STR["av1"] = {
 # how long `QueryOutput` may block in the driver waiting for an encoded frame.
 # without it, AMF returns `AMF_REPEAT` straight away and we poll from python:
 QUERY_TIMEOUT = envint("XPRA_AMF_QUERY_TIMEOUT", 200)
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 cdef AMF_RESULT set_component_property(AMFComponent *component, name: str, AMFVariantStruct var):
@@ -1031,8 +1027,7 @@ cdef class Encoder:
                     stride = strides[plane_index]
                     rows = self.height // ydiv
                     memset(&py_buf, 0, sizeof(Py_buffer))
-                    if PyObject_GetBuffer(pixels[plane_index], &py_buf, PyBUF_ANY_CONTIGUOUS):
-                        raise ValueError(f"failed to read pixel data from {type(pixels[plane_index])}")
+                    PyObject_GetBuffer(pixels[plane_index], &py_buf, PyBUF_ANY_CONTIGUOUS)
                     try:
                         if py_buf.len < stride * rows:
                             raise ValueError(f"buffer too small for plane {plane_index}: {py_buf.len} < {stride}x{rows}")

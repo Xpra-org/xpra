@@ -6,14 +6,11 @@
 # cython code for manipulating GdkAtoms
 
 from xpra.os_util import gi_import
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uintptr_t   # pylint: disable=syntax-error
 
 Gdk = gi_import("Gdk")
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "gdk/gdk.h":
     ctypedef void* GdkAtom
@@ -29,8 +26,7 @@ cdef extern from "gdk/gdkproperty.h":
 
 def gdk_atom_objects_from_gdk_atom_array(atom_string) -> list[Gdk.Atom]:
     cdef Py_buffer py_buf
-    if PyObject_GetBuffer(atom_string, &py_buf, PyBUF_ANY_CONTIGUOUS):
-        raise ValueError(f"failed to read atom buffer of {type(atom_string)}")
+    PyObject_GetBuffer(atom_string, &py_buf, PyBUF_ANY_CONTIGUOUS)
     cdef unsigned int array_len = py_buf.len // sizeof(GdkAtom)
     objects = []
     cdef unsigned int i

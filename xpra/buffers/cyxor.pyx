@@ -6,14 +6,10 @@
 from xpra.common import SizedBuffer
 #cython: wraparound=False, boundscheck=False
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint32_t, uintptr_t   # pylint: disable=syntax-error
 from xpra.buffers.membuf cimport getbuf, MemBuf
 from libc.string cimport memset
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 def xor_str(a: SizedBuffer, b: SizedBuffer) -> memoryview:
@@ -21,13 +17,14 @@ def xor_str(a: SizedBuffer, b: SizedBuffer) -> memoryview:
         raise ValueError("cyxor cannot xor strings of different lengths (%s:%s vs %s:%s)" % (type(a), len(a), type(b), len(b)))
     cdef Py_buffer py_bufa
     memset(&py_bufa, 0, sizeof(Py_buffer))
-    if PyObject_GetBuffer(a, &py_bufa, PyBUF_ANY_CONTIGUOUS):
-        raise ValueError(f"failed to read pixel data from {type(a)}")
+    PyObject_GetBuffer(a, &py_bufa, PyBUF_ANY_CONTIGUOUS)
     cdef Py_buffer py_bufb
     memset(&py_bufb, 0, sizeof(Py_buffer))
-    if PyObject_GetBuffer(b, &py_bufb, PyBUF_ANY_CONTIGUOUS):
+    try:
+        PyObject_GetBuffer(b, &py_bufb, PyBUF_ANY_CONTIGUOUS)
+    except Exception:
         PyBuffer_Release(&py_bufa)
-        raise ValueError(f"failed to read pixel data from {type(b)}")
+        raise
     cdef Py_ssize_t alen = py_bufa.len
     cdef Py_ssize_t blen = py_bufb.len
     if alen != blen:

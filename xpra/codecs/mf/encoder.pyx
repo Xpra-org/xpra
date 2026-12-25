@@ -23,12 +23,9 @@ from xpra.codecs.image import ImageWrapper
 from xpra.log import Logger
 log = Logger("encoder", "mf")
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint8_t, uintptr_t
 from libc.string cimport memset
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "mf_encode.h":
     ctypedef struct MFEncoder:
@@ -737,8 +734,7 @@ cdef class Encoder:
         if not pixels:
             raise ValueError("failed to get pixels from %s" % image)
         memset(&py_buf, 0, sizeof(Py_buffer))
-        if PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError("failed to read pixels from %s" % type(pixels))
+        PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             if py_buf.len < stride * (self.height - 1) + self.width * 4:
                 raise ValueError("pixel buffer is too small: %d bytes for %dx%d with stride %d" % (
@@ -775,8 +771,7 @@ cdef class Encoder:
 
         try:
             for i in range(3):
-                if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                    raise ValueError("failed to read pixel plane %d from %s" % (i, type(pixels[i])))
+                PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
                 # the U and V planes are subsampled in both directions, rounding up:
                 div = 2 if i else 1
                 check_plane_buffer(py_buf[i].len, (width + div - 1) // div, (height + div - 1) // div,

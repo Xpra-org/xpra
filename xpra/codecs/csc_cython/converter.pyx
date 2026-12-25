@@ -19,14 +19,10 @@ from xpra.codecs.image import ImageWrapper
 from xpra.log import Logger
 log = Logger("csc", "cython")
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS, PyBUF_WRITE
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS, PyBUF_WRITE
 from cpython.memoryview cimport PyMemoryView_FromMemory
 from libc.stdint cimport uint8_t, uintptr_t # pylint: disable=syntax-error
 from xpra.buffers.membuf cimport memalign, memfree, buffer_context
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 cdef inline int roundup(int n, int m) noexcept nogil:
@@ -917,8 +913,7 @@ cdef class Converter:
         cdef unsigned int workh = roundup(dst_height, 2)//2
 
         cdef Py_buffer py_buf
-        if PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError("failed to read pixel data from %s" % type(pixels))
+        PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS)
         cdef const unsigned char *input_image = <const unsigned char *> py_buf.buf
 
         #from now on, we can release the gil:
@@ -1060,8 +1055,7 @@ cdef class Converter:
         cdef unsigned int workh = roundup(dst_height, 2) // 2
 
         cdef Py_buffer py_buf
-        if PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError("failed to read pixel data from %s" % type(pixels))
+        PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS)
         cdef const unsigned char *input_image = <const unsigned char *> py_buf.buf
 
         with nogil:
@@ -1270,8 +1264,7 @@ cdef class Converter:
         cdef int i
         for i in range(3):
             YUVstrides[i] = input_strides[i]
-            if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read pixel data from %s" % type(planes[i]))
+            PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
             YUV[i] = <const unsigned short *> py_buf[i].buf
 
         if image.is_thread_safe():
@@ -1312,8 +1305,7 @@ cdef class Converter:
         cdef int i
         for i in range(3):
             YUVstrides[i] = input_strides[i]
-            if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read pixel data from %s" % type(planes[i]))
+            PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
             YUV[i] = <const unsigned short *> py_buf[i].buf
 
         if image.is_thread_safe():
@@ -1354,8 +1346,7 @@ cdef class Converter:
         cdef int i
         for i in range(3):
             YUVstrides[i] = input_strides[i]
-            if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read pixel data from %s" % type(planes[i]))
+            PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
             YUV[i] = <const unsigned char *> py_buf[i].buf
 
         assert self.dst_format=="BGRX" or self.dst_format=="RGBX"
@@ -1457,8 +1448,7 @@ cdef class Converter:
         cdef unsigned int i
         cdef Py_buffer py_buf[3]
         for i in range(3):
-            if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read pixel data from %s" % type(pixels[i]))
+            PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
             gbrp10[i] = <uintptr_t> py_buf[i].buf
 
         if image.is_thread_safe():
@@ -1499,8 +1489,7 @@ cdef class Converter:
         cdef Py_buffer py_buf[3]
         cdef int i
         for i in range(3):
-            if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read pixel data from %s" % type(planes[i]))
+            PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
         cdef const unsigned char *Ybuf = <const unsigned char *> py_buf[0].buf
         cdef const unsigned char *Ubuf = <const unsigned char *> py_buf[1].buf
         cdef const unsigned char *Vbuf = <const unsigned char *> py_buf[2].buf
@@ -1567,8 +1556,7 @@ cdef class Converter:
         cdef Py_buffer py_buf[3]
         cdef int i
         for i in range(3):
-            if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read pixel data from %s" % type(planes[i]))
+            PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
         cdef unsigned char *Ybuf = <unsigned char *> py_buf[0].buf
         cdef unsigned char *Ubuf = <unsigned char *> py_buf[1].buf
         cdef unsigned char *Vbuf = <unsigned char *> py_buf[2].buf
@@ -1670,8 +1658,7 @@ cdef class Converter:
         cdef Py_buffer py_buf[3]
         cdef int i
         for i in range(3):
-            if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                raise ValueError("failed to read pixel data from %s" % type(planes[i]))
+            PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
         cdef unsigned char *Gbuf = <unsigned char*> py_buf[Gsrc].buf
         cdef unsigned char *Bbuf = <unsigned char*> py_buf[Bsrc].buf
         cdef unsigned char *Rbuf = <unsigned char*> py_buf[Rsrc].buf

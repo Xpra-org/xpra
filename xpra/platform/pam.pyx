@@ -15,14 +15,11 @@ log = Logger("auth")
 
 from ctypes import addressof, create_string_buffer, sizeof
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uintptr_t   # pylint: disable=syntax-error
 from libc.stdlib cimport calloc
 from libc.string cimport memset, strdup
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "security/pam_misc.h":
     ctypedef struct pam_handle_t:
@@ -169,8 +166,7 @@ cdef class pam_session:
             conv.conv = <void *> &password_conv
             if not self.password:
                 raise RuntimeError("no password to use for pam_start")
-            if PyObject_GetBuffer(self.password, &view, PyBUF_ANY_CONTIGUOUS):
-                raise RuntimeError("failed to read password data")
+            PyObject_GetBuffer(self.password, &view, PyBUF_ANY_CONTIGUOUS)
             conv.appdata_ptr = view.buf
         else:
             conv.conv = <void *> misc_conv

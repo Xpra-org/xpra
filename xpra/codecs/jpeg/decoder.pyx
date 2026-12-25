@@ -15,7 +15,7 @@ from xpra.util.objects import reverse_dict, typedict
 from xpra.common import SizedBuffer
 from xpra.codecs.constants import check_image_size
 from xpra.codecs.image import ImageWrapper
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from xpra.buffers.membuf cimport getbuf, MemBuf  # pylint: disable=syntax-error
 from libc.stdint cimport uintptr_t
 from libc.string cimport memset  # pylint: disable=syntax-error
@@ -26,9 +26,6 @@ cdef int JPEGA = envbool("XPRA_TURBOJPEG_JPEGA", True)
 ctypedef int TJSAMP
 ctypedef int TJPF
 ctypedef int TJCS
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "turbojpeg.h":
     TJSAMP  TJSAMP_444
@@ -158,9 +155,11 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
         raise RuntimeError("failed to instantiate a JPEG decompressor")
 
     cdef Py_buffer py_buf
-    if PyObject_GetBuffer(data, &py_buf, PyBUF_ANY_CONTIGUOUS):
+    try:
+        PyObject_GetBuffer(data, &py_buf, PyBUF_ANY_CONTIGUOUS)
+    except Exception:
         tjDestroy(decompressor)
-        raise RuntimeError(f"failed to read compressed data from {type(data)}")
+        raise
 
     cdef int r
 
@@ -320,9 +319,11 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
         raise RuntimeError("failed to instantiate a JPEG decompressor")
 
     cdef Py_buffer py_buf
-    if PyObject_GetBuffer(data, &py_buf, PyBUF_ANY_CONTIGUOUS):
+    try:
+        PyObject_GetBuffer(data, &py_buf, PyBUF_ANY_CONTIGUOUS)
+    except Exception:
         tjDestroy(decompressor)
-        raise ValueError(f"failed to read compressed data from {type(data)}")
+        raise
 
     cdef int r
 

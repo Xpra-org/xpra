@@ -22,7 +22,7 @@ from xpra.os_util import WIN32, OSX, POSIX
 from xpra.util.env import envint, envbool
 from xpra.util.objects import AtomicInteger, typedict
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from xpra.codecs.vpx.vpx cimport (
     vpx_img_fmt_t, vpx_codec_iface_t,
     vpx_codec_iter_t, vpx_codec_flags_t, vpx_codec_err_t,
@@ -78,9 +78,6 @@ DEF USAGE_CONSTANT_QUALITY      = 0x3
 
 DEF VPX_CODEC_USE_HIGHBITDEPTH = 0x40000
 
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "vpx/vp8cx.h":
     const vpx_codec_iface_t *vpx_codec_vp8_cx()
@@ -685,8 +682,7 @@ cdef class Encoder:
         try:
             for i in range(3):
                 xdiv, ydiv = divs[i]
-                if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                    raise ValueError(f"failed to read pixel data from {type(pixels[i])}")
+                PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
                 # libvpx rounds odd dimensions up when subsampling:
                 if istrides[i]<(self.width+xdiv-1)//xdiv*Bpp:
                     raise ValueError("invalid stride %i for width %i" % (istrides[i], self.width))

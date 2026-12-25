@@ -11,7 +11,7 @@ from time import monotonic
 from threading import Lock, RLock
 
 from xpra.x11.bindings.core import call_context_check  # @UnresolvedImport
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS, PyBUF_READ, PyBUF_WRITE
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS, PyBUF_READ, PyBUF_WRITE
 from cpython.memoryview cimport PyMemoryView_FromMemory
 from xpra.x11.bindings.core cimport X11CoreBindingsInstance, import_check
 from xpra.x11.bindings.xlib cimport (
@@ -38,10 +38,6 @@ ximagedebug = Logger("x11", "bindings", "ximage", "verbose")
 ximage_counter_lock = Lock()
 
 FREE_LOCK_TIMEOUT: float = envfloat("XPRA_IMAGE_FREE_LOCK_TIMEOUT", 5.0)
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 
 cdef extern from "sys/ipc.h":
@@ -434,8 +430,7 @@ cdef class XImageWrapper:
             self.pixels = NULL
 
         cdef Py_buffer py_buf
-        if PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS):
-            raise ValueError(f"failed to read pixel data from {type(pixels)}")
+        PyObject_GetBuffer(pixels, &py_buf, PyBUF_ANY_CONTIGUOUS)
 
         #Note: we can't free the XImage, because it may
         #still be used somewhere else (see XShmWrapper)

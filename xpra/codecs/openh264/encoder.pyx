@@ -22,7 +22,7 @@ from xpra.codecs.constants import (
     VideoSpec, get_profile, get_level, get_level_value, get_level_tuple, unsupported_level, is_video_content,
 )
 
-from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libcpp cimport bool as bool_t
 from libc.string cimport memset
 from libc.stdint cimport uint8_t, uintptr_t
@@ -38,9 +38,6 @@ MIN_SLICED_THREADS_SPEED = envint("XPRA_OPENH264_SLICED_THREADS", 60)
 
 DEF MAX_SPATIAL_LAYER_NUM = 4
 DEF MAX_LAYER_NUM_OF_FRAME = 128
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
 
 cdef extern from "wels/codec_app_def.h":
     int VIDEO_BITSTREAM_AVC
@@ -891,8 +888,7 @@ cdef class Encoder:
                 # really is that big: the image metadata is not proof of the buffer size
                 ydiv = 1 if i == 0 else 2
                 plane_len = <Py_ssize_t> strides[i] * (height // ydiv)
-                if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
-                    raise ValueError("failed to read pixel data from %s" % type(pixels[i]))
+                PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS)
                 if strides[i] < width // ydiv:
                     raise ValueError("invalid stride %i for width %i of plane %s" % (
                         strides[i], width // ydiv, "YUV"[i]))
