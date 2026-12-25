@@ -6,7 +6,7 @@
 # cython: wraparound=False
 
 
-from cpython.buffer cimport PyObject_GetBuffer, PyObject_CheckBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
+from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint32_t, uint8_t
 
 from xpra.buffers.membuf cimport MemBuf, getbuf
@@ -126,8 +126,6 @@ cdef class compressor:
         cdef uint8_t* out_ptr
         cdef size_t r
 
-        if not PyObject_CheckBuffer(data):
-            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input_size = in_buf.len
@@ -173,8 +171,6 @@ cdef class decompressor:
         cdef uint8_t* out_ptr
         cdef size_t r
 
-        if not PyObject_CheckBuffer(data):
-            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input_size = in_buf.len
@@ -233,8 +229,6 @@ cdef class stream_compressor:
 
         if out_size == 0:
             out_size = 65536
-        if not PyObject_CheckBuffer(data):
-            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input.src = in_buf.buf
@@ -332,8 +326,6 @@ cdef class stream_decompressor:
 
         if out_size == 0:
             out_size = 65536
-        if not PyObject_CheckBuffer(data):
-            raise TypeError(f"a bytes-like object is required, not {type(data)}")
         PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
         try:
             input.src = in_buf.buf
@@ -372,8 +364,6 @@ def decompress(data: SizedBuffer, maxsize: int = MAX_DECOMPRESSED_SIZE):
     cdef const uint8_t* in_ptr
     cdef unsigned long long frame_size
 
-    if not PyObject_CheckBuffer(data):
-        raise TypeError(f"a bytes-like object is required, not {type(data)}")
     PyObject_GetBuffer(data, &in_buf, PyBUF_ANY_CONTIGUOUS)
     try:
         in_ptr = <const uint8_t*> in_buf.buf
