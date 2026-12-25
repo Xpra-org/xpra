@@ -183,7 +183,8 @@ class Authenticator(SysAuthenticator):
         return "keycloak"
 
     def get_challenge(self, digests: Sequence[str]) -> tuple[bytes, str]:
-        assert not self.challenge_sent
+        if self.is_challenge_already_sent():
+            return b"", ""
         if "keycloak" not in digests:
             log.error("Error: client does not support keycloak authentication")
             return b"", ""
@@ -192,7 +193,8 @@ class Authenticator(SysAuthenticator):
 
     def check(self, response_json: bytes) -> bool:
         log(f"check({response_json!r})")
-        assert self.challenge_sent
+        if self.is_challenge_missing():
+            return False
         if not response_json:
             log.error("Error: keycloak authentication failed")
             log.error(" invalid response received from authorization endpoint")

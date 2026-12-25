@@ -91,6 +91,16 @@ class SysAuthenticatorBase:
         if required not in digests:
             raise ValueError(f"{self!r} authenticator requires the {required!r} digest")
 
+    def is_challenge_already_sent(self) -> bool:
+        if self.challenge_sent:
+            log.error(f"Error: {self!r} authentication challenge already sent!")
+        return self.challenge_sent
+
+    def is_challenge_missing(self) -> bool:
+        if not self.challenge_sent:
+            log.error(f"Error: received a {self!r} challenge response, but no challenge was sent")
+        return not self.challenge_sent
+
     def get_challenge(self, digests: Sequence[str]) -> tuple[bytes, str]:
         if self.salt is not None:
             log.error("Error: authentication challenge already sent!")

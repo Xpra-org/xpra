@@ -129,8 +129,7 @@ class Authenticator(PasswordFileAuthenticator):
         return None
 
     def get_challenge(self, digests: Sequence[str]) -> tuple[bytes, str]:
-        if self.challenge_sent:
-            log.error("challenge already sent!")
+        if self.is_challenge_already_sent():
             return b"", ""
         mechanisms = self.get_supported_mechanisms()
         requested = tuple(x.split(":", 1)[0].upper() for x in digests)

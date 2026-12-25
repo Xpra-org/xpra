@@ -39,7 +39,8 @@ class Authenticator(SysAuthenticator):
         return "gss"
 
     def get_challenge(self, digests: Sequence[str]) -> tuple[bytes, str]:
-        assert not self.challenge_sent
+        if self.is_challenge_already_sent():
+            return b"", ""
         if "gss" not in digests:
             log.error("Error: client does not support gss authentication")
             return b"", ""
@@ -49,7 +50,8 @@ class Authenticator(SysAuthenticator):
 
     def check(self, token: bytes) -> bool:
         log("check(%s)", repr(token))
-        assert self.challenge_sent
+        if self.is_challenge_missing():
+            return False
         if POSIX and self.pw is None:
             log("no local account for %r", self.username)
             return False

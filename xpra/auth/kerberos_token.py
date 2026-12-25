@@ -39,7 +39,8 @@ class Authenticator(SysAuthenticator):
         return "kerberos-token"
 
     def get_challenge(self, digests: Sequence[str]) -> tuple[bytes, str]:
-        assert not self.challenge_sent
+        if self.is_challenge_already_sent():
+            return b"", ""
         self.req_challenge(digests, "kerberos")
         self.salt = get_salt()
         self.challenge_sent = True
@@ -47,7 +48,8 @@ class Authenticator(SysAuthenticator):
 
     def check_password(self, token: str) -> bool:
         log("check(%r)", token)
-        assert self.challenge_sent
+        if self.is_challenge_missing():
+            return False
         if POSIX and self.pw is None:
             log("no local account for %r", self.username)
             return False
