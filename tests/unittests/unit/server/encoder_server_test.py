@@ -319,6 +319,16 @@ class EncoderServerValidationTest(unittest.TestCase):
         self.assert_rejected(pixel_format="BGRX", raw_data=b"\0" * 16,
                              width=2, height=2, rowstride=8, options={"scaled-width": 50000})
 
+    def test_buffer_errors_rejected(self):
+        # the exceptions raised by `PyObject_GetBuffer`:
+        for error in (TypeError, BufferError):
+            encode = Mock(side_effect=error("bad buffer"))
+            with self.subTest(error=error.__name__), \
+                 patch.multiple("xpra.codecs.pillow.encoder", encode=encode, get_encodings=lambda: ("png", )):
+                self.assert_rejected(pixel_format="BGRX", raw_data=b"\0" * 16,
+                                     width=2, height=2, rowstride=8)
+                encode.assert_called_once()
+
 
 class EncoderContextPixelsTest(unittest.TestCase):
 

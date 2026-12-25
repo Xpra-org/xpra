@@ -290,6 +290,25 @@ class VideoEncodeTest(unittest.TestCase):
             self.assertEqual(g, r)
 
 
+class ScrollEncodeTest(unittest.TestCase):
+
+    def test_buffer_errors(self) -> None:
+        # the exceptions raised by `PyObject_GetBuffer`:
+        for error in (TypeError, BufferError):
+            with self.subTest(error=error.__name__):
+                scroll_data = Mock()
+                scroll_data.update.side_effect = error("bad buffer")
+                source = WindowVideoSource.__new__(WindowVideoSource)
+                source.scroll_data = scroll_data
+                source.is_cancelled = Mock(return_value=False)
+                image = ImageWrapper(0, 0, 2, 2, (bytes(16),), "BGRX", 24, 8)
+                self.assertFalse(source.do_scroll_encode(image, typedict()))
+                # start again from scratch next time:
+                scroll_data.update.assert_called_once()
+                scroll_data.free.assert_called_once_with()
+                self.assertIsNone(source.scroll_data)
+
+
 class VideoEncoderOptionsTest(unittest.TestCase):
 
     def test_scroll_hint_expires_after_one_second(self) -> None:

@@ -556,6 +556,33 @@ class TestScrollPaints(unittest.TestCase):
 # On macOS / Windows a display is assumed to already be present.
 # ---------------------------------------------------------------------------
 
+class TestNvdecErrors(unittest.TestCase):
+
+    def test_buffer_errors(self):
+        from xpra.util.objects import typedict
+        # the exceptions raised by `PyObject_GetBuffer`:
+        for error in (TypeError, BufferError):
+            with self.subTest(error=error.__name__):
+                b = _make_mock_backing()
+                b.init_backing()
+                decoder = MagicMock()
+                decoder.get_type.return_value = "nvdec"
+                decoder.decompress_image.side_effect = error("bad buffer")
+                b._video_decoder = decoder
+                b.video_decoder_restart_reason = MagicMock(return_value="")
+                b.get_nvdec_spec = MagicMock()
+                b.assign_cuda_context = MagicMock()
+                # exceptions must not be swallowed by the mock context manager:
+                b.assign_cuda_context.return_value.__exit__.return_value = False
+                with patch.dict(sys.modules, {"pycuda": MagicMock(), "pycuda.driver": MagicMock()}):
+                    painted = b.do_paint_nvdec_video(None, "h264", b"frame", 0, 0, 10, 10, typedict(), [])
+                # the frame must go to the generic video decoder path instead:
+                self.assertFalse(painted)
+                decoder.decompress_image.assert_called_once()
+                decoder.clean.assert_called_once_with()
+                self.assertIsNone(b._video_decoder)
+
+
 class TestGLInit(unittest.TestCase):
 
     xvfb = None

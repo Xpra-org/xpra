@@ -7,7 +7,7 @@
 import unittest
 from threading import Lock
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from xpra.util.objects import typedict
 from xpra.codecs.image import ImageWrapper
@@ -208,6 +208,17 @@ class BackingValidationTest(unittest.TestCase):
             self.assertFalse(callbacks.results[0][0])
             self.assertIn("decoder is closed", callbacks.results[0][1])
             self.assertIsNone(backing._video_decoder)
+
+    def test_video_decoder_buffer_errors(self):
+        # the exceptions raised by `PyObject_GetBuffer`:
+        for error in (TypeError, BufferError):
+            with self.subTest(error=error.__name__):
+                backing, _ = self.video_backing(None)
+                backing._video_decoder.decompress_image = Mock(side_effect=error("bad buffer"))
+                callbacks = Callbacks()
+                backing.paint_with_video_decoder("h264", b"frame", 0, 0, 10, 10, typedict({"frame": 1}), callbacks)
+                self.assertEqual(callbacks.results, [(False, "decoding error: bad buffer")])
+                self.assertIsNone(backing._video_decoder)
 
     def test_video_decoder_lost(self):
         from xpra.client.gui.window import backing as backing_module
