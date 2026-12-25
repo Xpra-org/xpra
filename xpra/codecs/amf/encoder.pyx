@@ -502,9 +502,11 @@ cdef class Encoder:
 
     cdef void set_encoder_property(self, name: str, AMFVariantStruct var):
         cdef wchar_t *prop = PyUnicode_AsWideCharString(name, NULL)
-        ret = self.encoder.pVtbl.SetProperty(self.encoder, prop, var)
-        self.check(ret, f"AMF encoder setting property {name} to {var!r}")
-        PyMem_Free(prop)
+        try:
+            ret = self.encoder.pVtbl.SetProperty(self.encoder, prop, var)
+            self.check(ret, f"AMF encoder setting property {name} to {var!r}")
+        finally:
+            PyMem_Free(prop)
 
     cdef int try_encoder_property(self, name: str, AMFVariantStruct var):
         # for the tuning knobs: every one of them is a request, and which of them this
