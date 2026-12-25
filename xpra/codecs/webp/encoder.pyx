@@ -695,7 +695,7 @@ def encode(coding: str, image: ImageWrapper, options: typedict) -> Tuple:
     pixel_format = image.get_pixel_format()
     if pixel_format not in INPUT_PIXEL_FORMATS:
         raise ValueError(f"unsupported pixel format {pixel_format!r}")
-    options = options or {}
+    options = options or typedict()
 
     cdef unsigned int width = image.get_width()
     cdef unsigned int height = image.get_height()
