@@ -180,6 +180,10 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
             close()
             tj_err(r, msg)
 
+    def fail(msg: str) -> NoReturn:
+        close()
+        raise ValueError(msg)
+
     # set the buffer size and pointer to `jpeg` portion:
     cdef unsigned int alpha_offset = options.intget("alpha-offset", 0)
     cdef unsigned char nplanes = 3
@@ -187,7 +191,7 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
     cdef void* buf = <void*> py_buf.buf
     if alpha_offset:
         if alpha_offset >= buf_len:
-            raise ValueError(f"jpeg data buffer is too small, expected at least {alpha_offset} but got {buf_len}")
+            fail(f"jpeg data buffer is too small, expected at least {alpha_offset} but got {buf_len}")
         buf_len = alpha_offset
         nplanes = 4
 
@@ -207,7 +211,8 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
         close()
         raise
     subsamp_str = TJSAMP_STR.get(subsamp, subsamp)
-    assert subsamp in (TJSAMP_444, TJSAMP_422, TJSAMP_420, TJSAMP_GRAY), "unsupported JPEG colour subsampling: %s" % subsamp_str
+    if subsamp not in (TJSAMP_444, TJSAMP_422, TJSAMP_420, TJSAMP_GRAY):
+        fail(f"unsupported JPEG colour subsampling: {subsamp_str}")
     log("jpeg.decompress_to_yuv %i planes, size: %4ix%-4i, subsampling=%-4s, colorspace=%s",
         nplanes, w, h, subsamp_str, TJCS_STR.get(cs, cs))
     if nplanes==3:
@@ -217,8 +222,7 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
     elif nplanes==1:
         pixel_format = "YUV400P"
     else:
-        close()
-        raise ValueError("invalid number of planes: %i" % nplanes)
+        fail("invalid number of planes: %i" % nplanes)
     #allocate YUV buffers:
     cdef unsigned long plane_size
     cdef unsigned char *planes[4]
@@ -241,7 +245,7 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
         stride = tjPlaneWidth(i % 3, w, subsamp)
         if stride <= 0:
             if subsamp != TJSAMP_GRAY or (i % 3) == 0:
-                raise ValueError("cannot get size for plane %r for mode %r" % ("YUVA"[i], subsamp_str))
+                fail("cannot get size for plane %r for mode %r" % ("YUVA"[i], subsamp_str))
             stride = roundup(w//2, ALIGN)
             plane_size = <unsigned long> stride * roundup(h, 2)//2
             if i==1:
@@ -266,7 +270,7 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
         r = tjDecompressToYUVPlanes(decompressor,
                                     <const unsigned char*> buf, buf_len,
                                     planes, w, strides, h, flags)
-    tj_check(r, "failed to decompress {subsamp_str!r} JPEG data to YUV")
+    tj_check(r, f"failed to decompress {subsamp_str!r} JPEG data to YUV")
 
     cdef int aw, ah
     if alpha_offset:
@@ -281,10 +285,10 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> ImageWrapper:
 
         if subsamp != TJSAMP_GRAY:
             subsamp_str = TJSAMP_STR.get(subsamp, subsamp)
-            raise ValueError("unsupported JPEG colour subsampling for alpha channel: %s" % subsamp_str)
+            fail("unsupported JPEG colour subsampling for alpha channel: %s" % subsamp_str)
 
         if aw != w or ah != h:
-            raise ValueError(f"alpha channel dimensions {aw}x{ah} does not match main image {w}x{h}")
+            fail(f"alpha channel dimensions {aw}x{ah} does not match main image {w}x{h}")
 
         with nogil:
             r = tjDecompressToYUVPlanes(decompressor,
@@ -337,10 +341,18 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
             close()
             tj_err(r, msg)
 
+    def fail(msg: str) -> NoReturn:
+        close()
+        raise ValueError(msg)
+
     cdef int w, h, subsamp, cs
     cdef uintptr_t buf = <uintptr_t> py_buf.buf
     cdef unsigned long buf_size = py_buf.len
     if alpha_offset>0:
+        if alpha_offset>=buf_size:
+            fail(f"jpeg data buffer is too small, expected at least {alpha_offset} but got {buf_size}")
+        if len(rgb_format)!=4 or rgb_format.find("A")<0:
+            fail(f"unsupported rgb format for alpha: {rgb_format!r}")
         buf_size = alpha_offset
     log("decompressing buffer at %#x of size %i", buf, buf_size)
     r = tjDecompressHeader3(decompressor,
@@ -369,7 +381,7 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
         r = tjDecompress2(decompressor,
                           <const unsigned char *> buf, buf_size, dst_buf,
                           w, stride, h, pixel_format, flags)
-    tj_check(r, "failed to decompress {subsamp_str!r} JPEG data to {rgb_format!r")
+    tj_check(r, f"failed to decompress {subsamp_str!r} JPEG data to {rgb_format!r}")
     # deal with alpha channel if there is one:
     cdef int aw, ah
     cdef unsigned char *planes[3]
@@ -383,10 +395,6 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
     if alpha_offset:
         bpp = 32
         alpha_index = rgb_format.find("A")
-        assert alpha_index>=0, "no 'A' in %s" % rgb_format
-        assert len(rgb_format)==4, "unsupported rgb format for alpha: %s" % rgb_format
-        if <unsigned long> py_buf.len<=alpha_offset:
-            raise ValueError("alpha offset is beyond the end of the compressed buffer")
         buf = (<uintptr_t> py_buf.buf) + alpha_offset
         buf_len = py_buf.len - alpha_offset
         r = tjDecompressHeader3(decompressor,
@@ -394,11 +402,11 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
                                 &aw, &ah, &subsamp, &cs)
         tj_check(r, "failed to decompress alpha channel")
         if aw!=w or ah!=h:
-            raise ValueError("alpha plane dimensions %ix%i don't match main image %ix%i" % (aw, ah, w, h))
+            fail("alpha plane dimensions %ix%i don't match main image %ix%i" % (aw, ah, w, h))
         subsamp_str = TJSAMP_STR.get(subsamp, subsamp)
         log("found alpha plane %r at %#x size %i", subsamp_str, buf, buf_len)
         if subsamp!=TJSAMP_GRAY:
-            raise ValueError("unsupported JPEG alpha subsampling: %s" % subsamp_str)
+            fail("unsupported JPEG alpha subsampling: %s" % subsamp_str)
         for i in range(3):
             strides[i] = 0
             planes[i] = NULL
