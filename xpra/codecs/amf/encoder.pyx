@@ -713,17 +713,17 @@ cdef class Encoder:
         self.try_property("gop-size", 0)
 
         # B frames cost latency (the encoder has to hold a frame back to code the ones
-        # that reference it) and are not supported by every card:
-        if not options.boolget("b-frames", False):
-            self.try_property("b-frames", 0)
+        # that reference it), they are not supported by every card,
+        # and `encode_surface` needs one frame out for each frame in:
+        self.try_property("b-frames", 0)
 
-            # Without B frames, the output order is the decoding order, and the low latency mode says so
-            # in the bitstream (`pic_order_cnt_type` 2, as x264 does). Otherwise openh264 holds on to every
-            # Main and High profile frame in its display order buffer, runs out of pictures a few frames
-            # into the stream ("PrefetchPic ERROR") and then fails to decode anything until a keyframe.
-            # Clients whose decoder does not need this can say so, older ones all use openh264:
-            if options.boolget("h264.poc-type-2", True):
-                self.try_property("low-latency", 1)
+        # Without B frames, the output order is the decoding order, and the low latency mode says so
+        # in the bitstream (`pic_order_cnt_type` 2, as x264 does). Otherwise openh264 holds on to every
+        # Main and High profile frame in its display order buffer, runs out of pictures a few frames
+        # into the stream ("PrefetchPic ERROR") and then fails to decode anything until a keyframe.
+        # Clients whose decoder does not need this can say so, older ones all use openh264:
+        if options.boolget("h264.poc-type-2", True):
+            self.try_property("low-latency", 1)
 
         # let `QueryOutput` block in the driver instead of polling for it from python:
         if QUERY_TIMEOUT > 0:
