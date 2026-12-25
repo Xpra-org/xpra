@@ -7,13 +7,9 @@
 #cython: boundscheck=False, wraparound=False
 
 from libc.string cimport memset
+from posix.types cimport uid_t, gid_t
 
 cdef extern from "unistd.h":
-    ctypedef unsigned int uid_t
-    ctypedef unsigned int gid_t
-    int getpeereid(int s, uid_t *euid, gid_t *egid)
-
-cdef extern from "sys/socket.h":
     int getpeereid(int s, uid_t *euid, gid_t *egid)
 
 
