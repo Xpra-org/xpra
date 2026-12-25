@@ -24,9 +24,6 @@ cdef extern from "Python.h":
     void PyBuffer_Release(Py_buffer *view)
     int PyBUF_ANY_CONTIGUOUS
 
-cdef extern from "errno.h" nogil:
-    int errno
-
 cdef extern from "string.h":
     char *strdup(const char *s1)
 

@@ -39,10 +39,6 @@ from xpra.util.env import envbool
 RGB24_RESET_ALPHA = envbool("XPRA_RGB24_RESET_ALPHA", False)
 
 
-cdef extern from "Python.h":
-    ctypedef struct PyObject:
-        pass
-
 cdef extern from "cairo/cairo.h":
     ctypedef struct cairo_surface_t:
         pass
