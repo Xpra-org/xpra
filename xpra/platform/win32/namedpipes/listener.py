@@ -6,7 +6,10 @@
 
 
 from ctypes.wintypes import HANDLE, DWORD
-from ctypes import byref, sizeof, create_string_buffer, cast, c_char, c_void_p, pointer, POINTER
+from ctypes import (
+    FormatError, WinError, get_last_error,  # @UnresolvedImport
+    byref, sizeof, create_string_buffer, cast, c_char, c_void_p, pointer, POINTER,
+)
 from threading import Thread
 from collections.abc import Callable
 
@@ -107,6 +110,11 @@ CLIENT_ACCESS = (
 )
 
 
+def last_error(function: str) -> OSError:
+    code = get_last_error()
+    return WinError(code, f"{function} failed: {FormatError(code).strip()}")
+
+
 class NamedPipeListener(Thread):
     def __init__(self, pipe_name: str, new_connection_cb: Callable = noop, remote: bool = DEFAULT_REMOTE):
         log("NamedPipeListener(%s, %s, remote=%s)", pipe_name, new_connection_cb, remote)
@@ -128,7 +136,7 @@ class NamedPipeListener(Thread):
         log("GetCurrentProcess()=%#x", cur_proc)
         TOKEN_QUERY = 0x8
         if not OpenProcessToken(HANDLE(cur_proc), TOKEN_QUERY, byref(self.token_process)):
-            raise OSError()
+            raise last_error("OpenProcessToken")
         log("process=%s", self.token_process.value)
 
     def __repr__(self):
@@ -252,14 +260,14 @@ class NamedPipeListener(Thread):
         data_size = DWORD()
         if not GetTokenInformation(self.token_process, token_type, 0, 0, byref(data_size)):
             if GetLastError() != ERROR_INSUFFICIENT_BUFFER:
-                raise OSError()
+                raise last_error("GetTokenInformation")
         log("GetTokenInformation data size %#x", data_size.value)
         # noinspection PyTypeChecker
         buftype = c_char * (data_size.value + 1)
         token_data = buftype()
         if not GetTokenInformation(self.token_process, token_type, byref(token_data), data_size.value,
                                    byref(data_size)):
-            raise OSError()
+            raise last_error("GetTokenInformation")
         token = cast(token_data, POINTER(token_struct)).contents
         return token
 
@@ -295,13 +303,13 @@ class NamedPipeListener(Thread):
         self.security_descriptor = SD
         log("SECURITY_DESCRIPTOR=%s", SD)
         if not InitializeSecurityDescriptor(byref(SD), SECURITY_DESCRIPTOR_REVISION):
-            raise OSError()  # @UndefinedVariable
+            raise last_error("InitializeSecurityDescriptor")
         log("InitializeSecurityDescriptor: %s", SD)
         if not SetSecurityDescriptorOwner(byref(SD), user.SID, False):
-            raise OSError()
+            raise last_error("SetSecurityDescriptorOwner")
         log("SetSecurityDescriptorOwner: %s", SD)
         if not SetSecurityDescriptorGroup(byref(SD), group.PrimaryGroup, False):
-            raise OSError()
+            raise last_error("SetSecurityDescriptorGroup")
         log("SetSecurityDescriptorGroup: %s", SD)
         self._apply_allow_dacl(SD, user, allow)
         SA = SECURITY_ATTRIBUTES()
@@ -326,8 +334,7 @@ class NamedPipeListener(Thread):
             sid = SID()
             sid_size = DWORD(sizeof(SID))
             if not CreateWellKnownSid(sid_type, None, byref(sid), byref(sid_size)):
-                log.error("CreateWellKnownSid(%s) error=%s", sid_type, GetLastError())
-                raise OSError()
+                raise last_error(f"CreateWellKnownSid({sid_type})")
             assert sid_size.value <= SECURITY_MAX_SID_SIZE
             log("CreateWellKnownSid(%s)=%s, size=%s", sid_type, sid, sid_size.value)
             allow_sids.append(sid)
@@ -341,16 +348,16 @@ class NamedPipeListener(Thread):
         acl = cast(acl_data, POINTER(ACL)).contents
         log("acl_size=%s, acl_data=%s, acl=%s", acl_size, acl_data, acl)
         if not InitializeAcl(byref(acl), acl_size, ACL_REVISION):
-            raise OSError()
+            raise last_error("InitializeAcl")
         log("InitializeAcl(..) acl=%s", acl)
 
         for add_sid, rights in aces:
             if AddAccessAllowedAce(byref(acl), ACL_REVISION, rights, add_sid) == 0:
-                err = GetLastError()
-                log("AddAccessAllowedAce(%s, %#x)=%s", add_sid, rights, ACL_ERRORS.get(err, err))
-                raise OSError()
+                error = last_error("AddAccessAllowedAce")
+                log("AddAccessAllowedAce(%s, %#x)=%s", add_sid, rights, ACL_ERRORS.get(error.winerror, error))
+                raise error
         if not SetSecurityDescriptorDacl(byref(SD), True, byref(acl), False):
-            raise OSError()
+            raise last_error("SetSecurityDescriptorDacl")
         # keep the ACL buffer and SIDs alive until the pipe handle is created:
         self._acl_buffer = acl_data
         self._acl_sids = allow_sids
