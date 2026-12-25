@@ -207,8 +207,8 @@ class RFBServerProtocol(RFBProtocol):
             return 0
         assert self._authenticator
         try:
-            assert len(response) == 16
-            hex_response = hexstr(response)
+            # there may be more data: the client can send its `ClientInit` without waiting for our reply
+            hex_response = hexstr(response[:16])
             # log("padded password=%s", password)
             caps = typedict({
                 "challenge_response": hex_response,

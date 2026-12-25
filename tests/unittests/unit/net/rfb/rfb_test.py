@@ -143,6 +143,34 @@ class TestRFB(unittest.TestCase):
             self.assertEqual(proto._parse_security_handshake(bytes([RFBAuth.VNC])), 1)
         self.assertEqual(proto.sent[-1][:4], struct.pack(b"!I", 1))
 
+    def test_rfb_server_challenge_response_with_more_data(self):
+        # the client may send its `ClientInit` without waiting for the `SecurityResult`:
+        responses = []
+
+        class Auth:
+            def requires_challenge(self):
+                return True
+
+            def get_challenge(self, _digests):
+                return b"0" * 16, "des"
+
+            def authenticate(self, caps):
+                responses.append(caps.strget("challenge_response"))
+                return True
+
+        response = bytes(range(16))
+        for extra in (b"", b"\1", b"\1more"):
+            with self.subTest(extra=extra):
+                responses.clear()
+                proto = self._rfb_server_proto(Auth())
+                proto._parse_security_handshake(bytes([RFBAuth.VNC]))
+                self.assertEqual(proto._packet_parser, proto._parse_challenge)
+                self.assertEqual(proto._parse_challenge(bytearray(response[:15])), 0)
+                # only the response is consumed:
+                self.assertEqual(proto._parse_challenge(bytearray(response + extra)), 16)
+                self.assertEqual(responses, [response.hex()])
+                self.assertEqual(proto._packet_parser, proto._parse_security_result)
+
     def test_rfb_server_fail_challenge_is_sent_before_closing(self):
         written = []
         proto = RFBServerProtocol(AdHocStruct(), None, noop, noop)
