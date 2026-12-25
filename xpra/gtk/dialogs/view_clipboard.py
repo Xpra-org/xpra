@@ -12,6 +12,7 @@ from xpra.util.thread import check_main_thread
 from xpra.platform import program_context
 from xpra.platform.gui import force_focus
 from xpra.util.str_fn import csv
+from xpra.gtk.clipboard import request_targets
 from xpra.gtk.widget import label
 from xpra.gtk.window import add_close_accel
 from xpra.gtk.pixbuf import get_icon_pixbuf
@@ -71,12 +72,9 @@ class ClipboardInstance:
     def clear_label(self, *_args) -> None:
         self.value_label.set_text("")
 
-    def get_targets_callback(self, _c, targets, *_args) -> None:
-        self.log("got targets: %s" % csv(str(x) for x in targets))
-        if hasattr(targets, "name"):
-            self.log("target is atom: %s" % targets.name())
-            targets = []
-        filtered = [x for x in (targets or []) if x not in ("MULTIPLE", "TARGETS")]
+    def got_targets(self, targets: tuple[str, ...]) -> None:
+        self.log("got targets: %s" % csv(targets))
+        filtered = [x for x in targets if x not in ("MULTIPLE", "TARGETS")]
         ct = self.get_targets.get_active_text()
         if not ct:
             # choose a good default target:
@@ -95,7 +93,7 @@ class ClipboardInstance:
         self.get_targets.show_all()
 
     def do_get_targets(self, *_args) -> None:
-        self.clipboard.request_targets(self.get_targets_callback, None)
+        request_targets(self.clipboard, self.got_targets)
 
     def get_target_changed(self, _cb) -> None:
         target = self.get_targets.get_active_text()
@@ -112,10 +110,11 @@ class ClipboardInstance:
     def selection_value_callback(self, _cb, selection_data, *_args) -> None:
         data = b""
         try:
-            data = selection_data.get_data()
-            if data is None:
+            # pygobject crashes if we call `get_data()` when there is no data:
+            if selection_data.get_length() < 0:
                 s = ""
             else:
+                data = selection_data.get_data()
                 s = "type=%s, format=%s, data=%s" % (
                     selection_data.get_data_type(),
                     selection_data.get_format(),
