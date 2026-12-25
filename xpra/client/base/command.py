@@ -25,6 +25,7 @@ from xpra.net.common import Packet, PacketElement, disconnect_is_an_error, conne
 from xpra.util.stats import std_unit
 from xpra.client.base.gobject import GObjectClientAdapter
 from xpra.client.base.client import XpraClientBase
+from xpra.config import InitExit
 from xpra.exit_codes import ExitCode, ExitValue, exit_str
 from xpra.log import Logger
 
@@ -750,7 +751,8 @@ class PrintClient(SendCommandConnectClient):
             log("read %i bytes from %s", len(self.file_data), self.filename)
         if not self.validate_file_size(len(self.file_data)):
             return
-        assert self.file_data, "no data found for '%s'" % self.filename
+        if not self.file_data:
+            raise InitExit(ExitCode.NO_DATA, f"cannot print {self.filename!r}: the file is empty")
 
     def validate_file_size(self, size: int) -> bool:
         if size <= self.file_size_limit:

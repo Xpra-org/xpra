@@ -192,6 +192,16 @@ class PrintClientTest(unittest.TestCase):
         client._process_connection_close(Packet("connection-close", ConnectionMessage.DONE.value, "sent"))
         client.quit.assert_called_once_with(ExitCode.OK)
 
+    def test_empty_file(self):
+        from xpra.client.base.command import PrintClient
+        from xpra.config import InitExit
+        from xpra.config.defaults import make_defaults_struct
+        with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+            with self.assertRaises(InitExit) as cm:
+                PrintClient(make_defaults_struct(), [f.name])
+        self.assertEqual(cm.exception.status, ExitCode.NO_DATA)
+        self.assertIn(f.name, str(cm.exception))
+
     def test_refused(self):
         client = self.make_client()
         client.do_command(typedict({"printer": {"code": int(ExitCode.FILE_TOO_BIG), "info": "too large"}}))
