@@ -166,7 +166,11 @@ class WebcamForwarder(StubClientSubsystem):
 
     def do_start_sending_webcam(self, device_no: int, device: str) -> None:
         log("do_start_sending_webcam(%s, %s)", device_no, device)
-        assert self.server_enabled
+        if not self.server_enabled:
+            # ie: it was disabled while we were suspended
+            log.warn("Warning: cannot start webcam forwarding")
+            log.warn(" the feature is disabled by the server")
+            return
         from xpra.webcam import open_camera
         try:
             webcam_device = open_camera(device)

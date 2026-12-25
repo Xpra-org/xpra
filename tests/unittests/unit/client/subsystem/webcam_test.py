@@ -40,6 +40,16 @@ class WebcamTest(ClientMixinTest):
         assert webcam.resume_restart == ()
         start.assert_called_once_with(7, "/dev/video7")
 
+    def test_resume_disabled_by_server(self):
+        # the server can disable webcams while the client is suspended
+        from xpra.client.subsystem import webcam as webcam_module
+        webcam = stubbable(WebcamForwarder)()
+        webcam.server_enabled = False
+        with patch("xpra.webcam.open_camera") as open_camera, patch.object(webcam_module, "log") as log:
+            webcam.do_start_sending_webcam(7, "/dev/video7")
+        open_camera.assert_not_called()
+        log.warn.assert_called()
+
     def test_no_image(self):
         # ie: the camera has been unplugged
         from xpra.client.subsystem import webcam as webcam_module
