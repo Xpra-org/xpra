@@ -69,6 +69,7 @@ WSL_DEFAULT_DISTRIBUTION = "Default distribution"
 # what we save in the config file:
 SAVED_FIELDS = [
     "username", "password", "host", "port", "mode", "ssh_port", "path",
+    "encryption", "encryption-keyfile",
     "encoding", "quality", "min-quality", "speed", "min-speed",
     "proxy_port", "proxy_username", "proxy_key", "proxy_password",
     "proxy_host",
@@ -85,6 +86,8 @@ LAUNCHER_OPTION_TYPES = {
     "password": str,
     "mode": str,
     "path": str,
+    "encryption": str,
+    "encryption-keyfile": str,
     "autoconnect": bool,
     "ssh_port": int,
     "proxy_host": str,
@@ -103,6 +106,8 @@ LAUNCHER_DEFAULTS = {
     "password": "",
     "mode": MODE_TCP,  # tcp,ssh,..
     "path": "",
+    "encryption": "",
+    "encryption-keyfile": "",
     "autoconnect": False,
     "ssh_port": 22,
     "proxy_host": "",
@@ -996,6 +1001,11 @@ class ApplicationWindow:
                 pass
             if self.config.mode in (MODE_SSL, MODE_WSS, MODE_QUIC) and self.nostrict_host_check.get_active():
                 params["strict-host-check"] = False
+
+        if self.config.encryption:
+            params["encryption"] = self.config.encryption
+        if self.config.encryption_keyfile:
+            params["encryption-keyfile"] = self.config.encryption_keyfile
 
         # print("connect_to(%s)" % params)
         # UGLY warning: the username may have been updated during display parsing,

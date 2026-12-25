@@ -49,6 +49,17 @@ class TestParsing(unittest.TestCase):
             options, _ = parse_cmdline(["xpra", "attach"])
             self.assertEqual(options.landlock, "no")
 
+    def test_removed_encryption_options(self):
+        for option in ("encryption", "encryption-keyfile", "tcp-encryption", "tcp-encryption-keyfile"):
+            for args in ([f"--{option}=AES"], [f"--{option}", "AES"], [f"--{option}"]):
+                with self.assertRaises(InitException) as cm:
+                    parse_cmdline(["xpra", "start", "--bind-tcp=0.0.0.0:10000", *args])
+                self.assertIn(f"--{option}", str(cm.exception))
+                self.assertIn("encryption=AES,keyfile=", str(cm.exception))
+        # not one of our options:
+        parse_cmdline(["xpra", "start", "--start=app --encryption=AES"])
+        parse_cmdline(["xpra", "run", "ssh://host/", "--", "app", "--encryption=AES"])
+
     def test_menu_cache_usage(self):
         commands = {usage.split(" ", 1)[0] for usage in get_usage()}
         if POSIX and not OSX:

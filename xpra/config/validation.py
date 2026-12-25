@@ -11,7 +11,7 @@ from typing import Any
 from xpra import config
 from xpra.config import InitException
 from xpra.util.str_fn import csv
-from xpra.config.types import OPTION_TYPES, OPTIONS_VALIDATION, DISCARD_OPTIONS, LEGACY_OPTIONS
+from xpra.config.types import OPTION_TYPES, OPTIONS_VALIDATION, DISCARD_OPTIONS, LEGACY_OPTIONS, REMOVED_OPTIONS
 from xpra.util.parsing import TRUE_OPTIONS, FALSE_OPTIONS, parse_bool_or, parse_bool_or_number, parse_number
 
 
@@ -37,6 +37,8 @@ def do_validate_config(d:dict, discard, extras_types:dict, extras_validation:dic
                 config.warn(f"Warning: option {k!r} is not allowed in configuration files")
             continue
         vt = option_types.get(k)
+        if vt is None and v and k in REMOVED_OPTIONS:
+            raise InitException(f"the {k!r} option has been removed: {REMOVED_OPTIONS[k]}")
         if vt is None:
             config.warn(f"Warning: invalid option: {k!r}")
             continue

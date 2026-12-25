@@ -44,10 +44,6 @@ OPTION_TYPES: dict[str, Any] = {
     "local-clipboard"   : str,
     "pulseaudio-command": str,
     "bandwidth-limit"   : str,
-    "tcp-encryption"    : str,
-    "tcp-encryption-keyfile": str,
-    "encryption"        : str,
-    "encryption-keyfile": str,
     "pidfile"           : str,
     "mode"              : str,
     "ssh"               : str,
@@ -292,7 +288,6 @@ CLIENT_OPTIONS: list[str] = [
     "dock-icon", "tray-icon", "window-icon",
     "clipboard", "clipboard-direction", "clipboard-filter-file", "clipboard-targets",
     "remote-clipboard", "local-clipboard",
-    "tcp-encryption", "tcp-encryption-keyfile", "encryption", "encryption-keyfile",
     "systemd-run", "systemd-run-args",
     "socket-dir", "socket-dirs", "client-socket-dirs",
     "border", "window-close", "min-size", "max-size", "desktop-scaling",
@@ -387,6 +382,16 @@ CLONES: dict[str, str] = {}
 NO_FILE_OPTIONS = ("daemon", )
 LEGACY_OPTIONS = ("fake-xinerama", "dbus-proxy", "proxy-video-encoders")
 DISCARD_OPTIONS = NO_FILE_OPTIONS + LEGACY_OPTIONS
+# ignoring these options would leave the connections unprotected, so using them is an error:
+ENCRYPTION_HELP = ("encryption must be enabled for each socket and each connection,"
+                   " ie: `--bind-tcp=0.0.0.0:10000,encryption=AES,keyfile=./key.txt`"
+                   " and `tcp://host:10000/?encryption=AES&keyfile=./key.txt`")
+REMOVED_OPTIONS: dict[str, str] = {
+    "encryption"            : ENCRYPTION_HELP,
+    "encryption-keyfile"    : ENCRYPTION_HELP,
+    "tcp-encryption"        : ENCRYPTION_HELP,
+    "tcp-encryption-keyfile": ENCRYPTION_HELP,
+}
 
 # URLs (ie: "xpra+tcp://host:port/?param=value") are untrusted input:
 # they can come from a clicked link, a web page, a QR code, etc.

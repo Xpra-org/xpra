@@ -247,7 +247,6 @@ def abs_paths(options) -> None:
                 options.exec_wrapper = shlex.join(ewp)
     # convert to absolute paths before we daemonize
     for k in ("clipboard-filter-file",
-              "tcp-encryption-keyfile", "encryption-keyfile",
               "log-dir",
               "download-path", "exec-wrapper",
               "ssl-key", "ssl-cert", "ssl-ca-certs"):

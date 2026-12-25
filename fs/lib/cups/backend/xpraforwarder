@@ -105,7 +105,7 @@ def exec_command(command: list[str], env: dict):
     return proc.returncode
 
 
-def xpra_print(socket_path: str, socket_dir: str, password_file: str, encryption: str, encryption_keyfile: str,
+def xpra_print(socket_path: str, socket_dir: str, password_file: str,
                display: str, filename: str, mimetype: str, source: str, title: str,
                printer: str, no_copies: str, print_options: str) -> int:
     if socket_path:
@@ -116,9 +116,6 @@ def xpra_print(socket_path: str, socket_dir: str, password_file: str, encryption
         command = ["xpra", "print", display]
         if socket_dir:
             command.append("--socket-dirs=%s" % socket_dir)
-    if encryption:
-        command += ["--encryption=%s" % encryption,
-                    "--encryption-keyfile=%s" % encryption_keyfile]
     if password_file:
         command += ["--password-file=%s" % password_file]
     command += [filename, mimetype, source, title, printer, no_copies, print_options]
@@ -215,12 +212,10 @@ def do_main(args: list[str]):
     mimetype = aget("mimetype", "application/postscript")
     printer = aget("remote-printer")
     password_file = aget("password-file")
-    encryption = aget("encryption")
-    encryption_keyfile = aget("encryption-keyfile")
 
     info("xpra display: %s, socket-path: %s" % (display, socket_path))
 
-    return xpra_print(socket_path, socket_dir, password_file, encryption, encryption_keyfile,
+    return xpra_print(socket_path, socket_dir, password_file,
                       display, filename, mimetype, source, title, printer, no_copies, print_options)
 
 

@@ -20,7 +20,6 @@ from xpra.os_util import getuid, gi_import, WIN32, OSX, LINUX
 from xpra.util.io import load_binary_file, warn, stderr_print
 from xpra.util.env import envbool
 from xpra.util.system import set_proc_title
-from xpra.scripts.parsing import validate_encryption
 from xpra.config import InitException, InitInfo, InitExit
 from xpra.config.fixup import fixup_options
 from xpra.config.types import PROXY_START_OVERRIDABLE_OPTIONS
@@ -253,7 +252,6 @@ def get_client_app(cmdline: list[str], opts, extra_args: list[str], mode: str):
 
 
 def create_client_app(opts, extra_args: list[str], mode: str):
-    validate_encryption(opts)
     if not find_spec("xpra.client"):
         raise InitExit(ExitCode.COMPONENT_MISSING, "`xpra-client` is not installed")
 

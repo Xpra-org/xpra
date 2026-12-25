@@ -21,20 +21,12 @@ class EncryptionQuicTest(unittest.TestCase):
 
     def test_socket_option_ignored(self):
         proto = protocol()
-        parse_encryption(proto, {"encryption": "AES-CBC", "keydata": "secret"}, "", "")
-        self.assertFalse(proto.encryption)
-
-    def test_tcp_encryption_ignored(self):
-        # ie: XPRA_ENCRYPTED_SOCKET_TYPES=tcp,ws,wss
-        from unittest.mock import patch
-        proto = protocol()
-        with patch("xpra.server.subsystem.encryption.ENCRYPTED_SOCKET_TYPES", "wss"):
-            parse_encryption(proto, {}, "AES-CBC", "")
+        parse_encryption(proto, {"encryption": "AES-CBC", "keydata": "secret"})
         self.assertFalse(proto.encryption)
 
     def test_not_quic(self):
         proto = protocol("tcp", "tcp")
-        parse_encryption(proto, {"encryption": "AES-CBC", "keydata": "secret"}, "", "")
+        parse_encryption(proto, {"encryption": "AES-CBC", "keydata": "secret"})
         self.assertEqual(proto.encryption, "AES-CBC")
 
     def test_client_requests_encryption(self):

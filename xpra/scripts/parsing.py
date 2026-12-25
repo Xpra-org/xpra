@@ -26,7 +26,7 @@ from xpra.exit_codes import ExitCode
 from xpra.net.constants import DEFAULT_PORT, DEFAULT_PORTS, SOCKET_TYPES
 from xpra.os_util import WIN32, OSX, POSIX, get_user_uuid
 from xpra.util.io import warn
-from xpra.config.types import XpraConfig, OPTION_TYPES, name_to_field
+from xpra.config.types import XpraConfig, OPTION_TYPES, REMOVED_OPTIONS, name_to_field
 from xpra.config import InitException, InitInfo, InitExit
 from xpra.config.fixup import fixup_debug_option, fixup_options
 from xpra.config.paths import find_docs_path, find_html5_path
@@ -774,12 +774,6 @@ def do_parse_cmdline(cmdline: list[str], defaults) -> tuple[optparse.Values, lis
         options.min_size = "x".join(map(str, parse_window_size(options.min_size, "min-size")))
     if options.max_size:
         options.max_size = "x".join(map(str, parse_window_size(options.max_size, "max-size")))
-    if options.encryption_keyfile and not options.encryption:
-        from xpra.net.crypto import DEFAULT_MODE
-        options.encryption = f"AES-{DEFAULT_MODE}"
-    if options.tcp_encryption_keyfile and not options.tcp_encryption:
-        from xpra.net.crypto import DEFAULT_MODE  # @Reimport
-        options.tcp_encryption = f"AES-{DEFAULT_MODE}"
     return options, args
 
 
@@ -827,6 +821,12 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
 
     # removed in 4.4:
     ignore_options(cmdline, "global-menus")
+    for arg in cmdline:
+        if arg == "--":
+            break
+        option = arg.split("=", 1)[0].removeprefix("--")
+        if arg.startswith("--") and option in REMOVED_OPTIONS:
+            raise InitException(f"the `--{option}` option has been removed: {REMOVED_OPTIONS[option]}")
     group = optparse.OptionGroup(parser, "Server Options",
                                  "These options are only relevant when starting or upgrading a server.")
     parser.add_option_group(group)
@@ -1874,26 +1874,6 @@ def parse_command_line(cmdline: list[str], defaults: XpraConfig):
                      metavar="CMD",
                      help="How to run xpra on the remote host."
                           " (Default: %s)" % (" or ".join(defaults.remote_xpra)))
-    group.add_option("--encryption", action="store",
-                     dest="encryption", default=defaults.encryption,
-                     metavar="ALGO",
-                     help="Specifies the encryption cipher to use,"
-                          " specify 'help' to get a list of options. (default: None)")
-    group.add_option("--encryption-keyfile", action="store",
-                     dest="encryption_keyfile", default=defaults.encryption_keyfile,
-                     metavar="FILE",
-                     help="Specifies the file containing the encryption key."
-                          " (Default: '%default')")
-    group.add_option("--tcp-encryption", action="store",
-                     dest="tcp_encryption", default=defaults.tcp_encryption,
-                     metavar="ALGO",
-                     help="Specifies the encryption cipher to use for TCP sockets,"
-                          " specify 'help' to get a list of options. (default: None)")
-    group.add_option("--tcp-encryption-keyfile", action="store",
-                     dest="tcp_encryption_keyfile", default=defaults.tcp_encryption_keyfile,
-                     metavar="FILE",
-                     help="Specifies the file containing the encryption key to use for TCP sockets."
-                          " (default: '%default')")
 
     options, args = parser.parse_args(cmdline)
 
@@ -1950,55 +1930,6 @@ def validated_encodings(encodings) -> Sequence[str]:
     if not validated:
         raise InitException("no valid encodings specified")
     return validated
-
-
-def validate_encryption(opts) -> None:
-    do_validate_encryption(opts.auth, opts.tcp_auth,
-                           opts.encryption, opts.tcp_encryption, opts.encryption_keyfile, opts.tcp_encryption_keyfile)
-
-
-def do_validate_encryption(auth, tcp_auth,
-                           encryption: str, tcp_encryption: str, encryption_keyfile: str, tcp_encryption_keyfile: str):
-    if not encryption and not tcp_encryption:
-        # don't bother initializing anything
-        return
-    from xpra.net.crypto import crypto_backend_init
-    crypto_backend_init()
-    env_key = os.environ.get("XPRA_ENCRYPTION_KEY", "")
-    pass_key = os.environ.get("XPRA_PASSWORD", "")
-    from xpra.net.crypto import get_ciphers, get_modes, DEFAULT_MODE
-    ciphers = get_ciphers()
-    if not ciphers:
-        raise InitException("cannot use encryption: no ciphers available"
-                            " (the python-cryptography library must be installed)")
-    if encryption == "help" or tcp_encryption == "help":
-        raise InitInfo(f"the following encryption ciphers are available: {csv(ciphers)}")
-    enc, mode = ((encryption or tcp_encryption) + "-").split("-")[:2]
-    if not mode:
-        mode = DEFAULT_MODE
-    if enc:
-        if enc not in ciphers:
-            raise InitException(f"encryption {enc} is not supported, try: " + csv(ciphers))
-        modes = get_modes()
-        if mode not in modes:
-            raise InitException(f"encryption mode {mode} is not supported, try: " + csv(modes))
-        if encryption and not encryption_keyfile and not env_key and not auth:
-            raise InitException(f"encryption {encryption} cannot be used without an authentication module or keyfile"
-                                " (see --encryption-keyfile option)")
-        if tcp_encryption and not tcp_encryption_keyfile and not env_key and not tcp_auth:
-            raise InitException(f"tcp-encryption {tcp_encryption} cannot be used "
-                                "without a tcp authentication module or keyfile "
-                                " (see --tcp-encryption-keyfile option)")
-    if pass_key and env_key and pass_key == env_key:
-        raise InitException("encryption and authentication should not use the same value")
-    # discouraged but not illegal:
-    # if password_file and encryption_keyfile and password_file==encryption_keyfile:
-    #    if encryption:
-    #        raise InitException("encryption %s should not use the same file"
-    #                            +" as the password authentication file" % encryption)
-    #    elif tcp_encryption:
-    #        raise InitException("tcp-encryption %s should not use the same file"
-    #                            +" as the password authentication file" % tcp_encryption)
 
 
 def show_audio_codec_help(is_server: bool, speaker_codecs, microphone_codecs) -> list[str]:

@@ -204,8 +204,7 @@ def get_strict_landlock_read_paths() -> tuple[str, ...]:
 def get_landlock_auth_paths(opts) -> tuple[str, ...]:
     """Return authentication files explicitly configured in the options."""
     required: list[str] = []
-    for path in (opts.ssl_cert, opts.ssl_key, opts.ssl_ca_certs, opts.encryption_keyfile,
-                 opts.tcp_encryption_keyfile, opts.clipboard_filter_file):
+    for path in (opts.ssl_cert, opts.ssl_key, opts.ssl_ca_certs, opts.clipboard_filter_file):
         if path and path not in ("auto", "default"):
             required.append(path)
     required += list(opts.password_file or ())

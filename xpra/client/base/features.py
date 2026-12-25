@@ -109,7 +109,7 @@ def set_client_features(opts) -> None:
     features.encoding = opts.windows
     features.power = envbool("XPRA_POWER_EVENTS", True)
     features.progress = b(opts.splash)
-    features.encryption = bool(opts.encryption) and b(opts.encryption)
+    features.encryption = True
     features.server_info = envbool("XPRA_SERVER_INFO", True)
     features.server_events = envbool("XPRA_SERVER_EVENTS", True)
     features.challenge = b(opts.challenge_handlers) and csv(opts.challenge_handlers) != "none"

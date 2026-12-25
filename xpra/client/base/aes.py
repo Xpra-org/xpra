@@ -40,8 +40,7 @@ class AES(StubClientSubsystem):
         self.server_padding_options = [DEFAULT_PADDING]
 
     def init(self, opts) -> None:
-        self.encryption = opts.encryption or opts.tcp_encryption
-        self.encryption_keyfile = opts.encryption_keyfile or opts.tcp_encryption_keyfile
+        """ The settings are found in the connection options """
 
     def get_info(self) -> dict[str, tuple]:
         return {}

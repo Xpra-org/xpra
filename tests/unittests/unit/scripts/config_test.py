@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from unittest.mock import patch
 
+from xpra.config import InitException
 from xpra.config.io import read_xpra_conf
 from xpra.config.fixup import fixup_keyboard, fixup_options
 from xpra.config.defaults import dict_to_validated_config, get_defaults, get_default_start_env
@@ -43,6 +44,30 @@ class LandlockConfigTest(unittest.TestCase):
             options = dict_to_validated_config(read_xpra_conf(directory))
             fixup_options(options)
             self.assertEqual(options.landlock, "strict")
+
+
+class RemovedOptionsTest(unittest.TestCase):
+
+    def test_encryption(self):
+        for option in ("encryption", "encryption-keyfile", "tcp-encryption", "tcp-encryption-keyfile"):
+            for value in ("AES", "./key.txt", "no", ["AES", "AES-CBC"]):
+                with self.assertRaises(InitException) as cm:
+                    dict_to_validated_config({option: value})
+                self.assertIn(repr(option), str(cm.exception))
+                self.assertIn("--bind-tcp", str(cm.exception))
+            # blank values did not enable anything:
+            options = dict_to_validated_config({option: ""})
+            self.assertFalse(hasattr(options, option.replace("-", "_")))
+        # the launcher's session files describe a single connection:
+        options = dict_to_validated_config({"encryption": "AES"}, extras_types={"encryption": str})
+        self.assertEqual(options.encryption, "AES")
+
+    def test_configuration_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, "xpra.conf"), "w", encoding="utf8") as config:
+                config.write("tcp-encryption = AES\n")
+            with self.assertRaises(InitException):
+                dict_to_validated_config(read_xpra_conf(directory))
 
 
 class VFBParametersTest(unittest.TestCase):

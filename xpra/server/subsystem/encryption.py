@@ -17,8 +17,6 @@ from xpra.log import Logger
 
 log = Logger("crypto")
 
-ENCRYPTED_SOCKET_TYPES = os.environ.get("XPRA_ENCRYPTED_SOCKET_TYPES", "tcp,ws")
-
 
 def proto_crypto_caps(proto) -> dict[str, Any]:
     if not proto:
@@ -128,17 +126,13 @@ def setup_encryption(proto: SocketProtocol, c: typedict) -> dict[str, Any] | Non
     return {"encryption": encryption_caps}
 
 
-def parse_encryption(protocol, socket_options: dict[str, Any], tcp_encryption: str, tcp_encryption_keyfile: str) -> None:
+def parse_encryption(protocol, socket_options: dict[str, Any]) -> None:
     protocol.encryption = socket_options.get("encryption", "")
     protocol.keyfile = socket_options.get("encryption-keyfile", "") or socket_options.get("keyfile", "")
     raw_keydata = socket_options.get("encryption-keydata", "") or socket_options.get("keydata", "")
     protocol.keydata = parse_encoded_bin_data(raw_keydata)
     conn = getattr(protocol, "_conn", None)
     socktype = getattr(conn, "socktype", "")
-    if socktype in ENCRYPTED_SOCKET_TYPES:
-        # special case for legacy encryption code:
-        protocol.encryption = protocol.encryption or tcp_encryption
-        protocol.keyfile = protocol.keyfile or tcp_encryption_keyfile
     enc = (protocol.encryption or "").lower()
     if enc and not enc.startswith("aes") and not str_to_bool(enc, False):
         protocol.encryption = None
@@ -172,35 +166,11 @@ def parse_encryption(protocol, socket_options: dict[str, Any], tcp_encryption: s
 
 
 class EncryptionServer(StubSubsystem):
-    __slots__ = ("encryption", "encryption_keyfile", "tcp_encryption", "tcp_encryption_keyfile")
+    __slots__ = ()
     PREFIX = "encryption"
-
-    def __init__(self, server=None):
-        StubSubsystem.__init__(self, server)
-        self.encryption = ""
-        self.encryption_keyfile = ""
-        self.tcp_encryption = ""
-        self.tcp_encryption_keyfile = ""
-
-    def init(self, opts) -> None:
-        self.encryption = opts.encryption
-        self.encryption_keyfile = opts.encryption_keyfile
-        self.tcp_encryption = opts.tcp_encryption
-        self.tcp_encryption_keyfile = opts.tcp_encryption_keyfile
-        if self.encryption or self.tcp_encryption:
-            from xpra.net.crypto import crypto_backend_init  # pylint: disable=import-outside-toplevel
-            crypto_backend_init()
 
     def get_caps(self, source) -> dict[str, Any]:
         return proto_crypto_caps(None if source is None else source.protocol)
 
     def parse_encryption(self, protocol, socket_options: dict[str, Any]) -> None:
-        parse_encryption(protocol, socket_options, self.tcp_encryption, self.tcp_encryption_keyfile)
-
-    def get_info(self, _proto) -> dict[str, Any]:
-        if FULL_INFO:
-            return {
-                "encryption": self.encryption or "",
-                "tcp-encryption": self.tcp_encryption or "",
-            }
-        return {}
+        parse_encryption(protocol, socket_options)
