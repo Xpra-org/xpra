@@ -78,7 +78,9 @@ class TestVersionUtilModule(unittest.TestCase):
 
     def test_invalid_scaling_and_explicit_bounds(self):
         with patch.object(parsing, "Logger"):
-            for value in ("no", "off", "0", "-1", "1/0", "bad", "1xbad", "100x100:1", "0.01", "999999"):
+            for value in (
+                    "no", "off", "0", "-1", "1/0", "0/0", "1x0/0", "nan",
+                    "bad", "1xbad", "100x100:1", "0.01", "999999"):
                 with self.subTest(value=value):
                     self.assertEqual(parse_scaling(value, 1920, 1080), (1, 1))
             self.assertEqual(parse_scaling("0.5x2", 1920, 1080, min_scaling=0.5, max_scaling=2), (0.5, 2))

@@ -327,6 +327,7 @@ class TestLoopbackLimits(unittest.TestCase):
         ui.subsystems["encoding"] = FakeEncodings()
         cursors = cursor.CursorClient(ui)
         cursors.enabled = True
+        cursors.server_enabled = True
         notifications = NotificationClient(client=ui)
         notifications.enabled = True
         notifications.notifier = notifier = FakeNotifier()

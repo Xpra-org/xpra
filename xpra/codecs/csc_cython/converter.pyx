@@ -14,7 +14,7 @@ from collections.abc import Sequence
 
 from xpra.util.objects import typedict
 from xpra.codecs.constants import check_supported, check_no_scaling, CSCSpec, get_subsampling_divs, get_plane_name, get_sample_size, check_plane_buffer
-from xpra.codecs.image import ImageWrapper
+from xpra.codecs.image import ImageWrapper, PlanarFormat
 
 from xpra.log import Logger
 log = Logger("csc", "cython")
@@ -1188,7 +1188,7 @@ cdef class Converter:
         out_image.cython_buffer = <uintptr_t> buf
         return out_image
 
-    def validate_image(self, image: ImageWrapper, planes: int) -> None:
+    def validate_image(self, image: ImageWrapper, planes: PlanarFormat) -> None:
         if image.get_planes()!=planes:
             raise ValueError("invalid input format: %s planes" % image.get_planes())
         if image.get_width()<self.src_width or image.get_height()<self.src_height:

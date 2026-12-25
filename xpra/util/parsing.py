@@ -172,7 +172,8 @@ def parse_scaling(desktop_scaling: str, root_w: int, root_h: int,
         log(" normalizing dimensions to a ratio of %ix%i", root_w, root_h)
         sx /= root_w
         sy /= root_h
-    if sx < min_scaling or sy < min_scaling or sx > max_scaling or sy > max_scaling:
+    # this also rejects `nan`, which is what "0/0" gives us with cython's `cdivision`:
+    if not (min_scaling <= sx <= max_scaling and min_scaling <= sy <= max_scaling):
         log.warn("Warning: scaling values %sx%s are out of range", sx, sy)
         return 1, 1
     log("parse_scaling(%s)=%s", desktop_scaling, (sx, sy))

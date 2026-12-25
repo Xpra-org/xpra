@@ -14,6 +14,7 @@ from xpra.net.control.common import (
     ControlError,
     HelpCommand,
     control_get_sources,
+    log,
     parse_4intlist,
     parse_boolean_value,
     process_control_command,
@@ -34,7 +35,7 @@ class ControlCommonTest(unittest.TestCase):
         source = SimpleNamespace(uuid="known")
         server = SimpleNamespace(_server_sources={1: source})
         self.assertEqual(tuple(control_get_sources(server)), (source, ))
-        with self.assertLogs("xpra.net.control.common", level="WARNING") as logs:
+        with self.assertLogs(log._logger, level="WARNING") as logs:
             self.assertEqual(control_get_sources(server, "known,missing"), [source])
         self.assertIn("missing", logs.output[0])
         self.assertNotIn("known,", logs.output[0])

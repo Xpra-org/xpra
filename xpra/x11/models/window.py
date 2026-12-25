@@ -72,8 +72,11 @@ SIZEHINTS_ASPECT_RATIO = envbool("XPRA_SIZEHINTS_ASPECT_RATIO", True)
 def get_aspect_ratio(hints, key: str) -> float:
     try:
         w, h = hints.get(key) or (0, 0)
+        if not h:
+            # cython's `cdivision` would return infinity instead of raising `ZeroDivisionError`
+            return 0
         return max(0.0, float(w) / float(h))
-    except (TypeError, ValueError, ZeroDivisionError):
+    except (TypeError, ValueError):
         return 0
 
 
