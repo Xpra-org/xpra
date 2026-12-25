@@ -89,6 +89,9 @@ class SqliteDatabaseUtil(DatabaseUtilBase):
     def get_authenticator_class(self) -> type:
         return Authenticator
 
+    def get_authenticator(self, username: str) -> SQLAuthenticator:
+        return Authenticator(username=username, filename=self.uri)
+
 
 def main(argv: list[str]) -> int:
     return run_dbutil(SqliteDatabaseUtil, "filename", argv)
