@@ -4,9 +4,11 @@
 # later version. See the file COPYING for details.
 
 from xpra.log import Logger
+from xpra.util.env import first_time
 from xpra.util.str_fn import strtobytes
 from xpra.x11.error import xsync
 from xpra.x11.prop import prop_get, get_python_type
+from xpra.x11.prop_conv import PROP_TYPES
 from xpra.x11.bindings.window import X11WindowBindings
 
 window_bindings = X11WindowBindings()
@@ -24,7 +26,11 @@ def get_x11_window_value(prop, window):
     if x11type:
         ptype = get_python_type(x11type)
         # log("%s: %s (%s)", filter_object.property_name, x11type, ptype)
-        assert ptype, "type '%s' is not handled!" % x11type
+        if ptype not in PROP_TYPES:
+            if first_time(f"window-filter-{prop}-{x11type}"):
+                log.warn("Warning: cannot filter windows using property %r", prop)
+                log.warn(" unsupported type %r", x11type)
+            return None
         v = prop_get(window.get_xid(), prop, ptype)
         log("prop_get(%s, %s, %s)=%s", window, prop, ptype, v)
         if v and isinstance(v, str):
