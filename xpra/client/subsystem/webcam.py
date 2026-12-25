@@ -213,6 +213,7 @@ class WebcamForwarder(StubClientSubsystem):
                     log.error(" server supports: %s", csv(self.server_encodings))
                     log.error(" client supports: %s", csv(client_encodings))
                     webcam_device.release()
+                    self.clean_csc()
                     return
                 log("webcam common encodings=%s", common)
                 self.encoding = common[0]
@@ -232,6 +233,12 @@ class WebcamForwarder(StubClientSubsystem):
         except Exception as e:
             log.warn("webcam test capture failed: %s", e)
             webcam_device.release()
+            self.clean_csc()
+            if self.device is webcam_device:
+                self.device = None
+                self.device_no = -1
+                self.device_str = ""
+                self.webcam_state_changed()
 
     def cancel_webcam_send_timer(self) -> None:
         if wst := self.send_timer:
@@ -273,6 +280,10 @@ class WebcamForwarder(StubClientSubsystem):
             wd.release()
         except Exception as e:
             log.error("Error closing webcam device %s: %s", wd, e)
+        self.clean_csc()
+        self.webcam_state_changed()
+
+    def clean_csc(self) -> None:
         csc = self.csc
         if csc is not None:
             self.csc = None
@@ -280,7 +291,6 @@ class WebcamForwarder(StubClientSubsystem):
                 csc.clean()
             except Exception as e:
                 log("error cleaning webcam CSC: %s", e)
-        self.webcam_state_changed()
 
     def may_send_webcam_frame(self) -> bool:
         self.send_timer = 0
