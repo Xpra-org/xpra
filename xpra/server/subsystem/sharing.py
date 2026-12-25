@@ -208,8 +208,8 @@ class SharingServer(StubSubsystem):
 
     def control_command_set_lock(self, lock) -> str:
         self.lock = str_to_bool(lock)
-        self.setting_changed("lock", lock is not False)
-        self.setting_changed("lock-toggle", lock is None)
+        self.setting_changed("lock", self.lock is not False)
+        self.setting_changed("lock-toggle", self.lock is None)
         return f"lock set to {self.lock}"
 
     def _sharing_clients(self, exclude=None) -> dict[int, Any]:

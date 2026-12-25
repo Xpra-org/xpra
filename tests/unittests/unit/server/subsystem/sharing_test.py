@@ -49,6 +49,20 @@ class SharingPacketTest(unittest.TestCase):
             self.assertEqual(source.lock, expected)
             self.assertEqual(log.warn.called, value is not None)
 
+    def make_control_server(self, **kwargs):
+        settings = {}
+        server, _ = self.make_server(setting_changed=settings.__setitem__, _sharing_clients=dict, **kwargs)
+        return server, settings
+
+    def test_set_lock(self) -> None:
+        for arg, expected in (("no", False), ("yes", True)):
+            server, settings = self.make_control_server()
+            message = sharing.SharingServer.control_command_set_lock(server, arg)
+            self.assertEqual(message, f"lock set to {expected}")
+            self.assertEqual(server.lock, expected)
+            # what the clients are told:
+            self.assertEqual(settings, {"lock": expected, "lock-toggle": False})
+
 
 def main():
     unittest.main()
