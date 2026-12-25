@@ -13,7 +13,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.util.objects import typedict
-from xpra.codecs.constants import CSCSpec, get_subsampling_divs, get_plane_name, get_sample_size, check_plane_buffer
+from xpra.codecs.constants import check_supported, check_no_scaling, CSCSpec, get_subsampling_divs, get_plane_name, get_sample_size, check_plane_buffer
 from xpra.codecs.image import ImageWrapper
 
 from xpra.log import Logger
@@ -604,8 +604,8 @@ cdef class Converter:
     def init_context(self, int src_width, int src_height, src_format: str,
                            int dst_width, int dst_height, dst_format: str, options: typedict) -> None:
         cdef int i
-        assert src_format in COLORSPACES, "invalid input colorspace: %s (must be one of %s)" % (src_format, tuple(COLORSPACES.keys()))
-        assert dst_format in COLORSPACES[src_format], "invalid output colorspace: %s (must be one of %s)" % (dst_format, COLORSPACES[src_format])
+        check_supported("csc_cython", "source format", src_format, COLORSPACES)
+        check_supported(f"csc_cython {src_format}", "destination format", dst_format, COLORSPACES[src_format])
         log("csc_cython.Converter.init_context%s", (
             src_width, src_height, src_format, dst_width, dst_height, dst_format, options))
         self.src_width = src_width
@@ -625,8 +625,8 @@ cdef class Converter:
             self.dst_sizes[i]   = 0
             self.offsets[i]     = 0
 
-        def assert_no_scaling() -> None:
-            assert src_width==dst_width and src_height==dst_height, "scaling is not supported for %s to %s" % (src_format, dst_format)
+        def verify_no_scaling() -> None:
+            check_no_scaling(f"csc_cython {src_format} to {dst_format}", src_width, src_height, dst_width, dst_height)
 
         def allocate_yuv(fmt="YUV420P", Bpp=1) -> None:
             divs = get_subsampling_divs(fmt)
@@ -695,32 +695,32 @@ cdef class Converter:
             else:
                 raise ValueError(f"unsupported dst format {dst_format}")
         elif src_format=="r210" and dst_format=="BGR48":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(6)
             self.convert_image_function = self.r210_to_BGR48
         elif src_format=="r210" and dst_format=="YUV444P10":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_yuv(dst_format, 2)
             self.convert_image_function = self.r210_to_YUV444P10
         elif src_format=="YUV444P10" and dst_format=="r210":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(4)
             self.convert_image_function = self.YUV444P10_to_r210
         elif src_format=="YUV420P10" and dst_format=="BGRX":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(4)
             self.convert_image_function = self.YUV420P10_to_BGRX
         elif src_format=="YUV444P" and (dst_format=="BGRX" or dst_format=="RGBX"):
-            assert_no_scaling()
+            verify_no_scaling()
             # BGRX / RGBX are 4 bytes per pixel (YUV444P_to_BGRX_copy writes 4):
             allocate_rgb(4)
             self.convert_image_function = self.YUV444P_to_RGB
         elif src_format=="GBRP10" and dst_format=="r210":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(4)
             self.convert_image_function = self.GBRP10_to_r210
         elif src_format=="YUV420P" and dst_format=="YUV420P16":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_yuv("YUV420P16", 2)
             self.convert_image_function = self.YUV420P_to_YUV420P16
         elif src_format=="YUV420P" and dst_format in ("RGBX", "BGRX", "RGB", "BGR"):
@@ -744,23 +744,23 @@ cdef class Converter:
                 assert dst_format=="BGRX"
                 self.convert_image_function = self.GBRP_to_BGRX
         elif src_format=="BGR" and dst_format=="BGRX":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(4)
             self.convert_image_function = self.BGR_to_BGRX
         elif src_format=="RGB" and dst_format=="RGBX":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(4)
             self.convert_image_function = self.RGB_to_RGBX
         elif src_format=="BGR" and dst_format=="RGB":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(3)
             self.convert_image_function = self.BGR_to_RGB
         elif src_format=="RGB" and dst_format=="BGR":
-            assert_no_scaling()
+            verify_no_scaling()
             allocate_rgb(3)
             self.convert_image_function = self.RGB_to_BGR
         else:
-            raise ValueError("BUG: src_format=%s, dst_format=%s", src_format, dst_format)
+            raise ValueError(f"BUG: {src_format=}, {dst_format=}")
 
     def clean(self) -> None:
         # overzealous clean is cheap!

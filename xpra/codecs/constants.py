@@ -438,6 +438,10 @@ RGB_FORMATS: Sequence[str] = (
 )
 
 
+# the largest image that the `filter` codecs will process:
+MAX_FILTER_SIZE: int = 16384
+
+
 class TransientCodecException(RuntimeError):
     pass
 
@@ -448,6 +452,38 @@ class CodecStateException(RuntimeError):
 
 class EncodingNotSupported(RuntimeError):
     pass
+
+
+def check_supported(codec: str, what: str, value: str, supported: Iterable[str]) -> None:
+    """ `what` is the type of value, ie: "encoding" or "source format" """
+    if value not in supported:
+        raise CodecStateException(f"{codec} does not support {what} {value!r}, only: {csv(supported)}")
+
+
+def check_no_scaling(codec: str, src_width: int, src_height: int, dst_width: int, dst_height: int) -> None:
+    if src_width != dst_width or src_height != dst_height:
+        raise CodecStateException(f"{codec} does not handle scaling"
+                                  f" from {src_width}x{src_height} to {dst_width}x{dst_height}")
+
+
+def check_encoder_scaling(codec: str, width: int, height: int, options: typedict) -> None:
+    check_no_scaling(codec, width, height,
+                     options.intget("scaled-width", width), options.intget("scaled-height", height))
+
+
+def check_filter_setup(codec: str, src_width: int, src_height: int, src_format: str,
+                       dst_width: int, dst_height: int, dst_format: str) -> None:
+    check_no_scaling(codec, src_width, src_height, dst_width, dst_height)
+    check_supported(codec, "source format", src_format, ("BGRX", ))
+    check_supported(codec, "destination format", dst_format, ("BGRX", ))
+    if not (0 < src_width <= MAX_FILTER_SIZE and 0 < src_height <= MAX_FILTER_SIZE):
+        raise CodecStateException(f"{codec} does not support size {src_width}x{src_height},"
+                                  f" the maximum is {MAX_FILTER_SIZE}x{MAX_FILTER_SIZE}")
+
+
+def check_max_size(codec: str, width: int, height: int, max_width: int, max_height: int) -> None:
+    if width > max_width or height > max_height:
+        raise ValueError(f"{codec} image size {width}x{height} is larger than expected: {max_width}x{max_height}")
 
 
 # Live codec instances are tracked per `codec_class`, not per `CodecSpec` object:

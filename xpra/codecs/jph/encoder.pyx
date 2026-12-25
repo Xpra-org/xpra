@@ -13,7 +13,7 @@ from libc.stdint cimport uint8_t, uint32_t, uintptr_t
 from libc.stddef cimport size_t
 from xpra.buffers.membuf cimport makebuf, MemBuf, buffer_context
 
-from xpra.codecs.constants import is_video_content
+from xpra.codecs.constants import check_supported, is_video_content
 from xpra.codecs.debug import may_save_image
 from xpra.codecs.image import ImageWrapper
 from xpra.net.compression import Compressed
@@ -122,7 +122,7 @@ cdef tuple do_encode(object image, object options):
 
 
 def encode(coding: str, image: ImageWrapper, options=None) -> tuple:
-    assert coding == "jph"
+    check_supported("jph", "encoding", coding, ("jph", ))
     cdata, client_options, width, height = do_encode(image, typedict(options or {}))
     return "jph", Compressed("jph", memoryview(cdata), False), client_options, width, height, 0, 24
 

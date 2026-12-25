@@ -36,7 +36,7 @@ from xpra.codecs.avif.avif cimport (
     avifResultToString,
 )
 
-from xpra.codecs.constants import is_screen_content
+from xpra.codecs.constants import check_supported, is_screen_content
 from xpra.util.env import envint
 from xpra.util.objects import typedict
 from xpra.net.compression import Compressed
@@ -150,7 +150,7 @@ cdef inline int get_encoder_speed(int speed) noexcept nogil:
 
 
 def encode(coding: str, image: ImageWrapper, options=None) -> tuple:
-    assert coding == "avif"
+    check_supported("avif", "encoding", coding, ("avif", ))
     options = typedict(options or {})
     pixel_format = image.get_pixel_format()
     if pixel_format not in INPUT_PIXEL_FORMATS:

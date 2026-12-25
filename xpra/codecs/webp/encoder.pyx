@@ -14,7 +14,7 @@ from libc.string cimport memset  # pylint: disable=syntax-error
 from xpra.buffers.membuf cimport buffer_context
 
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.constants import VideoSpec, is_screen_content
+from xpra.codecs.constants import check_supported, VideoSpec, is_screen_content
 from xpra.net.compression import Compressed
 from xpra.codecs.debug import may_save_image
 from xpra.util.env import envbool, envint
@@ -472,8 +472,8 @@ cdef class Encoder:
         self.width = self.height = self.quality = self.frames = 0
 
     def init_context(self, encoding: str, width : int, height : int, src_format: str, options: typedict) -> None:
-        assert encoding=="webp", "invalid encoding: %s" % encoding
-        assert src_format in INPUT_PIXEL_FORMATS
+        check_supported("webp", "encoding", encoding, ("webp", ))
+        check_supported("webp", "source format", src_format, INPUT_PIXEL_FORMATS)
         self.width = width
         self.height = height
         self.src_format = src_format
@@ -687,7 +687,7 @@ cdef void validate_config(WebPConfig *config):
 
 def encode(coding: str, image: ImageWrapper, options: typedict) -> tuple:
     log("webp.encode(%s, %s, %s)", coding, image, options)
-    assert coding=="webp"
+    check_supported("webp", "encoding", coding, ("webp", ))
     pixel_format = image.get_pixel_format()
     if pixel_format not in INPUT_PIXEL_FORMATS:
         raise ValueError(f"unsupported pixel format {pixel_format!r}")

@@ -19,6 +19,7 @@ from xpra.codecs.openh264 import OpenH264Spec, get_effective_quality
 from xpra.util.str_fn import csv
 from xpra.util.objects import typedict, AtomicInteger
 from xpra.codecs.constants import (
+    CodecStateException, check_supported, check_encoder_scaling,
     VideoSpec, get_profile, get_level, get_level_value, get_level_tuple, unsupported_level, is_video_content,
 )
 
@@ -569,10 +570,9 @@ cdef class Encoder:
     def init_context(self, encoding: str, unsigned int width, unsigned int height, src_format: str,
                      options: typedict) -> None:
         log("openh264.init_context%s", (encoding, width, height, src_format, options))
-        assert src_format=="YUV420P", "invalid source format: %s, must be one of: %s" % (src_format, csv(COLORSPACES.keys()))
-        assert encoding=="h264", "invalid encoding: %s" % encoding
-        assert options.intget("scaled-width", width)==width, "openh264 encoder does not handle scaling"
-        assert options.intget("scaled-height", height)==height, "openh264 encoder does not handle scaling"
+        check_supported("openh264", "encoding", encoding, ("h264", ))
+        check_supported("openh264", "source format", src_format, COLORSPACES)
+        check_encoder_scaling("openh264", width, height, options)
         if width%2 != 0 or height% 2!= 0:
             raise ValueError(f"invalid odd width {width} or height {height} for {src_format}")
         self.width = width
@@ -833,7 +833,8 @@ cdef class Encoder:
         cdef int i
         cdef unsigned int width = image.get_width()
         cdef unsigned int height = image.get_height()
-        assert self.context!=NULL, "encoder is closed"
+        if self.context == NULL:
+            raise CodecStateException("openh264 encoder is closed")
         if width<self.width or height<self.height:
             raise ValueError("invalid image size: %ix%i (minimum is %ix%i)" % (
                 width, height, self.width, self.height))

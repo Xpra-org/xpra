@@ -16,7 +16,7 @@ log = Logger("webcam")
 from xpra.util.io import path_permission_info
 from xpra.util.str_fn import print_nested_dict
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.constants import get_subsampling_divs
+from xpra.codecs.constants import check_supported, get_subsampling_divs
 from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from xpra.buffers.membuf cimport memalign, memfree, buffer_context    # pylint: disable=syntax-error
 
@@ -303,7 +303,7 @@ cdef class VirtualWebcam:
     cdef object __weakref__
 
     def init_context(self, int width, int height, int rowstride, src_format, device) -> None:    #@DuplicatedSignature
-        assert src_format in get_input_colorspaces(), "invalid source format '%s', must be one of %s" % (src_format, get_input_colorspaces())
+        check_supported("v4l2", "source format", src_format, get_input_colorspaces())
         self.width = width
         self.height = height
         self.rowstride = rowstride
@@ -326,7 +326,7 @@ cdef class VirtualWebcam:
         if r>=0:
             log("current device capture format:")
             self.show_vid_format(&vid_format)
-        assert self.src_format in PIX_FMT, "unknown pixel format %s" % self.src_format
+        check_supported("v4l2", "source format", self.src_format, PIX_FMT)
         cdef int pixel_format = PIX_FMT[self.src_format]
         divs = get_subsampling_divs(self.src_format)    #ie: YUV420P ->  (1, 1), (2, 2), (2, 2)
         self.framesize = 0

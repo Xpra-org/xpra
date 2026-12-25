@@ -18,7 +18,7 @@ from xpra.util.str_fn import csv
 from xpra.util.objects import typedict, AtomicInteger
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.constants import (
-    VideoSpec, CodecStateException, get_profile, get_level, get_level_value, get_level_tuple,
+    VideoSpec, CodecStateException, check_supported, check_encoder_scaling, get_profile, get_level, get_level_value, get_level_tuple,
     get_x264_quality, get_x264_preset, get_subsampling_divs,
 )
 from collections import deque
@@ -576,11 +576,10 @@ cdef class Encoder:
                      options: typedict) -> None:
         log("enc_x264.init_context%s", (encoding, width, height, src_format, options))
         global COLORSPACE_FORMATS, generation
-        cs_info = COLORSPACE_FORMATS.get(src_format)
-        assert cs_info is not None, "invalid source format: %s, must be one of: %s" % (src_format, COLORSPACE_FORMATS.keys())
-        assert encoding=="h264", "invalid encoding: %s" % encoding
-        assert options.intget("scaled-width", width)==width, "x264 encoder does not handle scaling"
-        assert options.intget("scaled-height", height)==height, "x264 encoder does not handle scaling"
+        check_supported("x264", "encoding", encoding, ("h264", ))
+        check_supported("x264", "source format", src_format, COLORSPACE_FORMATS)
+        cs_info = COLORSPACE_FORMATS[src_format]
+        check_encoder_scaling("x264", width, height, options)
         if width%2 != 0 and src_format not in ("BGRX", "YUV444P"):
             raise ValueError(f"invalid odd width {width} for {src_format}")
         if height%2 != 0 and src_format=="YUV420P":
@@ -699,6 +698,10 @@ cdef class Encoder:
         log("x264 context=%#x, %7s %4ix%-4i quality=%i, speed=%i, content_types=%s", <uintptr_t> self.context, self.src_format, self.width, self.height, self.quality, self.speed, self.content_types)
         log("x264 maximum_delayed_frames=%i", maxd)
         log("x264 params: %s", self.get_param_info(&param))
+
+    cdef void check_context(self):
+        if self.context == NULL:
+            raise CodecStateException("x264 encoder is closed")
 
     cdef void reinit_encoder(self):
         # close and reopen the context so the SPS VUI is regenerated with the current
@@ -986,6 +989,7 @@ cdef class Encoder:
         return self.src_format
 
     def compress_image(self, image: ImageWrapper, options=None) -> tuple[bytes, dict]:
+        self.check_context()
         cdef x264_picture_t pic_in
         cdef int i
 
@@ -1043,7 +1047,8 @@ cdef class Encoder:
         else:
             pixels = (image.get_plane(0) if image.get_planes() == ImageWrapper.PACKED
                       else tuple(image.get_plane(plane_no) for plane_no in range(image.get_planes())))
-        assert pixels, "failed to get pixels from %s" % image
+        if not pixels:
+            raise ValueError(f"failed to get pixels from {image}")
         istrides = image.get_rowstride()
 
         x264_picture_init(&pic_in)
@@ -1165,7 +1170,7 @@ cdef class Encoder:
         cdef int i_nals = 0
         cdef x264_picture_t pic_out
         cdef x264_param_t param
-        assert self.context!=NULL
+        self.check_context()
         # Apply the hint to this frame, including the first frame after scrolling starts.
         if self.need_reconfig:
             self.reconfig_tune()
@@ -1253,8 +1258,9 @@ cdef class Encoder:
         return self.do_compress_image(NULL)
 
     def set_encoding_speed(self, int pct) -> None:
-        assert 0 <= pct <= 100, "invalid percentage: %s" % pct
-        assert self.context!=NULL, "context is closed!"
+        if not 0 <= pct <= 100:
+            raise ValueError(f"invalid percentage: {pct}")
+        self.check_context()
         cdef x264_param_t param
         cdef int new_preset = get_x264_preset(pct)
         if new_preset == self.preset:
@@ -1271,7 +1277,8 @@ cdef class Encoder:
         self.need_reconfig = 1
 
     def set_encoding_quality(self, int pct) -> None:
-        assert pct>=0 and pct<=100, "invalid percentage: %s" % pct
+        if not 0 <= pct <= 100:
+            raise ValueError(f"invalid percentage: {pct}")
         if self.quality==pct:
             return
         if abs(self.quality - pct)<=4 and pct!=100 and self.quality!=100:
@@ -1283,7 +1290,7 @@ cdef class Encoder:
 
     def reconfig_tune(self) -> None:
         self.need_reconfig = 0
-        assert self.context!=NULL, "context is closed!"
+        self.check_context()
         cdef x264_param_t param
         x264_encoder_parameters(self.context, &param)
         self.tune_param(&param, typedict())

@@ -10,6 +10,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.codecs.constants import (
+    CodecStateException, check_supported, check_encoder_scaling,
     VideoSpec, get_profile, get_level, get_level_value, get_level_tuple, get_subsampling_divs,
     EncodingNotSupported, is_screen_content,
 )
@@ -476,10 +477,8 @@ cdef class Encoder:
                      src_format: str,
                      options: typedict) -> None:
         log(f"amf init_context%s {SAVE_TO_FILE=}", (encoding, width, height, src_format, options))
-        assert encoding in get_encodings(), "invalid encoding: %s" % encoding
-        assert options.get("scaled-width", width)==width, "amf encoder does not handle scaling"
-        assert options.get("scaled-height", height)==height, "amf encoder does not handle scaling"
-        assert encoding in get_encodings()
+        check_supported("amf", "encoding", encoding, get_encodings())
+        check_encoder_scaling("amf", width, height, options)
         if src_format not in ("NV12", "BGRX"):
             raise ValueError(f"invalid source format {src_format!r} for {encoding!r}")
         if src_format == "BGRX" and not (WIN32 and DX11):
@@ -934,7 +933,8 @@ cdef class Encoder:
             f.close()
 
     def compress_image(self, image: ImageWrapper, options: typedict) -> tuple[bytes, dict]:
-        assert self.context!=NULL
+        if self.context == NULL:
+            raise CodecStateException("amf encoder is closed")
         if not WIN32:
             raise ImportError("amf encoder needs porting to this platform")
         pf = image.get_pixel_format().replace("A", "X")

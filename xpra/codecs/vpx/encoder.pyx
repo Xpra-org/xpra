@@ -14,6 +14,7 @@ from xpra.log import Logger
 log = Logger("encoder", "vpx")
 
 from xpra.codecs.constants import (
+    CodecStateException, check_supported, check_encoder_scaling,
     VideoSpec, get_level, get_level_value, get_level_tuple,
     get_subsampling_divs, is_screen_content,
 )
@@ -380,11 +381,9 @@ cdef class Encoder:
                      src_format: str,
                      options: typedict) -> None:
         log("vpx init_context%s", (encoding, width, height, src_format, options))
-        assert encoding in CODECS, "invalid encoding: %s" % encoding
-        assert options.get("scaled-width", width)==width, "vpx encoder does not handle scaling"
-        assert options.get("scaled-height", height)==height, "vpx encoder does not handle scaling"
-        assert encoding in get_encodings()
-        assert src_format in COLORSPACES.get(encoding, ()), f"invalid source format {src_format!r} for {encoding}"
+        check_supported("vpx", "encoding", encoding, get_encodings())
+        check_encoder_scaling("vpx", width, height, options)
+        check_supported(f"vpx {encoding}", "source format", src_format, COLORSPACES.get(encoding, ()))
 
         self.src_format = src_format
 
@@ -634,7 +633,8 @@ cdef class Encoder:
         cdef int rx, ry, rw, rh
         cdef uint8_t *active_map_data = NULL
         cdef vpx_active_map_t active_map
-        assert self.context!=NULL
+        if self.context == NULL:
+            raise CodecStateException("vpx encoder is closed")
         pixels = tuple(image.get_plane(plane_no) for plane_no in range(image.get_planes()))
         istrides = image.get_rowstride()
         # track the image colour range and signal it in the VP9 bitstream color_config:

@@ -13,7 +13,7 @@ from libc.math cimport round, sqrt
 from libc.stdint cimport uintptr_t
 from xpra.codecs.image import ImageWrapper
 from xpra.buffers.membuf cimport makebuf, MemBuf, buffer_context     # pylint: disable=syntax-error
-from xpra.codecs.constants import get_subsampling_divs, is_screen_content
+from xpra.codecs.constants import check_supported, check_encoder_scaling, get_subsampling_divs, is_screen_content
 from xpra.codecs.constants import VideoSpec
 from xpra.codecs.debug import may_save_image
 from xpra.net.compression import Compressed
@@ -177,16 +177,10 @@ cdef class Encoder:
             raise RuntimeError("Error: failed to instantiate a JPEG compressor")
 
     def init_context(self, encoding: str, width : int, height : int, src_format: str, options: typedict) -> None:
-        assert encoding in get_encodings(), "invalid encoding: %s" % encoding
-        if encoding == "jpeg":
-            assert src_format in JPEG_INPUT_COLORSPACES
-        elif encoding == "jpega":
-            assert src_format in JPEGA_INPUT_COLORSPACES
-        else:
-            raise ValueError(f"invalid encoding {encoding!r}")
-        scaled_width = options.intget("scaled-width", width)
-        scaled_height = options.intget("scaled-height", height)
-        assert scaled_width == width and scaled_height == height, "jpeg encoder does not handle scaling"
+        check_supported("jpeg", "encoding", encoding, get_encodings())
+        check_supported(encoding, "source format", src_format,
+                        JPEG_INPUT_COLORSPACES if encoding == "jpeg" else JPEGA_INPUT_COLORSPACES)
+        check_encoder_scaling("jpeg", width, height, options)
         self.encoding = encoding
         self.width = width
         self.height = height
@@ -297,7 +291,7 @@ JPEGA_INPUT_FORMATS = ("RGBA", "BGRA", "ABGR", "ARGB")
 
 
 def encode(coding, image: ImageWrapper, options: typedict) -> tuple:
-    assert coding in get_encodings()
+    check_supported("jpeg", "encoding", coding, get_encodings())
     rgb_format = image.get_pixel_format()
     if coding == "jpega" and rgb_format.find("A")<0:
         #why did we select 'jpega' then!?
@@ -427,7 +421,8 @@ cdef MemBuf do_encode_rgb(tjhandle compressor, pfstr, pixels,
 
 cdef MemBuf encode_yuv(tjhandle compressor, image, int quality, int grayscale=0):
     pfstr = image.get_pixel_format()
-    assert pfstr in ("YUV420P", "YUV422P", "YUV444P"), "invalid yuv pixel format %s" % pfstr
+    if pfstr not in ("YUV420P", "YUV422P", "YUV444P"):
+        raise ValueError(f"invalid yuv pixel format {pfstr!r}")
     cdef TJSAMP subsamp
     if grayscale:
         subsamp = TJSAMP_GRAY

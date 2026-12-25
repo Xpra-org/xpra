@@ -10,7 +10,7 @@ from collections.abc import Sequence, Callable
 from xpra.common import noop
 from xpra.util.objects import typedict
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.constants import CSCSpec
+from xpra.codecs.constants import check_filter_setup, check_max_size, CSCSpec
 from xpra.util.str_fn import parse_function_call
 from xpra.log import Logger
 
@@ -63,10 +63,6 @@ def get_default_filters() -> Sequence[str]:
         "functional.autocontrast",
         "functional.equalize",
     )
-
-
-MAX_WIDTH = 16384
-MAX_HEIGHT = 16384
 
 
 filter_inited = False
@@ -142,10 +138,7 @@ class Filter:
 
     def init_context(self, src_width: int, src_height: int, src_format: str,
                      dst_width: int, dst_height: int, dst_format: str, options: typedict) -> None:
-        assert src_width == dst_width and src_height == dst_height, "this module does not handle any scaling"
-        assert 0 < src_width <= MAX_WIDTH, f"invalid width {src_width}"
-        assert 0 < src_height <= MAX_HEIGHT, f"invalid height {src_height}"
-        assert src_format == "BGRX" and dst_format == "BGRX", "this module only handles BGRX"
+        check_filter_setup("pytorch filter", src_width, src_height, src_format, dst_width, dst_height, dst_format)
         torch_init()
         self.width = src_width
         self.height = src_height
@@ -207,8 +200,7 @@ class Filter:
     def convert_image(self, image: ImageWrapper) -> ImageWrapper:
         width = image.get_width()
         height = image.get_height()
-        assert width <= self.width, "expected image width smaller than %i got %i" % (self.width, width)
-        assert height <= self.height, "expected image height smaller than %i got %i" % (self.height, height)
+        check_max_size("pytorch filter", width, height, self.width, self.height)
         import torch
         import numpy as np
         rowstride = image.get_rowstride()

@@ -16,7 +16,7 @@ log = Logger("csc", "libyuv")
 from xpra.util.str_fn import csv
 from xpra.util.objects import typedict
 from xpra.util.env import envbool
-from xpra.codecs.constants import get_subsampling_divs, get_plane_name, CSCSpec, check_image_size, check_plane_buffer, MAX_IMAGE_PIXELS
+from xpra.codecs.constants import check_supported, check_no_scaling, get_subsampling_divs, get_plane_name, CSCSpec, check_image_size, check_plane_buffer, MAX_IMAGE_PIXELS
 from xpra.codecs.image import ImageWrapper
 from cpython.buffer cimport PyBUF_WRITE
 from cpython.memoryview cimport PyMemoryView_FromMemory
@@ -669,7 +669,12 @@ cdef class Converter:
         self.yuv_scaling = False
         self.rgb_scaling = False
         cdef uint8_t scaling = int(src_width!=dst_width or src_height!=dst_height)
-        if dst_format=="YUV420P" or dst_format=="YUV444P":
+        if src_format == "YUYV":
+            check_supported("libyuv YUYV", "destination format", dst_format, ("BGRX", ))
+            check_no_scaling("libyuv YUYV", src_width, src_height, dst_width, dst_height)
+            self.planes = 1
+            self.out_buffer_size = dst_width * 4 * dst_height
+        elif dst_format=="YUV420P" or dst_format=="YUV444P":
             self.planes = 3
             self.yuv_scaling = scaling
             if scaling:
@@ -701,11 +706,6 @@ cdef class Converter:
             if scaling:
                 self.init_yuv_scaled_buffer(src_format, dst_width, dst_height)
             self.out_buffer_size = dst_width*len(dst_format)*dst_height
-        elif src_format == "YUYV":
-            assert dst_format in ("BGRX", )
-            assert not scaling
-            self.planes = 1
-            self.out_buffer_size = dst_width * 4 * dst_height
         else:
             raise ValueError(f"invalid destination format: {dst_format!r}")
         log(f"{src_format} -> {dst_format} planes={self.planes}, output buffer-size={self.out_buffer_size}")
@@ -1221,10 +1221,12 @@ cdef class Converter:
     def convert_yuyv_image(self, image: ImageWrapper) -> ImageWrapper:
         self.validate_image_dst_size(image)
         assert not self.yuv_scaling
-        assert image.get_pixel_format() == "YUYV"
+        if image.get_pixel_format() != "YUYV":
+            raise ValueError(f"invalid pixel format {image.get_pixel_format()!r}, expected YUYV")
         cdef double start = monotonic()
         cdef iplanes = image.get_planes()
-        assert iplanes == 0, f"expected packed pixels, got {iplanes}"
+        if iplanes != ImageWrapper.PACKED:
+            raise ValueError(f"expected packed pixels, got {iplanes} planes")
         if self.dst_format != "BGRX":
             raise ValueError(f"invalid dst format {self.dst_format!r}")
 
@@ -1493,7 +1495,8 @@ cdef class Converter:
             self.validate_image_dst_size(image)
         cdef int stride = image.get_rowstride()
         pixels = image.get_plane(0)
-        assert pixels, "failed to get pixels from %s" % image
+        if not pixels:
+            raise ValueError(f"failed to get pixels from {image}")
         if self.yuv_scaling:
             #re-use the same temporary buffer every time:
             output_buffer = self.output_buffer
@@ -1632,7 +1635,8 @@ cdef class Converter:
             self.validate_image_dst_size(image)
         cdef int stride = image.get_rowstride()
         pixels = image.get_plane(0)
-        assert pixels, "failed to get pixels from %s" % image
+        if not pixels:
+            raise ValueError(f"failed to get pixels from {image}")
         if self.yuv_scaling:
             #re-use the same temporary buffer every time:
             output_buffer = self.output_buffer

@@ -14,6 +14,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.codecs.constants import (
+    CodecStateException, check_supported,
     VideoSpec, ColorRange, EncodingNotSupported, check_plane_buffer,
     get_profile, get_level, get_level_value, get_level_tuple, is_screen_content,
 )
@@ -336,8 +337,8 @@ cdef class Encoder:
     def init_context(self, encoding: str, int width, int height,
                      src_format: str, options: typedict) -> None:
         log("mf.encoder.init_context%s", (encoding, width, height, src_format, options))
-        assert encoding in CODECS, "unsupported encoding: %s" % encoding
-        assert src_format in INPUT_FORMATS, "invalid source format: %s" % src_format
+        check_supported("mf", "encoding", encoding, CODECS)
+        check_supported("mf", "source format", src_format, INPUT_FORMATS)
         self.encoding   = encoding
         self.profile    = get_h264_profile(options) if encoding == "h264" else "main"
         self.poc_type_2 = encoding == "h264" and options.boolget("h264.poc-type-2", True)
@@ -610,7 +611,8 @@ cdef class Encoder:
         cdef MFEncodedFrame frame
         cdef MFEncodeStatus status
 
-        assert self.context != NULL, "encoder is closed"
+        if self.context == NULL:
+            raise CodecStateException("mf encoder is closed")
 
         cdef int width  = image.get_width()
         cdef int height = image.get_height()

@@ -24,6 +24,7 @@ from xpra.codecs.nvidia.cuda.context import (
     cuda_device_context, load_device,
 )
 from xpra.codecs.constants import (
+    CodecStateException, check_supported,
     VideoSpec, TransientCodecException,
     get_profile, get_level, get_level_value, get_level_tuple,
 )
@@ -457,13 +458,18 @@ cdef class Encoder:
 
     cdef object __weakref__
 
+    cdef void check_context(self):
+        if self.context == NULL:
+            raise CodecStateException("nvenc context is not initialized")
+
     cdef GUID init_codec(self) except *:
         log("init_codec()")
         codecs = self.query_codecs()
         #codecs={'H264': {"guid" : '6BC82762-4E63-4CA4-AA85-1E50F321F6BF', .. }
         internal_name = {"H265" : "HEVC"}.get(self.codec_name.upper(), self.codec_name.upper())
         guid_str = codecs.get(internal_name, {}).get("guid")
-        assert guid_str, "%s not supported! (only available: %s)" % (self.codec_name, csv(codecs.keys()))
+        if not guid_str:
+            raise CodecStateException(f"{self.codec_name} is not supported by this device, only: {csv(codecs)}")
         self.codec = parseguid(guid_str)
         return self.codec
 
@@ -805,14 +811,16 @@ cdef class Encoder:
         #use alias to make code easier to read:
         da = driver.device_attribute
         if self.pixel_format=="BGRX":
-            assert NATIVE_RGB
+            if not NATIVE_RGB:
+                raise CodecStateException(f"native RGB is disabled, cannot use {self.pixel_format}")
             kernel_name = None
             self.bufferFmt = NV_ENC_BUFFER_FORMAT_ARGB
             plane_size_div= 1
             wmult = 4
             hmult = 1
         elif self.pixel_format=="r210":
-            assert NATIVE_RGB
+            if not NATIVE_RGB:
+                raise CodecStateException(f"native RGB is disabled, cannot use {self.pixel_format}")
             kernel_name = None
             self.bufferFmt = NV_ENC_BUFFER_FORMAT_ARGB10
             plane_size_div= 1
@@ -820,7 +828,8 @@ cdef class Encoder:
             hmult = 1
         #if supported (separate plane flag), use YUV444P:
         elif self.pixel_format=="YUV444P":
-            assert YUV444_CODEC_SUPPORT.get(self.encoding, YUV444_ENABLED), "YUV444 is not enabled for %s" % self.encoding
+            if not YUV444_CODEC_SUPPORT.get(self.encoding, YUV444_ENABLED):
+                raise CodecStateException(f"YUV444 is not enabled for {self.encoding}")
             kernel_name = "%s_to_YUV444" % (self.src_format.replace("A", "X"))  #ie: XRGB_to_YUV444
             self.bufferFmt = NV_ENC_BUFFER_FORMAT_YUV444
             #3 full planes:
@@ -828,7 +837,8 @@ cdef class Encoder:
             wmult = 1
             hmult = 3
         elif self.pixel_format=="NV12":
-            assert YUV420_ENABLED
+            if not YUV420_ENABLED:
+                raise CodecStateException("YUV420 is disabled, cannot use NV12")
             kernel_name = "%s_to_NV12" % (self.src_format.replace("A", "X"))
             if self.scaling_filter=="box":
                 kernel_name += "_box"
@@ -945,7 +955,7 @@ cdef class Encoder:
 
     cdef void init_params(self, GUID codec, NV_ENC_INITIALIZE_PARAMS *params):
         #caller must free the config!
-        assert self.context, "context is not initialized"
+        self.check_context()
         cdef GUID preset = self.get_preset(self.codec)
         self.preset_name = get_preset_name(guidstr(preset))
         log("init_params(%s) using preset=%s", codecstr(codec), presetstr(preset))
@@ -1185,7 +1195,7 @@ cdef class Encoder:
         log("init_buffers()")
         cdef NV_ENC_REGISTER_RESOURCE registerResource
         cdef NV_ENC_CREATE_BITSTREAM_BUFFER createBitstreamBufferParams
-        assert self.context, "context is not initialized"
+        self.check_context()
         #register CUDA input buffer:
         memset(&registerResource, 0, sizeof(NV_ENC_REGISTER_RESOURCE))
         registerResource.version = NV_ENC_REGISTER_RESOURCE_VER
@@ -1576,7 +1586,7 @@ cdef class Encoder:
 
     def set_encoding_quality(self, int quality) -> None:
         #cdef NV_ENC_RECONFIGURE_PARAMS reconfigure_params
-        assert self.context, "context is not initialized"
+        self.check_context()
         if self.quality==quality:
             return
         log("set_encoding_quality(%s) current quality=%s", quality, self.quality)
@@ -1620,7 +1630,7 @@ cdef class Encoder:
     cdef void flushEncoder(self):
         cdef NV_ENC_PIC_PARAMS pic
         cdef NVENCSTATUS r
-        assert self.context, "context is not initialized"
+        self.check_context()
         memset(&pic, 0, sizeof(NV_ENC_PIC_PARAMS))
         pic.version = NV_ENC_PIC_PARAMS_VER
         pic.encodePicFlags = NV_ENC_PIC_FLAG_EOS
@@ -1650,8 +1660,9 @@ cdef class Encoder:
             return self.do_compress_image(cuda_context, image, damage)
 
     cdef tuple do_compress_image(self, cuda_context, image: ImageWrapper, damage=None):
-        assert self.context, "nvenc context is not initialized"
-        assert cuda_context, "missing device context"
+        self.check_context()
+        if not cuda_context:
+            raise CodecStateException("missing cuda device context")
         cdef unsigned int w = image.get_width()
         cdef unsigned int h = image.get_height()
         gpu_buffer = image.get_gpu_buffer()
@@ -1664,7 +1675,8 @@ cdef class Encoder:
             raise ValueError("invalid number of planes: %s" % image.get_planes())
         if (w & self.width_mask)>self.input_width or (h & self.height_mask)>self.input_height:
             raise ValueError("invalid image size %ix%i, maximum is %ix%i" % (w, h, self.input_width, self.input_height))
-        assert self.inputBuffer is not None, "BUG: encoder is closed?"
+        if self.inputBuffer is None:
+            raise CodecStateException("nvenc input buffer is missing, the encoder may be closed")
 
         if self.frames==0:
             #first frame, record pts:
@@ -2045,7 +2057,7 @@ cdef class Encoder:
         """ you must free it after use! """
         cdef NV_ENC_PRESET_CONFIG *presetConfig
         cdef NVENCSTATUS r
-        assert self.context, "context is not initialized"
+        self.check_context()
         presetConfig = <NV_ENC_PRESET_CONFIG*> cmalloc(sizeof(NV_ENC_PRESET_CONFIG), "preset config")
         memset(presetConfig, 0, sizeof(NV_ENC_PRESET_CONFIG))
         presetConfig.version = NV_ENC_PRESET_CONFIG_VER
@@ -2083,7 +2095,7 @@ cdef class Encoder:
         cdef NV_ENC_CONFIG *encConfig
         cdef NVENCSTATUS r
         cdef NV_ENC_TUNING_INFO tuning = self.get_tuning()
-        assert self.context, "context is not initialized"
+        self.check_context()
         presets = {}
         if DEBUG_API:
             log("nvEncGetEncodePresetCount(%s, %#x)", codecstr(encode_GUID), <uintptr_t> &presetCount)
@@ -2138,7 +2150,7 @@ cdef class Encoder:
         cdef uint32_t profileCount
         cdef uint32_t profilesRetCount
         cdef GUID profile_GUID
-        assert self.context, "context is not initialized"
+        self.check_context()
         profiles = {}
         if DEBUG_API:
             log("nvEncGetEncodeProfileGUIDCount(%s, %#x)", codecstr(encode_GUID), <uintptr_t> &profileCount)
@@ -2171,7 +2183,7 @@ cdef class Encoder:
         cdef uint32_t inputFmtCount
         cdef uint32_t inputFmtsRetCount
         cdef NV_ENC_BUFFER_FORMAT inputFmt
-        assert self.context, "context is not initialized"
+        self.check_context()
         input_formats = {}
         if DEBUG_API:
             log("nvEncGetInputFormatCount(%s, %#x)", codecstr(encode_GUID), <uintptr_t> &inputFmtCount)
@@ -2204,7 +2216,7 @@ cdef class Encoder:
         cdef int val
         cdef NV_ENC_CAPS_PARAM encCaps
         cdef NVENCSTATUS r
-        assert self.context, "context is not initialized"
+        self.check_context()
         memset(&encCaps, 0, sizeof(NV_ENC_CAPS_PARAM))
         encCaps.version = NV_ENC_CAPS_PARAM_VER
         encCaps.capsToQuery = caps_type
@@ -2221,7 +2233,7 @@ cdef class Encoder:
         cdef GUID* encode_GUIDs
         cdef GUID encode_GUID
         cdef NVENCSTATUS r
-        assert self.context, "context is not initialized"
+        self.check_context()
         if DEBUG_API:
             log("nvEncGetEncodeGUIDCount(%#x, %#x)", <uintptr_t> self.context, <uintptr_t> &GUIDCount)
         with nogil:
@@ -2281,9 +2293,10 @@ cdef class Encoder:
             self.functionList = NULL
 
     cdef void open_encode_session(self):
-        assert self.functionList is NULL, "session already active"
-        assert self.context is NULL, "context already set"
-        assert self.cuda_context_ptr!=NULL, "cuda context is not set"
+        if self.functionList != NULL or self.context != NULL:
+            raise CodecStateException("an nvenc session is already active")
+        if self.cuda_context_ptr == NULL:
+            raise CodecStateException("cuda context is not set")
         log("open_encode_session() cuda_context=%s, cuda_context_ptr=%#x", self.cuda_device_context, <uintptr_t> self.cuda_context_ptr)
 
         self.functionList = <NV_ENCODE_API_FUNCTION_LIST*> cmalloc(sizeof(NV_ENCODE_API_FUNCTION_LIST), "function list")

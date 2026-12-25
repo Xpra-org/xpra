@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from libc.stdint cimport uintptr_t
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.constants import VideoSpec
+from xpra.codecs.constants import CodecStateException, check_supported, VideoSpec
 from xpra.buffers.membuf cimport getbuf, MemBuf  # pylint: disable=syntax-error
 from xpra.codecs.nvidia.nvjpeg.nvjpeg cimport (
     nvjpegStatus_t, nvjpegChromaSubsampling_t,
@@ -186,8 +186,8 @@ cdef class Encoder:
         self.width = self.height = self.quality = self.speed = self.frames = 0
 
     def init_context(self, encoding, width : int, height : int, src_format, options: typedict) -> None:
-        assert encoding in ("jpeg", "jpega")
-        assert src_format in NVJPEG_INPUT_FORMATS[encoding]
+        check_supported("nvjpeg", "encoding", encoding, ("jpeg", "jpega"))
+        check_supported(f"nvjpeg {encoding}", "source format", src_format, NVJPEG_INPUT_FORMATS[encoding])
         options = options or typedict()
         self.encoding = encoding
         self.width = width
@@ -199,7 +199,8 @@ cdef class Encoder:
         self.speed = options.intget("speed", 50)
         self.grayscale = options.boolget("grayscale", False)
         cuda_device_context = options.get("cuda-device-context")
-        assert cuda_device_context, "no cuda device context"
+        if not cuda_device_context:
+            raise CodecStateException("nvjpeg requires a cuda device context")
         if encoding=="jpeg":
             kernel_name = "%s_to_RGB" % src_format
         else:
@@ -307,7 +308,8 @@ cdef class Encoder:
     def compress_image(self, image, options=None) -> tuple[bytes, dict[str, Any]]:
         options = options or {}
         cuda_device_context = options.get("cuda-device-context")
-        assert cuda_device_context, "no cuda device context"
+        if not cuda_device_context:
+            raise CodecStateException("nvjpeg requires a cuda device context")
         pfstr = image.get_pixel_format().replace("A", "X")
         sfmt = self.src_format.replace("A", "X")
         if sfmt != pfstr:

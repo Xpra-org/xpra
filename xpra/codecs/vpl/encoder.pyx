@@ -15,6 +15,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.codecs.constants import (
+    CodecStateException, check_supported, check_encoder_scaling,
     VideoSpec, EncodingNotSupported, check_plane_buffer, get_profile, get_level, get_level_value, get_level_tuple, is_screen_content, is_video_content,
 )
 from xpra.codecs.image import ImageWrapper
@@ -226,10 +227,9 @@ cdef class Encoder:
     def init_context(self, encoding: str, int width, int height, src_format: str,
                      options: typedict) -> None:
         log("vpl.encoder.init_context%s", (encoding, width, height, src_format, options))
-        assert encoding == "h264", "unsupported encoding: %s" % encoding
-        assert src_format == "NV12", "invalid source format: %s" % src_format
-        assert options.intget("scaled-width", width) == width, "vpl encoder does not handle scaling"
-        assert options.intget("scaled-height", height) == height, "vpl encoder does not handle scaling"
+        check_supported("vpl", "encoding", encoding, ("h264", ))
+        check_supported("vpl", "source format", src_format, ("NV12", ))
+        check_encoder_scaling("vpl", width, height, options)
         if width & 1 or height & 1:
             raise ValueError("invalid odd width %i or height %i for NV12" % (width, height))
 
@@ -448,7 +448,8 @@ cdef class Encoder:
         cdef int uv_stride
 
         with self.lock:
-            assert self.context != NULL, "encoder is closed"
+            if self.context == NULL:
+                raise CodecStateException("vpl encoder is closed")
             if image.get_width()<self.width or image.get_height()<self.height:
                 raise ValueError("invalid image size: %ix%i (minimum is %ix%i)" % (
                     image.get_width(), image.get_height(), self.width, self.height))
