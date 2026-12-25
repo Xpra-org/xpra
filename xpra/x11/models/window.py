@@ -5,7 +5,6 @@
 # later version. See the file COPYING for details.
 
 from typing import Final
-from math import ceil, floor
 
 from xpra.os_util import gi_import
 from xpra.util.objects import typedict
@@ -67,6 +66,56 @@ CLAMP_OVERLAP = envint("XPRA_WINDOW_CLAMP_OVERLAP", 20)
 assert CLAMP_OVERLAP >= 0
 SIZEHINTS_POSITION = envbool("XPRA_SIZEHINTS_POSITION", True)
 SIZEHINTS_SIZE = envbool("XPRA_SIZEHINTS_SIZE", True)
+SIZEHINTS_ASPECT_RATIO = envbool("XPRA_SIZEHINTS_ASPECT_RATIO", True)
+
+
+def get_aspect_ratio(hints, key: str) -> float:
+    try:
+        w, h = hints.get(key) or (0, 0)
+        return max(0.0, float(w) / float(h))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 0
+
+
+def constrain_aspect_ratio(width: int, height: int, hints,
+                           min_size: tuple[int, int], max_size: tuple[int, int],
+                           increment: tuple[int, int]) -> tuple[int, int]:
+    """
+    This uses the same logic as `gdk_window_constrain_size`,
+    so that we agree with the size that the GTK client calculates from the same hints:
+    shrink the dimension which is too big, or grow the other one if it is already at its minimum.
+    """
+    min_aspect = get_aspect_ratio(hints, "minimum-aspect-ratio")
+    max_aspect = get_aspect_ratio(hints, "maximum-aspect-ratio")
+    if 0 < max_aspect < min_aspect:
+        # impossible to honour
+        return width, height
+
+    def rounddown(value: float, increment: int) -> int:
+        step = max(1, increment)
+        return int(value / step) * step
+
+    # `maximum-size` uses zero for 'no limit':
+    max_width, max_height = (v if v > 0 else MAX_WINDOW_SIZE for v in max_size)
+    if min_aspect > 0 and width < height * min_aspect:
+        # too narrow:
+        delta = rounddown(height - width / min_aspect, increment[1])
+        if height - delta >= min_size[1]:
+            height -= delta
+        else:
+            delta = rounddown(height * min_aspect - width, increment[0])
+            if width + delta <= max_width:
+                width += delta
+    if max_aspect > 0 and width > height * max_aspect:
+        # too wide:
+        delta = rounddown(width - height * max_aspect, increment[0])
+        if width - delta >= min_size[0]:
+            width -= delta
+        else:
+            delta = rounddown(width / max_aspect - height, increment[1])
+            if height + delta <= max_height:
+                height += delta
+    return width, height
 
 
 def calc_constrained_size(width: int, height: int, hints) -> tuple[int, int]:
@@ -114,24 +163,9 @@ def calc_constrained_size(width: int, height: int, hints) -> tuple[int, int]:
         e_height = max(height - base_height, 0)
         height -= e_height % increment_y
 
-    min_aspect: float
-    max_aspect: float
-    if "min_aspect" in hints:
-        min_aspect = hints.get("min_aspect")
-        assert min_aspect > 0
-        if width / height < min_aspect:
-            height = ceil(width * min_aspect)
-            if increment_y > 1 or base_height > 0:
-                e_height = max(height - base_height, 0)
-                height += increment_y - (e_height % increment_y)
-    if "max_aspect" in hints:
-        max_aspect = hints.get("max_aspect")
-        assert max_aspect > 0
-        if width / height > max_aspect:
-            height = floor(width * max_aspect)
-            if increment_y > 1 or base_height > 0:
-                e_height = max(height - base_height, 0)
-                height = max(1, height - e_height % increment_y)
+    if SIZEHINTS_ASPECT_RATIO:
+        return constrain_aspect_ratio(width, height, hints,
+                                      (min_width, min_height), (max_width, max_height), (increment_x, increment_y))
     return width, height
 
 
@@ -803,7 +837,11 @@ class WindowModel(BaseWindowModel):
         return super().process_client_message_event(event)
 
     def calc_constrained_size(self, w: int, h: int, hints: dict) -> tuple[int, int]:
-        mhints = typedict(hints)
+        mhints = typedict(hints or {})
+        if self.get_property("fullscreen") or self.get_property("maximized"):
+            # the window has to fill the space it is given:
+            mhints.pop("minimum-aspect-ratio", None)
+            mhints.pop("maximum-aspect-ratio", None)
         cw, ch = calc_constrained_size(w, h, mhints)
         geomlog("calc_constrained_size%s=%s (size_constraints=%s)", (w, h, mhints), (cw, ch), self.size_constraints)
         return cw, ch

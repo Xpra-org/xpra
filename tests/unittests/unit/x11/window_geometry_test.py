@@ -115,6 +115,71 @@ class WindowGeometryTest(ServerTestUtil):
         # nothing changed: only a synthetic ConfigureNotify (ICCCM 4.1.5)
         self.assertEqual(configure_request(window.CWX, x=-20), [call.sendConfigureNotify(XID)])
 
+    @staticmethod
+    def make_hints(min_aspect=None, max_aspect=None, **kwargs) -> dict:
+        hints = {k.replace("_", "-"): v for k, v in kwargs.items()}
+        if min_aspect:
+            hints["minimum-aspect-ratio"] = min_aspect
+        if max_aspect:
+            hints["maximum-aspect-ratio"] = max_aspect
+        return hints
+
+    def check_size(self, size, expected, **kwargs) -> None:
+        from xpra.x11.models.window import calc_constrained_size
+        hints = self.make_hints(**kwargs)
+        self.assertEqual(calc_constrained_size(*size, hints), expected, f"{size} with {hints}")
+        # applying the hints again must not change anything, or we could end up in a loop:
+        self.assertEqual(calc_constrained_size(*expected, hints), expected, f"{expected} with {hints}")
+
+    def test_aspect_ratio(self):
+        # shrink the dimension which is too big:
+        self.check_size((100, 100), (100, 50), min_aspect=(2, 1))
+        self.check_size((200, 50), (100, 50), max_aspect=(2, 1))
+        self.check_size((100, 100), (50, 100), max_aspect=(1, 2))
+        # already within the range:
+        self.check_size((150, 100), (150, 100), min_aspect=(1, 1), max_aspect=(2, 1))
+        fixed = {"min_aspect": (16, 9), "max_aspect": (16, 9)}
+        self.check_size((1920, 1080), (1920, 1080), **fixed)
+        self.check_size((1920, 1200), (1920, 1080), **fixed)
+        self.check_size((2560, 1080), (1920, 1080), **fixed)
+
+    def test_no_loops(self):
+        from xpra.x11.models.window import calc_constrained_size
+        for ratio in ((16, 9), (4, 3), (1, 3), (1000, 1)):
+            for extra in ({}, {"increment": (7, 13), "base-size": (5, 3)}):
+                hints = self.make_hints(ratio, ratio) | extra
+                for w in range(1, 400, 7):
+                    for h in range(1, 400, 11):
+                        size = calc_constrained_size(w, h, hints)
+                        self.assertGreater(min(size), 0)
+                        self.assertEqual(calc_constrained_size(*size, hints), size)
+
+    def test_limits(self):
+        # cannot shrink any further, so grow the other dimension:
+        self.check_size((100, 100), (200, 100), min_aspect=(2, 1), minimum_size=(10, 100))
+        self.check_size((100, 100), (100, 200), max_aspect=(1, 2), minimum_size=(100, 10))
+        # impossible to honour, the size limits win:
+        self.check_size((100, 100), (100, 100), min_aspect=(2, 1), minimum_size=(10, 100), maximum_size=(150, 150))
+        # only change the size by multiples of the increment:
+        self.check_size((100, 100), (100, 60), min_aspect=(2, 1), increment=(20, 20))
+
+    def test_invalid(self):
+        self.check_size((100, 100), (100, 100), min_aspect=(2, 1), max_aspect=(1, 2))
+        self.check_size((100, 100), (100, 100), min_aspect=(1, 0), max_aspect=(0, 1))
+
+    def test_disabled(self):
+        from xpra.x11.models import window
+        with patch.object(window, "SIZEHINTS_ASPECT_RATIO", False):
+            self.check_size((100, 100), (100, 100), min_aspect=(2, 1))
+
+    def test_window_state(self):
+        # fullscreen and maximized windows must fill the space
+        from xpra.x11.models.window import WindowModel
+        hints = self.make_hints((16, 9), (16, 9))
+        for state, expected in ((None, (1920, 1080)), ("fullscreen", (1920, 1200)), ("maximized", (1920, 1200))):
+            model = SimpleNamespace(get_property=lambda prop: prop == state, size_constraints=())
+            self.assertEqual(WindowModel.calc_constrained_size(model, 1920, 1200, hints), expected)
+
 
 def main():
     unittest.main()
