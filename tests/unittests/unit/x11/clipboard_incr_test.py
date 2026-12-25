@@ -74,7 +74,9 @@ class Owner(GObject.GObject):
         target = str(event.target)
         prop = str(event.property)
         with xsync:
-            if target == BIG:
+            if target == "TARGETS":
+                X11Window.XChangeProperty(event.requestor, prop, *targets_reply)
+            elif target == BIG:
                 total = sum(len(chunk) for chunk in CHUNKS)
                 # an empty chunk terminates the transfer:
                 self.incr[prop] = list(CHUNKS) + [b""]
@@ -136,6 +138,23 @@ check("small", small == [("STRING", 8, b"small-value")],
       "the single-property conversion got %r" % (small, ))
 check("big", big == [("STRING", 8, b"".join(CHUNKS))],
       "the incremental conversion got %r" % (big, ))
+
+# targets lists with the right and the wrong types, 31 is `XA_STRING`:
+for reply, expected in (
+    (("ATOM", 32, struct.pack("@L", 31)), ("STRING", )),
+    (("TARGETS", 32, struct.pack("@L", 31)), ("STRING", )),
+    (("STRING", 8, b"abc"), ()),
+):
+    targets_reply = reply
+    proxy.do_owner_changed()
+    replies = []
+    # every request must be answered:
+    proxy.get_contents("TARGETS", lambda *args: replies.append(args))
+    proxy.get_contents("TARGETS", lambda *args: replies.append(args))
+    pump(lambda: len(replies) >= 2)
+    data = reply[2] if expected else b""
+    check("targets", replies == [("ATOM", 32, data)] * 2, "%s reply gave %r" % (reply[:2], replies))
+    check("targets", proxy.targets == expected, "%s reply gave targets=%r" % (reply[:2], proxy.targets))
 
 helper.cleanup()
 remove_event_receiver(proxy.xid, owner)

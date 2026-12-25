@@ -445,7 +445,6 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
                 log("get targets failed, so we don't own the clipboard any more")
                 # don't emit the token:
                 return
-            assert dtype == "ATOM" and dformat == 32
             self.targets = xatoms_to_strings(data)
             self._targets_owner = owner
             log("got_targets: %s", self.targets)
@@ -631,11 +630,17 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
             log("do_property_notify() property '%s' is gone?", atom, exc_info=True)
             return
         log("%s=%s (%s : %s)", atom, Ellipsizer(data), dtype, dformat)
-        if target == "TARGETS":
-            self.targets = xatoms_to_strings(data or b"")
         self.got_local_contents(target, dtype, dformat, data)
 
     def got_local_contents(self, target: str, dtype="", dformat: int = 8, data=b"") -> None:
+        if target == "TARGETS" and dtype:
+            # some applications use `TARGETS` as the type of the list instead of `ATOM`:
+            if dtype not in ("ATOM", "TARGETS") or dformat != 32:
+                log.warn("Warning: invalid %s targets from the selection owner", self._selection)
+                log.warn(" expected a list of atoms, but got %r with format %i", dtype, dformat)
+                data = b""
+            dtype, dformat = "ATOM", 32
+            self.targets = xatoms_to_strings(data or b"")
         data = filter_data(dtype, dformat, data)
         target_requests = self.local_requests.pop(target, {})
         for timer, got_contents, _request_time in target_requests.values():
