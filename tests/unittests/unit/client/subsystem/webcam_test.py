@@ -40,6 +40,27 @@ class WebcamTest(ClientMixinTest):
         assert webcam.resume_restart == ()
         start.assert_called_once_with(7, "/dev/video7")
 
+    def test_start_failure_cleans_csc(self):
+        # or it would be used by the next device, which may use a different format
+        for encodings, send_error in ((("nope", ), None), (("png", "jpeg"), RuntimeError("test"))):
+            webcam = stubbable(WebcamForwarder)()
+            webcam.client = MagicMock()
+            webcam.server_enabled = True
+            webcam.server_encodings = encodings
+            webcam.get_subsystem = lambda _name: None
+            webcam.send = MagicMock(side_effect=send_error)
+            device = MagicMock()
+            device.pixel_format = "YUYV"
+            csc = MagicMock()
+            with patch("xpra.webcam.open_camera", return_value=device), \
+                    patch("xpra.webcam.make_csc", return_value=csc):
+                webcam.do_start_sending_webcam(0, "/dev/video0")
+            device.release.assert_called_once()
+            csc.clean.assert_called_once()
+            self.assertIsNone(webcam.csc)
+            self.assertIsNone(webcam.device)
+            self.assertEqual(webcam.device_no, -1)
+
     def test_webcam(self):
         opts = AdHocStruct()
         opts.webcam = "on"
