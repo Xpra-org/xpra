@@ -121,20 +121,19 @@ class ClientSessionTest(unittest.TestCase):
                 source = SimpleNamespace(uuid="source", protocol=proto, startup_complete=calls.startup_complete,
                                          is_closed=lambda: False)
                 caps = typedict({"client_type": "test"})
-                auth_caps = {"cipher": "test"}
                 expected = [call.parse_hello(source, caps), call.variant_parse_hello(source, caps)]
                 if rejection:
                     server.subsystems["network"] = SimpleNamespace(disconnect_client=calls.disconnect_client)
                     expected.append(call.disconnect_client(proto, "denied", "reason"))
                 else:
                     expected += [
-                        call.send_hello(source, auth_caps), call.server_event("handshake-complete"), call.notify_new_user(source),
+                        call.send_hello(source), call.server_event("handshake-complete"), call.notify_new_user(source),
                         call.add_new_client(source, caps), call.variant_add_new_client(source, caps),
                         call.send_initial_data(source), call.variant_send_initial_data(source),
                         call.startup_complete(), call.server_event("startup-complete", source.uuid),
                         call.variant_client_startup_complete(source),
                     ]
-                session.process_hello_ui(source, caps, auth_caps)
+                session.process_hello_ui(source, caps)
                 self.assertEqual(calls.mock_calls, expected)
 
     def test_handshake_skipped_for_closed_source(self) -> None:
@@ -153,7 +152,7 @@ class ClientSessionTest(unittest.TestCase):
         server.subsystems = {"peer": peer, session.PREFIX: session}
         source = SimpleNamespace(uuid="source", protocol=None, startup_complete=calls.startup_complete,
                                  is_closed=lambda: True)
-        session.process_hello_ui(source, typedict({"client_type": "test"}), {})
+        session.process_hello_ui(source, typedict({"client_type": "test"}))
         self.assertEqual(calls.mock_calls, [])
 
     def test_client_info_filtering(self) -> None:
@@ -191,12 +190,12 @@ class ClientSessionTest(unittest.TestCase):
         proto = object()
         caps = typedict({"client_type": "test"})
         with patch.object(ClientSessionServer, "get_client_connection_class", return_value=FakeConnection):
-            self.assertTrue(self.session.hello_oked(proto, caps, {}))
+            self.assertTrue(self.session.hello_oked(proto, caps))
         source = self.session.get_server_source(proto)
         self.assertIsInstance(source, FakeConnection)
         self.assertIs(source.caps, caps)
         self.assertEqual(self.server.accepted, [(proto, caps)])
-        self.assertEqual(self.server.idle_calls, [(self.session.process_hello_ui, source, caps, {})])
+        self.assertEqual(self.server.idle_calls, [(self.session.process_hello_ui, source, caps)])
 
     def test_source_type_filter(self) -> None:
         proto = object()

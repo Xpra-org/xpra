@@ -229,11 +229,8 @@ class ServerBase(ServerCore):
         # to expose new server features:
         return dispatch.merge(self.subsystems, "get_server_features", server_source)
 
-    def send_hello(self, server_source, server_cipher: dict) -> None:
-        capabilities = self.make_hello(server_source)
-        if server_cipher:
-            capabilities.update(server_cipher)
-        server_source.send_hello(capabilities)
+    def send_hello(self, server_source) -> None:
+        server_source.send_hello(self.make_hello(server_source))
 
     ######################################################################
     # info:

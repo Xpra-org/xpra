@@ -29,7 +29,7 @@ def make_server():
 
     class FakeServer(FakeServerBase):
 
-        def call_hello_oked(self, proto, c, auth_caps):
+        def call_hello_oked(self, proto, c):
             pass
 
         def disconnect_client(self, proto, msg):
@@ -272,7 +272,7 @@ class TestVerifyAuth(unittest.TestCase):
         authenticator.choose_salt_digest.return_value = "hmac+sha256"
         with patch("xpra.server.auth.GLib.timeout_add") as timeout_add:
             result = manager.verify_authenticator(
-                proto, typedict(), 0, authenticator, {}, ("keycloak",), ("hmac+sha256",))
+                proto, typedict(), 0, authenticator, ("keycloak",), ("hmac+sha256",))
         self.assertIsNone(result)
         proto.is_transport_encrypted.assert_called_once_with()
         timeout_add.assert_called_once_with(1000, manager.network.disconnect_client, proto, ConnectionMessage.AUTHENTICATION_FAILED)
@@ -280,7 +280,7 @@ class TestVerifyAuth(unittest.TestCase):
         proto.is_transport_encrypted.return_value = True
         with patch("xpra.server.auth.GLib.timeout_add") as timeout_add:
             result = manager.verify_authenticator(
-                proto, typedict(), 0, authenticator, {}, ("keycloak",), ("hmac+sha256",))
+                proto, typedict(), 0, authenticator, ("keycloak",), ("hmac+sha256",))
         self.assertIsInstance(result, Packet)
         timeout_add.assert_not_called()
 

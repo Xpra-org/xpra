@@ -385,7 +385,7 @@ class ProxyControlTest(unittest.TestCase):
             server.proxy_auth = Mock(side_effect=lambda proto, *_args: timeouts.append(proto._conn._socket.gettimeout()))
             with patch.object(ServerCore, "hello_oked", return_value=False), \
                     patch.object(NetworkServer, "cancel_upgrade_to_rfb_timer"):
-                server.hello_oked(proto, typedict(), {})
+                server.hello_oked(proto, typedict())
             server.proxy_auth.assert_called_once()
             self.assertTrue(timeouts)
             self.assertTrue(all(timeout == 0.1 for timeout in timeouts), f"socket timeout was changed: {timeouts}")
@@ -406,7 +406,7 @@ class ProxyControlTest(unittest.TestCase):
             proto = Mock(authenticators=(Mock(username="test"), ))
             session = Session(1000, 1000, list(displays), selected_display=selected_display)
             with patch.dict("os.environ", {"DISPLAY": proxy_display}):
-                server.proxy_session(proto, typedict({**caps, "connect": False}), {}, session)
+                server.proxy_session(proto, typedict({**caps, "connect": False}), session)
             if network.send_disconnect.called:
                 proto.send_now.assert_not_called()
                 network.send_disconnect.assert_called_once()
@@ -440,7 +440,7 @@ class ProxyControlTest(unittest.TestCase):
         server.subsystems = {"network": network}
         proto = Mock(authenticators=(Mock(username="test"), ))
         session = Session(1000, 1000, ["tcp://host1/?keydata=secret", "tcp://host2/?keydata=secret&padding=1"])
-        server.proxy_session(proto, typedict({"connect": False}), {}, session)
+        server.proxy_session(proto, typedict({"connect": False}), session)
         message = network.send_disconnect.call_args.args[-1]
         self.assertIn("tcp://host2/?keydata=***&padding=1", message)
         self.assertNotIn("secret", message)
@@ -462,7 +462,7 @@ class ProxyControlTest(unittest.TestCase):
                         patch.object(proxy_server, "start_thread") as start_thread, \
                         patch.object(proxy_server, "PROXY_INSTANCE_THREADED", False), \
                         patch("xpra.server.proxy.instance_thread.ProxyInstanceThread") as instance_thread:
-                    server.proxy_session(proto, typedict(), {}, session)
+                    server.proxy_session(proto, typedict(), session)
                     for call in start_thread.call_args_list:
                         if call.args[0].__name__ == "do_start_proxy":
                             call.args[0]()
@@ -502,7 +502,7 @@ class ProxyControlTest(unittest.TestCase):
 
         server.start_new_session = Mock(side_effect=start_new_session)
         try:
-            server.proxy_session(proto, caps, {}, session)
+            server.proxy_session(proto, caps, session)
             self.assertTrue(entered.wait(5))
             proto.send_now.assert_not_called()
             release.set()
@@ -538,7 +538,7 @@ class ProxyControlTest(unittest.TestCase):
         proto = Mock(authenticators=(Mock(username="test"), ))
         proto.is_closed.return_value = False
         caps = typedict({"start-new-session": {"mode": "seamless"}})
-        server.proxy_session(proto, caps, {}, Session(1000, 1000, []))
+        server.proxy_session(proto, caps, Session(1000, 1000, []))
         self.assertTrue(callback_ready.wait(5))
         network.send_disconnect.assert_not_called()
         fn, args = callbacks.pop()

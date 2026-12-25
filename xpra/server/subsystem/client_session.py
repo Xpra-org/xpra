@@ -48,7 +48,7 @@ class ClientSessionServer(StubSubsystem):
         from xpra.server.source.factory import get_client_connection_class
         return get_client_connection_class(caps)
 
-    def hello_oked(self, proto, caps: typedict, auth_caps: dict) -> bool:
+    def hello_oked(self, proto, caps: typedict) -> bool:
         if self.get_server_source(proto):
             log.warn("Warning: received another 'hello' packet")
             log.warn(" from an existing connection: %s", proto)
@@ -70,10 +70,10 @@ class ClientSessionServer(StubSubsystem):
             raise
         self.sources[proto] = ss
         self.network.accept_protocol(proto, caps)
-        self.idle_add(self.process_hello_ui, ss, caps, auth_caps)
+        self.idle_add(self.process_hello_ui, ss, caps)
         return True
 
-    def process_hello_ui(self, ss, caps: typedict, auth_caps: dict) -> None:
+    def process_hello_ui(self, ss, caps: typedict) -> None:
         if ss.is_closed():
             # the connection was lost and cleaned up before this callback ran:
             log("process_hello_ui: %s is already closed", ss)
@@ -93,7 +93,7 @@ class ClientSessionServer(StubSubsystem):
             if err := self.server.parse_hello(ss, caps):
                 reject(*err.split(":"))
                 return
-            self.server.send_hello(ss, auth_caps)
+            self.server.send_hello(ss)
             log.info("Handshake complete; enabling connection")
             self.server.server_event("handshake-complete")
             self.server.notify_new_user(ss)
@@ -103,7 +103,7 @@ class ClientSessionServer(StubSubsystem):
             if self.server._closing:
                 closing()
         except Exception:
-            log("process_hello_ui%s", (ss, caps, auth_caps))
+            log("process_hello_ui%s", (ss, caps))
             log.error("Error: processing new connection from %s:", ss.protocol or ss, exc_info=True)
             reject("error accepting new connection")
 

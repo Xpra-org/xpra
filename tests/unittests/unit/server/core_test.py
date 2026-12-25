@@ -469,8 +469,8 @@ class TestServerCore(unittest.TestCase):
         server.hello_oked = Mock()
         proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False,
                                 is_closed=lambda: False, disconnecting=False)
-        ServerCore.call_hello_oked(server, proto, {}, {})
-        server.hello_oked.assert_called_once_with(proto, {}, {})
+        ServerCore.call_hello_oked(server, proto, {})
+        server.hello_oked.assert_called_once_with(proto, {})
         self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)
         self.assertEqual(proto.max_packet_size, MAX_PACKET_SIZE)
         self.assertTrue(proto.allow_raw_chunks)
@@ -483,7 +483,7 @@ class TestServerCore(unittest.TestCase):
         server.hello_oked = Mock()
         proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False,
                                 is_closed=lambda: True)
-        ServerCore.call_hello_oked(server, proto, {}, {})
+        ServerCore.call_hello_oked(server, proto, {})
         server.hello_oked.assert_not_called()
         self.assertEqual(proto.max_decompressed_size, 1024)
         self.assertEqual(proto.max_packet_size, 1024)

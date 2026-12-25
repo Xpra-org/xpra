@@ -421,8 +421,8 @@ class ProxyServer(ServerCore):
     def log_closing_message(self) -> None:
         log.info("Proxy Server process ended")
 
-    def hello_oked(self, proto, c: typedict, auth_caps: dict) -> None:
-        if super().hello_oked(proto, c, auth_caps) or c.strget("request"):
+    def hello_oked(self, proto, c: typedict) -> None:
+        if super().hello_oked(proto, c) or c.strget("request"):
             # already handled in superclass, which also rejects the requests we don't support
             return
         # `accept_protocol` would normally switch to long socket timeouts, but the parse thread must notice
@@ -431,7 +431,7 @@ class ProxyServer(ServerCore):
         # Lowering the timeout afterwards would be racy: a read already in progress keeps its long timeout.
         proto.socket_timeout = self.network._socket_timeout
         self.network.accept_protocol(proto, c)
-        self.proxy_auth(proto, c, auth_caps)
+        self.proxy_auth(proto, c)
 
     def disconnect_all(self):
         # can be called by dbus handler DetachAllClients
@@ -554,7 +554,7 @@ class ProxyServer(ServerCore):
 
         self.timeout_add(10 * 1000, force_exit_request_client)
 
-    def proxy_auth(self, client_proto, c: typedict, auth_caps: dict) -> None:
+    def proxy_auth(self, client_proto, c: typedict) -> None:
         def disconnect(reason, *extras) -> None:
             log("disconnect(%s, %s)", reason, extras)
             self.network.send_disconnect(client_proto, reason, *extras)
@@ -576,11 +576,11 @@ class ProxyServer(ServerCore):
         if sessions is False:
             disconnect(ConnectionMessage.AUTHENTICATION_ERROR, "cannot access sessions")
             return
-        authlog("proxy_auth(%s, {..}, %s) found sessions: %s", client_proto, auth_caps, sessions)
+        authlog("proxy_auth(%s, {..}) found sessions: %s", client_proto, sessions)
         if sessions is None:
             nosession("no sessions found")
             return
-        self.proxy_session(client_proto, c, auth_caps, sessions)
+        self.proxy_session(client_proto, c, sessions)
 
     def _lookup_sessions(self, proto, client_caps: typedict | None = None):
         """
@@ -603,7 +603,7 @@ class ProxyServer(ServerCore):
                 return session
         return None
 
-    def proxy_session(self, client_proto, c: typedict, auth_caps: dict, sessions: Session,
+    def proxy_session(self, client_proto, c: typedict, sessions: Session,
                       started: tuple[Any, str, str] | None = None) -> None:
         def disconnect(reason, *extras) -> None:
             log("disconnect(%s, %s)", reason, extras)
@@ -615,7 +615,7 @@ class ProxyServer(ServerCore):
         # `live` brokering: hand the existing registration connection over
         # to a ProxyInstance instead of dialing the server.
         if sessions.endpoint:
-            self._broker_live_session(client_proto, c, auth_caps, sessions)
+            self._broker_live_session(client_proto, c, sessions)
             return
         uid, gid, displays, env_options, session_options = sessions
         if POSIX:
@@ -682,7 +682,7 @@ class ProxyServer(ServerCore):
                         log.estr(e)
                         self.idle_add(startup_failed)
                         return
-                    self.idle_add(self.proxy_session, client_proto, c, auth_caps, sessions, result)
+                    self.idle_add(self.proxy_session, client_proto, c, sessions, result)
 
                 start_thread(start_session, f"start_session({client_proto})")
                 return
@@ -735,7 +735,7 @@ class ProxyServer(ServerCore):
 
         # `display` is logged, and shown to other users via `info` requests:
         uri, display = display, redact_key(display)
-        log("start_proxy(%s, {..}, %s) using server display at: %s", client_proto, auth_caps, display)
+        log("start_proxy(%s, {..}) using server display at: %s", client_proto, display)
 
         opts = make_defaults_struct(username=username, uid=uid, gid=gid)
         opts.username = username
@@ -857,7 +857,7 @@ class ProxyServer(ServerCore):
 
         start_thread(start_proxy_process, f"start_proxy({client_proto})")
 
-    def _broker_live_session(self, client_proto, c: typedict, auth_caps: dict, session: Session) -> None:
+    def _broker_live_session(self, client_proto, c: typedict, session: Session) -> None:
         """
         Hand the existing registration connection over to a brokering thread.
         The proxy stops processing packets on the registration proto,

@@ -179,7 +179,7 @@ class NetworkServerTest(unittest.TestCase):
             self.assertTrue(net.too_many_connections("tcp"))
             conn.close.assert_not_called()
             server.process_packet(proto, Packet(HELLO, {}))
-            server.call_hello_oked(proto, {}, {})
+            server.call_hello_oked(proto, {})
             handle_hello.assert_not_called()
             hello_oked.assert_not_called()
 

@@ -558,7 +558,7 @@ class ServerCore(GLibServer):
                 challenge = auth.verify_auth(proto, packet, c)
                 return
             capabilities = packet.get_dict(1)
-            GLib.idle_add(self.call_hello_oked, proto, typedict(capabilities), {})
+            GLib.idle_add(self.call_hello_oked, proto, typedict(capabilities))
         except Exception as e:
             if not auth:
                 raise
@@ -579,7 +579,7 @@ class ServerCore(GLibServer):
                 authlog("sending authentication challenge for %s", proto, exc_info=True)
                 auth.auth_failed(proto, str(e))
 
-    def call_hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> None:
+    def call_hello_oked(self, proto: SocketProtocol, c: typedict) -> None:
         check_main_thread()
         # Authentication finishes asynchronously. The server may have detached
         # the protocol already, even while the final packet is still draining.
@@ -593,9 +593,9 @@ class ServerCore(GLibServer):
         try:
             if SIMULATE_SERVER_HELLO_ERROR:
                 raise RuntimeError("Simulating a server error")
-            self.hello_oked(proto, c, auth_caps)
+            self.hello_oked(proto, c)
         except ClientException as e:
-            log("call_hello_oked(%s, %s, %s)", proto, Ellipsizer(c), auth_caps, exc_info=True)
+            log("call_hello_oked(%s, %s)", proto, Ellipsizer(c), exc_info=True)
             log.error("Error setting up new connection for")
             log.error(" %s:", proto)
             log.estr(e)
@@ -605,14 +605,14 @@ class ServerCore(GLibServer):
             log.error("server error processing new connection from %s: %s", proto, e, exc_info=True)
             self.network.disconnect_client(proto, ConnectionMessage.CONNECTION_ERROR, "error accepting new connection")
 
-    def hello_oked(self, proto: SocketProtocol, c: typedict, auth_caps: dict) -> bool:
+    def hello_oked(self, proto: SocketProtocol, c: typedict) -> bool:
         if self._closing:
             self.network.disconnect_client(proto, ConnectionMessage.SERVER_EXIT, "server is shutting down")
             return True
         if request := c.strget("request"):
             return self.handle_hello_request(request, proto, c)
         if client_session := self.get_subsystem("client-session"):
-            return client_session.hello_oked(proto, c, auth_caps)
+            return client_session.hello_oked(proto, c)
         return False
 
     def handle_hello_request(self, request: str, proto, caps: typedict) -> bool:
