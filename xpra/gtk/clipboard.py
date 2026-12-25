@@ -5,6 +5,7 @@
 
 from time import monotonic
 from typing import Any
+from collections.abc import Callable
 
 from xpra.util.gobject import n_arg_signal, one_arg_signal
 from xpra.clipboard.common import ClipboardCallback, ClipboardData, env_timeout
@@ -34,17 +35,35 @@ REQUEST_TIMEOUT = env_timeout("GTK_REQUEST", 500)
 
 def atom_names(atoms) -> tuple[str, ...]:
     """
-    Normalize what the `request_targets` callback is handed.
-
-    That is `None` when the request found no owner, and pygobject can unpack an
-    array holding a single atom as the atom itself rather than as a sequence.
+    Normalize the atoms returned by `selection_data.get_targets()`:
+    pygobject can unpack an array holding a single atom as the atom itself
+    rather than as a sequence.
     """
-    if atoms is None:
-        return ()
     if hasattr(atoms, "name"):
         # a bare atom, not a sequence of them
         atoms = (atoms, )
     return tuple(atom.name() for atom in atoms)
+
+
+def request_targets(clipboard, got_targets: Callable[[tuple[str, ...]], None]) -> None:
+    """
+    Calls `got_targets` with the names of the targets, which may be empty.
+
+    Don't use `clipboard.request_targets`: when the clipboard has no owner,
+    GTK calls back with a `NULL` array of length -1, and pygobject crashes on it.
+    `selection_data.get_targets()` fails in the same way,
+    so it can only be used after verifying that there are targets to parse.
+    """
+    def got_selection(_clipboard, selection_data, *_args) -> None:
+        dtype = selection_data.get_data_type()
+        targets: tuple[str, ...] = ()
+        if selection_data.get_length() > 0 and selection_data.get_format() == 32 and dtype and dtype.name() == "ATOM":
+            success, atoms = selection_data.get_targets()
+            if success:
+                targets = atom_names(atoms)
+        got_targets(targets)
+
+    clipboard.request_contents(Gdk.Atom.intern("TARGETS", False), got_selection, None)
 
 
 def empty_reply(target: str) -> tuple[str, int, Any]:
@@ -128,8 +147,8 @@ class GTKClipboardProxy(ClipboardProxyCore, GObject.GObject):
         on it, and a request which never answers would stall the whole token.
 
         The timer is armed before the request is made because GTK can answer
-        `request_targets` from its own cache, and `request_contents` for a selection
-        this process owns, without ever returning to the main loop.
+        `request_contents` for a selection this process owns,
+        without ever returning to the main loop.
         """
         request_id = self._local_request_counter
         self._local_request_counter += 1
@@ -216,10 +235,9 @@ class GTKClipboardProxy(ClipboardProxyCore, GObject.GObject):
             return True
 
         # we need the targets, and the target data for greedy clients:
-        def got_targets(_clipboard, atoms, *_args) -> None:
+        def got_targets(targets: tuple[str, ...]) -> None:
             if self.is_stale(generation):
                 return
-            targets = atom_names(atoms)
             if not targets or not self._greedy_client:
                 send_token(targets)
                 return
@@ -236,7 +254,7 @@ class GTKClipboardProxy(ClipboardProxyCore, GObject.GObject):
 
             self.collect_contents(eager, got_target_data)
 
-        self.clipboard.request_targets(got_targets, None)
+        request_targets(self.clipboard, got_targets)
         return True
 
     def owner_change(self, clipboard, event) -> None:
@@ -263,10 +281,10 @@ class GTKClipboardProxy(ClipboardProxyCore, GObject.GObject):
         answer = self.answer_once(target, got_contents)
 
         if target == "TARGETS":
-            def got_targets(_clipboard, atoms, *_args) -> None:
-                answer("ATOM", 32, atom_names(atoms))
+            def got_targets(targets: tuple[str, ...]) -> None:
+                answer("ATOM", 32, targets)
 
-            self.clipboard.request_targets(got_targets, None)
+            request_targets(self.clipboard, got_targets)
             return
 
         def got_text(_clipboard, text, *_args) -> None:
@@ -278,11 +296,10 @@ class GTKClipboardProxy(ClipboardProxyCore, GObject.GObject):
 
         def got_selection(_clipboard, selection_data, *_args) -> None:
             # an owner which did not answer, or does not have the target we asked for,
-            # gives us a negative length - which reaches us as `None` or as no data at all.
+            # gives us a negative length - and pygobject crashes if we call `get_data()` then.
             # An empty selection is not worth forwarding either, and `collect_contents`
             # skips both the same way:
-            data = selection_data.get_data()
-            if not data:
+            if selection_data.get_length() <= 0:
                 if target in TEXT_TARGETS:
                     # ask for whatever text the owner does have instead:
                     self.clipboard.request_text(got_text, None)
@@ -290,6 +307,7 @@ class GTKClipboardProxy(ClipboardProxyCore, GObject.GObject):
                 log("no data found for clipboard target %r", target)
                 answer(*empty_reply(target))
                 return
+            data = selection_data.get_data()
             atom = selection_data.get_data_type()
             dtype = (atom.name() if atom else "") or target
             dformat = selection_data.get_format() or 8
