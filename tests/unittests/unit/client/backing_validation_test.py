@@ -193,6 +193,22 @@ class BackingValidationTest(unittest.TestCase):
             self.assertIsNone(backing._video_decoder)
             self.assertTrue(img.freed)
 
+    def test_video_decoder_state_error(self):
+        from xpra.codecs.constants import CodecStateException
+
+        def fail(*_args):
+            raise CodecStateException("decoder is closed")
+        # the server must be told, even if there are more frames queued up:
+        for options in ({"frame": 1}, {"frame": 1, "delayed": 1}):
+            backing, _ = self.video_backing(None)
+            backing._video_decoder.decompress_image = fail
+            callbacks = Callbacks()
+            backing.paint_with_video_decoder("h264", b"frame", 0, 0, 10, 10, typedict(options), callbacks)
+            self.assertEqual(len(callbacks.results), 1)
+            self.assertFalse(callbacks.results[0][0])
+            self.assertIn("decoder is closed", callbacks.results[0][1])
+            self.assertIsNone(backing._video_decoder)
+
     def test_video_decoder_lost(self):
         from xpra.client.gui.window import backing as backing_module
         from xpra.codecs.constants import EncodingNotSupported, VideoSpec
