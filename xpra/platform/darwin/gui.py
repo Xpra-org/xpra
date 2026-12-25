@@ -583,7 +583,6 @@ def set_window_opaque(window, opaque: bool) -> None:
 
 def get_CG_imagewrapper(rect=None):
     from xpra.codecs.image import ImageWrapper
-    assert CG, "cannot capture without Quartz.CoreGraphics"
     if rect is None:
         x = 0
         y = 0
@@ -595,6 +594,10 @@ def get_CG_imagewrapper(rect=None):
                                        CG.kCGWindowListOptionOnScreenOnly,
                                        CG.kCGNullWindowID,
                                        CG.kCGWindowImageNominalResolution)  # CG.kCGWindowImageDefault)
+    if image is None:
+        log.error("Error: failed to capture the screen")
+        log.error(" area: %s", rect or "all")
+        return None
     width = CG.CGImageGetWidth(image)
     height = CG.CGImageGetHeight(image)
     bpc = CG.CGImageGetBitsPerComponent(image)
@@ -609,9 +612,11 @@ def get_CG_imagewrapper(rect=None):
     return ImageWrapper(x, y, width, height, (argb,), "BGRX", 24, rowstride)
 
 
-def take_screenshot() -> tuple[int, int, str, int, bytes]:
+def take_screenshot() -> tuple[int, int, str, int, bytes] | None:
     log("grabbing screenshot")
     image = get_CG_imagewrapper()
+    if not image:
+        return None
     from xpra.codecs.image import to_pil_encoding
     data = to_pil_encoding(image, "png")
     return image.get_width(), image.get_height(), "png", image.get_rowstride(), data

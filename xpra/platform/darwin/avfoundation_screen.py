@@ -333,7 +333,7 @@ class AVFShadowCapture:
             device.set_fps(fps)
 
     @staticmethod
-    def take_screenshot() -> tuple[int, int, str, int, bytes]:
+    def take_screenshot() -> tuple[int, int, str, int, bytes] | None:
         from xpra.platform.darwin.gui import take_screenshot
         return take_screenshot()
 

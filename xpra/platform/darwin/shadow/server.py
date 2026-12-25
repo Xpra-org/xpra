@@ -69,7 +69,7 @@ class OSXRootCapture:
         """ nothing specific to do here on MacOS """
 
     @staticmethod
-    def get_image(x, y, width, height) -> ImageWrapper:
+    def get_image(x, y, width, height) -> ImageWrapper | None:
         rect = (x, y, width, height)
         return get_CG_imagewrapper(rect)
 
@@ -80,7 +80,7 @@ class OSXRootCapture:
         }
 
     @staticmethod
-    def take_screenshot() -> tuple[int, int, str, int, bytes]:
+    def take_screenshot() -> tuple[int, int, str, int, bytes] | None:
         log("grabbing screenshot")
         return take_screenshot()
 
