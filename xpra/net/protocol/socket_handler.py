@@ -1105,7 +1105,8 @@ class SocketProtocol:
         try:
             channel.handshake(send, receive)
         except Exception as e:
-            cryptolog("do_channel_handshake()", exc_info=True)
+            # no traceback: it would read files, which the parse thread's seccomp filter does not allow
+            cryptolog("do_channel_handshake() %s: %s", type(e).__name__, e)
             if plaintext_header and not channel.initiator:
                 self.send_encryption_required(plaintext_header)
                 # the server may be able to handle it, ie: http requests
