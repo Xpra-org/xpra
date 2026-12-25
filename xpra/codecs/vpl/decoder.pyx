@@ -13,7 +13,7 @@ from time import monotonic
 from typing import Any
 from collections.abc import Sequence
 
-from xpra.codecs.constants import VideoSpec
+from xpra.codecs.constants import CodecStateException, VideoSpec
 from xpra.util.objects import typedict
 from xpra.codecs.image import ImageWrapper
 from xpra.log import Logger
@@ -257,13 +257,15 @@ cdef class Decoder:
 
     def init_context(self, encoding: str, int width, int height, colorspace: str, options: typedict) -> None:
         log("vpl.init_context%s", (encoding, width, height, colorspace))
-        assert encoding == "h265", "unsupported encoding: %s" % encoding
+        if encoding != "h265":
+            raise CodecStateException("unsupported encoding: %s" % encoding)
         # If/when 10-bit support lands (see memory/vpl_decoder_10bit_
-        # registration_gap.md), this assertion MUST be updated together
+        # registration_gap.md), this check MUST be updated together
         # with the hardcoded bit_depth=8 below — otherwise a 10-bit
         # stream reusing the cached 8-bit context would be silently
         # mis-decoded by the MFXVideoDECODE_Reset fast path.
-        assert colorspace == "YUV444P", "invalid colorspace: %s" % colorspace
+        if colorspace != "YUV444P":
+            raise CodecStateException("invalid colorspace: %s" % colorspace)
         self.encoding = encoding
         self.colorspace = colorspace
         self.width = width
@@ -399,7 +401,8 @@ cdef class Decoder:
         cdef int src_len = 0
         cdef int new_w, new_h
 
-        assert self.context != NULL, "decoder is closed"
+        if self.context == NULL:
+            raise CodecStateException("decoder is closed")
 
         start = monotonic()
         with buffer_context(data) as bc:

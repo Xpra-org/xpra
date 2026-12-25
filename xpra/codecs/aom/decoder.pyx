@@ -9,7 +9,7 @@ import weakref
 from typing import Any
 from collections.abc import Sequence
 
-from xpra.codecs.constants import VideoSpec, check_image_size, MAX_IMAGE_DIMENSION
+from xpra.codecs.constants import CodecStateException, VideoSpec, check_image_size, MAX_IMAGE_DIMENSION
 from xpra.util.env import envbool, envfloat
 from xpra.util.str_fn import hexstr
 from xpra.util.objects import typedict
@@ -131,10 +131,11 @@ cdef class Decoder:
 
     def init_context(self, encoding: str, int width, int height, colorspace: str, options: typedict) -> None:
         log("aom.init_context%s", (encoding, width, height, colorspace))
-        assert encoding == "av1", f"invalid encoding: {encoding}"
+        if encoding != "av1":
+            raise CodecStateException(f"invalid encoding: {encoding}")
         check_image_size(width, height, "aom image")
         if colorspace not in COLORSPACES:
-            raise ValueError(f"invalid colorspace: {colorspace!r}, expected one of {COLORSPACES}")
+            raise CodecStateException(f"invalid colorspace: {colorspace!r}, expected one of {COLORSPACES}")
         self.width = width
         self.height = height
         self.colorspace = colorspace
@@ -286,7 +287,8 @@ cdef class Decoder:
         cdef int plane_height
         cdef int stride
         for i in range(3):
-            assert image.planes[i] != NULL
+            if image.planes[i] == NULL:
+                raise CodecStateException(f"no data for plane {i}")
             plane_width = aom_img_plane_width(image, i)
             plane_height = aom_img_plane_height(image, i)
             stride = image.stride[i]

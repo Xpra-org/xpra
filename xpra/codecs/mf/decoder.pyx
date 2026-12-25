@@ -12,7 +12,7 @@ from time import monotonic
 from typing import Any
 from collections.abc import Sequence
 
-from xpra.codecs.constants import VideoSpec, EncodingNotSupported
+from xpra.codecs.constants import CodecStateException, VideoSpec, EncodingNotSupported
 from xpra.util.objects import typedict
 from xpra.util.env import envint
 from xpra.common import SizedBuffer
@@ -161,8 +161,10 @@ cdef class Decoder:
 
     def init_context(self, encoding: str, int width, int height, colorspace: str, options: typedict) -> None:
         log("mf.init_context%s", (encoding, width, height, colorspace))
-        assert encoding in CODECS, "unsupported encoding: %s" % encoding
-        assert colorspace == "YUV420P", "invalid colorspace: %s" % colorspace
+        if encoding not in CODECS:
+            raise CodecStateException("unsupported encoding: %s" % encoding)
+        if colorspace != "YUV420P":
+            raise CodecStateException("invalid colorspace: %s" % colorspace)
         self.encoding = encoding
         self.colorspace = colorspace
         self.width = width
@@ -230,7 +232,8 @@ cdef class Decoder:
     def flush(self) -> ImageWrapper | None:
         cdef MFDecodedFrame frame
         cdef MFDecodeStatus status
-        assert self.context != NULL, "decoder is closed"
+        if self.context == NULL:
+            raise CodecStateException("decoder is closed")
         with nogil:
             status = mf_decoder_flush(self.context, &frame)
         if status == MF_DEC_NEED_MORE_INPUT:
@@ -260,7 +263,8 @@ cdef class Decoder:
         if not delayed:
             wait_ms = FIRST_FRAME_WAIT_MS if self.frames == 0 else OUTPUT_WAIT_MS
 
-        assert self.context != NULL, "decoder is closed"
+        if self.context == NULL:
+            raise CodecStateException("decoder is closed")
 
         start = monotonic()
         with buffer_context(data) as bc:

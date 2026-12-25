@@ -312,7 +312,8 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
     cdef unsigned int alpha_offset = options.intget("alpha-offset", 0)
     rgb_format = "BGRA" if alpha_offset else "BGRX"
     rgb_format = options.strget("rgb_format", rgb_format)
-    assert rgb_format in TJPF_VAL
+    if rgb_format not in TJPF_VAL:
+        raise ValueError(f"unsupported rgb format {rgb_format!r}")
     cdef TJPF pixel_format = TJPF_VAL[rgb_format]
 
     cdef tjhandle decompressor = tjInitDecompress()

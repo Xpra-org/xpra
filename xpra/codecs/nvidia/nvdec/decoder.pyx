@@ -18,7 +18,7 @@ from xpra.util.str_fn import csv
 from xpra.util.objects import AtomicInteger, typedict
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.nvidia.cuda.decoded_image import CUDADecodedImageWrapper
-from xpra.codecs.constants import EncodingNotSupported, VideoSpec, check_image_size, MAX_IMAGE_PIXELS
+from xpra.codecs.constants import CodecStateException, EncodingNotSupported, VideoSpec, check_image_size, MAX_IMAGE_PIXELS
 from xpra.codecs.nvidia.cuda.errors import cudacheck, get_error_name
 from xpra.codecs.nvidia.cuda.context import get_default_device_context
 from xpra.log import Logger
@@ -605,9 +605,9 @@ cdef class Decoder:
         if width > MAX_IMAGE_PIXELS // height:
             raise ValueError(f"nvdec image is too large: {width}x{height}")
         if encoding not in CODEC_MAP:
-            raise ValueError(f"invalid encoding {encoding} for nvdec")
+            raise CodecStateException(f"invalid encoding {encoding} for nvdec")
         if colorspace not in CS_CHROMA:
-            raise ValueError(f"invalid colorspace {colorspace} for nvdec")
+            raise CodecStateException(f"invalid colorspace {colorspace} for nvdec")
         # every nvcuvid call needs a cuda context to be current in this thread,
         # pushing one is the caller's job (ie: `decompress` does it):
         # without this check, the failure would only show up on the first frame,

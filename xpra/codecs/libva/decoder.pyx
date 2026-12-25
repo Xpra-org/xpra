@@ -12,7 +12,7 @@ from time import monotonic
 from typing import Any
 from collections.abc import Sequence
 
-from xpra.codecs.constants import VideoSpec, EncodingNotSupported
+from xpra.codecs.constants import CodecStateException, VideoSpec, EncodingNotSupported
 from xpra.codecs.vacommon import config_libva_logging
 from xpra.codecs.image import ImageWrapper
 from xpra.common import SizedBuffer
@@ -209,8 +209,10 @@ cdef class Decoder:
 
     def init_context(self, encoding: str, int width, int height, colorspace: str, options: typedict) -> None:
         log("libva.decoder.init_context%s", (encoding, width, height, colorspace, options))
-        assert encoding in ENCODINGS, "unsupported encoding: %s" % encoding
-        assert colorspace in COLORSPACES[encoding], "invalid colorspace %s for %s" % (colorspace, encoding)
+        if encoding not in ENCODINGS:
+            raise CodecStateException("unsupported encoding: %s" % encoding)
+        if colorspace not in COLORSPACES[encoding]:
+            raise CodecStateException("invalid colorspace %s for %s" % (colorspace, encoding))
         if width & 1 or height & 1:
             raise ValueError("invalid odd width %i or height %i" % (width, height))
         # we return one picture for each frame we are given, so we cannot re-order them.
@@ -301,7 +303,8 @@ cdef class Decoder:
         cdef uint8_t *src
         cdef Py_ssize_t src_len
 
-        assert self.context != NULL, "decoder is closed"
+        if self.context == NULL:
+            raise CodecStateException("decoder is closed")
         start = monotonic()
         with buffer_context(data) as bc:
             src = <uint8_t*> (<uintptr_t> int(bc))

@@ -229,7 +229,6 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
     out_format = rgb_format
     if len(rgb_format) == 3:    # ie: "RGB", "BGR"
         out_format = out_format + "X"
-    assert len(out_format) == 4
     if not has_alpha or not config.input.has_alpha:
         out_format = out_format.replace("A", "X")
     pixels = PyMemoryView_FromMemory(<char *> buf, size, PyBUF_WRITE)

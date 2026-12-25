@@ -9,7 +9,7 @@ import errno
 from typing import Any
 from collections.abc import Sequence
 
-from xpra.codecs.constants import VideoSpec, check_image_size, MAX_IMAGE_DIMENSION
+from xpra.codecs.constants import CodecStateException, VideoSpec, check_image_size, MAX_IMAGE_DIMENSION
 from xpra.util.objects import typedict
 from xpra.common import SizedBuffer
 from xpra.codecs.image import ImageWrapper, PlanarFormat
@@ -427,10 +427,11 @@ cdef class Decoder:
     def init_context(self, encoding: str, int width, int height, colorspace: str, options: typedict) -> None:
         log("dav1d.init_context%s", (encoding, width, height, colorspace))
         if self.context != NULL:
-            raise RuntimeError("decoder context is already initialized")
-        assert encoding == "av1", f"invalid encoding: {encoding}"
+            raise CodecStateException("decoder context is already initialized")
+        if encoding != "av1":
+            raise CodecStateException(f"invalid encoding: {encoding}")
         if colorspace not in COLORSPACES:
-            raise ValueError(f"invalid colorspace: {colorspace!r}, expected one of {COLORSPACES}")
+            raise CodecStateException(f"invalid colorspace: {colorspace!r}, expected one of {COLORSPACES}")
         check_image_size(width, height, "av1 decoder")
         self.width = width
         self.height = height
@@ -505,7 +506,7 @@ cdef class Decoder:
     def decompress_image(self, data: SizedBuffer, options: typedict) -> ImageWrapper:
         log("decompress_image(%i bytes, %s)", len(data), options)
         if self.context == NULL:
-            raise RuntimeError("decoder is closed")
+            raise CodecStateException("decoder is closed")
         if not data:
             raise ValueError("no AV1 data to decode")
         cdef Dav1dData input

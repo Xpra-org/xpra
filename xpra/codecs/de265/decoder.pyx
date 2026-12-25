@@ -9,7 +9,7 @@ from time import monotonic
 from typing import Any
 from collections.abc import Sequence
 
-from xpra.codecs.constants import VideoSpec, check_image_size, MAX_IMAGE_DIMENSION
+from xpra.codecs.constants import CodecStateException, VideoSpec, check_image_size, MAX_IMAGE_DIMENSION
 from xpra.util.env import envint
 from xpra.util.objects import typedict
 from xpra.common import SizedBuffer
@@ -148,9 +148,10 @@ cdef class Decoder:
 
     def init_context(self, encoding: str, int width, int height, colorspace: str, options: typedict) -> None:
         log("de265.init_context%s", (encoding, width, height, colorspace, options))
-        assert encoding == "h265", f"invalid encoding: {encoding}"
+        if encoding != "h265":
+            raise CodecStateException(f"invalid encoding: {encoding}")
         if colorspace not in COLORSPACES:
-            raise ValueError(f"invalid colorspace: {colorspace!r}, expected one of {COLORSPACES}")
+            raise CodecStateException(f"invalid colorspace: {colorspace!r}, expected one of {COLORSPACES}")
         self.width = width
         self.height = height
         self.colorspace = colorspace
@@ -208,7 +209,8 @@ cdef class Decoder:
 
     def decompress_image(self, data: SizedBuffer, options: typedict) -> ImageWrapper:
         log("de265.decompress_image(%i bytes, %s)", len(data), options)
-        assert self.context != NULL
+        if self.context == NULL:
+            raise CodecStateException("decoder is closed")
         cdef double start = monotonic()
         cdef const uint8_t *src
         cdef Py_ssize_t src_len = 0

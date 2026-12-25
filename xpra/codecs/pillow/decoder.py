@@ -86,7 +86,8 @@ def decompress(coding: str, img_data: SizedBuffer, options: typedict) -> tuple[s
         log(" for %s", Ellipsizer(img_data))
         from xpra.codecs.constants import TransientCodecException
         raise TransientCodecException("received a DecompressionBombError on a %s" % actual) from None
-    assert img.mode in ("L", "LA", "P", "RGB", "RGBA", "RGBX"), f"invalid image mode: {img.mode}"
+    if img.mode not in ("L", "LA", "P", "RGB", "RGBA", "RGBX"):
+        raise ValueError(f"unsupported image mode: {img.mode!r}")
     transparency = options.intget("transparency", -1)
     if img.mode == "P":
         if transparency >= 0:

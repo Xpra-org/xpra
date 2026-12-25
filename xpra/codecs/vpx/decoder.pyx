@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from xpra.log import Logger
 log = Logger("decoder", "vpx")
 
-from xpra.codecs.constants import VideoSpec, get_subsampling_divs, check_image_size, MAX_IMAGE_DIMENSION
+from xpra.codecs.constants import CodecStateException, VideoSpec, get_subsampling_divs, check_image_size, MAX_IMAGE_DIMENSION
 from xpra.codecs.image import ImageWrapper
 from xpra.common import SizedBuffer
 from xpra.util.objects import typedict
@@ -199,8 +199,10 @@ cdef class Decoder:
 
     def init_context(self, encoding: str, width: int, height: int, colorspace: str, options: typedict) -> None:
         log("vpx decoder init_context%s", (encoding, width, height, colorspace))
-        assert encoding in CODECS, f"invalid encoding {encoding!r}"
-        assert colorspace in COLORSPACES[encoding], f"invalid colorspace {colorspace!r} for encoding {encoding!r}"
+        if encoding not in CODECS:
+            raise CodecStateException(f"invalid encoding {encoding!r}")
+        if colorspace not in COLORSPACES[encoding]:
+            raise CodecStateException(f"invalid colorspace {colorspace!r} for encoding {encoding!r}")
         check_image_size(width, height, f"{encoding} decoder")
         cdef int flags = 0
         cdef const vpx_codec_iface_t *codec_iface = make_codec_dx(encoding)
@@ -218,7 +220,8 @@ cdef class Decoder:
         except:
             self.max_threads = 1
         self.context = <vpx_codec_ctx_t *> malloc(sizeof(vpx_codec_ctx_t))
-        assert self.context!=NULL
+        if self.context==NULL:
+            raise RuntimeError("failed to allocate the vpx decoder context")
         memset(self.context, 0, sizeof(vpx_codec_ctx_t))
         cdef vpx_codec_dec_cfg_t dec_cfg
         dec_cfg.w = width
@@ -291,7 +294,8 @@ cdef class Decoder:
         cdef uint8_t dy
         cdef unsigned int height
         cdef int stride
-        assert self.context!=NULL
+        if self.context==NULL:
+            raise CodecStateException("decoder is closed")
 
         cdef double start = monotonic()
         cdef vpx_codec_err_t ret = -1

@@ -24,7 +24,7 @@ from xpra.log import Logger
 log = Logger("decoder", "videotoolbox")
 
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.constants import VideoSpec
+from xpra.codecs.constants import CodecStateException, VideoSpec
 from xpra.common import SizedBuffer
 from xpra.util.str_fn import csv
 from xpra.util.objects import typedict
@@ -337,9 +337,9 @@ cdef class Decoder:
                      options: typedict) -> None:
         log("vt.init_context%s", (encoding, width, height, colorspace, options))
         if encoding not in CODEC_TYPES:
-            raise ValueError(f"invalid encoding {encoding!r}, must be one of: {csv(CODEC_TYPES.keys())}")
+            raise CodecStateException(f"invalid encoding {encoding!r}, must be one of: {csv(CODEC_TYPES.keys())}")
         if colorspace not in COLORSPACES:
-            raise ValueError(f"invalid colorspace {colorspace!r}, must be one of: {csv(COLORSPACES)}")
+            raise CodecStateException(f"invalid colorspace {colorspace!r}, must be one of: {csv(COLORSPACES)}")
         self.encoding = encoding
         self.colorspace = colorspace
         self.param_sets = None

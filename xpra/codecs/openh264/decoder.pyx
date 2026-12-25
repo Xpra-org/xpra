@@ -9,7 +9,7 @@ from time import monotonic
 from typing import Any
 from collections.abc import Sequence
 
-from xpra.codecs.constants import VideoSpec, ColorRange, check_image_size, MAX_IMAGE_DIMENSION
+from xpra.codecs.constants import CodecStateException, VideoSpec, ColorRange, check_image_size, MAX_IMAGE_DIMENSION
 from xpra.codecs.h264_util import get_video_full_range
 from xpra.util.objects import typedict
 from xpra.util.str_fn import memoryview_to_bytes
@@ -184,8 +184,10 @@ cdef class Decoder:
 
     def init_context(self, encoding: str, int width, int height, colorspace: str, options: typedict) -> None:
         log("openh264.init_context%s", (encoding, width, height, colorspace))
-        assert encoding == "h264", f"invalid encoding: {encoding}"
-        assert colorspace == "YUV420P", f"invalid colorspace: {colorspace}"
+        if encoding != "h264":
+            raise CodecStateException(f"invalid encoding: {encoding}")
+        if colorspace != "YUV420P":
+            raise CodecStateException(f"invalid colorspace: {colorspace}")
         check_image_size(width, height, "h264 decoder")
         self.width = width
         self.height = height
@@ -268,7 +270,8 @@ cdef class Decoder:
             # some slices are missing, so the decoder cannot tell that the picture is complete:
             # end the access unit so that it is concealed now
             data = memoryview_to_bytes(data) + ACCESS_UNIT_DELIMITER
-        assert self.context!=NULL, "decoder is closed"
+        if self.context==NULL:
+            raise CodecStateException("decoder is closed")
         start = monotonic()
         with buffer_context(data) as bc:
             src = <unsigned char*> (<uintptr_t> int(bc))
