@@ -1160,7 +1160,8 @@ class SessionInfo(Gtk.Window):
         self.output_bytes_label = self.label_row(_("Bytes Sent"))
         self.compression_label = self.label_row(_("Encoding + Compression"))
         self.connection_type_label = self.label_row(_("Connection Type"))
-        self.encryption_label = self.label_row(_("Encryption"))
+        self.input_encryption_label = self.label_row(_("Input Encryption"))
+        self.output_encryption_label = self.label_row(_("Output Encryption"))
 
         def add_audio_row(text) -> tuple[Gtk.Label, Gtk.Label]:
             lbl = slabel()
@@ -1257,7 +1258,9 @@ class SessionInfo(Gtk.Window):
         encryption = [str(protocol_info.get("encryption", {}).get("", ""))]
         if c.socktype.lower() in ("ssh", "ssl", "wss", "quic"):
             encryption.append(c.socktype)
-        self.encryption_label.set_text(" + ".join(x for x in encryption if x) or _("None"))
+        encryption_info = " + ".join(x for x in encryption if x) or _("None")
+        self.input_encryption_label.set_text(encryption_info)
+        self.output_encryption_label.set_text(encryption_info)
         return True
 
     def getval(self, prefix, suffix, alt=""):
