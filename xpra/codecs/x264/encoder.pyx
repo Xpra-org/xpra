@@ -993,8 +993,9 @@ cdef class Encoder:
         cdef x264_picture_t pic_in
         cdef int i
 
-        assert image.get_width()>=self.width
-        assert image.get_height()>=self.height
+        if image.get_width()<self.width or image.get_height()<self.height:
+            raise ValueError("invalid image size: %ix%i (minimum is %ix%i)" % (
+                image.get_width(), image.get_height(), self.width, self.height))
         pf = image.get_pixel_format().replace("A", "X")
         if pf != self.src_format:
             raise ValueError(f"expected {self.src_format} but got {image.get_pixel_format()}")
@@ -1094,8 +1095,8 @@ cdef class Encoder:
 
         try:
             if self.src_format.find("RGB")>=0 or self.src_format.find("BGR")>=0:
-                assert len(pixels)>0
-                assert istrides>0
+                if len(pixels)==0 or istrides<=0:
+                    raise ValueError("invalid image: %i bytes with rowstride %i" % (len(pixels), istrides))
                 if PyObject_GetBuffer(pixels, &py_buf[0], PyBUF_ANY_CONTIGUOUS):
                     raise ValueError(f"failed to read pixel data from {type(pixels)}")
                 # x264 reads `i_stride * height` bytes from the plane, so make sure
@@ -1109,8 +1110,8 @@ cdef class Encoder:
                 self.bytes_in += py_buf.len
                 pic_in.img.i_plane = 1
             else:
-                assert len(pixels)==3, "image pixels does not have 3 planes! (found %s)" % len(pixels)
-                assert len(istrides)==3, "image strides does not have 3 values! (found %s)" % len(istrides)
+                if len(pixels)!=3 or len(istrides)!=3:
+                    raise ValueError("expected 3 planes and 3 strides, got %i and %i" % (len(pixels), len(istrides)))
                 divs = get_subsampling_divs(self.src_format)
                 for i in range(3):
                     xdiv, ydiv = divs[i]

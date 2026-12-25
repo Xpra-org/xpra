@@ -1660,9 +1660,10 @@ cdef class Encoder:
             image, self.kernel_name, gpu_buffer, stride, self.inputPitch, self.outputPitch)
         # `get_gpu_buffer()` can also be a D3D11 texture or a dmabuf:
         cdef uint8_t cuda_buffer = isinstance(gpu_buffer, driver.DeviceAllocation)
-        assert image.get_planes()==ImageWrapper.PACKED, "invalid number of planes: %s" % image.get_planes()
-        assert (w & self.width_mask)<=self.input_width, "invalid width: %s" % w
-        assert (h & self.height_mask)<=self.input_height, "invalid height: %s" % h
+        if image.get_planes()!=ImageWrapper.PACKED:
+            raise ValueError("invalid number of planes: %s" % image.get_planes())
+        if (w & self.width_mask)>self.input_width or (h & self.height_mask)>self.input_height:
+            raise ValueError("invalid image size %ix%i, maximum is %ix%i" % (w, h, self.input_width, self.input_height))
         assert self.inputBuffer is not None, "BUG: encoder is closed?"
 
         if self.frames==0:
@@ -1765,7 +1766,9 @@ cdef class Encoder:
         cdef double start = monotonic()
         cdef unsigned long copy_len
         cdef unsigned long pix_len = len(pixels)
-        assert pix_len>=(h*image_stride), "image pixel buffer is too small: expected at least %ix%i=%i bytes but got %i bytes" % (h, image_stride, h*image_stride, pix_len)
+        if pix_len<(h*image_stride):
+            raise ValueError("image pixel buffer is too small: expected at least %ix%i=%i bytes but got %i bytes" % (
+                h, image_stride, h*image_stride, pix_len))
         if image_stride==self.inputPitch or (image_stride<self.inputPitch and not strict_stride):
             stride = image_stride
             copy_len = h*image_stride

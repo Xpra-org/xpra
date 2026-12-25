@@ -1184,11 +1184,17 @@ cdef class Converter:
         out_image.cython_buffer = <uintptr_t> buf
         return out_image
 
+    def validate_image(self, image: ImageWrapper, planes: int) -> None:
+        if image.get_planes()!=planes:
+            raise ValueError("invalid input format: %s planes" % image.get_planes())
+        if image.get_width()<self.src_width or image.get_height()<self.src_height:
+            raise ValueError("invalid image size: %ix%i (minimum is %ix%i)" % (
+                image.get_width(), image.get_height(), self.src_width, self.src_height))
+        if not image.get_plane(0):
+            raise ValueError("failed to get pixels from %s" % image)
+
     def validate_rgb_image(self, image: ImageWrapper, unsigned int Bpp=0) -> None:
-        assert image.get_planes()==ImageWrapper.PACKED, "invalid input format: %s planes" % image.get_planes()
-        assert image.get_width()>=self.src_width, "invalid image width: %s (minimum is %s)" % (image.get_width(), self.src_width)
-        assert image.get_height()>=self.src_height, "invalid image height: %s (minimum is %s)" % (image.get_height(), self.src_height)
-        assert image.get_plane(0), "failed to get pixels from %s" % image
+        self.validate_image(image, ImageWrapper.PACKED)
         # the conversion reads `src_height` rows of `rowstride` bytes, so the buffer
         # must really be that big - the image metadata is not proof of the buffer size:
         cdef unsigned int stride = image.get_rowstride()
@@ -1257,9 +1263,6 @@ cdef class Converter:
             if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError("failed to read pixel data from %s" % type(planes[i]))
             YUV[i] = <const unsigned short *> py_buf[i].buf
-            min_len = YUVstrides[i]*image.get_height()
-            assert py_buf[i].len>=min_len, "buffer for %s plane is too small: %s bytes, expected at least %s" % (
-                "YUV"[i], py_buf[i].len, min_len)
 
         if image.is_thread_safe():
             with nogil:
@@ -1296,18 +1299,12 @@ cdef class Converter:
         cdef unsigned int YUVstrides[3]
         cdef Py_buffer py_buf[3]
         cdef const unsigned short * YUV[3]
-        cdef unsigned int plane_height
         cdef int i
         for i in range(3):
             YUVstrides[i] = input_strides[i]
             if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError("failed to read pixel data from %s" % type(planes[i]))
             YUV[i] = <const unsigned short *> py_buf[i].buf
-            # the U and V planes are subsampled vertically:
-            plane_height = (image.get_height() + 1) // 2 if i else image.get_height()
-            min_len = YUVstrides[i]*plane_height
-            assert py_buf[i].len>=min_len, "buffer for %s plane is too small: %s bytes, expected at least %s" % (
-                "YUV"[i], py_buf[i].len, min_len)
 
         if image.is_thread_safe():
             with nogil:
@@ -1350,9 +1347,6 @@ cdef class Converter:
             if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError("failed to read pixel data from %s" % type(planes[i]))
             YUV[i] = <const unsigned char *> py_buf[i].buf
-            min_len = YUVstrides[i]*image.get_height()
-            assert py_buf[i].len>=min_len, "buffer for %s plane is too small: %s bytes, expected at least %s" % (
-                "YUV"[i], py_buf[i].len, min_len)
 
         assert self.dst_format=="BGRX" or self.dst_format=="RGBX"
         if image.is_thread_safe():
@@ -1420,10 +1414,7 @@ cdef class Converter:
         return out_image
 
     def validate_planar3_image(self, image: ImageWrapper) -> None:
-        assert image.get_planes()==ImageWrapper.PLANAR_3, "invalid input format: %s planes" % image.get_planes()
-        assert image.get_width()>=self.src_width, "invalid image width: %s (minimum is %s)" % (image.get_width(), self.src_width)
-        assert image.get_height()>=self.src_height, "invalid image height: %s (minimum is %s)" % (image.get_height(), self.src_height)
-        assert image.get_plane(0), "failed to get pixels from %s" % image
+        self.validate_image(image, ImageWrapper.PLANAR_3)
         # each plane is read for `src_height/ydiv` rows of `src_width/xdiv` samples,
         # so check that the rowstrides and buffers really are that big:
         planes = tuple(image.get_plane(plane_no) for plane_no in range(image.get_planes()))
@@ -1444,8 +1435,8 @@ cdef class Converter:
         cdef unsigned int h = self.src_height
         cdef unsigned int src_stride = input_strides[0]
         cdef unsigned int dst_stride = self.dst_strides[0]
-        assert input_strides[1]==src_stride and input_strides[2]==src_stride, "mismatch in rowstrides: %s" % (input_strides,)
-        assert src_stride>=w*2
+        if input_strides[1]!=src_stride or input_strides[2]!=src_stride:
+            raise ValueError("mismatch in rowstrides: %s" % (input_strides,))
         assert dst_stride>=w*4
         assert self.dst_sizes[0]>=dst_stride*h
 
@@ -1459,7 +1450,6 @@ cdef class Converter:
             if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError("failed to read pixel data from %s" % type(pixels[i]))
             gbrp10[i] = <uintptr_t> py_buf[i].buf
-            assert (<unsigned long> py_buf[i].len)>=src_stride*h, "input plane '%s' is too small: %i bytes" % ("GBR"[i], py_buf[i].len)
 
         if image.is_thread_safe():
             with nogil:
@@ -1569,10 +1559,6 @@ cdef class Converter:
         for i in range(3):
             if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError("failed to read pixel data from %s" % type(planes[i]))
-            # the U and V planes of YUV420P are subsampled vertically:
-            min_len = input_strides[i]*((image.get_height() + 1) // 2 if i else image.get_height())
-            assert py_buf[i].len>=min_len, "buffer for %s plane is too small: %s bytes, expected at least %s" % (
-                "YUV"[i], py_buf[i].len, min_len)
         cdef unsigned char *Ybuf = <unsigned char *> py_buf[0].buf
         cdef unsigned char *Ubuf = <unsigned char *> py_buf[1].buf
         cdef unsigned char *Vbuf = <unsigned char *> py_buf[2].buf
@@ -1676,9 +1662,6 @@ cdef class Converter:
         for i in range(3):
             if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError("failed to read pixel data from %s" % type(planes[i]))
-            min_len = input_strides[i]*image.get_height()
-            assert py_buf[i].len>=min_len, "buffer for %s plane is too small: %s bytes, expected at least %s" % (
-                "GBR"[i], py_buf[i].len, min_len)
         cdef unsigned char *Gbuf = <unsigned char*> py_buf[Gsrc].buf
         cdef unsigned char *Bbuf = <unsigned char*> py_buf[Bsrc].buf
         cdef unsigned char *Rbuf = <unsigned char*> py_buf[Rsrc].buf

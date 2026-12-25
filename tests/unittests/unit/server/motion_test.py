@@ -188,6 +188,15 @@ class TestMotion(unittest.TestCase):
             v = scroll_values(0, 0, x2, y2)
             assert not v, "scroll values %s found for images at %s and %s" % (v, (0, 0), (x2, y2))
 
+    def test_invalid_pixels(self):
+        for size, width, height, rowstride in (
+            (10, 64, 64, 256),          # not enough data
+            (64 * 64, 64, 64, 64),      # rowstride is too small
+            (64, 0, 64, 64),
+        ):
+            with self.subTest(size=size, width=width), self.assertRaises(ValueError):
+                motion.ScrollData().update(b"\1" * size, 0, 0, width, height, rowstride)
+
     def test_csum_data(self):
         a1=[
             5992220345606009987, 15040563112965825180, 420530012284267555, 3380071419019115782, 14243596304267993264, 834861281570233459, 10803583843784306120, 1379296002677236226,

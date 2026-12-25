@@ -385,17 +385,20 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
         alpha_index = rgb_format.find("A")
         assert alpha_index>=0, "no 'A' in %s" % rgb_format
         assert len(rgb_format)==4, "unsupported rgb format for alpha: %s" % rgb_format
-        assert <unsigned long> py_buf.len>alpha_offset, "alpha offset is beyond the end of the compressed buffer"
+        if <unsigned long> py_buf.len<=alpha_offset:
+            raise ValueError("alpha offset is beyond the end of the compressed buffer")
         buf = (<uintptr_t> py_buf.buf) + alpha_offset
         buf_len = py_buf.len - alpha_offset
         r = tjDecompressHeader3(decompressor,
                                 <const unsigned char *> buf, buf_len,
                                 &aw, &ah, &subsamp, &cs)
         tj_check(r, "failed to decompress alpha channel")
-        assert aw==w and ah==h, "alpha plane dimensions %ix%i don't match main image %ix%i" % (aw, ah, w, h)
+        if aw!=w or ah!=h:
+            raise ValueError("alpha plane dimensions %ix%i don't match main image %ix%i" % (aw, ah, w, h))
         subsamp_str = TJSAMP_STR.get(subsamp, subsamp)
         log("found alpha plane %r at %#x size %i", subsamp_str, buf, buf_len)
-        assert subsamp==TJSAMP_GRAY, "unsupported JPEG alpha subsampling: %s" % subsamp_str
+        if subsamp!=TJSAMP_GRAY:
+            raise ValueError("unsupported JPEG alpha subsampling: %s" % subsamp_str)
         for i in range(3):
             strides[i] = 0
             planes[i] = NULL

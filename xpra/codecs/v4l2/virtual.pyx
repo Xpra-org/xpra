@@ -17,7 +17,7 @@ from xpra.util.io import path_permission_info
 from xpra.util.str_fn import print_nested_dict
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.constants import get_subsampling_divs
-from xpra.buffers.membuf cimport memalign, memfree    # pylint: disable=syntax-error
+from xpra.buffers.membuf cimport memalign, memfree, buffer_context    # pylint: disable=syntax-error
 
 
 from libc.stdint cimport uint32_t, uint8_t
@@ -439,17 +439,24 @@ cdef class VirtualWebcam:
         divs = get_subsampling_divs(self.src_format)    #ie: YUV420P ->  (1, 1), (2, 2), (2, 2)
 
         iplanes = image.get_planes()
-        assert iplanes==ImageWrapper.PLANAR_3, "invalid input format: %s planes" % iplanes
-        assert image.get_width()>=self.width, "invalid image width: %s (minimum is %s)" % (image.get_width(), self.width)
-        assert image.get_height()>=self.height, "invalid image height: %s (minimum is %s)" % (image.get_height(), self.height)
+        if iplanes!=ImageWrapper.PLANAR_3:
+            raise ValueError("invalid input format: %s planes" % iplanes)
+        if image.get_width()<self.width or image.get_height()<self.height:
+            raise ValueError("invalid image size: %ix%i (minimum is %ix%i)" % (
+                image.get_width(), image.get_height(), self.width, self.height))
         planes = tuple(image.get_plane(plane_no) for plane_no in range(image.get_planes()))
-        assert planes, "failed to get pixels from %s" % image
         input_strides = image.get_rowstride()
 
         #validate rowstrides:
         for i in range(3):
             stride = self.rowstride//divs[i][0]
-            assert input_strides[i]==stride, "invalid stride for plane %s: %s but expected %i" % (i, input_strides[i], stride)
+            if input_strides[i]!=stride:
+                raise ValueError("invalid stride for plane %s: %s but expected %i" % (i, input_strides[i], stride))
+            min_len = stride*(image.get_height()//divs[i][1])
+            with buffer_context(planes[i]) as bc:
+                if len(bc)<min_len:
+                    raise ValueError("buffer for %s plane is too small: %s bytes, expected at least %s" % (
+                        "YUV"[i], len(bc), min_len))
 
         #allocate temporary buffer we use for writing to the device:
         cdef size_t l = self.framesize + self.rowstride
@@ -460,8 +467,6 @@ cdef class VirtualWebcam:
         for i in range(3):
             if PyObject_GetBuffer(planes[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                 raise ValueError(f"failed to read pixel data from {type(planes[i])}")
-            min_len = input_strides[i]*(image.get_height()//divs[i][1])
-            assert py_buf[i].len>=min_len, "buffer for %s plane is too small: %s bytes, expected at least %s" % ("YUV"[i], py_buf[i].len, min_len)
 
         cdef unsigned char *Ybuf = <unsigned char *> py_buf[0].buf
         cdef unsigned char *Ubuf = <unsigned char *> py_buf[1].buf

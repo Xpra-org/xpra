@@ -838,8 +838,9 @@ cdef class Encoder:
         cdef unsigned int width = image.get_width()
         cdef unsigned int height = image.get_height()
         assert self.context!=NULL, "encoder is closed"
-        assert width>=self.width
-        assert height>=self.height
+        if width<self.width or height<self.height:
+            raise ValueError("invalid image size: %ix%i (minimum is %ix%i)" % (
+                width, height, self.width, self.height))
         # the range is written into the SPS at encoder-open and cannot be changed on the fly,
         # so if the image range changes we reopen the encoder to emit a fresh SPS (a new IDR
         # frame) carrying it (the client is also told via the "full-range" option):
@@ -864,6 +865,9 @@ cdef class Encoder:
         pixels = tuple(image.get_plane(plane_no) for plane_no in range(image.get_planes()))
         strides = image.get_rowstride()
 
+        if len(pixels)!=3 or len(strides)!=3:
+            raise ValueError("expected 3 planes and 3 strides, got %i and %i" % (len(pixels), len(strides)))
+
         cdef SFrameBSInfo frame_info
         memset(&frame_info, 0, sizeof(SFrameBSInfo))
         cdef SSourcePicture pic
@@ -882,8 +886,6 @@ cdef class Encoder:
         cdef unsigned int ydiv
         cdef Py_ssize_t plane_len
         try:
-            assert len(pixels)==3, "image pixels does not have 3 planes! (found %s)" % len(pixels)
-            assert len(strides)==3, "image strides does not have 3 values! (found %s)" % len(strides)
             for i in range(3):
                 # openh264 reads `iStride[i] * iPicHeight` bytes from each plane
                 # (subsampled by 2 for the chroma planes), so check that the buffer

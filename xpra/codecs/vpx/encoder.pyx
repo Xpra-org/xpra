@@ -651,11 +651,11 @@ cdef class Encoder:
         pf = image.get_pixel_format().replace("A", "X")
         if pf != self.src_format:
             raise ValueError(f"expected {self.src_format} but got {image.get_pixel_format()}")
-        assert image.get_width()==self.width, "invalid image width %s, expected %s" % (image.get_width(), self.width)
-        assert image.get_height()==self.height, "invalid image height %s, expected %s" % (image.get_height(), self.height)
-        assert pixels, "failed to get pixels from %s" % image
-        assert len(pixels)==3, "image pixels does not have 3 planes! (found %s)" % len(pixels)
-        assert len(istrides)==3, "image strides does not have 3 values! (found %s)" % len(istrides)
+        if image.get_width()!=self.width or image.get_height()!=self.height:
+            raise ValueError("invalid image size: %ix%i (expected %ix%i)" % (
+                image.get_width(), image.get_height(), self.width, self.height))
+        if len(pixels)!=3 or len(istrides)!=3:
+            raise ValueError("expected 3 planes and 3 strides, got %i and %i" % (len(pixels), len(istrides)))
         cdef unsigned int Bpp = 1 + int(self.src_format.endswith("P10"))
         divs = get_subsampling_divs(self.src_format)
         cdef unsigned long bandwidth_limit = options.intget("bandwidth-limit", self.bandwidth_limit)
@@ -689,10 +689,12 @@ cdef class Encoder:
                 if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                     raise ValueError(f"failed to read pixel data from {type(pixels[i])}")
                 # libvpx rounds odd dimensions up when subsampling:
-                assert istrides[i]>=(self.width+xdiv-1)//xdiv*Bpp, "invalid stride %i for width %i" % (istrides[i], self.width)
+                if istrides[i]<(self.width+xdiv-1)//xdiv*Bpp:
+                    raise ValueError("invalid stride %i for width %i" % (istrides[i], self.width))
                 plane_height = (self.height+ydiv-1)//ydiv
-                assert py_buf[i].len>=istrides[i]*plane_height, "invalid buffer length %i for plane %s, at least %i needed" % (
-                    py_buf[i].len, "YUV"[i], istrides[i]*plane_height)
+                if py_buf[i].len<istrides[i]*plane_height:
+                    raise ValueError("invalid buffer length %i for plane %s, at least %i needed" % (
+                        py_buf[i].len, "YUV"[i], istrides[i]*plane_height))
                 pic_in[i] = <uint8_t *> py_buf[i].buf
                 strides[i] = istrides[i]
             if SUPPORT_ROI:

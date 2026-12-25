@@ -394,8 +394,9 @@ cdef class Encoder:
         cdef LibVAEncodeStatus status = LIBVA_ENC_ERROR
 
         assert self.context != NULL, "encoder is closed"
-        assert image.get_width() >= self.width
-        assert image.get_height() >= self.height
+        if image.get_width()<self.width or image.get_height()<self.height:
+            raise ValueError("invalid image size: %ix%i (minimum is %ix%i)" % (
+                image.get_width(), image.get_height(), self.width, self.height))
         if image.get_pixel_format() != "NV12":
             raise ValueError("expected NV12 but got %s" % image.get_pixel_format())
 
@@ -404,8 +405,8 @@ cdef class Encoder:
 
         pixels = tuple(image.get_plane(plane_no) for plane_no in range(image.get_planes()))
         strides = image.get_rowstride()
-        assert len(pixels) == 2, "NV12 image pixels does not have 2 planes"
-        assert len(strides) == 2, "NV12 image rowstride does not have 2 values"
+        if len(pixels) != 2 or len(strides) != 2:
+            raise ValueError("expected 2 NV12 planes and 2 strides, got %i and %i" % (len(pixels), len(strides)))
         cdef int y_stride = strides[0]
         cdef int uv_stride = strides[1]
         #the h264 deblocking filter is weakened for the windows made of sharp

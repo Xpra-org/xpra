@@ -293,6 +293,22 @@ class Test_CSC_Colorspace(unittest.TestCase):
             value = "lossless" if snr == float("inf") else f"{snr:5.1f} dB"
             print(f"  {f'{mod} BGRX->{out_csc} {cs_range}':40} : {value}")
 
+    def test_csc_cython_invalid_image(self):
+        csc = loader.load_codec("csc_cython")
+        if not csc:
+            self.skipTest("csc_cython is not available")
+        for w, h, sizes, strides in (
+            (32, 32, (1024, 256, 256), (32, 16, 16)),       # smaller than the converter
+            (64, 64, (4096, 10, 1024), (64, 32, 32)),       # the U plane is truncated
+            (64, 64, (4096, 1024, 1024), (64, 32, 16)),     # the V rowstride is too small
+        ):
+            converter = csc.Converter()
+            converter.init_context(64, 64, "YUV420P", 64, 64, "BGRX", typedict())
+            image = ImageWrapper(0, 0, w, h, tuple(b"\1" * size for size in sizes),
+                                 "YUV420P", 24, strides, planes=ImageWrapper.PLANAR_3)
+            with self.subTest(sizes=sizes, strides=strides), self.assertRaises(ValueError):
+                converter.convert_image(image)
+
     def test_csc_cython_yuv420p_dimensions(self):
         csc = loader.load_codec("csc_cython")
         if not csc:

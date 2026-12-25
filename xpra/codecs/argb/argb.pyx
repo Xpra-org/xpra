@@ -33,8 +33,13 @@ cdef inline unsigned char clamp(int v) noexcept nogil:
 emptymem = memoryview(b"")
 
 
+cdef int check_buffer_size(Py_ssize_t size, unsigned int bpp) except -1:
+    if size % bpp:
+        raise ValueError(f"invalid buffer size: {size} is not a multiple of {bpp}")
+    return 0
+
+
 def bgr565_to_rgbx(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 2 == 0, "invalid buffer size: %s is not a multiple of 2" % len(buf)
     cdef const uint16_t *rgb565
     with buffer_context(buf) as bc:
         rgb565 = <const uint16_t*> (<uintptr_t> int(bc))
@@ -44,7 +49,7 @@ def bgr565_to_rgbx(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgr565data_to_rgbx(const uint16_t* rgb565, const int rgb565_len):
     if rgb565_len <= 0:
         return emptymem
-    assert rgb565_len>0 and rgb565_len % 2 == 0, "invalid buffer size: %s is not a multiple of 2" % rgb565_len
+    check_buffer_size(rgb565_len, 2)
     cdef MemBuf output_buf = getbuf(rgb565_len*2, 0)
     cdef uint32_t *rgbx = <uint32_t*> output_buf.get_mem()
     cdef uint16_t v
@@ -57,7 +62,6 @@ cdef memoryview bgr565data_to_rgbx(const uint16_t* rgb565, const int rgb565_len)
 
 
 def bgr565_to_rgb(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 2 == 0, "invalid buffer size: %s is not a multiple of 2" % len(buf)
     cdef const uint16_t* rgb565
     with buffer_context(buf) as bc:
         rgb565 = <const uint16_t*> (<uintptr_t> int(bc))
@@ -67,7 +71,7 @@ def bgr565_to_rgb(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgr565data_to_rgb(const uint16_t* rgb565, const int rgb565_len):
     if rgb565_len <= 0:
         return emptymem
-    assert rgb565_len>0 and rgb565_len % 2 == 0, "invalid buffer size: %s is not a multiple of 2" % rgb565_len
+    check_buffer_size(rgb565_len, 2)
     cdef MemBuf output_buf = getbuf(rgb565_len*3//2, 0)
     cdef uint8_t *rgb = <uint8_t*> output_buf.get_mem()
     cdef uint32_t v, i
@@ -83,7 +87,6 @@ cdef memoryview bgr565data_to_rgb(const uint16_t* rgb565, const int rgb565_len):
 
 
 def bgr_to_rgb(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 3 == 0, "invalid buffer size: %s is not a multiple of 3" % len(buf)
     cdef const unsigned char* bgr
     with buffer_context(buf) as bc:
         bgr = <const unsigned char*> (<uintptr_t> int(bc))
@@ -93,7 +96,7 @@ def bgr_to_rgb(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgrdata_to_rgb(const unsigned char* bgr, const int bgr_len):
     if bgr_len <= 0:
         return emptymem
-    assert bgr_len % 3 == 0, "invalid buffer size: %s is not a multiple of 3" % bgr_len
+    check_buffer_size(bgr_len, 3)
     cdef int mi = bgr_len // 3
     cdef MemBuf output_buf = getbuf(bgr_len, 0)
     cdef unsigned char* rgb = <unsigned char*> output_buf.get_mem()
@@ -208,7 +211,6 @@ cdef memoryview r210data_to_rgb(unsigned int* r210,
 
 
 def bgrx_to_rgb(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* bgrx
     with buffer_context(buf) as bc:
         bgrx = <const unsigned int*> (<uintptr_t> int(bc))
@@ -218,7 +220,7 @@ def bgrx_to_rgb(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgrxdata_to_rgb(const unsigned int* bgrx, const int bgrx_len):
     if bgrx_len <= 0:
         return emptymem
-    assert bgrx_len>0 and bgrx_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % bgrx_len
+    check_buffer_size(bgrx_len, 4)
     #number of pixels:
     cdef int mi = bgrx_len//4
     #3 bytes per pixel:
@@ -237,7 +239,6 @@ cdef memoryview bgrxdata_to_rgb(const unsigned int* bgrx, const int bgrx_len):
 
 
 def rgbx_to_rgb(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* rgbx
     with buffer_context(buf) as bc:
         rgbx = <const unsigned int*> (<uintptr_t> int(bc))
@@ -252,7 +253,7 @@ def rgba_to_rgb(buf: SizedBuffer) -> memoryview:
 cdef memoryview rgbxdata_to_rgb(const unsigned int* rgbx, const int rgbx_len):
     if rgbx_len <= 0:
         return emptymem
-    assert rgbx_len>0 and rgbx_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % rgbx_len
+    check_buffer_size(rgbx_len, 4)
     #number of pixels:
     cdef int mi = rgbx_len//4
     #3 bytes per pixel:
@@ -272,7 +273,6 @@ cdef memoryview rgbxdata_to_rgb(const unsigned int* rgbx, const int rgbx_len):
 
 
 def rgb_to_bgrx(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 3 == 0, "invalid buffer size: %s is not a multiple of 3" % len(buf)
     cdef const unsigned char* rgb
     with buffer_context(buf) as bc:
         rgb = <const unsigned char*> (<uintptr_t> int(bc))
@@ -282,7 +282,7 @@ def rgb_to_bgrx(buf: SizedBuffer) -> memoryview:
 cdef memoryview rgbdata_to_bgrx(const unsigned char *rgb, const int rgb_len):
     if rgb_len <= 0:
         return emptymem
-    assert rgb_len>0 and rgb_len % 3 == 0, "invalid buffer size: %s is not a multiple of 3" % rgb_len
+    check_buffer_size(rgb_len, 3)
     #number of pixels:
     cdef int mi = rgb_len//3
     #4 bytes per pixel:
@@ -301,7 +301,6 @@ cdef memoryview rgbdata_to_bgrx(const unsigned char *rgb, const int rgb_len):
 
 
 def bgrx_to_l(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* bgrx
     with buffer_context(buf) as bc:
         bgrx = <const unsigned int*> (<uintptr_t> int(bc))
@@ -311,7 +310,7 @@ def bgrx_to_l(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgrxdata_to_l(const unsigned int *bgrx, const int bgrx_len):
     if bgrx_len <= 0:
         return emptymem
-    assert bgrx_len>0 and bgrx_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % bgrx_len
+    check_buffer_size(bgrx_len, 4)
     #number of pixels:
     cdef int mi = bgrx_len//4
     #1 byte per pixel:
@@ -332,7 +331,6 @@ cdef memoryview bgrxdata_to_l(const unsigned int *bgrx, const int bgrx_len):
 
 
 def bgr_to_l(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 3 == 0, "invalid buffer size: %s is not a multiple of 3" % len(buf)
     cdef const unsigned char* bgr
     with buffer_context(buf) as bc:
         bgr = <const unsigned char*> (<uintptr_t> int(bc))
@@ -340,7 +338,6 @@ def bgr_to_l(buf: SizedBuffer) -> memoryview:
 
 
 def rgb_to_l(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 3 == 0, "invalid buffer size: %s is not a multiple of 3" % len(buf)
     cdef const unsigned char* rgb
     with buffer_context(buf) as bc:
         rgb = <const unsigned char*> (<uintptr_t> int(bc))
@@ -351,7 +348,7 @@ cdef memoryview rgbdata_to_l(const unsigned char *rgb, const int rgb_len,
                   const unsigned char rindex, const unsigned char gindex, const unsigned char bindex):
     if rgb_len <= 0:
         return emptymem
-    assert rgb_len>0 and rgb_len % 3 == 0, "invalid buffer size: %s is not a multiple of 3" % rgb_len
+    check_buffer_size(rgb_len, 3)
     #number of pixels:
     cdef int mi = rgb_len//3
     #1 byte per pixel:
@@ -370,7 +367,6 @@ cdef memoryview rgbdata_to_l(const unsigned char *rgb, const int rgb_len,
 
 
 def bgra_to_la(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* bgra
     with buffer_context(buf) as bc:
         bgra = <const unsigned int*> (<uintptr_t> int(bc))
@@ -380,7 +376,7 @@ def bgra_to_la(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgradata_to_la(const unsigned int *bgra, const int bgra_len):
     if bgra_len <= 0:
         return emptymem
-    assert bgra_len>0 and bgra_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % bgra_len
+    check_buffer_size(bgra_len, 4)
     #number of pixels:
     cdef int mi = bgra_len//4
     #2 bytes per pixel:
@@ -404,7 +400,6 @@ cdef memoryview bgradata_to_la(const unsigned int *bgra, const int bgra_len):
 
 
 def argb_to_rgba(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* argb
     with buffer_context(buf) as bc:
         argb = <const unsigned int*> (<uintptr_t> int(bc))
@@ -414,7 +409,7 @@ def argb_to_rgba(buf: SizedBuffer) -> memoryview:
 cdef memoryview argbdata_to_rgba(const unsigned int* argb, const int argb_len):
     if argb_len <= 0:
         return emptymem
-    assert argb_len>0 and argb_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % argb_len
+    check_buffer_size(argb_len, 4)
     cdef int mi = argb_len//4
     cdef MemBuf output_buf = getbuf(argb_len, 0)
     cdef unsigned int* rgba = <unsigned int*> output_buf.get_mem()
@@ -428,7 +423,6 @@ cdef memoryview argbdata_to_rgba(const unsigned int* argb, const int argb_len):
 
 
 def argb_to_rgb(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* argb
     with buffer_context(buf) as bc:
         argb = <const unsigned int*> (<uintptr_t> int(bc))
@@ -438,7 +432,7 @@ def argb_to_rgb(buf: SizedBuffer) -> memoryview:
 cdef memoryview argbdata_to_rgb(const unsigned int* argb, const int argb_len):
     if argb_len <= 0:
         return emptymem
-    assert argb_len>0 and argb_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % argb_len
+    check_buffer_size(argb_len, 4)
     #number of pixels:
     cdef int mi = argb_len//4
     #3 bytes per pixel:
@@ -457,7 +451,6 @@ cdef memoryview argbdata_to_rgb(const unsigned int* argb, const int argb_len):
 
 
 def bgra_to_rgb222(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned char* bgra
     with buffer_context(buf) as bc:
         bgra = <const unsigned char*> (<uintptr_t> int(bc))
@@ -467,7 +460,7 @@ def bgra_to_rgb222(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgradata_to_rgb222(const unsigned char* bgra, const int bgra_len):
     if bgra_len <= 0:
         return emptymem
-    assert bgra_len>0 and bgra_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % bgra_len
+    check_buffer_size(bgra_len, 4)
     #number of pixels:
     cdef int mi = bgra_len//4                #@DuplicateSignature
     #1 byte per pixel:
@@ -483,7 +476,6 @@ cdef memoryview bgradata_to_rgb222(const unsigned char* bgra, const int bgra_len
 
 
 def bgra_to_rgb(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* bgra
     with buffer_context(buf) as bc:
         bgra = <const unsigned int*> (<uintptr_t> int(bc))
@@ -491,7 +483,6 @@ def bgra_to_rgb(buf: SizedBuffer) -> memoryview:
 
 
 def bgra_to_rgba(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* bgra
     with buffer_context(buf) as bc:
         bgra = <const unsigned int*> (<uintptr_t> int(bc))
@@ -501,7 +492,7 @@ def bgra_to_rgba(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgradata_to_rgba(const unsigned int* bgra, const int bgra_len):
     if bgra_len <= 0:
         return emptymem
-    assert bgra_len>0 and bgra_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % bgra_len
+    check_buffer_size(bgra_len, 4)
     cdef int mi = bgra_len//4
     cdef MemBuf output_buf = getbuf(bgra_len, 0)
     cdef unsigned int* rgba = <unsigned int*> output_buf.get_mem()
@@ -520,7 +511,6 @@ def rgba_to_bgra(buf: SizedBuffer) -> memoryview:
 
 
 def bgra_to_rgbx(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned char* bgra
     with buffer_context(buf) as bc:
         bgra = <const unsigned char*> (<uintptr_t> int(bc))
@@ -530,7 +520,7 @@ def bgra_to_rgbx(buf: SizedBuffer) -> memoryview:
 cdef memoryview bgradata_to_rgbx(const unsigned char* bgra, const int bgra_len):
     if bgra_len <= 0:
         return emptymem
-    assert bgra_len>0 and bgra_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % bgra_len
+    check_buffer_size(bgra_len, 4)
     #same number of bytes:
     cdef MemBuf output_buf = getbuf(bgra_len, 0)
     cdef unsigned char* rgbx = <unsigned char*> output_buf.get_mem()
@@ -551,7 +541,6 @@ cdef unsigned int XMASK = struct.unpack(b"=L", b"\0\0\0\xff")[0]
 
 
 def rgbx_to_rgba(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef const unsigned int* rgbx
     with buffer_context(buf) as bc:
         rgbx = <const unsigned int*> (<uintptr_t> int(bc))
@@ -583,7 +572,7 @@ def rgbx_to_bgra(buf: SizedBuffer) -> memoryview:
 cdef memoryview rgbxdata_to_rgba(const unsigned int* rgbx, const int rgbx_len):
     if rgbx_len <= 0:
         return emptymem
-    assert rgbx_len>0 and rgbx_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % rgbx_len
+    check_buffer_size(rgbx_len, 4)
     #same number of bytes, only the padding byte changes:
     #its value is undefined in `RGBX`, so it must be made opaque
     #before the data can be used as `RGBA`
@@ -598,7 +587,6 @@ cdef memoryview rgbxdata_to_rgba(const unsigned int* rgbx, const int rgbx_len):
 
 
 def premultiply_argb(buf: SizedBuffer) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     # b is a Python buffer object
     cdef unsigned int *argb
     with buffer_context(buf) as bc:
@@ -611,7 +599,7 @@ cdef memoryview do_premultiply_argb(unsigned int *buf, Py_ssize_t argb_len):
     # We convert to premultiplied ARGB32 data
     cdef unsigned char a, r, g, b                #@DuplicateSignature
     cdef unsigned int argb                      #@DuplicateSignature
-    assert argb_len>0 and argb_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % argb_len
+    check_buffer_size(argb_len, 4)
     cdef MemBuf output_buf = getbuf(argb_len, 0)
     cdef unsigned int* argb_out = <unsigned int*> output_buf.get_mem()
     cdef int i                                  #@DuplicateSignature
@@ -630,7 +618,6 @@ cdef memoryview do_premultiply_argb(unsigned int *buf, Py_ssize_t argb_len):
 
 
 def unpremultiply_argb(buf) -> memoryview:
-    assert len(buf) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(buf)
     cdef unsigned int *argb
     with buffer_context(buf) as bc:
         argb = <unsigned int*> (<uintptr_t> int(bc))
@@ -652,7 +639,7 @@ cdef memoryview do_unpremultiply_argb(unsigned int * argb_in, Py_ssize_t argb_le
     # We convert to premultiplied ARGB32 data
     cdef unsigned char a, r, g, b                #@DuplicateSignature
     cdef unsigned int argb                      #@DuplicateSignature
-    assert argb_len>0 and argb_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % argb_len
+    check_buffer_size(argb_len, 4)
     cdef MemBuf output_buf = getbuf(argb_len, 0)
     cdef unsigned char* argb_out = <unsigned char*> output_buf.get_mem()
     cdef int i                                  #@DuplicateSignature
@@ -687,8 +674,8 @@ def alpha(image) -> memoryview:
     if i<0 or i>=4:
         return emptymem
     pixels = image.get_plane(0)
-    assert pixels, "failed to get pixels from %s" % image
-    assert len(pixels) % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % len(pixels)
+    if not pixels:
+        raise ValueError(f"failed to get pixels from {image}")
     cdef const unsigned char* rgba
     with buffer_context(pixels) as bc:
         rgba = <const unsigned char*> (<uintptr_t> int(bc))
@@ -698,7 +685,7 @@ def alpha(image) -> memoryview:
 cdef memoryview alpha_data(const unsigned char* rgba, const int rgba_len, const char index):
     if rgba_len <= 0:
         return emptymem
-    assert rgba_len>0 and rgba_len % 4 == 0, "invalid buffer size: %s is not a multiple of 4" % rgba_len
+    check_buffer_size(rgba_len, 4)
     cdef MemBuf output_buf = getbuf(rgba_len//4, 0)
     cdef unsigned char* alpha = <unsigned char*> output_buf.get_mem()
     cdef int di = 0, si = index
@@ -717,7 +704,8 @@ def argb_swap(image, rgb_formats, supports_transparency=False) -> bool:
     #try to fallback to argb module
     #if we have one of the target pixel formats:
     pixels = image.get_plane(0)
-    assert pixels, "failed to get pixels from %s" % image
+    if not pixels:
+        raise ValueError(f"failed to get pixels from {image}")
     cdef unsigned int rs = image.get_rowstride()
     cdef unsigned int w
     cdef unsigned int h

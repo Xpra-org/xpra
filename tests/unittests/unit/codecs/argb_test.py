@@ -85,6 +85,11 @@ class ARGBTest(unittest.TestCase):
             get_plane_range(b"\0", 2, 2, 1)
         self.assertEqual(get_plane_range(b"\x02\xfe", 2, 2, 1), (2, 254))
 
+    def test_invalid_buffer_size(self):
+        for convert in (bgra_to_rgba, rgbx_to_rgb, rgb_to_bgrx, premultiply_argb, unpremultiply_argb):
+            with self.subTest(convert=convert), self.assertRaises(ValueError):
+                convert(b"\1" * 7)
+
     def test_r210data_to_rgbx(self):
         cmp((0xff, 0xfe, 0x7f, 0x7e),
             (0xf9, 0xff, 0xbf, 0xff),

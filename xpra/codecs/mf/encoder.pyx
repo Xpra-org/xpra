@@ -616,9 +616,9 @@ cdef class Encoder:
             if width < self.width or height < self.height:
                 raise ValueError("image %dx%d is smaller than the encoder size %dx%d" % (
                     width, height, self.width, self.height))
-        else:
-            assert width  == self.width,  "width mismatch: %d vs %d"  % (width,  self.width)
-            assert height == self.height, "height mismatch: %d vs %d" % (height, self.height)
+        elif width != self.width or height != self.height:
+            raise ValueError("image size %dx%d does not match the encoder size %dx%d" % (
+                width, height, self.width, self.height))
 
         pf = image.get_pixel_format()
         if pf.replace("A", "X") != self.src_format:
@@ -757,8 +757,8 @@ cdef class Encoder:
 
         pixels  = tuple(image.get_plane(plane_no) for plane_no in range(image.get_planes()))
         strides = image.get_rowstride()
-        assert len(pixels)  == 3, "expected 3 planes for YUV420P, got %d"  % len(pixels)
-        assert len(strides) == 3, "expected 3 strides for YUV420P, got %d" % len(strides)
+        if len(pixels) != 3 or len(strides) != 3:
+            raise ValueError("expected 3 planes and 3 strides for YUV420P, got %d and %d" % (len(pixels), len(strides)))
 
         y_stride = strides[0]
         u_stride = strides[1]

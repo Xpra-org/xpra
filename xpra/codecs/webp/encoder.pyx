@@ -700,10 +700,12 @@ def encode(coding: str, image: ImageWrapper, options: typedict) -> tuple:
     cdef unsigned int width = image.get_width()
     cdef unsigned int height = image.get_height()
     cdef unsigned int stride = image.get_rowstride()
-    assert width<16384 and height<16384, "invalid image dimensions: %ix%i" % (width, height)
+    if width>=16384 or height>=16384:
+        raise ValueError("invalid image dimensions: %ix%i" % (width, height))
     cdef unsigned int scaled_width = options.intget("scaled-width", width)
     cdef unsigned int scaled_height = options.intget("scaled-height", height)
-    assert scaled_width<16384 and scaled_height<16384, "invalid image dimensions: %ix%i" % (width, height)
+    if scaled_width>=16384 or scaled_height>=16384:
+        raise ValueError("invalid scaled image dimensions: %ix%i" % (scaled_width, scaled_height))
     cdef unsigned int Bpp = len(pixel_format)   #ie: "BGRA" -> 4
     cdef unsigned int supports_alpha = options.boolget("alpha", True)
     cdef unsigned char alpha = supports_alpha and pixel_format.find("A")>=0
@@ -780,7 +782,8 @@ cdef void import_picture(WebPPicture *pic,
     cdef double end
     cdef const uint8_t* src
     with buffer_context(pixels) as bc:
-        assert len(bc)>=size, "pixel buffer is too small: expected at least %s bytes but got %s" % (size, len(bc))
+        if len(bc)<size:
+            raise ValueError("pixel buffer is too small: expected at least %s bytes but got %s" % (size, len(bc)))
         src = <const uint8_t*> (<uintptr_t> int(bc))
 
         #import the pixel data into WebPPicture

@@ -87,7 +87,8 @@ cdef class ScrollData:
         """
         if DEBUG:
             log("%s.update%s a1=%#x, a2=%#x, distances=%#x, current size: %ix%i", self, (repr_ellipsized(pixels), x, y, width, height, rowstride, bpp), <uintptr_t> self.a1, <uintptr_t> self.a2, <uintptr_t> self.distances, self.width, self.height)
-        assert width>0 and height>0, "invalid dimensions: %ix%i" % (width, height)
+        if width==0 or height==0:
+            raise ValueError("invalid dimensions: %ix%i" % (width, height))
         #the checksums are indexed relative to the origin of the region
         #they were calculated for, and `encode_scrolling` emits the scroll
         #rectangles relative to the origin of the new one:
@@ -117,15 +118,17 @@ cdef class ScrollData:
         self.a2 = <uint64_t*> memalign(asize)
         assert self.a2!=NULL, "checksum memory allocation failed"
         #checksum each line of the pixel array:
-        cdef Py_ssize_t min_buf_len = rowstride*height
+        cdef Py_ssize_t min_buf_len = <Py_ssize_t> rowstride*height
         cdef uint64_t *a2 = self.a2
         cdef uint16_t i
         cdef uint8_t *buf
         with buffer_context(pixels) as bc:
             buf = <uint8_t*> (<uintptr_t> int(bc))
-            assert len(bc)>=min_buf_len, "buffer length=%i is too small for %ix%i with rowstride %i, should be %i" % (
-                    len(bc), width, height, rowstride, min_buf_len)
-            assert row_len<=rowstride, "invalid row length: %ix%i=%i but rowstride is %i" % (width, bpp, width*bpp, rowstride)
+            if len(bc)<min_buf_len:
+                raise ValueError("buffer length=%i is too small for %ix%i with rowstride %i, should be %i" % (
+                    len(bc), width, height, rowstride, min_buf_len))
+            if row_len>rowstride:
+                raise ValueError("invalid row length: %ix%i=%i but rowstride is %i" % (width, bpp, width*bpp, rowstride))
             with nogil:
                 for i in range(height):
                     a2[i] = xxh3(buf, row_len)

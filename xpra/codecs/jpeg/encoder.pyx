@@ -406,8 +406,9 @@ cdef MemBuf do_encode_rgb(tjhandle compressor, pfstr, pixels,
     log("jpeg.encode_rgb with subsampling=%s for pixel format=%s with quality=%s",
         TJSAMP_STR.get(subsamp, subsamp), pfstr, quality)
     with buffer_context(pixels) as bc:
-        assert len(bc)>=stride*height, "%s buffer is too small: %i bytes, %ix%i=%i bytes required" % (
-            pfstr, len(bc), stride, height, stride*height)
+        if len(bc)<stride*height:
+            raise ValueError("%s buffer is too small: %i bytes, %ix%i=%i bytes required" % (
+                pfstr, len(bc), stride, height, stride*height))
         src = <const unsigned char *> (<uintptr_t> int(bc))
         if src == NULL:
             raise ValueError("missing pixel buffer address from context %s" % bc)
@@ -464,8 +465,9 @@ cdef MemBuf do_encode_yuv(tjhandle compressor, pfstr, planes,
         src[i] = NULL
         strides[i] = 0
     for i, (xdiv, ydiv) in enumerate(divs):
-        assert rowstrides[i]>=width//xdiv, "stride %i is too small for width %i of plane %s from %s" % (
-            rowstrides[i], width//xdiv, "YUV"[i], pfstr)
+        if rowstrides[i]<width//xdiv:
+            raise ValueError("stride %i is too small for width %i of plane %s from %s" % (
+                rowstrides[i], width//xdiv, "YUV"[i], pfstr))
         strides[i] = rowstrides[i]
     contexts = []
     try:
