@@ -435,6 +435,11 @@ cdef NVFBC_SESSION_HANDLE create_context() except 0xffffffff:
     return context
 
 
+cdef void check_context(NVFBC_SESSION_HANDLE context):
+    if not context:
+        raise CodecStateException("NvFBC capture is closed")
+
+
 cdef void close_context(NVFBC_SESSION_HANDLE context):
     cdef NVFBC_DESTROY_HANDLE_PARAMS params
     params.dwVersion = NVFBC_DESTROY_HANDLE_PARAMS_VER
@@ -558,6 +563,7 @@ cdef class NvFBC_SysCapture:
         self.clean()
 
     def refresh(self) -> bool:
+        check_context(self.context)
         cdef double start = monotonic()
         memset(&self.grab_info, 0, sizeof(NVFBC_FRAME_GRAB_INFO))
         memset(&self.grab, 0, sizeof(NVFBC_TOSYS_GRAB_FRAME_PARAMS))
@@ -577,8 +583,7 @@ cdef class NvFBC_SysCapture:
         return bool(self.grab_info.bIsNewFrame)
 
     def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0):
-        if not self.context:
-            raise CodecStateException("NvFBC capture is closed")
+        check_context(self.context)
         log("nvfbc sys get_image%s", (x, y, width, height))
         if width==0:
             width = self.grab_info.dwWidth
@@ -618,11 +623,15 @@ cdef class NvFBC_SysCapture:
 
     def clean(self) -> None:
         log("clean()")
+        cdef NVFBC_SESSION_HANDLE context = self.context
+        self.context = 0
+        self.framebuffer = 0
         if self.has_context:
-            if self.has_session:
-                destroy_session(self.context)
             self.has_context = False
-            close_context(self.context)
+            if self.has_session:
+                self.has_session = False
+                destroy_session(context)
+            close_context(context)
 
 
 cdef class NvFBC_CUDACapture:
@@ -691,6 +700,7 @@ cdef class NvFBC_CUDACapture:
         self.clean()
 
     def refresh(self) -> bool:
+        check_context(self.context)
         cdef double start = monotonic()
         memset(&self.grab_info, 0, sizeof(NVFBC_FRAME_GRAB_INFO))
         memset(&self.grab, 0, sizeof(NVFBC_TOCUDA_GRAB_FRAME_PARAMS))
@@ -710,8 +720,7 @@ cdef class NvFBC_CUDACapture:
         return bool(self.grab_info.bIsNewFrame)
 
     def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0) -> CUDAImageWrapper:
-        if not self.context:
-            raise CodecStateException("NvFBC capture is closed")
+        check_context(self.context)
         log("nvfbc cuda get_image%s", (x, y, width, height))
         if width==0:
             width = self.grab_info.dwWidth
