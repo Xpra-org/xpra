@@ -16,7 +16,7 @@ from xpra.util.env import envbool
 from xpra.common import roundup
 from xpra.codecs.constants import CodecStateException, check_capture_area
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.nvidia.cuda.image import CUDAImageWrapper
+from xpra.codecs.nvidia.cuda.image import CUDAImageWrapper, copy_cuda_area
 from xpra.codecs.nvidia.util import get_nvidia_module_version, get_cards, get_license_keys, parse_nvfbc_hex_key
 
 from xpra.log import Logger
@@ -729,35 +729,11 @@ cdef class NvFBC_CUDACapture:
         if not self.cuDevicePtr:
             raise CodecStateException("NvFBC has not captured any frames yet")
         check_capture_area("NvFBC", x, y, width, height, self.grab_info.dwWidth, self.grab_info.dwHeight)
-        #allocate CUDA device memory:
         cdef int Bpp = len(self.pixel_format)    # ie: "BGR" -> 3
-        stream = driver.Stream()
         cdef int src_pitch = int(self.grab_info.dwWidth*Bpp)
-        dst_pitch = roundup(width*Bpp, 16)
-        buffer_size = height*dst_pitch
-        cuda_device_buffer = driver.mem_alloc(buffer_size)
-        if not cuda_device_buffer:
-            raise MemoryError(f"failed to allocate {buffer_size} bytes of CUDA device memory")
-        free, total = driver.mem_get_info()
-        log("nvfbc cuda buffer_size=%s, cuda device buffer=%#x, pitch=%i - device memory: free=%iMB, total=%iMB", buffer_size, int(cuda_device_buffer), dst_pitch, free//1024//1024, total//1024//1024)
-        log("Memcpy2D: from %#x to %#x, size=%s, frame=%i, allocated images: %i", int(self.cuDevicePtr), int(cuda_device_buffer), buffer_size, self.frames, len(self.images))
-        copy = driver.Memcpy2D()
-        copy.set_src_device(int(self.cuDevicePtr))
-        copy.src_x_in_bytes = x*Bpp
-        copy.src_y = y
-        copy.src_pitch = src_pitch
-        copy.width_in_bytes = width*Bpp
-        copy.height = height
-        copy.set_dst_device(cuda_device_buffer)
-        copy.dst_x_in_bytes = 0
-        copy.dst_y = 0
-        copy.dst_pitch = dst_pitch
-        copy(stream)
-        image = CUDAImageWrapper(0, 0, width, height, (), self.pixel_format, Bpp*8, dst_pitch, Bpp, ImageWrapper.PACKED, False, None)
-        image.stream = stream
-        image.cuda_device_buffer = cuda_device_buffer
-        image.cuda_context = self.cuda_context
-        image.buffer_size = buffer_size
+        log("frame=%i, allocated images: %i", self.frames, len(self.images))
+        image = copy_cuda_area(int(self.cuDevicePtr), src_pitch,
+                               x, y, width, height, self.pixel_format, Bpp, self.cuda_context)
         self.frames += 1
         self.images.add(image)
         return image
