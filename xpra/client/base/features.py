@@ -109,7 +109,6 @@ def set_client_features(opts) -> None:
     features.encoding = opts.windows
     features.power = envbool("XPRA_POWER_EVENTS", True)
     features.progress = b(opts.splash)
-    features.encryption = True
     features.server_info = envbool("XPRA_SERVER_INFO", True)
     features.server_events = envbool("XPRA_SERVER_EVENTS", True)
     features.challenge = b(opts.challenge_handlers) and csv(opts.challenge_handlers) != "none"
@@ -162,7 +161,6 @@ def enforce_client_features() -> None:
         "encoding": "xpra.client.subsystem.encoding",
         "power": "xpra.client.subsystem.power",
         "progress": "xpra.client.base.progress",
-        "encryption": "xpra.client.base.aes",
         "server_info": "xpra.client.base.remoteinfo",
         "server_events": "xpra.client.base.events",
         "landlock": "xpra.client.base.landlock",

@@ -211,6 +211,15 @@ def normalize_display_name(display_name: str) -> str:
 def parse_display_name(opts, display_name: str, cmdline=(),
                        find_session_by_name: Callable | None = None) -> dict[str, Any]:
     """Resolve a connection using address grammar, configuration and lazy transport probes."""
+    desc = do_parse_display_name(opts, display_name, cmdline, find_session_by_name)
+    # load the encryption key now: later on, we may not be able to access the file.
+    from xpra.net.crypto import parse_encryption_options
+    parse_encryption_options(desc["type"], desc)
+    return desc
+
+
+def do_parse_display_name(opts, display_name: str, cmdline=(),
+                          find_session_by_name: Callable | None = None) -> dict[str, Any]:
     display_name = normalize_display_name(display_name)
     if ":" not in display_name and "wayland-" not in display_name and not display_name.startswith("@"):
         if not find_session_by_name:
@@ -226,6 +235,7 @@ def parse_display_name(opts, display_name: str, cmdline=(),
             if scheme not in schemes:
                 schemes.append(scheme)
     parsed = connection.parse_connection_url(display_name)
+    display_name = connection.redact_key(display_name)
     protocol = parsed.scheme
     desc = {"display_name": display_name, "cmdline": cmdline, "type": protocol}
     socket_dirs_in_cmdline = ("--socket-dir" in cmdline or "--socket-dirs" in cmdline or any(

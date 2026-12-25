@@ -45,12 +45,6 @@ DATAGRAM_ACCEPT_PACKET_TYPES: tuple[str, ...] = tuple(x.strip() for x in os.envi
     "XPRA_DATAGRAM_ACCEPT_PACKET_TYPES",
     "audio-data,window-draw-fragment",
 ).split(",") if x.strip())
-# QUIC is always encrypted using TLS, and xpra's own encryption is not compatible with datagrams:
-QUIC_ENCRYPTION_ERROR = "encryption cannot be used with quic connections, which are already encrypted"
-
-
-def is_quic(conn) -> bool:
-    return getattr(conn, "socktype_wrapped", "") == "quic"
 
 
 logger = None

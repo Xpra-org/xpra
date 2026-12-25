@@ -1160,8 +1160,7 @@ class SessionInfo(Gtk.Window):
         self.output_bytes_label = self.label_row(_("Bytes Sent"))
         self.compression_label = self.label_row(_("Encoding + Compression"))
         self.connection_type_label = self.label_row(_("Connection Type"))
-        self.input_encryption_label = self.label_row(_("Input Encryption"))
-        self.output_encryption_label = self.label_row(_("Output Encryption"))
+        self.encryption_label = self.label_row(_("Encryption"))
 
         def add_audio_row(text) -> tuple[Gtk.Label, Gtk.Label]:
             lbl = slabel()
@@ -1255,24 +1254,10 @@ class SessionInfo(Gtk.Window):
             compression_str += " (level %s)" % level
         self.compression_label.set_text(compression_str)
 
-        from xpra.net.crypto import get_crypto_caps
-
-        ccaps = get_crypto_caps()
-
-        def enclabel(label_widget, cipher) -> None:
-            if not cipher:
-                info = _("None")
-            else:
-                info = str(cipher)
-            if c.socktype.lower() == "ssh":
-                info += " (%s)" % c.socktype
-            backend = ccaps.get("backend")
-            if backend == "python-cryptography":
-                info += " / python-cryptography"
-            label_widget.set_text(info)
-
-        enclabel(self.input_encryption_label, p.cipher_in_name)
-        enclabel(self.output_encryption_label, p.cipher_out_name)
+        encryption = [str(protocol_info.get("encryption", {}).get("", ""))]
+        if c.socktype.lower() in ("ssh", "ssl", "wss", "quic"):
+            encryption.append(c.socktype)
+        self.encryption_label.set_text(" + ".join(x for x in encryption if x) or _("None"))
         return True
 
     def getval(self, prefix, suffix, alt=""):

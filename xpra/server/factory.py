@@ -73,10 +73,6 @@ def get_server_subsystems(server) -> tuple[type, ...]:
     if features.ssh:
         from xpra.server.subsystem.ssh_agent import SshAgent
         classes.append(SshAgent)
-    # EncryptionServer is unconditional - it gracefully no-ops when no
-    # encryption is configured on a given socket.
-    from xpra.server.subsystem.encryption import EncryptionServer
-    classes.append(EncryptionServer)
     if features.logging:
         from xpra.server.subsystem.logging import LoggingManager
         classes.append(LoggingManager)

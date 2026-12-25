@@ -768,7 +768,7 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
     log("env=%s", os.environ)
 
     progress(30, "creating network sockets")
-    app.network.parse_socket_options(opts)
+    app.network.parse_socket_options(opts, cwd)
     app.network.init_sockets(retry=10 * int(upgrading))
 
     if opts.backend == "wayland":
@@ -834,7 +834,7 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         app.original_desktop_display = desktop_display
         app.init(opts)
         progress(60, "creating local sockets")
-        app.network.init_local_sockets(opts, display_name, clobber)
+        app.network.init_local_sockets(opts, display_name, clobber, cwd)
         progress(90, "finalizing")
         app.setup()
         init_virtual_devices(app, vfb_result.devices)

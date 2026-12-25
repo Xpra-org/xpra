@@ -34,6 +34,7 @@ from xpra.net.bytestreams import (
 if TYPE_CHECKING:
     # imported lazily at runtime (pulls in `ssl`); only needed here for type hints:
     from xpra.net.tls.connection import SSLSocketConnection
+from xpra.net.crypto import CIPHER, parse_encryption_options
 from xpra.net.net_util import get_all_ips
 from xpra.net.protocol.factory import get_server_protocol_class
 from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
@@ -52,6 +53,7 @@ from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, Ellipsizer, hexstr, single_line, truncate
 from xpra.util.env import envint, envbool, envfloat
 from xpra.config import InitException, InitExit
+from xpra.exit_codes import ExitCode
 from xpra.log import Logger
 
 GLib = gi_import("GLib")
@@ -191,7 +193,7 @@ class NetworkServer(StubSubsystem):
             self.websocket_upgrade = False
         self._html, self._www_dir, self._http_headers_dirs = find_www_dir(html, www_dir)
 
-    def parse_socket_options(self, opts) -> None:
+    def parse_socket_options(self, opts, cwd: str = "") -> None:
         opts.ssh_upgrade = check_ssh_upgrades(opts.ssh_upgrade)
         if opts.mode not in ("shadow", "desktop", "monitor"):
             opts.rfb_upgrade = 0
@@ -203,12 +205,15 @@ class NetworkServer(StubSubsystem):
                 opts.bind_rdp = ()
 
         self.bind_options = parse_bind_options(opts)
+        for socktype, binds in self.bind_options.items():
+            for options in binds.values():
+                parse_encryption_options(socktype, options, cwd)
 
     def init_sockets(self, retry: int = 0) -> None:
         sockets = create_sockets(self.bind_options, retry=retry, sd_listen=POSIX and not OSX)
         self.sockets += sockets
 
-    def init_local_sockets(self, opts, display_name: str, clobber: bool) -> None:
+    def init_local_sockets(self, opts, display_name: str, clobber: bool, cwd: str = "") -> None:
         uid = int(opts.uid)
         gid = int(opts.gid)
         username = get_username_for_uid(uid)
@@ -224,6 +229,9 @@ class NetworkServer(StubSubsystem):
             prepare_socket_path=self.prepare_socket_path)
         netlog(f"done setting up local sockets: {local_sockets}")
         self.sockets += local_sockets
+        for listener in local_sockets:
+            parse_encryption_options(listener.socktype, listener.options, cwd)
+        self.verify_encryption_passwords()
 
         # all unix domain sockets:
         if ud_paths := [sock.address for sock in local_sockets if sock.socktype in ("socket", "named-pipe")]:
@@ -238,7 +246,20 @@ class NetworkServer(StubSubsystem):
                 log.warn(" forward-xdg-open cannot be enabled")
             log.warn(" non-embedded ssh connections will not be available")
 
+    def verify_encryption_passwords(self) -> None:
+        """ Without a key, encryption requires an authentication module which can give us the password """
+        auth = self.get_subsystem("auth")
+        for listener in self.sockets:
+            encryption = listener.options.get("encryption")
+            if encryption and not encryption.key and not auth.get_password_module(listener.socktype, listener.options):
+                raise InitExit(ExitCode.ENCRYPTION,
+                               f"encryption requires a key or a password for {listener.socktype} sockets,"
+                               " use the `keyfile` option or the `password`, `file` or `env` authentication modules")
+
     def can_upgrade(self, socktype: str, tosocktype: str, options: dict[str, str]) -> bool:
+        if options.get("encryption") and tosocktype not in ("ssl", "ws", "wss"):
+            # these protocols would bypass it
+            return False
         # rfb upgrades are only available with the RFBServer subsystem:
         rfb = self.get_subsystem("rfb")
         return network_util.can_upgrade(socktype, tosocktype, options,
@@ -254,16 +275,20 @@ class NetworkServer(StubSubsystem):
             GLib.idle_add(self.add_listen_socket, listener)
             address = listener.address
             socktype = listener.socktype
+            encryption = listener.options.get("encryption")
+            encrypted = " with %s encryption using a %s" % (CIPHER, "key" if encryption.key else "password") if encryption else ""
+            if encrypted and socktype in ("socket", "named-pipe"):
+                log.info("%s %s%s", socktype, address, encrypted)
             if socktype in IP_SOCKTYPES and isinstance(address, (tuple, list)) and len(address) >= 2:
                 host, port = address[0], address[1]
-                log.info("listening on %s at %s:%s", socktype, host or "*", port)
+                log.info("listening on %s at %s:%s%s", socktype, host or "*", port, encrypted)
                 if host in ("", "*", "0.0.0.0", "::", "::/0"):
                     # wildcard address: show every interface address it resolved to
                     for ip in get_all_ips(get_listen_families(listener.socket, host)):
                         log.info("  %s://%s:%s", socktype, ip, port)
             if socktype == "vsock" and isinstance(address, (tuple, list)) and len(address) >= 2:
                 cid, port = get_vsock_endpoint(address)
-                log.info("listening on %s at %s:%s", socktype, cid, port)
+                log.info("listening on %s at %s:%s%s", socktype, cid, port, encrypted)
                 log.info("  %s://%s:%s", socktype, cid, port)
                 if VSOCK_MDNS and (mdns := self.get_subsystem("mdns")):
                     mdns.extra_info["vsock"] = f"{cid}:{port}"
@@ -519,7 +544,7 @@ class NetworkServer(StubSubsystem):
         proto = self.make_protocol(socktype, conn, socket_options, pre_read=pre_read)
         rfb = self.get_subsystem("rfb")
         rfb_upgrade = getattr(rfb, "_rfb_upgrade", 0)
-        if socktype == "tcp" and not peek_data and rfb_upgrade > 0:
+        if socktype == "tcp" and not peek_data and rfb_upgrade > 0 and not proto.secure_channel:
             t = GLib.timeout_add(rfb_upgrade * 1000, rfb.try_upgrade_to_rfb, proto)
             rfb.socket_rfb_upgrade_timer[proto] = t
 
@@ -612,14 +637,16 @@ class NetworkServer(StubSubsystem):
         """ create a new Protocol instance and start it """
         netlog("make_protocol%s", (socktype, conn, socket_options, protocol_class, pre_read))
         socktype = socktype.lower()
+        encryption = socket_options.get("encryption") or conn.options.get("encryption")
+        conn.secure_channel = self.get_subsystem("auth").make_secure_channel(encryption, conn) if encryption else None
         protocol = protocol_class(conn)
+        if encryption and getattr(protocol, "secure_channel", None) is not conn.secure_channel:
+            raise ValueError(f"{socktype} connections cannot be used with encryption")
         protocol._pre_read = list(pre_read)
         protocol.socket_type = socktype
         self._potential_protocols.append(protocol)
         init_connection_state(protocol)
         protocol.invalid_header = self.invalid_header
-        if enc := self.get_subsystem("encryption"):
-            enc.parse_encryption(protocol, socket_options)
         netlog(f"starting {socktype} protocol")
         protocol.start()
         self.schedule_verify_connection_accepted(protocol, self._accept_timeout)
@@ -720,7 +747,7 @@ class NetworkServer(StubSubsystem):
         netlog("invalid header: %s, input_packetcount=%s, websocket_upgrade=%s, ssl=%s",
                Ellipsizer(data), proto.input_packetcount, self.websocket_upgrade, bool(self._ssl_attributes))
         rfb = self.get_subsystem("rfb")
-        if data == b"RFB " and getattr(rfb, "_rfb_upgrade", 0) > 0:
+        if data == b"RFB " and getattr(rfb, "_rfb_upgrade", 0) > 0 and not proto.secure_channel:
             netlog("RFB header, trying to upgrade protocol")
             rfb.cancel_upgrade_to_rfb_timer(proto)
             rfb.upgrade_protocol_to_rfb(proto, data)

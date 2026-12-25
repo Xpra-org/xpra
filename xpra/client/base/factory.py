@@ -25,9 +25,6 @@ def get_client_subsystems() -> tuple[type, ...]:
     if features.server_info:
         from xpra.client.base.remoteinfo import RemoteInfo
         subsystems.append(RemoteInfo)
-    if features.encryption:
-        from xpra.client.base.aes import AES
-        subsystems.append(AES)
     if features.progress:
         from xpra.client.base.progress import Progress
         subsystems.append(Progress)

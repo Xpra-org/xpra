@@ -474,9 +474,8 @@ class ServerCore(GLibServer):
             return
 
         # try to auto upgrade to ssl:
-        encryption_caps = c.dictget("encryption")
         conn = getattr(proto, "_conn", None)
-        if (self.network.ssl_upgrade and c.boolget("ssl-upgrade") and not encryption_caps
+        if (self.network.ssl_upgrade and c.boolget("ssl-upgrade") and not proto.secure_channel
                 and conn and conn.socktype == "tcp" and not proto.authenticators):
             options = conn.options
             if options.get("ssl-upgrade", "yes").lower() in TRUE_OPTIONS:

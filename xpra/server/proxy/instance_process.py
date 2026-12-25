@@ -63,10 +63,10 @@ class ProxyInstanceProcess(ProxyInstance, QueueScheduler, Process):
                  socket_dirs: Sequence[str],
                  pings: int,
                  client_conn, disp_desc: dict[str, Any], client_state: dict[str, Any],
-                 cipher: str, cipher_mode: str, encryption_key: bytes, server_conn, caps: typedict, message_queue):
+                 server_conn, caps: typedict, message_queue):
         ProxyInstance.__init__(self, session_options,
                                pings,
-                               disp_desc, cipher, cipher_mode, encryption_key, caps)
+                               disp_desc, caps)
         QueueScheduler.__init__(self)
         self.hello_request_handlers = {}
         self.control_handler = ControlHandler(self)
@@ -82,7 +82,7 @@ class ProxyInstanceProcess(ProxyInstance, QueueScheduler, Process):
         self.client_state = client_state
         log("ProxyProcess%s", (uid, gid, env_options, session_options, socket_dirs,
                                client_conn, disp_desc, Ellipsizer(client_state),
-                               cipher, cipher_mode, encryption_key, server_conn,
+                               server_conn,
                                "%s: %s.." % (type(caps), Ellipsizer(caps)), message_queue))
         self.message_queue = message_queue
         # for handling the local unix domain socket:

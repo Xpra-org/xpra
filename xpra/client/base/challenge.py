@@ -280,11 +280,7 @@ class Challenge(StubClientSubsystem):
             return False
         # don't send XORed password unencrypted:
         if digest in ("xor", "des"):
-            # verify that the connection is already encrypted,
-            # or that it will be configured for encryption in `send_challenge_reply`:
-            # (`aes` is a soft dependency: absent when encryption is disabled entirely)
-            aes = self.get_subsystem("aes")
-            encrypted = p.is_sending_encrypted() or bool(aes and aes.get_encryption())
+            encrypted = p.is_sending_encrypted()
             local = self.client.display_desc.get("local", False)
             log(f"{digest} challenge, encrypted={encrypted}, local={local}")
             if local and ALLOW_LOCALHOST_PASSWORDS:
@@ -316,13 +312,6 @@ class Challenge(StubClientSubsystem):
             self.auth_error(ExitCode.PASSWORD_REQUIRED,
                             "this server requires authentication and no password is available")
             return
-        # `aes` is a soft dependency: absent when encryption is disabled entirely
-        aes = self.get_subsystem("aes")
-        if aes and aes.get_encryption():
-            server_cipher = typedict(packet.get_dict(2))
-            key = aes.get_encryption_key()
-            if not aes.set_server_encryption(server_cipher, key):
-                return
         # some authentication handlers give us the response and salt,
         # ready to use without needing to use the digest
         # (ie: u2f handler)

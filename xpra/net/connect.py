@@ -3,6 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import socket
 import time
 from time import monotonic
@@ -308,7 +309,31 @@ def connect_to_socket(display_desc: dict[str, Any]):
         raise
 
 
+def make_secure_channel(display_desc: dict[str, Any]):
+    from xpra.net.crypto import parse_encryption_options
+    encryption = parse_encryption_options(display_desc["type"], display_desc)
+    if not encryption:
+        return None
+    password = "" if encryption.key else display_desc.get("password") or os.environ.get("XPRA_PASSWORD", "")
+    if not encryption.key and not password:
+        raise InitExit(ExitCode.PASSWORD_REQUIRED, "encryption requires a key or a password")
+    from xpra.net.secure_channel import SecureChannel
+    return SecureChannel(True, encryption.key, password.encode("utf8"), encryption.padding)
+
+
 def connect_to(display_desc: dict[str, Any], debug_cb=noop, ssh_fail_cb=noop):
+    """
+    The protocol uses the connection's `secure_channel` to encrypt everything,
+    invalid encryption settings are errors: we must not connect without it.
+    """
+    secure_channel = make_secure_channel(display_desc)
+    conn = do_connect_to(display_desc, debug_cb, ssh_fail_cb)
+    if secure_channel:
+        conn.secure_channel = secure_channel
+    return conn
+
+
+def do_connect_to(display_desc: dict[str, Any], debug_cb=noop, ssh_fail_cb=noop):
     dtype = display_desc["type"]
     if dtype in ("ssh", "vnc+ssh"):
         return connect_to_ssh(display_desc, debug_cb, ssh_fail_cb)

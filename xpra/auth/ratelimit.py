@@ -141,18 +141,25 @@ class Authenticator(SysAuthenticator):
             return 0
         return min(self.delay * 2 ** (failures - 1), self.max_delay)
 
-    def authenticate(self, _caps: typedict) -> bool:  # pylint: disable=arguments-differ
+    def get_failures(self) -> int:
         if not self.ip_key:
             # local or unknown client: not rate limited
-            return True
-        now = monotonic()
+            return 0
         with self.LOCK:
-            failures = self.count_failures(now)
+            return self.count_failures(monotonic())
+
+    def is_blocked(self) -> bool:
+        failures = self.get_failures()
         if failures >= self.max_failures:
             self.rejected = True
             log.warn("Warning: too many authentication failures for %r", self.ip_key)
             log.warn(" %i failures in the last %i seconds", failures, self.window)
+        return self.rejected
+
+    def authenticate(self, _caps: typedict) -> bool:  # pylint: disable=arguments-differ
+        if self.is_blocked():
             return False
+        failures = self.get_failures()
         delay = self.get_delay(failures)
         if delay > 0:
             log.info("delaying authentication of %r by %.1f seconds", self.ip_key, delay)

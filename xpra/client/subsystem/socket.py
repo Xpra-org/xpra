@@ -17,6 +17,7 @@ from xpra.util.env import envint, envfloat
 from xpra.net.constants import ConnectionMessage
 from xpra.os_util import get_machine_id, getuid, getgid, POSIX, OSX
 from xpra.net.bytestreams import log_new_connection
+from xpra.net.crypto import ENCRYPTION_OPTIONS
 from xpra.net.socket_util import (
     create_sockets, add_listen_socket, accept_connection, setup_local_sockets,
     close_sockets, SocketListener, parse_bind_options,
@@ -116,6 +117,9 @@ class NetworkListener(StubClientSubsystem):
             log.warn(" %r", e)
         else:
             self.sockets += local_sockets
+        if any(option in listener.options for listener in self.sockets for option in ENCRYPTION_OPTIONS):
+            self.cleanup_sockets()
+            raise InitExit(ExitCode.ENCRYPTION, "encryption cannot be used with the client's sockets")
 
     def get_info(self) -> dict[str, Any]:
         return {NetworkListener.PREFIX: {

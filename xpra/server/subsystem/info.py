@@ -21,6 +21,7 @@ from xpra.net.common import is_request_allowed, Packet, FULL_INFO, packet_handle
 from xpra.net.dispatch import PacketDispatcher
 from xpra.net.net_util import get_info as get_net_info
 from xpra.net.protocol.socket_handler import SocketProtocol
+from xpra.scripts.connection import redact_key
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.net.constants import ConnectionMessage
 from xpra.util.parsing import str_to_bool
@@ -54,7 +55,7 @@ def get_server_load_info() -> dict[str, Any]:
 
 def get_server_exec_info() -> dict[str, Any]:
     info: dict[str, Sequence[str] | str | int | dict] = {
-        "argv": sys.argv,
+        "argv": tuple(redact_key(arg) for arg in sys.argv),
         "path": sys.path,
         "exec_prefix": sys.exec_prefix,
         "executable": sys.executable,

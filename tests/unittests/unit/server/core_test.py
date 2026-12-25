@@ -35,7 +35,7 @@ from xpra.util.objects import typedict
 
 class TestServerCore(unittest.TestCase):
 
-    def ssl_upgrade(self, certificate_data: bytes):
+    def ssl_upgrade(self, certificate_data: bytes, secure_channel=None):
         with tempfile.NamedTemporaryFile() as certificate_file:
             certificate_file.write(certificate_data)
             certificate_file.flush()
@@ -48,6 +48,7 @@ class TestServerCore(unittest.TestCase):
             server.compression_level = 0
             proto = Mock()
             proto._conn = SimpleNamespace(socktype="tcp", options={})
+            proto.secure_channel = secure_channel
             proto.enable_encoder_from_caps.return_value = True
             proto.is_closed.return_value = False
             proto.send_now.return_value = True
@@ -71,6 +72,14 @@ class TestServerCore(unittest.TestCase):
         self.assertEqual(cert_data.count(b"-----BEGIN CERTIFICATE-----"), 1)
         self.assertNotIn(b"PRIVATE KEY", cert_data)
         self.assertNotIn(b"unrelated", cert_data)
+        disconnect_client.assert_not_called()
+
+    def test_ssl_upgrade_not_offered_with_encryption(self):
+        # the new connection would not be using the encrypted channel
+        with patch.object(ServerCore, "verify_auth"):
+            proto, disconnect_client = self.ssl_upgrade(b"", secure_channel=Mock())
+        proto.send_now.assert_not_called()
+        self.assertFalse(proto.ssl_upgrade_pending)
         disconnect_client.assert_not_called()
 
     def test_ssl_upgrade_rejects_invalid_certificate_file(self):
@@ -146,6 +155,7 @@ class TestServerCore(unittest.TestCase):
         server.compression_level = 0
         proto = Mock()
         proto._conn = SimpleNamespace(socktype="tcp", socktype_wrapped="tcp", options={})
+        proto.secure_channel = None
         proto.enable_encoder_from_caps.return_value = True
         init_connection_state(proto)
         return server, network, proto
@@ -224,7 +234,7 @@ class TestServerCore(unittest.TestCase):
                     timeout_add.assert_called_once_with(CHALLENGE_TIMEOUT * 1000, network.verify_connection_accepted, proto)
 
     def test_authentication_failures_use_the_same_delayed_disconnect(self):
-        for failure in ("username", "constructor", "encryption", "challenge", "next challenge", "rejection"):
+        for failure in ("username", "constructor", "challenge", "next challenge", "rejection"):
             with self.subTest(failure=failure):
                 server, _, proto = self.make_hello_server()
                 manager = AuthenticationManager(server)
@@ -234,7 +244,6 @@ class TestServerCore(unittest.TestCase):
                 server.subsystems.update(network=network, auth=manager)
                 proto.authentication_pending = True
                 proto.is_closed.return_value = False
-                proto.encryption = "AES" if failure == "encryption" else ""
                 caps = typedict({"username": "guest", "protocol-version": (7, 0)})
                 packet = Packet("hello", caps)
 
@@ -314,8 +323,7 @@ class TestServerCore(unittest.TestCase):
 
                 authenticator.get_challenge.side_effect = get_challenge
                 manager.auth_classes["tcp"] = (("test", None, make_authenticator, {}),)
-                with patch.object(AuthenticationManager, "setup_encryption", return_value={}), \
-                        patch("xpra.server.core.GLib.idle_add", side_effect=idle_add), ThreadPoolExecutor() as executor:
+                with patch("xpra.server.core.GLib.idle_add", side_effect=idle_add), ThreadPoolExecutor() as executor:
                     work = executor.submit(server.verify_auth, proto, Packet("hello", {}), typedict())
                     try:
                         self.assertTrue(started.wait(5))
@@ -666,7 +674,7 @@ class TestServerCore(unittest.TestCase):
                     network.start_listen_sockets()
 
         idle_add.assert_called_once_with(network.add_listen_socket, network.sockets[0])
-        log.info.assert_any_call("listening on %s at %s:%s", "vsock", 7, 10000)
+        log.info.assert_any_call("listening on %s at %s:%s%s", "vsock", 7, 10000, "")
         log.info.assert_any_call("  %s://%s:%s", "vsock", 7, 10000)
         self.assertEqual(mdns.extra_info["vsock"], "7:10000")
 

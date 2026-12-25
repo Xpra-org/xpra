@@ -390,7 +390,7 @@ class ProtocolTest(unittest.TestCase):
                 flags, index, level, data = chunks[0]
                 self.assertEqual(index, 0)
                 self.assertEqual(compression.get_compression_type(level), "brotli")
-                info = socket_handler.PacketReadInfo(flags, level, index, len(data), 0, len(data))
+                info = socket_handler.PacketReadInfo(flags, level, index, len(data))
                 self.assertTrue(receiver.process_payload(socket_handler.ReceiveState(), info, data))
                 self.assertEqual(received[-1], list(packet))
         # The preference must not change the default for other packet types.
@@ -457,7 +457,7 @@ class ProtocolTest(unittest.TestCase):
         proto = self.make_memory_protocol()
         proto.output_stats["test"] = 10
         data, flags = get_encoder("rencodeplus")(("test", 1))
-        info = socket_handler.PacketReadInfo(flags, 0, 0, len(data), 0, len(data))
+        info = socket_handler.PacketReadInfo(flags, 0, 0, len(data))
         state = socket_handler.ReceiveState()
         self.assertTrue(proto.process_payload(state, info, data))
         self.assertTrue(proto.process_payload(state, info, data))
@@ -471,7 +471,7 @@ class ProtocolTest(unittest.TestCase):
             received = []
             proto._process_packet_cb = lambda _proto, packet: received.append(packet)
             data, flags = get_encoder("rencodeplus")((packet_type, "spoofed", b"data"))
-            info = socket_handler.PacketReadInfo(flags, 0, 0, len(data), 0, len(data))
+            info = socket_handler.PacketReadInfo(flags, 0, 0, len(data))
             with patch.object(proto, "invalid") as invalid:
                 self.assertFalse(proto.process_payload(socket_handler.ReceiveState(), info, data))
             invalid.assert_called_once_with(f"invalid packet type {packet_type!r}", data)
@@ -503,11 +503,11 @@ class ProtocolTest(unittest.TestCase):
         proto = self.make_memory_protocol()
         state = socket_handler.ReceiveState()
         raw_data = b"raw-data"
-        raw_info = socket_handler.PacketReadInfo(0, 0, 3, len(raw_data), 0, len(raw_data))
+        raw_info = socket_handler.PacketReadInfo(0, 0, 3, len(raw_data))
         self.assertTrue(proto.process_payload(state, raw_info, raw_data))
 
         data, flags = get_encoder("rencodeplus")(("test", b""))
-        info = socket_handler.PacketReadInfo(flags, 0, 0, len(data), 0, len(data))
+        info = socket_handler.PacketReadInfo(flags, 0, 0, len(data))
         with patch.object(proto, "invalid") as invalid:
             self.assertFalse(proto.process_payload(state, info, data))
         invalid.assert_called_once()
@@ -517,13 +517,13 @@ class ProtocolTest(unittest.TestCase):
 
         proto = self.make_memory_protocol()
         raw_data = b"raw-data"
-        raw_info = socket_handler.PacketReadInfo(0, 0, 1, len(raw_data), 0, len(raw_data))
+        raw_info = socket_handler.PacketReadInfo(0, 0, 1, len(raw_data))
         for value in (b"already-set", "already-set", 1, True, [1]):
             state = socket_handler.ReceiveState()
             self.assertTrue(proto.process_payload(state, raw_info, raw_data))
 
             data, flags = get_encoder("rencodeplus")(("test", value))
-            info = socket_handler.PacketReadInfo(flags, 0, 0, len(data), 0, len(data))
+            info = socket_handler.PacketReadInfo(flags, 0, 0, len(data))
             with patch.object(proto, "invalid") as invalid:
                 self.assertFalse(proto.process_payload(state, info, data))
             invalid.assert_called_once_with(
@@ -537,11 +537,11 @@ class ProtocolTest(unittest.TestCase):
         proto = self.make_memory_protocol()
         data, flags = get_encoder("rencodeplus")(("test", 1))
         state = socket_handler.ReceiveState()
-        flushed = socket_handler.PacketReadInfo(flags | FLAGS_FLUSH, 0, 0, len(data), 0, len(data))
+        flushed = socket_handler.PacketReadInfo(flags | FLAGS_FLUSH, 0, 0, len(data))
         self.assertTrue(proto.process_payload(state, flushed, data))
         self.assertFalse(proto.receive_pending)
 
-        pending = socket_handler.PacketReadInfo(flags, 0, 0, len(data), 0, len(data))
+        pending = socket_handler.PacketReadInfo(flags, 0, 0, len(data))
         self.assertTrue(proto.process_payload(state, pending, data))
         self.assertTrue(proto.receive_pending)
 
@@ -578,7 +578,7 @@ class ProtocolTest(unittest.TestCase):
                     data, flags = encoder(("test", b"\0" * size))
                     level, cdata = compression.COMPRESSION[algo].compress(data, 1)
                     self.assertLess(len(cdata), limit // 2)
-                    info = socket_handler.PacketReadInfo(flags, level, 0, len(cdata), 0, len(cdata))
+                    info = socket_handler.PacketReadInfo(flags, level, 0, len(cdata))
                     with patch.object(proto, "gibberish") as gibberish:
                         self.assertEqual(proto.process_payload(socket_handler.ReceiveState(), info, cdata), valid)
                     self.assertEqual(gibberish.called, not valid)

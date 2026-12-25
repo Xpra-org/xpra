@@ -549,12 +549,11 @@ def main(argv: list[str]) -> int:  # pragma: no cover
         print_nested_dict(get_bcrypt_info())
 
         try:
-            from xpra.net.crypto import crypto_backend_init, get_crypto_caps
-            crypto_backend_init()
-            if ccaps := get_crypto_caps():
-                print("")
-                print("Crypto Capabilities:")
-                print_nested_dict(ccaps)
+            from xpra.net.crypto import get_crypto_info
+            crypto_info = get_crypto_info()
+            print("")
+            print("Crypto Capabilities:")
+            print_nested_dict(crypto_info)
         except Exception as e:
             print("No Crypto:")
             print(f" {e}")

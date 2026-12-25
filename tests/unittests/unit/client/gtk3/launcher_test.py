@@ -42,6 +42,29 @@ class LauncherTest(unittest.TestCase):
             params = self.get_connection(self.load(base + "encryption-keyfile=./key.txt\n"))
             self.assertEqual(params["encryption-keyfile"], "./key.txt")
 
+    def test_encryption_modes(self):
+        app = self.load("mode=tcp\nhost=host\nport=10000\nencryption=AES\nencryption-keyfile=./key.txt\n")
+        modes = launcher.get_connection_modes()
+        for mode in ("tcp", "ws"):
+            self.assertIn(mode, modes)
+            app.set_mode(f"{mode} + aes")
+            self.assertEqual((app.config.mode, app.config.encryption), (mode, "AES"))
+            self.assertEqual(app.config.encryption_keyfile, "./key.txt")
+            self.assertIn(f"{mode} + aes", modes)
+        app.set_mode("ws")
+        self.assertEqual((app.config.mode, app.config.encryption, app.config.encryption_keyfile), ("ws", "", ""))
+        self.assertNotIn("encryption", self.get_connection(app))
+        # not shown in the list, so this must not be lost:
+        app = self.load("mode=ssl\nhost=host\nencryption=AES\n")
+        app.set_mode("ssl")
+        self.assertEqual(app.config.encryption, "AES")
+        app.set_mode("wss")
+        self.assertEqual(app.config.encryption, "")
+
+    def test_encryption_password(self):
+        params = self.get_connection(self.load("mode=tcp\nhost=host\nport=10000\nencryption=AES\npassword=foo\n"))
+        self.assertEqual(params["password"], "foo")
+
     def test_save_encryption(self):
         self.assertIn("encryption", launcher.SAVED_FIELDS)
         self.assertIn("encryption-keyfile", launcher.SAVED_FIELDS)

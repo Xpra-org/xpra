@@ -4,12 +4,20 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
+import socket
+import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+from xpra.auth.ratelimit import Authenticator as RateLimit
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
+from xpra.net.crypto import EncryptionOptions
+from xpra.net.secure_channel import SecureChannel
 from xpra.server.auth import get_auth_modules
 from xpra.util.objects import typedict
 from unit.server.subsystem.servermixintest_util import FakeServerBase
@@ -178,15 +186,85 @@ class TestMakeAuthenticators(unittest.TestCase):
         log.warn.assert_not_called()
 
 
+class TestSecureChannel(unittest.TestCase):
+
+    def setUp(self):
+        self.manager = make_server()
+        RateLimit.reset()
+        self.addCleanup(RateLimit.reset)
+
+    def make_channel(self, key=b"", socktype="tcp", **options):
+        conn = SimpleNamespace(socktype=socktype, socktype_wrapped=socktype, remote=("192.168.1.1", 1000), options=options)
+        return self.manager.make_secure_channel(EncryptionOptions(key, 0), conn)
+
+    @staticmethod
+    def handshake(server, client) -> bool:
+        a, b = socket.socketpair()
+        with a, b, ThreadPoolExecutor() as executor:
+            def run(channel, sock) -> bool:
+                try:
+                    channel.handshake(sock.sendall, lambda size: sock.recv(size, socket.MSG_WAITALL))
+                    return True
+                except (ValueError, OSError):
+                    sock.shutdown(socket.SHUT_RDWR)
+                    return False
+            results = [executor.submit(run, server, a), executor.submit(run, client, b)]
+            return all(result.result(10) for result in results)
+
+    def test_key(self):
+        key = os.urandom(32)
+        # the key is used even if there is a password:
+        channel = self.make_channel(key, auth="password(value=foo)")
+        self.assertTrue(self.handshake(channel, SecureChannel(True, key)))
+        channel = self.make_channel(key, auth="password(value=foo)")
+        self.assertFalse(self.handshake(channel, SecureChannel(True, password=b"foo")))
+
+    def test_password(self):
+        with tempfile.NamedTemporaryFile() as f, patch.dict(os.environ, {"TEST_PASSWORD": "foo"}):
+            f.write(b"foo")
+            f.flush()
+            for auth in (
+                "password(value=foo)", f"file(filename={f.name})", "env(name=TEST_PASSWORD)",
+                # the username is only verified later:
+                "password(value=foo,username=bar,verify-username=yes)",
+                ["allow", "password(value=foo)", "password(value=other)"],
+            ):
+                for password in (b"foo", b"bar"):
+                    with self.subTest(auth=auth, password=password):
+                        channel = self.make_channel(auth=auth)
+                        self.assertEqual(self.handshake(channel, SecureChannel(True, password=password)), password == b"foo")
+
+    def test_socket_type_authentication(self):
+        self.manager.auth_classes["tcp"] = get_auth_modules("tcp", ["password(value=foo)"])
+        self.assertTrue(self.handshake(self.make_channel(), SecureChannel(True, password=b"foo")))
+
+    def test_no_password(self):
+        self.manager.auth_classes["tcp"] = ()
+        for options in ({}, {"auth": "allow"}, {"auth": "none"}, {"auth": "env(name=XPRA_TEST_UNSET_VARIABLE)"}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "no password"):
+                self.make_channel(**options)
+
+    def test_password_module(self):
+        self.manager.auth_classes["tcp"] = ()
+        for auth, found in (("", False), ("allow", False), ("password(value=foo)", True), (["allow", "file(filename=foo)"], True)):
+            self.assertEqual(bool(self.manager.get_password_module("tcp", {"auth": auth})), found)
+
+    def test_ratelimit(self):
+        auth = ["ratelimit(max-failures=2)", "password(value=foo)"]
+        for _ in range(2):
+            self.assertFalse(self.handshake(self.make_channel(auth=auth), SecureChannel(True, password=b"bar")))
+        for key in (b"", os.urandom(32)):
+            with patch("xpra.auth.ratelimit.log"), self.assertRaisesRegex(ValueError, "too many"):
+                self.make_channel(key, auth=auth)
+
+
 class TestVerifyAuth(unittest.TestCase):
 
-    def test_keycloak_requires_secure_transport_not_aes(self):
+    def test_keycloak_requires_encryption(self):
         manager = make_server()
         conn = MagicMock(socktype_wrapped="tcp")
         proto = MagicMock(_conn=conn, authentication_failed=False)
         proto.is_closed.return_value = False
-        # Application-layer AES is deprecated and must not satisfy this check.
-        proto.is_sending_encrypted.return_value = True
         proto.is_transport_encrypted.return_value = False
         authenticator = MagicMock(passed=False, challenge_sent=False, prompt="keycloak")
         authenticator.requires_challenge.return_value = True
@@ -197,7 +275,6 @@ class TestVerifyAuth(unittest.TestCase):
                 proto, typedict(), 0, authenticator, {}, ("keycloak",), ("hmac+sha256",))
         self.assertIsNone(result)
         proto.is_transport_encrypted.assert_called_once_with()
-        proto.is_sending_encrypted.assert_not_called()
         timeout_add.assert_called_once_with(1000, manager.network.disconnect_client, proto, ConnectionMessage.AUTHENTICATION_FAILED)
 
         proto.is_transport_encrypted.return_value = True
@@ -221,8 +298,7 @@ class TestVerifyAuth(unittest.TestCase):
 
         authenticator.authenticate.side_effect = authenticate
         caps = typedict()
-        with patch.object(type(manager), "setup_encryption", return_value={}), \
-                patch("xpra.server.auth.GLib.idle_add") as idle_add:
+        with patch("xpra.server.auth.GLib.idle_add") as idle_add:
             manager.verify_auth(proto, Packet("hello", caps), caps)
         authenticator.authenticate.assert_called_once_with(caps)
         authenticator.get_next_challenge.assert_not_called()
@@ -243,8 +319,7 @@ class TestVerifyAuth(unittest.TestCase):
                 proto.is_closed.return_value = False
                 proto.authenticators = (auth, following)
                 caps = typedict()
-                with patch.object(type(s), "setup_encryption", return_value={}), \
-                        patch("xpra.server.auth.GLib.timeout_add") as timeout_add, \
+                with patch("xpra.server.auth.GLib.timeout_add") as timeout_add, \
                         patch("xpra.server.auth.GLib.idle_add") as idle_add:
                     s.verify_auth(proto, Packet("hello", caps), caps)
                 timeout_add.assert_called_once_with(1000, s.network.disconnect_client, proto, ConnectionMessage.AUTHENTICATION_FAILED)

@@ -5,8 +5,9 @@
 
 """Connection address grammar, independent of transport discovery and configuration files."""
 
-import os.path
+import re
 import uuid
+import os.path
 from collections.abc import Callable, Sequence
 from typing import Any
 from urllib import parse
@@ -14,6 +15,7 @@ from urllib import parse
 from xpra.config import InitException
 from xpra.config.types import OPTION_TYPES, URL_SAFE_OPTIONS
 from xpra.config.validation import validate_config
+from xpra.net.crypto import ENCRYPTION_OPTIONS
 from xpra.net.constants import IP_SOCKTYPES, SOCKET_TYPES, URL_MODES
 from xpra.util.io import warn
 
@@ -154,11 +156,17 @@ def get_host_port(parsed: parse.ParseResult, default_port: int) -> dict[str, Any
 
 
 def add_query(desc: dict[str, Any], parsed: parse.ParseResult, query: str, *, strict: bool, warn: Callable) -> None:
-    for key, values in parse.parse_qs(query).items():
+    for key, values in parse.parse_qs(query, keep_blank_values=True).items():
+        # blank values are ignored, except for encryption: that has to be an error
+        if key not in ENCRYPTION_OPTIONS:
+            values = [value for value in values if value]
+            if not values:
+                continue
         if key in desc:
             warn(f"ignoring {key} override from query string")
             continue
-        if strict and key not in URL_SAFE_OPTIONS:
+        # the encryption options are always validated, see `parse_encryption_options`:
+        if strict and key not in URL_SAFE_OPTIONS and key not in ENCRYPTION_OPTIONS:
             warn(f"Warning: option {key!r} is not allowed in connection strings and will be ignored")
             continue
         desc[key] = values[0] if len(values) == 1 else values
@@ -166,6 +174,11 @@ def add_query(desc: dict[str, Any], parsed: parse.ParseResult, query: str, *, st
         desc["params"] = parsed.params
     if parsed.fragment:
         desc["fragment"] = parsed.fragment
+
+
+def redact_key(display_name: str) -> str:
+    """ The display name is shown to the user, logged and sent to the server """
+    return re.sub(r"(keydata=)[^&,#;]*", r"\1***", display_name)
 
 
 def add_path(desc: dict[str, Any], path: str, process_query: Callable[[str], None]) -> None:

@@ -27,6 +27,7 @@ from xpra.config.defaults import get_defaults
 from xpra.net.constants import SOCKET_TYPES, SocketState
 from xpra.log import is_debug_enabled, Logger
 from xpra.scripts.args import split_display_arg
+from xpra.scripts.connection import redact_key
 from xpra.scripts.picker import pick_display, do_pick_display, connect_or_fail
 from xpra.scripts.common import no_gi_gtk_modules
 
@@ -154,6 +155,20 @@ def apply_ssl_retry(e: InitExit, display_desc: dict[str, Any]) -> bool:
     return True
 
 
+def prompt_encryption_password(app, display_desc: dict[str, Any]) -> None:
+    """ Without an encryption key, we need the password before we can connect """
+    encryption = display_desc.get("encryption")
+    if not encryption or encryption.key or display_desc.get("password") or os.environ.get("XPRA_PASSWORD"):
+        return
+    challenge = app.get_subsystem("challenge")
+    dialogs = app.get_subsystem("dialogs") if challenge else None
+    prompt = getattr(dialogs, "do_process_challenge_prompt", None) or getattr(challenge, "do_process_challenge_prompt", None)
+    password = prompt("password") if prompt else ""
+    if not password:
+        raise InitExit(ExitCode.PASSWORD_REQUIRED, "encryption requires a key or a password")
+    display_desc["password"] = password
+
+
 def connect_to_server(app, display_desc: dict[str, Any], opts) -> None:
     """
     Client-side entry point: dial the xpra server described by `display_desc` and hand the connection to `app`.
@@ -204,6 +219,7 @@ def connect_to_server(app, display_desc: dict[str, Any], opts) -> None:
                 pct[0] = min(pct[0] + 2, 85)
                 may_show_progress(app, pct[0], message)
 
+            prompt_encryption_password(app, display_desc)
             conn = connect_or_fail(display_desc, connect_progress)
             if not conn:
                 raise RuntimeError("not connected")
@@ -383,14 +399,15 @@ def connect_client_app(app, cmdline: list[str], opts, extra_args: list[str], mod
             if server_socket := os.environ.get("XPRA_SERVER_SOCKET", ""):
                 extra_args = [f"socket://{server_socket}"]
         display_desc = do_pick_display(opts, extra_args, cmdline)
-        if len(extra_args) == 1 and opts.password:
+        if len(extra_args) == 1:
             uri = extra_args[0]
-            if uri in cmdline and opts.password in uri:
-                # hide the password from the URI:
-                i = cmdline.index(uri)
-                # cmdline[i] = uri.replace(opts.password, "*"*len(opts.password))
+            obsc_uri = redact_key(uri)
+            if opts.password:
+                obsc_uri = obsc_uri.replace(opts.password, "********")
+            if uri in cmdline and obsc_uri != uri:
+                # hide the password and encryption key from the URI:
                 obsc_cmdline = list(cmdline)
-                obsc_cmdline[i] = uri.replace(opts.password, "********")
+                obsc_cmdline[cmdline.index(uri)] = obsc_uri
                 if not OSX:
                     set_proc_title(" ".join(obsc_cmdline))
         # use a custom proxy command for run mode:

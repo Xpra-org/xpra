@@ -63,6 +63,7 @@ MODE_WS = "ws"
 MODE_WSS = "wss"
 MODE_QUIC = "quic"
 MODE_WSL = "wsl"
+ENCRYPTED = " + aes"
 
 WSL_DEFAULT_DISTRIBUTION = "Default distribution"
 
@@ -163,15 +164,8 @@ def get_connection_modes() -> list[str]:
         modes.append(MODE_QUIC)
     except ImportError:
         pass
-    # assume crypto is available
-    try:
-        from xpra.net.crypto import get_modes
-        for mode in get_modes():
-            modes.append(f"tcp + aes-{mode.lower()}")
-    except ImportError:
-        pass
-    modes.append(MODE_TCP)
-    modes.append(MODE_WS)
+    modes += [MODE_TCP + ENCRYPTED, MODE_TCP]
+    modes += [MODE_WS + ENCRYPTED, MODE_WS]
     modes.append(MODE_WSS)
     if WIN32:
         modes.append(MODE_WSL)
@@ -1006,6 +1000,8 @@ class ApplicationWindow:
             params["encryption"] = self.config.encryption
         if self.config.encryption_keyfile:
             params["encryption-keyfile"] = self.config.encryption_keyfile
+        if self.config.password:
+            params.setdefault("password", self.config.password)
 
         # print("connect_to(%s)" % params)
         # UGLY warning: the username may have been updated during display parsing,
@@ -1220,20 +1216,24 @@ class ApplicationWindow:
         self.config.wsl_user = self.wsl_user_entry.get_text()
         self.config.wsl_display = self.wsl_display_entry.get_text()
 
-        mode_enc = self.mode_combo.get_active_text().lower()
-        if mode_enc.startswith(MODE_TCP):
-            self.config.mode = MODE_TCP
-            if mode_enc.find("aes") > 0:
-                self.config.encryption = "AES-" + mode_enc.split("aes-")[1].upper()
-        elif mode_enc in (MODE_SSL, MODE_QUIC, MODE_SSH, MODE_WS, MODE_WSS, MODE_NESTED_SSH, MODE_WSL):
-            self.config.mode = mode_enc
-            self.config.encryption = ""
+        self.set_mode(self.mode_combo.get_active_text().lower())
         log("update_options_from_gui() %s",
             (self.config.username, self.config.password, self.config.mode, self.config.encryption,
              self.config.host, self.config.port, self.config.ssh_port))
 
+    def set_mode(self, mode: str) -> None:
+        if mode.endswith(ENCRYPTED):
+            mode = mode.removesuffix(ENCRYPTED)
+            self.config.encryption = "AES"
+        elif mode in (MODE_TCP, MODE_WS) or mode != self.config.mode:
+            self.config.encryption = self.config.encryption_keyfile = ""
+        # else: the session file may enable encryption with other modes
+        self.config.mode = mode
+
     def update_gui_from_config(self) -> None:
         mode = (self.config.mode or "").lower()
+        if mode in (MODE_TCP, MODE_WS) and (self.config.encryption or self.config.encryption_keyfile):
+            mode += ENCRYPTED
         active = 0
         for i, e in enumerate(get_connection_modes()):
             if e.lower() == mode:

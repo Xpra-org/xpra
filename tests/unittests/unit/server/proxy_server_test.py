@@ -431,6 +431,48 @@ class ProxyControlTest(unittest.TestCase):
         tcp_display = "tcp://192.0.2.1/100"
         self.assertEqual(selected({}, (ssh_display, tcp_display), selected_display=ssh_display), tcp_display)
 
+    def test_displays_hide_encryption_keys(self):
+        from xpra.server.proxy.server import ProxyServer
+        from xpra.server.session_registry import Session
+        server = ProxyServer.__new__(ProxyServer)
+        server._start_sessions = False
+        network = Mock()
+        server.subsystems = {"network": network}
+        proto = Mock(authenticators=(Mock(username="test"), ))
+        session = Session(1000, 1000, ["tcp://host1/?keydata=secret", "tcp://host2/?keydata=secret&padding=1"])
+        server.proxy_session(proto, typedict({"connect": False}), {}, session)
+        message = network.send_disconnect.call_args.args[-1]
+        self.assertIn("tcp://host2/?keydata=***&padding=1", message)
+        self.assertNotIn("secret", message)
+
+    def test_encryption_uses_threaded_instances(self):
+        from xpra.server.proxy import server as proxy_server
+        for client_channel, server_channel in ((None, None), (Mock(), None), (None, Mock()), (Mock(), Mock())):
+            with self.subTest(client_channel=client_channel, server_channel=server_channel):
+                server = proxy_server.ProxyServer.__new__(proxy_server.ProxyServer)
+                server._start_sessions = False
+                server.pings = 0
+                server.instances = {}
+                server.subsystems = {"network": Mock()}
+                proto = Mock(authenticators=(Mock(username="test"), ), secure_channel=client_channel)
+                uri = "tcp://127.0.0.1:10000/?keydata=" + os.urandom(32).hex()
+                session = proxy_server.Session(1000, 1000, [uri])
+                conn = SimpleNamespace(secure_channel=server_channel)
+                with patch.object(proxy_server, "connect_to", return_value=conn) as connect_to, \
+                        patch.object(proxy_server, "start_thread") as start_thread, \
+                        patch.object(proxy_server, "PROXY_INSTANCE_THREADED", False), \
+                        patch("xpra.server.proxy.instance_thread.ProxyInstanceThread") as instance_thread:
+                    server.proxy_session(proto, typedict(), {}, session)
+                    for call in start_thread.call_args_list:
+                        if call.args[0].__name__ == "do_start_proxy":
+                            call.args[0]()
+                self.assertTrue(connect_to.call_args.args[0]["encryption"].key)
+                if client_channel or server_channel:
+                    instance_thread.assert_called_once()
+                    self.assertEqual([display for _, display, _ in server.instances.values()], ["tcp://127.0.0.1:10000/?keydata=***"])
+                else:
+                    instance_thread.assert_not_called()
+
     def test_new_session_starts_off_main_thread(self):
         from xpra.server.proxy.server import ProxyServer
         from xpra.server.session_registry import Session
@@ -550,7 +592,7 @@ class ProxyControlTest(unittest.TestCase):
     def test_filter_caps_on_parse_thread(self):
         # `filter_caps` runs on the parse threads, where seccomp makes these lookups fail:
         from xpra.server.proxy import instance_base
-        instance = instance_base.ProxyInstance({}, 0, {}, "", "", b"", typedict())
+        instance = instance_base.ProxyInstance({}, 0, {}, typedict())
         blocked = PermissionError(1, "Operation not permitted")
         with patch.object(instance_base, "get_machine_id", side_effect=blocked), \
                 patch.object(instance_base.socket, "gethostname", side_effect=blocked), \
@@ -567,7 +609,7 @@ class ProxyControlTest(unittest.TestCase):
         from xpra.net.common import Packet
         from xpra.server.proxy.instance_base import ProxyInstance
 
-        instance = ProxyInstance({}, 0, {}, "", "", b"", typedict())
+        instance = ProxyInstance({}, 0, {}, typedict())
         instance.client_ping_timer = instance.server_ping_timer = 1
         instance.queue_server_packet = Mock()
         instance.queue_client_packet = Mock()
@@ -648,7 +690,7 @@ class ProxyServerTest(ServerTestUtil):
 
         instance = ProxyInstanceProcess(1000, 1000, {}, {}, "/tmp", 0,
                                         client_conn, {"type": "tcp"}, {},
-                                        "", "", b"", server_conn, typedict({}), MagicMock())
+                                        server_conn, typedict({}), MagicMock())
 
         control_handler = instance.subsystems["control"]
         self.assertIs(control_handler, instance.control_handler)

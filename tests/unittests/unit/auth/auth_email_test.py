@@ -602,8 +602,7 @@ class EmailAuthTest(unittest.TestCase):
         client = make_challenge_client(Handler(challenge_prompt_function=prompt), "alice", captured, errors)
         client.challenge_handlers = [Handler(challenge_prompt_function=prompt) for _ in range(3)]
         states = []
-        with patch.object(AuthenticationManager, "setup_encryption", return_value={}), \
-                patch("xpra.server.auth.GLib.idle_add") as accepted, patch("xpra.server.auth.GLib.timeout_add") as failed:
+        with patch("xpra.server.auth.GLib.idle_add") as accepted, patch("xpra.server.auth.GLib.timeout_add") as failed:
             challenge = manager.verify_auth(proto, Packet("hello", dict(caps)), caps)
             while challenge is not None:
                 self.assertLess(len(captured), 3)

@@ -14,7 +14,7 @@ from unittest.mock import patch
 from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net.crypto import (
-    EncryptionOptions, parse_encryption_options, parse_key,
+    EncryptionOptions, get_crypto_info, parse_encryption_options, parse_key,
     DEFAULT_PAD_SIZE, KEY_VAR,
 )
 from xpra.net.socket_util import parse_bind_ip
@@ -147,6 +147,11 @@ class EncryptionOptionsTest(unittest.TestCase):
         }.items():
             options = parse_bind_ip([spec])[("0.0.0.0", 10000)]
             self.assertEqual(parse_encryption_options("tcp", options), expected)
+
+    def test_info(self) -> None:
+        info = get_crypto_info()
+        self.assertEqual(info["cipher"], "AES-256-GCM")
+        self.assertIn("version", info)
 
     def test_missing_library(self) -> None:
         from xpra.net import crypto

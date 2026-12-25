@@ -52,7 +52,6 @@ from xpra.net import packet_encoding
 from xpra.net.socket_util import guess_packet_type
 from xpra.net.packet_encoding import decode, encoders_from_header_flags, InvalidPacketEncodingException
 from xpra.net.protocol.check import packet_structure_error
-from xpra.net.crypto import get_cipher, get_key, get_mode, pad, get_block_size, INITIAL_PADDING
 from xpra.log import Logger
 
 log = Logger("network", "protocol")
@@ -132,8 +131,6 @@ class PacketReadInfo:
     compression_level: int
     packet_index: int
     data_size: int
-    padding_size: int
-    payload_size: int
 
 
 @dataclass
@@ -267,25 +264,6 @@ class SocketProtocol:
         self.chunks = True
         self.authenticators = ()
         self._auth_cleanup_pending = False
-        self.encryption = ""
-        self.keyfile = ""
-        self.keydata = b""
-        self.cipher_in = None
-        self.cipher_in_name = ""
-        self.cipher_in_block_size = 0
-        self.cipher_in_padding = INITIAL_PADDING
-        self.cipher_in_always_pad = False
-        self.cipher_in_stream = True
-        self.cipher_in_key = b""
-        self.cipher_in_decryptor = None
-        self.cipher_out = None
-        self.cipher_out_name = ""
-        self.cipher_out_block_size = 0
-        self.cipher_out_padding = INITIAL_PADDING
-        self.cipher_out_always_pad = False
-        self.cipher_out_stream = True
-        self.cipher_out_key = b""
-        self.cipher_out_encryptor = None
         self._threading_lock = RLock()
         self._write_lock = Lock()
         self._flush_started = False
@@ -316,10 +294,6 @@ class SocketProtocol:
 
     STATE_FIELDS: Sequence[str] = (
         "max_packet_size", "large_packets",
-        "cipher_in", "cipher_in_name", "cipher_in_block_size", "cipher_in_padding",
-        "cipher_in_always_pad", "cipher_in_stream", "cipher_in_key",
-        "cipher_out", "cipher_out_name", "cipher_out_block_size", "cipher_out_padding",
-        "cipher_out_always_pad", "cipher_out_stream", "cipher_out_key",
         "compression_level", "chunks", "encoder", "compressor", "remote_compressors",
     )
 
@@ -359,7 +333,7 @@ class SocketProtocol:
             log(f"is_sending_encrypted() trust-proxy-headers={trust_proxy_headers}, http-headers={http_headers}")
             if forwarded_proto and trust_proxy_headers.lower() in TRUE_OPTIONS:
                 return forwarded_proto == "https"
-        return bool(self.cipher_out_name) or self.is_transport_encrypted()
+        return self.is_transport_encrypted()
 
     def wait_for_io_threads_exit(self, timeout=None) -> bool:
         io_threads = (self._write_thread, self._read_parser_thread, self._write_format_thread)
@@ -377,126 +351,6 @@ class SocketProtocol:
 
     def set_packet_source(self, get_packet_cb: Callable[[], [Packet, bool, bool]]) -> None:
         self._get_packet_cb = get_packet_cb
-
-    def set_cipher_in(self, ciphername: str, iv: bytes, key_data: bytes, key_salt: bytes, key_hash: str, key_size: int,
-                      iterations: int, padding: str, always_pad: bool, stream: bool) -> None:
-        cryptolog("set_cipher_in%s", (ciphername, iv,
-                                      hexstr(key_data), hexstr(key_salt), key_hash, key_size,
-                                      iterations, padding, always_pad))
-        mode = get_mode(ciphername)
-        self.cipher_in_block_size = get_block_size(mode)
-        self.cipher_in_padding = padding
-        self.cipher_in_always_pad = always_pad
-        self.cipher_in_stream = stream
-        self.cipher_in_key = get_key(key_data, key_salt, key_hash, key_size, iterations)
-        if stream:
-            self.cipher_in_decryptor = get_cipher(self.cipher_in_key, iv, mode).decryptor()
-        if self.cipher_in_name != ciphername:
-            cryptolog.info(f"receiving data using {ciphername!r} %sencryption", "stream " if stream else "")
-            self.cipher_in_name = ciphername
-
-    def set_cipher_out(self, ciphername: str, iv: bytes, key_data: bytes, key_salt: bytes, key_hash: str, key_size: int,
-                       iterations: int, padding: str, always_pad: bool, stream: bool) -> None:
-        cryptolog("set_cipher_out%s", (ciphername, iv,
-                                       hexstr(key_data), hexstr(key_salt), key_hash, key_size,
-                                       iterations, padding, always_pad))
-        mode = get_mode(ciphername)
-        self.cipher_out_block_size = get_block_size(mode)
-        self.cipher_out_padding = padding
-        self.cipher_out_always_pad = always_pad
-        self.cipher_out_stream = stream
-        self.cipher_out_key = get_key(key_data, key_salt, key_hash, key_size, iterations)
-        if stream:
-            self.cipher_out_encryptor = get_cipher(self.cipher_out_key, iv, mode).encryptor()
-        if self.cipher_out_name != ciphername:
-            cryptolog.info(f"sending data using {ciphername!r} %sencryption", "stream " if stream else "")
-            self.cipher_out_name = ciphername
-
-    def decrypt(self, encrypted: SizedBuffer, padding_size: int) -> SizedBuffer:
-        cryptolog("received %6i %s encrypted bytes with %i bytes of padding",
-                  len(encrypted), self.cipher_in_name, padding_size)
-        mode = get_mode(self.cipher_in_name)
-        info_options = {
-            "always-pad": self.cipher_in_always_pad,
-            "stream": self.cipher_in_stream,
-            "block-size": self.cipher_in_block_size,
-            "mode": mode,
-        }
-
-        if self.cipher_in_stream:
-            assert self.cipher_in_decryptor
-            data = self.cipher_in_decryptor.update(encrypted)
-        else:
-            iv = encrypted[:16]
-            decryptor = get_cipher(self.cipher_in_key, iv, mode).decryptor()
-            data = decryptor.update(encrypted[16:]) + decryptor.finalize()
-            info_options["iv"] = iv
-
-        # remove the padding:
-        if not padding_size:
-            return data
-
-        # pad byte value is number of padding bytes added
-        padtext = pad(self.cipher_in_padding, padding_size)
-        if data.endswith(padtext):
-            cryptolog("removing %i bytes of %s padding", padding_size, self.cipher_in_name)
-            return data[:-padding_size]
-
-        def debug_str(s) -> str:
-            try:
-                return repr_ellipsized(hexstr(s))
-            except (TypeError, ValueError):
-                return repr_ellipsized(csv(tuple(s)))
-
-        actual_padding = data[-padding_size:]
-        cryptolog.warn("Warning: %s decryption failed: invalid padding", self.cipher_in_name)
-        cryptolog(" cipher block size=%i", self.cipher_in_block_size)
-        cryptolog(" data does not end with %i %s padding bytes %s (%s)",
-                  padding_size, self.cipher_in_padding, debug_str(padtext), type(padtext))
-        cryptolog(" but with %i bytes: %s (%s)",
-                  len(actual_padding), debug_str(actual_padding), type(data))
-        cryptolog(" encrypted data (%i bytes): %r..", len(encrypted), memoryview_to_bytes(encrypted[:128]))
-        cryptolog(" encrypted data (hex): %s..", debug_str(encrypted))
-        cryptolog(" decrypted data (%i bytes): %r..", len(data), data[:128])
-        cryptolog(" decrypted data (hex): %s..", debug_str(data))
-        cryptolog(" options: %s", info_options)
-        self._internal_error(f"{self.cipher_in_name} encryption padding error - wrong key?")
-        return b""
-
-    def encrypt(self, data) -> tuple[bytes, int]:
-        # add padding:
-        payload_size = len(data)
-        if self.cipher_out_block_size == 0:
-            padding_size = 0
-        else:
-            padding_size = self.cipher_out_block_size - (payload_size % self.cipher_out_block_size)
-            if self.cipher_out_always_pad and padding_size == 0:
-                padding_size = self.cipher_out_block_size
-        if padding_size == 0:
-            padded = data
-        else:
-            # pad byte value is number of padding bytes added
-            padded = memoryview_to_bytes(data) + pad(self.cipher_out_padding, padding_size)
-
-        # create cipher if needed:
-        assert self.cipher_out_name
-        if self.cipher_out_stream:
-            assert self.cipher_out_encryptor
-            payload = self.cipher_out_encryptor.update(padded)
-            iv_size = 0
-        else:
-            iv = os.urandom(16)
-            iv_size = len(iv)
-            payload_size += iv_size
-            mode = get_mode(self.cipher_out_name)
-            encryptor = get_cipher(self.cipher_out_key, iv, mode).encryptor()
-            encrypted = encryptor.update(padded)
-            extra = encryptor.finalize()
-            payload = iv + encrypted + extra
-        cryptolog("sending %6s bytes %s encrypted with %2s bytes of padding, %2s bytes of iv",
-                  len(payload), self.cipher_out_name, padding_size, iv_size)
-        # cryptolog("encrypted(%s)=%s", repr_ellipsized(hexstr(padded)), repr_ellipsized(hexstr(payload)))
-        return payload, payload_size
 
     def __repr__(self):
         return f"Protocol({self._conn})"
@@ -565,10 +419,6 @@ class SocketProtocol:
             "raw_packetcount": self.input_raw_packetcount,
             "count": self.input_stats,
             "datagram": dict(self.datagram_stats),
-            "cipher": {
-                "": self.cipher_in_name,
-                "padding": self.cipher_in_padding,
-            },
         }
         info["output"] = {
             "packet-join-size": PACKET_JOIN_SIZE,
@@ -579,10 +429,6 @@ class SocketProtocol:
             "packetcount": self.output_packetcount,
             "raw_packetcount": self.output_raw_packetcount,
             "count": self.output_stats,
-            "cipher": {
-                "": self.cipher_out_name or "",
-                "padding": self.cipher_out_padding
-            },
         }
         thread_info: dict[str, bool] = {}
         for t in self.get_threads():
@@ -715,11 +561,6 @@ class SocketProtocol:
                 raise RuntimeError(f"missing data in chunk {index}")
             payload = data
             size = len(payload)
-            if self.cipher_out_name:
-                if proto_flags & FLAGS_NOHEADER:
-                    raise RuntimeError(f"cannot send {packet_type!r} without a header when using encryption")
-                proto_flags |= FLAGS_CIPHER
-                payload, size = self.encrypt(data)
             if proto_flags & FLAGS_NOHEADER:
                 if channel:
                     raise RuntimeError(f"cannot send {packet_type!r} without a header when using encryption")
@@ -1339,7 +1180,7 @@ class SocketProtocol:
             if info is None:
                 return
             if payload is None:
-                payload = self.read_exact(info.payload_size)
+                payload = self.read_exact(info.data_size)
             if payload is None:
                 eventlog("parse thread: eof during payload, exiting")
                 self.read_eof()
@@ -1406,7 +1247,7 @@ class SocketProtocol:
         # format: struct.pack(b'cBBBL', ...) - HEADER_SIZE bytes
         _, protocol_flags, compression_level, packet_index, data_size = unpack_header(header)
 
-        if protocol_flags == FLAGS_CIPHER and packet_index == 0:
+        if protocol_flags & FLAGS_CIPHER:
             self.invalid_header(self, header, "the other end is using encryption, but it is not enabled here")
             return None
         if error := validate_packet_header(protocol_flags, compression_level, packet_index,
@@ -1430,44 +1271,17 @@ class SocketProtocol:
             self.invalid_header(self, header, "raw packet chunks are not allowed before the hello is accepted")
             return None
 
-        if protocol_flags & FLAGS_CIPHER:
-            if not self.cipher_in_name:
-                cryptolog.warn("Warning: received cipher block,")
-                cryptolog.warn(" but we don't have a cipher to decrypt it with,")
-                cryptolog.warn(" not an xpra client?")
-                self.invalid_header(self, header, "invalid encryption packet flag (no cipher configured)")
-                return None
-            if self.cipher_in_block_size == 0:
-                padding_size = 0
-            else:
-                padding_size = self.cipher_in_block_size - (data_size % self.cipher_in_block_size)
-                if self.cipher_in_always_pad and padding_size == 0:
-                    padding_size = self.cipher_in_block_size
-            payload_size = data_size + padding_size
-        else:
-            padding_size = 0
-            payload_size = data_size
-        if payload_size <= 0:
-            raise ValueError(f"invalid payload size {payload_size} for header {header!r}")
+        if data_size <= 0:
+            raise ValueError(f"invalid payload size {data_size} for header {header!r}")
 
-        if payload_size > self.max_packet_size:
-            msg = f"packet size requested is {payload_size} but maximum allowed is {self.max_packet_size}"
+        if data_size > self.max_packet_size:
+            msg = f"packet size requested is {data_size} but maximum allowed is {self.max_packet_size}"
             self.invalid_header(self, header, msg)
             return None
-        return PacketReadInfo(protocol_flags, compression_level, packet_index,
-                              data_size, padding_size, payload_size)
+        return PacketReadInfo(protocol_flags, compression_level, packet_index, data_size)
 
     def process_payload(self, state: ReceiveState, info: PacketReadInfo, raw_data: SizedBuffer) -> bool:
         data = raw_data
-        # decrypt if needed:
-        if self.cipher_in_name:
-            if not info.protocol_flags & FLAGS_CIPHER:
-                self.invalid("unencrypted packet dropped", data)
-                return False
-            data = self.decrypt(raw_data, info.padding_size)
-            if not data:
-                return False
-
         # uncompress if needed:
         if info.compression_level > 0:
             try:
@@ -1479,12 +1293,7 @@ class SocketProtocol:
                 ctype = compression.get_compression_type(info.compression_level)
                 msg = f"{ctype} packet decompression failed"
                 log(msg, exc_info=True)
-                if self.cipher_in:
-                    msg += " (invalid encryption key?)"
-                else:
-                    # only include the exception text when not using encryption
-                    # as this may leak crypto information:
-                    msg += f" {e}"
+                msg += f" {e}"
                 del e
                 self.gibberish(msg, data)
                 return False
@@ -1520,7 +1329,7 @@ class SocketProtocol:
             if self._closed:
                 return False
             eventlog("failed to parse %s packet: packet_index=%i, payload_size=%i",
-                     etype, info.packet_index, info.payload_size, exc_info=True)
+                     etype, info.packet_index, info.data_size, exc_info=True)
             self.may_log_stats()
             self.gibberish(f"failed to parse {etype} packet", data)
             return False

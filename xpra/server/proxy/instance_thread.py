@@ -19,11 +19,10 @@ class ProxyInstanceThread(ProxyInstance, GLibScheduler):
 
     def __init__(self, session_options: dict[str, str], pings: int,
                  client_proto, server_conn,
-                 disp_desc: dict[str, Any],
-                 cipher: str, cipher_mode: str, encryption_key: bytes, caps: typedict,
+                 disp_desc: dict[str, Any], caps: typedict,
                  server_protocol=None):
         super().__init__(session_options, pings,
-                         disp_desc, cipher, cipher_mode, encryption_key, caps)
+                         disp_desc, caps)
         self.client_protocol = client_proto
         self.server_conn = server_conn
         # Optional `live` brokering mode: an already-running server protocol

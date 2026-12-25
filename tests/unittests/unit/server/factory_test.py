@@ -43,7 +43,7 @@ class ServerFactoryTest(unittest.TestCase):
 
         with patch("builtins.__import__", side_effect=without_backends):
             classes = self.server.get_subsystem_classes()
-        self.assertEqual(tuple(cls.PREFIX for cls in classes), ("sharing", "encryption", "client-session", "setting", "shutdown"))
+        self.assertEqual(tuple(cls.PREFIX for cls in classes), ("sharing", "client-session", "setting", "shutdown"))
         for selector in self.selectors.values():
             selector.assert_not_called()
 

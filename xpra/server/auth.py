@@ -25,6 +25,8 @@ log = Logger("auth")
 GLib = gi_import("GLib")
 
 CHALLENGE_TIMEOUT = envint("XPRA_CHALLENGE_TIMEOUT", 120)
+# these modules use a single password for all the users:
+ENCRYPTION_PASSWORD_MODULES = ("password", "file", "env")
 
 
 def get_auth_modules(socket_type: str, auth_strs: Iterable[str]) -> Sequence[AuthDef]:
@@ -68,9 +70,7 @@ class AuthenticationManager(StubSubsystem):
             self.auth_classes[x] = get_auth_modules(x, opts_value)
         log(f"init_auth(..) auth={self.auth_classes}")
 
-    def make_authenticators(self, socktype: str, remote: dict[str, Any], conn) -> Sequence[Any]:
-        log("make_authenticators%s socket options=%s", (socktype, remote, conn), conn.options)
-        sock_options = conn.options
+    def get_auth_classes(self, socktype: str, sock_options: dict[str, Any]) -> Sequence[AuthDef]:
         if sock_auth := sock_options.get("auth", ""):
             # per socket authentication option:
             # ie: --bind-tcp=0.0.0.0:10000,auth=hosts,auth=file(filename=pass.txt)
@@ -79,46 +79,90 @@ class AuthenticationManager(StubSubsystem):
             # -> sock_auth = "exec(command=/bin/echo,foo=bar)"
             if not isinstance(sock_auth, (list, tuple)):
                 sock_auth = [sock_auth]
-            auth_classes = get_auth_modules(conn.socktype, sock_auth)
-        else:
-            # use authentication configuration defined for all sockets of this type:
-            if socktype not in self.auth_classes:
-                raise RuntimeError(f"invalid socket type {socktype!r}")
-            auth_classes = self.auth_classes[socktype]
-        i = 0
+            return get_auth_modules(socktype, sock_auth)
+        # use authentication configuration defined for all sockets of this type:
+        if socktype not in self.auth_classes:
+            raise RuntimeError(f"invalid socket type {socktype!r}")
+        return self.auth_classes[socktype]
+
+    def make_authenticator(self, auth_def: AuthDef, remote: dict[str, Any], conn, **overrides):
+        auth_name, _, aclass, options = auth_def
+        # Keep module options separate from socket options so the
+        # authenticator can warn about module options it did not use.
+        auth_option_keys = tuple(k for k in options if k != "exec_cwd")
+        opts = dict(options)
+        opts["remote"] = remote
+        opts.update(conn.options)
+        opts["connection"] = conn
+        opts[AUTH_OPTION_KEYS] = auth_option_keys
+        opts.update(overrides)
+
+        def parse_socket_dirs(v) -> Sequence[str]:
+            if isinstance(v, (tuple, list)):
+                return v
+            return str(v).split(",")
+
+        opts["socket-dirs"] = parse_socket_dirs(opts.get("socket-dirs", self.socket_dirs))
+        try:
+            for o in ("self",):
+                if o in opts:
+                    raise ValueError(f"illegal authentication module options {o!r}")
+            log(f"{auth_name} : {aclass}({opts})")
+            return aclass(**opts)
+        except Exception:
+            log(f"{aclass}({opts})", exc_info=True)
+            raise
+
+    def make_authenticators(self, socktype: str, remote: dict[str, Any], conn) -> Sequence[Any]:
+        log("make_authenticators%s socket options=%s", (socktype, remote, conn), conn.options)
         authenticators = []
-        if auth_classes:
+        if auth_classes := self.get_auth_classes(socktype, conn.options):
             log(f"creating authenticators {csv(auth_classes)} for {socktype}")
-            for auth_name, _, aclass, options in auth_classes:
-                # Keep module options separate from socket options so the
-                # authenticator can warn about module options it did not use.
-                auth_option_keys = tuple(k for k in options if k != "exec_cwd")
-                opts = dict(options)
-                opts["remote"] = remote
-                opts.update(sock_options)
-                opts["connection"] = conn
-                opts[AUTH_OPTION_KEYS] = auth_option_keys
-
-                def parse_socket_dirs(v) -> Sequence[str]:
-                    if isinstance(v, (tuple, list)):
-                        return v
-                    return str(v).split(",")
-
-                opts["socket-dirs"] = parse_socket_dirs(opts.get("socket-dirs", self.socket_dirs))
+            for i, auth_def in enumerate(auth_classes):
                 try:
-                    for o in ("self",):
-                        if o in opts:
-                            raise ValueError(f"illegal authentication module options {o!r}")
-                    log(f"{auth_name} : {aclass}({opts})")
-                    authenticator = aclass(**opts)
+                    authenticator = self.make_authenticator(auth_def, remote, conn)
                 except Exception:
-                    log(f"{aclass}({opts})", exc_info=True)
                     cleanup_authenticators(authenticators)
                     raise
                 log(f"authenticator {i}={authenticator}")
                 authenticators.append(authenticator)
-                i += 1
         return tuple(authenticators)
+
+    def get_password_module(self, socktype: str, sock_options: dict[str, Any]) -> AuthDef | None:
+        """ The module which provides the password used for encryption when there is no key """
+        for auth_def in self.get_auth_classes(socktype, sock_options):
+            if auth_def[0] in ENCRYPTION_PASSWORD_MODULES:
+                return auth_def
+        return None
+
+    def make_secure_channel(self, encryption, conn):
+        """
+        This runs before the client sends its `hello`,
+        which will still have to be authenticated using all the modules.
+        The client must be using the same key or password for the encryption handshake to succeed.
+        """
+        from xpra.net.secure_channel import SecureChannel
+        socktype = conn.socktype_wrapped
+        limiters = [self.make_authenticator(auth_def, {}, conn)
+                    for auth_def in self.get_auth_classes(socktype, conn.options) if auth_def[0] == "ratelimit"]
+        if any(limiter.is_blocked() for limiter in limiters):
+            raise ValueError("too many authentication failures")
+        password = ""
+        if not encryption.key:
+            if auth_def := self.get_password_module(socktype, conn.options):
+                # the username is not known yet:
+                authenticator = self.make_authenticator(auth_def, {}, conn, **{"verify-username": "no"})
+                password = authenticator.get_password()
+            if not password:
+                raise ValueError("no password found for encryption")
+
+        def auth_failed() -> None:
+            for limiter in limiters:
+                limiter.auth_failed()
+
+        channel = SecureChannel(False, encryption.key, password.encode("utf8"), encryption.padding)
+        channel.auth_failed = auth_failed
+        return channel
 
     def send_challenge(self, proto: SocketProtocol, challenge: Packet) -> None:
         # Runs on the GLib thread, which also handles CONNECTION_LOST.
@@ -183,29 +227,12 @@ class AuthenticationManager(StubSubsystem):
                 return False
         return not proto.is_closed()
 
-    def setup_encryption(self, proto: SocketProtocol, c: typedict) -> dict[str, Any] | None:
-        try:
-            from xpra.server.subsystem.encryption import setup_encryption
-        except ImportError as e:
-            log(f"unable to import setup_encryption: {e}")
-            return {}
-        try:
-            return setup_encryption(proto, c)
-        except ValueError as e:
-            log.error("Error setting up encryption")
-            log.estr(e)
-            return None
-
     def verify_auth(self, proto: SocketProtocol, packet, c: typedict) -> Packet | None:
         if not self.init_authenticators(proto, c):
             return None
         digest_modes = c.strtupleget("digest", ("hmac",))
         salt_digest_modes = c.strtupleget("salt-digest", ("xor",))
-        auth_caps: dict[str, Any] | None = self.setup_encryption(proto, c)
-        if auth_caps is None:
-            self.auth_failed(proto)
-            return None
-
+        auth_caps: dict[str, Any] = {}
         # skip the authentication module we have "passed" already:
         remaining_authenticators = tuple(x for x in proto.authenticators if not x.passed)
         log("processing authentication with %s, remaining=%s, digest_modes=%s, salt_digest_modes=%s",

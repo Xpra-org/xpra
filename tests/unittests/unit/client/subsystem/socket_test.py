@@ -10,7 +10,9 @@ from unittest.mock import Mock, patch
 
 from xpra.client.base.control import Control
 from xpra.client.subsystem.socket import NetworkListener
+from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
+from xpra.net.socket_util import SocketListener
 from xpra.util.objects import typedict
 
 
@@ -62,6 +64,23 @@ class TestNetworkListener(unittest.TestCase):
         code, response = packet.get_dict(1)["command_response"]
         self.assertEqual(code, ExitCode.OK)
         self.assertTrue(response.startswith("logging is enabled for:"), response)
+
+    def test_encryption_refused(self):
+        for local in (True, False):
+            for options in ({"encryption": "AES"}, {"keyfile": "./key.txt"}, {"nodelay": "yes"}):
+                with self.subTest(local=local, options=options):
+                    listener = NetworkListener(FakeClient())
+                    sockets = [SocketListener("tcp", Mock(), ("127.0.0.1", 10000), options, Mock(), Mock())]
+                    with patch("xpra.client.subsystem.socket.create_sockets", return_value=[] if local else sockets), \
+                            patch("xpra.client.subsystem.socket.setup_local_sockets", return_value=sockets if local else []):
+                        if "nodelay" in options:
+                            listener.load()
+                            self.assertEqual(listener.sockets, sockets)
+                            continue
+                        with self.assertRaises(InitExit) as cm:
+                            listener.load()
+                    self.assertEqual(cm.exception.status, ExitCode.ENCRYPTION)
+                    self.assertEqual(listener.sockets, [])
 
     def test_run_twice_listens_once(self):
         # starting a named-pipe listener twice fails with "threads can only be started once":

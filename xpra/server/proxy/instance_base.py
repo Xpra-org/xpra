@@ -89,17 +89,14 @@ class ProxyInstance:
 
     def __init__(self, session_options: dict[str, str],
                  pings: int,
-                 disp_desc: dict, cipher: str, cipher_mode: str, encryption_key: bytes, caps: typedict):
+                 disp_desc: dict, caps: typedict):
         self.session_options = session_options
         self.pings = pings
         self.disp_desc = disp_desc
-        self.cipher = cipher
-        self.cipher_mode = cipher_mode
-        self.encryption_key = encryption_key
         self.caps = caps
         log("ProxyInstance%s", (
             session_options,
-            disp_desc, cipher, cipher_mode, encryption_key,
+            disp_desc,
             "%s: %s.." % (type(caps), Ellipsizer(caps))))
         self.uuid: str = get_hex_uuid()
         self.client_protocol = None
@@ -264,7 +261,7 @@ class ProxyInstance:
         self.queue_server_packet(Packet(HELLO, hello))
 
     def filter_client_caps(self, remove=CLIENT_REMOVE_CAPS) -> dict:
-        fc = self.filter_caps(self.caps, remove, self.server_protocol)
+        fc = self.filter_caps(self.caps, remove)
         # the display string may override the username:
         if username := self.disp_desc.get("username"):
             fc["username"] = username
@@ -275,9 +272,9 @@ class ProxyInstance:
     def filter_server_caps(self, caps: typedict) -> dict:
         self.server_protocol.enable_encoder_from_caps(caps)
         self.server_protocol.remote_compressors = caps.strtupleget("compressors")
-        return self.filter_caps(caps, ("aliases",), self.client_protocol)
+        return self.filter_caps(caps, ("aliases",))
 
-    def filter_caps(self, caps: typedict, prefixes: Iterable[str], proto=None) -> dict:
+    def filter_caps(self, caps: typedict, prefixes: Iterable[str]) -> dict:
         # removes caps that overrides / does not use:
         pcaps = {}
         removed = []
@@ -289,9 +286,6 @@ class ProxyInstance:
         log("filtered out %s matching %s", removed, prefixes)
         # replace the network caps with the proxy's own:
         pcaps |= get_network_caps() | get_digest_caps()
-        if self.cipher_mode:
-            from xpra.server.subsystem.encryption import proto_crypto_caps
-            pcaps |= proto_crypto_caps(proto)
         # then add the proxy info:
         pcaps["proxy"] = dict(self.proxy_info)
         return pcaps
@@ -458,18 +452,6 @@ class ProxyInstance:
             self.schedule_server_ping()
             maxw, maxh = c.intpair("max_desktop_size", (4096, 4096))
             caps = self.filter_server_caps(c)
-            # add new encryption caps:
-            if self.cipher:
-                # pylint: disable=import-outside-toplevel
-                from xpra.net.crypto import crypto_backend_init, new_cipher_caps, DEFAULT_PADDING
-                crypto_backend_init()
-                enc_caps = self.caps.dictget("encryption")
-                padding_options = typedict(enc_caps or {}).strtupleget("padding.options", [DEFAULT_PADDING])
-                caps["encryption"] = new_cipher_caps(self.client_protocol,
-                                                     self.cipher, self.cipher_mode, self.encryption_key,
-                                                     padding_options,
-                                                     enc_caps.boolget("always-pad", False),
-                                                     enc_caps.boolget("stream", True))
             # may need to bump packet size:
             proto.max_packet_size = max(MAX_PACKET_SIZE, maxw * maxh * 4 * 4)
             packet = Packet(HELLO, caps)

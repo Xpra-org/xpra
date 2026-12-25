@@ -398,19 +398,21 @@ class TestKeycloakAuthenticator(unittest.TestCase):
     def test_client_refuses_unencrypted_keycloak_challenge(self):
         from xpra.client.base.challenge import Challenge
         proto = SocketProtocol.__new__(SocketProtocol)
-        proto.cipher_out_name = "AES"
         proto.secure_channel = None
         proto._conn = SimpleNamespace(socktype="tcp", options={})
         client_challenge = MagicMock()
         client_challenge.client._protocol = proto
         packet = Packet("challenge", b"authorization-url", {}, "keycloak", "hmac+sha256", "keycloak")
-        self.assertTrue(proto.is_sending_encrypted())
+        self.assertFalse(proto.is_sending_encrypted())
         self.assertFalse(Challenge.validate_challenge_packet(client_challenge, packet))
         client_challenge.auth_error.assert_called_once()
         client_challenge.get_subsystem.assert_not_called()
 
         proto._conn.socktype = "ssl"
-        proto.cipher_out_name = ""
+        self.assertTrue(Challenge.validate_challenge_packet(client_challenge, packet))
+
+        proto._conn.socktype = "tcp"
+        proto.secure_channel = MagicMock()
         self.assertTrue(Challenge.validate_challenge_packet(client_challenge, packet))
 
 

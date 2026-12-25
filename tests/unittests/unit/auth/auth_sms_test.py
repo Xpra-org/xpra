@@ -319,8 +319,7 @@ class SMSAuthTest(unittest.TestCase):
         handlers = [Handler(challenge_prompt_function=lambda _label: next(answers)) for _ in range(3)]
         client = make_challenge_client(handlers[0], "alice", captured, errors)
         client.challenge_handlers = handlers
-        with patch.object(AuthenticationManager, "setup_encryption", return_value={}), \
-                patch("xpra.server.auth.GLib.idle_add") as accepted, patch("xpra.server.auth.GLib.timeout_add") as failed:
+        with patch("xpra.server.auth.GLib.idle_add") as accepted, patch("xpra.server.auth.GLib.timeout_add") as failed:
             challenge = manager.verify_auth(proto, Packet("hello", dict(caps)), caps)
             while challenge is not None:
                 self.assertLess(len(captured), 3)

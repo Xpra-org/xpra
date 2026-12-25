@@ -34,6 +34,7 @@ from xpra.net.control.common import ArgsControlCommand, ControlError
 from xpra.server.session_registry import Session
 from xpra.server.session_registry.helper import load_session_registry
 from xpra.util.child_reaper import get_child_reaper
+from xpra.scripts.connection import redact_key
 from xpra.scripts.parsing import MODE_ALIAS
 from xpra.util.parsing import str_to_bool
 from xpra.config import InitException, InitExit
@@ -710,7 +711,7 @@ class ProxyServer(ServerCore):
                 # The registry can resolve one session with multiple transports.
                 display = displays[0]
             else:
-                nosession("please specify a display, more than one is available: " + csv(sorted(displays)))
+                nosession("please specify a display, more than one is available: " + redact_key(csv(sorted(displays))))
                 return
 
         connect = c.boolget("connect", True)
@@ -719,7 +720,7 @@ class ProxyServer(ServerCore):
         log("connect=%s, connect_test_request=%s", connect, ctr)
         if not connect or ctr:
             log("proxy_session: not connecting to the session")
-            hello = {"display": display}
+            hello = {"display": redact_key(display)}
             if socket_path:
                 hello["socket-path"] = socket_path
             # echo mode if present:
@@ -732,12 +733,14 @@ class ProxyServer(ServerCore):
             log("stop_server_subprocess() proc=%s", proc)
             stop_proc(proc, "server-subprocess")
 
+        # `display` is logged, and shown to other users via `info` requests:
+        uri, display = display, redact_key(display)
         log("start_proxy(%s, {..}, %s) using server display at: %s", client_proto, auth_caps, display)
 
         opts = make_defaults_struct(username=username, uid=uid, gid=gid)
         opts.username = username
         try:
-            disp_desc = parse_display_name(opts, display)
+            disp_desc = parse_display_name(opts, uri)
         except (InitException, InitExit, ValueError) as e:
             stop_server_subprocess()
             nosession("invalid display string")
@@ -763,15 +766,9 @@ class ProxyServer(ServerCore):
             return
         log("server connection=%s", server_conn)
 
-        cipher = cipher_mode = ""
-        encryption_key = b""
-        if auth_caps:
-            if cipher := auth_caps.get("cipher"):
-                from xpra.net.crypto import DEFAULT_MODE  # pylint: disable=import-outside-toplevel
-                cipher_mode = auth_caps.get("cipher.mode", DEFAULT_MODE)
-                encryption_key = self.get_encryption_key(client_proto.authenticators, client_proto.keyfile)
-
-        use_thread = PROXY_INSTANCE_THREADED
+        # the encryption state cannot be moved to another process:
+        encrypted = bool(client_proto.secure_channel or server_conn.secure_channel)
+        use_thread = PROXY_INSTANCE_THREADED or encrypted
         if not use_thread and PROXY_SSL_THREADED:
             client_socktype = get_socktype(client_proto)
             server_socktype = disp_desc["type"]
@@ -787,7 +784,7 @@ class ProxyServer(ServerCore):
             from xpra.server.proxy.instance_thread import ProxyInstanceThread
             pit = ProxyInstanceThread(session_options, self.pings,
                                       client_proto, server_conn,
-                                      disp_desc, cipher, cipher_mode, encryption_key, c)
+                                      disp_desc, c)
             pit.stopped = self.reap
             pit.run()
             self.instances[pit] = (False, display, None)
@@ -824,7 +821,7 @@ class ProxyServer(ServerCore):
                 process = ProxyInstanceProcess(uid, gid, env_options, session_options, self.socket_dirs,
                                                self.pings,
                                                client_conn, disp_desc, client_state,
-                                               cipher, cipher_mode, encryption_key, server_conn, c, message_queue)
+                                               server_conn, c, message_queue)
                 log("starting %s from pid=%s", process, os.getpid())
                 self.instances[process] = (True, display, message_queue)
                 process.start()
@@ -885,21 +882,13 @@ class ProxyServer(ServerCore):
         authlog.info("brokering live session %r to %s",
                      session.session_name or session.uuid, get_socktype(client_proto))
 
-        cipher = cipher_mode = ""
-        encryption_key = b""
-        if auth_caps:
-            if cipher := auth_caps.get("cipher"):
-                from xpra.net.crypto import DEFAULT_MODE  # pylint: disable=import-outside-toplevel
-                cipher_mode = auth_caps.get("cipher.mode", DEFAULT_MODE)
-                encryption_key = self.get_encryption_key(client_proto.authenticators, client_proto.keyfile)
-
         # the instance thread sends the `handover` packet to the registered server
         # before splicing packets through this connection:
         from xpra.server.proxy.instance_thread import ProxyInstanceThread
         disp_desc = {"type": get_socktype(endpoint), "display": session.session_name or session.uuid}
         pit = ProxyInstanceThread(session.session_options, self.pings,
                                   client_proto, endpoint._conn,
-                                  disp_desc, cipher, cipher_mode, encryption_key, c,
+                                  disp_desc, c,
                                   server_protocol=endpoint)
         pit.stopped = self.reap
         pit.run()

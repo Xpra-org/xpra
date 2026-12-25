@@ -135,8 +135,12 @@ class SSLUpgrade(StubClientSubsystem):
         self.server_pin_data = b""
         self.upgrade_pending = False
 
+    def is_encrypted(self) -> bool:
+        # a new connection would not have the encrypted channel:
+        return bool(getattr(self.client._protocol, "secure_channel", None))
+
     def get_caps(self) -> dict[str, bool]:
-        return {"ssl-upgrade": True}
+        return {} if self.is_encrypted() else {"ssl-upgrade": True}
 
     def parse_server_capabilities(self, c: typedict) -> bool:  # pylint: disable=unused-argument
         self.remove_packet_handlers(SSL_UPGRADE)
@@ -144,6 +148,9 @@ class SSLUpgrade(StubClientSubsystem):
 
     @packet_handler(SSL_UPGRADE, early=True)
     def _process_ssl_upgrade(self, packet: Packet) -> None:
+        if self.is_encrypted():
+            self.client.warn_and_quit(ExitCode.SSL_FAILURE, "unexpected SSL upgrade offer")
+            return
         if self.upgrade_pending:
             self.client.warn_and_quit(ExitCode.SSL_FAILURE, "received more than one SSL upgrade offer")
             return

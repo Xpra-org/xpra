@@ -19,8 +19,10 @@ from xpra.net import compression, packet_encoding
 from xpra.net.bytestreams import SocketConnection
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
+from xpra.net.crypto import EncryptionOptions
 from xpra.net.packet_type import CONNECTION_CLOSE, GIBBERISH, HELLO, INVALID, SSL_UPGRADE
 from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
+from xpra.server.auth import AuthenticationManager
 from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.network import NetworkServer
 from unit.test_util import silence_error
@@ -66,6 +68,69 @@ class NetworkServerTest(unittest.TestCase):
         self.assertTrue(proto.is_closed())
         self.assertNotIn(proto, net._potential_protocols)
         self.assertFalse(net.too_many_connections("tcp"))
+
+    def make_encryption_server(self, **options):
+        auth = AuthenticationManager()
+        auth.auth_classes["tcp"] = ()
+        net = NetworkServer(SimpleNamespace(subsystems={"auth": auth}, process_packet=Mock()))
+        conn = Mock(spec=SocketConnection, secure_channel="previous")
+        conn.socktype = conn.socktype_wrapped = "tcp"
+        conn.remote = ("127.0.0.1", 12345)
+        conn.options = options
+        return net, conn
+
+    def test_encryption(self):
+        encryption = EncryptionOptions(b"0" * 32, 0)
+        with patch.object(SocketProtocol, "start") as start, \
+                patch.object(NetworkServer, "schedule_verify_connection_accepted"):
+            net, conn = self.make_encryption_server()
+            proto = net.make_protocol("tcp", conn, conn.options)
+            self.assertIsNone(proto.secure_channel)
+            start.assert_called_once()
+            # some callers do not give us the listener's options:
+            for socket_options in (None, {}):
+                net, conn = self.make_encryption_server(encryption=encryption)
+                proto = net.make_protocol("tcp", conn, conn.options if socket_options is None else socket_options)
+                self.assertIsNotNone(proto.secure_channel)
+                self.assertIs(proto.secure_channel, conn.secure_channel)
+                self.assertFalse(proto.secure_channel.initiator)
+            start.reset_mock()
+            # protocols which don't use the channel:
+            for proto in (SimpleNamespace(), SimpleNamespace(secure_channel=None)):
+                net, conn = self.make_encryption_server(encryption=encryption)
+                with self.assertRaisesRegex(ValueError, "cannot be used with encryption"):
+                    net.do_make_protocol("rfb", conn, {}, Mock(return_value=proto))
+                self.assertEqual(list(net._potential_protocols), [])
+            # no key and no password:
+            net, conn = self.make_encryption_server(encryption=EncryptionOptions(b"", 0), auth="allow")
+            with self.assertRaisesRegex(ValueError, "no password"):
+                net.make_protocol("tcp", conn, conn.options)
+            start.assert_not_called()
+
+    def test_encryption_upgrades(self):
+        net, _ = self.make_encryption_server()
+        encryption = EncryptionOptions(b"0" * 32, 0)
+        for upgrade in ("ssh", "rfb", "rdp"):
+            self.assertFalse(net.can_upgrade("tcp", upgrade, {"encryption": encryption, upgrade: "yes"}))
+
+    def test_encryption_password_required(self):
+        net, _ = self.make_encryption_server()
+        no_key = EncryptionOptions(b"", 0)
+        for options, valid in (
+            ({}, True),
+            ({"encryption": EncryptionOptions(b"0" * 32, 0)}, True),
+            ({"encryption": no_key, "auth": "password(value=foo)"}, True),
+            ({"encryption": no_key}, False),
+            ({"encryption": no_key, "auth": "allow"}, False),
+        ):
+            with self.subTest(options=options):
+                net.sockets = [SimpleNamespace(socktype="tcp", options=options)]
+                if valid:
+                    net.verify_encryption_passwords()
+                    continue
+                with self.assertRaisesRegex(InitExit, "requires a key or a password") as cm:
+                    net.verify_encryption_passwords()
+                self.assertEqual(cm.exception.status, ExitCode.ENCRYPTION)
 
     def test_connection_close_is_cleaned(self):
         # this packet can be sent before authentication:
@@ -307,9 +372,9 @@ class NetworkServerTest(unittest.TestCase):
         packet_encoding.init_encoders("none")
         process_packet = Mock()
         network = NetworkServer(SimpleNamespace(process_packet=process_packet, subsystems={}))
-        conn = Mock()
+        conn = Mock(options={})
         data = b"compressed input"
-        info = socket_handler.PacketReadInfo(FLAGS_RENCODEPLUS, BROTLI_FLAG | 1, 0, len(data), 0, len(data))
+        info = socket_handler.PacketReadInfo(FLAGS_RENCODEPLUS, BROTLI_FLAG | 1, 0, len(data))
 
         with patch.object(socket_handler.SocketProtocol, "start"), \
                 patch.object(NetworkServer, "schedule_verify_connection_accepted"):
