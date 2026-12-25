@@ -461,6 +461,7 @@ cdef class Encoder:
 
     cdef dict make_client_options(self, data, MFEncodedFrame *frame):
         """ the options for a frame the MFT handed back, from `compress_image` or `flush` """
+        cdef MFTuningInfo tuning
         client_options: dict[str, Any] = {
             "frame"     : int(self.frames),
         }
@@ -473,6 +474,12 @@ cdef class Encoder:
             client_options["type"] = "IDR"
         if frame.delayed > 0:
             client_options["delayed"] = frame.delayed
+            if self.frames == 0:
+                mf_encoder_get_tuning_info(self.context, &tuning)
+                if tuning.bframes == 0:
+                    # the frames are late, but still in order.
+                    # (if the MFT did not let us turn b-frames off, then we can't tell)
+                    client_options["b-frames"] = False
         if self.frames == 0:
             client_options["profile"] = self.profile
         self.frames += 1

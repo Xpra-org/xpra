@@ -431,6 +431,9 @@ cdef class Encoder:
         if self.delayed:
             self.delayed = max(0, self.delayed - 1)
             client_options["delayed"] = self.delayed
+            if self.frames == 0 and self.delayed:
+                # the frames are late, but still in order (see `GopRefDist` in `vpl_encode.c`):
+                client_options["b-frames"] = False
         if self.range_pending or (self.frames == 0 and not self.full_range):
             client_options["full-range"] = bool(self.full_range)
             self.range_pending = 0
