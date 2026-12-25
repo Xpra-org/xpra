@@ -247,8 +247,10 @@ cdef object get_caps(AMFCaps *caps, dict props):
     def query_variant(prop: str) -> None:
         check(AMFVariantInit(&var), "AMF variant initialization")
         cdef wchar_t *wprop = PyUnicode_AsWideCharString(prop, NULL)
-        check(caps.pVtbl.GetProperty(caps, wprop, &var), f"query {prop} caps")
-        PyMem_Free(wprop)
+        try:
+            check(caps.pVtbl.GetProperty(caps, wprop, &var), f"query {prop} caps")
+        finally:
+            PyMem_Free(wprop)
 
     def get_int64(prop: str) -> int:
         query_variant(prop)
