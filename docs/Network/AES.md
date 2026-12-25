@@ -83,10 +83,20 @@ Links also support `encryption`, `keydata` and `padding`, ie: `xpra+tcp://host:1
 Use a hexadecimal key: the `+` found in some base64 keys has a different meaning in links.\
 Links can't use `keyfile`, and they can't enable encryption with `attach-urls=strict`: these links are refused.
 
+<div class="docs-section-heading" markdown="1">
+
+## Web browsers
+
+</div>
+
+The [HTML5 client](https://github.com/Xpra-org/xpra-html5) can use the same keys and passwords, from its connection form or using parameters, ie: `http://localhost:10000/?encryption=AES&key=...`\
+This only works with pages loaded from `https` or `localhost`, and requires Chrome 133, Firefox 130, Safari 17 or later.\
+The server's web pages are not encrypted: use [SSL](SSL.md) if the network is not trusted.
+
 <details markdown="1">
   <summary>Upgrading from an earlier version</summary>
 
-This is not compatible with the encryption used in earlier versions: both ends must be upgraded.
+This is not compatible with the encryption used in earlier versions: both ends must be upgraded, including the HTML5 client.
 
 * the `--encryption`, `--tcp-encryption`, `--encryption-keyfile` and `--tcp-encryption-keyfile` options have been removed, use the options of each connection instead. The configuration files that still use them must be updated
 * `AES-CBC`, `AES-CFB`, `AES-CTR` and `AES-GCM` are no longer valid, use `AES`
@@ -100,7 +110,7 @@ This is not compatible with the encryption used in earlier versions: both ends m
 * anyone with the key or password can impersonate the server
 * `padding` does not hide when packets are sent, or the size of larger packets such as screen updates
 * clients that do not have the key cannot use an encrypted local socket: `ssh` connections, printer forwarding and commands like `xpra info :10`
-* the web server does not use this encryption for its pages, only for the websocket connections: use [SSL](SSL.md) to protect the HTML5 client itself. Web browsers also require `https` or `localhost` to be able to use encryption
+* the web server does not use this encryption for its pages, only for the websocket connections
 * the [proxy server](../Usage/Proxy-Server.md) handles encrypted connections in its own process, without switching to the user's `uid` and `gid`. Encryption is not end-to-end: each side of the proxy is encrypted separately
 * use `keyfile` rather than `keydata` in the proxy's list of sessions
 * sockets created by systemd can't be encrypted

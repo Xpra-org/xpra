@@ -166,7 +166,7 @@ Production client, widely deployed; runs in any modern browser and requires an x
 | Feature                 | Notes                                                                                                                             |
 |-------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
 | Transports              | The `quic` marker is `WebTransport`, still experimental                                                                           |
-| Transport security      | HTTPS/WSS through the browser's TLS stack; application-level AES (CBC/CTR/CFB)                                                    |
+| Transport security      | HTTPS/WSS through the browser's TLS stack; [AES encryption](../Network/AES.md) with `https` or `localhost` pages                  |
 | Authentication          | HMAC-SHA256 password; refuses to send passwords over unencrypted remote links                                                     |
 | Forwarded windows       | Create / destroy / draw / move / resize / raise                                                                                   |
 | Advanced window state   | Fullscreen, maximize/minimize, above/below, modal, opacity and the server's window border, confined to the browser canvas         |
