@@ -9,14 +9,9 @@ import socket as pysocket
 import os
 from libc.errno cimport errno       # pylint: disable=syntax-error
 from libc.string cimport memset   # pylint: disable=syntax-error
+from posix.fcntl cimport O_RDONLY, open
+from posix.unistd cimport close
 
-
-cdef extern from "unistd.h":
-    int close(int fd)
-
-cdef extern from "fcntl.h":
-    int O_RDONLY
-    int open(const char *pathname, int flags)
 
 cdef extern from "sys/ioctl.h":
     int ioctl(int fd, unsigned long request, ...)

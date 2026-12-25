@@ -4,7 +4,7 @@
 # later version. See the file COPYING for details.
 
 from libc.stdint cimport uint32_t, uint64_t, int32_t
-from libc.time cimport timespec
+from posix.time cimport timespec
 
 ctypedef void wlr_session
 ctypedef void wlr_swapchain

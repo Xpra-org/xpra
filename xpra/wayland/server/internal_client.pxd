@@ -67,7 +67,6 @@ cdef extern from "wayland-client.h":
 
 cdef extern from "unistd.h":
     int socketpair(int domain, int type, int protocol, int sv[2])
-    int close(int fd)
 
     # Socket constants
     int AF_UNIX

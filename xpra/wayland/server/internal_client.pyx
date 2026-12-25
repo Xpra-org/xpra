@@ -4,6 +4,7 @@
 # later version. See the file COPYING for details.
 
 from libc.stdint cimport uint32_t, uintptr_t
+from posix.unistd cimport close
 
 from xpra.log import Logger
 

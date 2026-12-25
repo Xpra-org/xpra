@@ -18,16 +18,11 @@ from xpra.wayland.server.colourspace import get_colourspace as parse_colourspace
 
 from libc.string cimport memset
 from libc.stdint cimport uintptr_t, uint32_t
-from libc.time cimport timespec
+from posix.time cimport CLOCK_MONOTONIC, clock_gettime, timespec
 
 from xpra.buffers.membuf cimport getbuf, MemBuf
 from xpra.wayland.server.events cimport ListenerObject
 from xpra.wayland.server.pixman cimport pixman_region32_t, pixman_box32_t, pixman_region32_rectangles
-
-cdef extern from "time.h":
-    int clock_gettime(int clk_id, timespec *tp)
-    cdef int CLOCK_MONOTONIC
-
 
 from xpra.wayland.server.wlroots cimport (
     wlr_surface, wlr_buffer, wlr_texture, wlr_client_buffer, wlr_box, wlr_fbox,
