@@ -4,6 +4,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import unittest
 
 from xpra.net import packet_encoding
@@ -43,6 +44,23 @@ class TestPacketEncoding(unittest.TestCase):
         for length in (b"9" * 40, b"4294967296", b"2147483648", b"100"):
             with self.assertRaises(ValueError):
                 rencodeplus.loads(length + b"/" + b"x" * 10)
+
+    @unittest.skipUnless(os.path.exists("/proc/self/statm"), "requires /proc")
+    def test_rencodeplus_encoder_errors(self):
+        from xpra.net.rencodeplus import rencodeplus
+
+        def rss() -> int:
+            with open("/proc/self/statm", encoding="latin1") as f:
+                return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+        # the output buffer must be freed when encoding fails part way through:
+        data = b"x" * 1024 * 1024
+        for invalid in (object(), 10 ** 70, "\ud800"):
+            start = rss()
+            for _ in range(64):
+                with self.assertRaises((TypeError, ValueError)):
+                    rencodeplus.dumps((data, invalid))
+            self.assertLess(rss() - start, 32 * len(data), f"memory leak encoding {type(invalid)}")
 
 
 def main():

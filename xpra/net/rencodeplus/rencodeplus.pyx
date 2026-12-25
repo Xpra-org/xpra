@@ -160,17 +160,21 @@ cdef inline double swap_byte_order_double(char *c) noexcept nogil:
 
 
 cdef void write_buffer_char(char **buf, unsigned int *pos, char c):
-    buf[0] = <char*>realloc(buf[0], pos[0] + 1)
-    if buf[0] == NULL:
+    cdef char *new_buf = <char*>realloc(buf[0], pos[0] + 1)
+    if new_buf == NULL:
+        # `buf` is still valid, `dumps` will free it
         raise MemoryError("Error in realloc, 1 byte needed")
+    buf[0] = new_buf
     memcpy(&buf[0][pos[0]], &c, 1)
     pos[0] += 1
 
 
 cdef void write_buffer(char **buf, unsigned int *pos, void* data, int size):
-    buf[0] = <char*>realloc(buf[0], pos[0] + size)
-    if buf[0] == NULL:
+    cdef char *new_buf = <char*>realloc(buf[0], pos[0] + size)
+    if new_buf == NULL:
+        # `buf` is still valid, `dumps` will free it
         raise MemoryError(f"Error in realloc, {size} bytes needed")
+    buf[0] = new_buf
     memcpy(&buf[0][pos[0]], data, size)
     pos[0] += size
 
@@ -240,12 +244,15 @@ cdef inline void encode_memoryview(char **buf, unsigned int *pos, mem):
     if PyObject_GetBuffer(mem, &mv, PyBUF_ANY_CONTIGUOUS):
         raise ValueError(f"failed to read data from {type(mem)}")
     cdef int lx = mv.len
-    s = b"%i/" % lx
-    cdef char *p = s
-    write_buffer(buf, pos, p, len(s))
-    p = <char *> mv.buf
-    write_buffer(buf, pos, <char *>p, lx)
-    PyBuffer_Release(&mv)
+    cdef char *p
+    try:
+        s = b"%i/" % lx
+        p = s
+        write_buffer(buf, pos, p, len(s))
+        p = <char *> mv.buf
+        write_buffer(buf, pos, <char *>p, lx)
+    finally:
+        PyBuffer_Release(&mv)
 
 
 cdef inline void encode_bytes(char **buf, unsigned int *pos, bytes x):
@@ -368,10 +375,11 @@ def dumps(data) -> SizedBuffer:
     """
     cdef char *buf = NULL
     cdef unsigned int pos = 0
-    encode(&buf, &pos, data)
-    ret = buf[:pos]
-    free(buf)
-    return ret
+    try:
+        encode(&buf, &pos, data)
+        return buf[:pos]
+    finally:
+        free(buf)
 
 
 cdef inline signed char decode_char(char *data, unsigned int *pos, long long data_length):
