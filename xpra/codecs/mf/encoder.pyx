@@ -14,7 +14,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.codecs.constants import (
-    VideoSpec, ColorRange, EncodingNotSupported,
+    VideoSpec, ColorRange, EncodingNotSupported, check_plane_buffer,
     get_profile, get_level, get_level_value, get_level_tuple, is_screen_content,
 )
 from xpra.util.env import envint, envbool, first_time
@@ -771,6 +771,10 @@ cdef class Encoder:
             for i in range(3):
                 if PyObject_GetBuffer(pixels[i], &py_buf[i], PyBUF_ANY_CONTIGUOUS):
                     raise ValueError("failed to read pixel plane %d from %s" % (i, type(pixels[i])))
+                # the U and V planes are subsampled in both directions, rounding up:
+                div = 2 if i else 1
+                check_plane_buffer(py_buf[i].len, (width + div - 1) // div, (height + div - 1) // div,
+                                   strides[i], 1, "YUV420P plane %s" % "YUV"[i])
             y_ptr = <const uint8_t *> py_buf[0].buf
             u_ptr = <const uint8_t *> py_buf[1].buf
             v_ptr = <const uint8_t *> py_buf[2].buf

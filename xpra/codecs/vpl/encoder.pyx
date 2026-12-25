@@ -15,7 +15,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.codecs.constants import (
-    VideoSpec, EncodingNotSupported, get_profile, get_level, get_level_value, get_level_tuple, is_screen_content, is_video_content,
+    VideoSpec, EncodingNotSupported, check_plane_buffer, get_profile, get_level, get_level_value, get_level_tuple, is_screen_content, is_video_content,
 )
 from xpra.codecs.image import ImageWrapper
 from xpra.util.objects import typedict, AtomicInteger
@@ -479,6 +479,9 @@ cdef class Encoder:
                     raise ValueError("failed to read NV12 Y plane from %s" % type(pixels[0]))
                 if PyObject_GetBuffer(pixels[1], &uv_buf, PyBUF_ANY_CONTIGUOUS):
                     raise ValueError("failed to read NV12 UV plane from %s" % type(pixels[1]))
+                check_plane_buffer(y_buf.len, self.width, self.height, y_stride, 1, "NV12 Y plane")
+                # the UV plane has half the rows, each with `width / 2` pairs of samples:
+                check_plane_buffer(uv_buf.len, self.width, self.height // 2, uv_stride, 1, "NV12 UV plane")
                 with nogil:
                     status = vpl_encoder_encode(self.context,
                                                 <const uint8_t *> y_buf.buf, y_stride,
