@@ -1034,7 +1034,7 @@ class WindowBackingBase:
                 restart("transient decoding error")
                 fire_paint_callbacks(callbacks, -1, "transient decoding error")
                 return
-            except (ValueError, AssertionError, RuntimeError, MemoryError) as e:
+            except (TypeError, ValueError, BufferError, AssertionError, RuntimeError, MemoryError) as e:
                 # the decoder has consumed part of the frame and its state is now
                 # out of sync with the encoder, so it cannot be re-used:
                 videolog("%s.decompress_image(..)", vd.get_type(), exc_info=True)

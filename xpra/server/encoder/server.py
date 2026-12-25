@@ -258,7 +258,7 @@ class EncoderServer(ServerBase):
                 bpp = 24
                 stride = 0
                 coding = encoding
-        except (ValueError, RuntimeError) as e:
+        except (TypeError, ValueError, BufferError, RuntimeError) as e:
             log("encode failed", exc_info=True)
             self.network.disconnect_client(proto, ConnectionMessage.SERVER_ERROR, f"failed to encode: {e}")
             return

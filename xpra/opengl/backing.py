@@ -1605,7 +1605,7 @@ class GLWindowBackingBase(WindowBackingBase):
             log.warn(f"Warning: transient error decoding {coding!r} frame with nvdec: {e}")
             self.do_clean_video_decoder()
             return False
-        except (ValueError, AssertionError, RuntimeError, MemoryError) as e:
+        except (TypeError, ValueError, BufferError, AssertionError, RuntimeError, MemoryError) as e:
             # the decoder has consumed part of the frame and its state is now
             # out of sync with the encoder, so it cannot be re-used:
             log("do_paint_nvdec_video", exc_info=True)

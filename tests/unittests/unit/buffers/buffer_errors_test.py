@@ -7,6 +7,7 @@
 import unittest
 from collections.abc import Callable
 from importlib import import_module
+from types import NoneType
 
 from xpra.util.objects import typedict
 
@@ -62,13 +63,25 @@ class BufferErrorsTest(unittest.TestCase):
             self.verify(module, call, {NotABuffer: TypeError, strided: BufferError, released: ValueError})
 
     def test_buffer_context(self):
-        # `buffer_context` only raises `ValueError`, this is what the callers expect for invalid data:
         for module, call in (
             ("xpra.codecs.webp.decoder", lambda m, v: m.decompress_to_rgb(v, typedict())),
             ("xpra.codecs.avif.decoder", lambda m, v: m.decompress(v, typedict())),
             ("xpra.net.websockets.mask", lambda m, v: m.hybi_mask(b"1234", v)),
         ):
-            self.verify(module, call, {NotABuffer: ValueError, strided: ValueError, released: ValueError})
+            self.verify(module, call, {
+                NotABuffer: TypeError, strided: BufferError, released: ValueError,
+                NoneType: TypeError, bytes: ValueError,
+            })
+
+    def test_buffer_context_class(self):
+        # the win32 client uses this class directly:
+        def enter(m, v):
+            with m.BufferContext(v):
+                """ entering the context is enough """
+        self.verify("xpra.buffers.membuf", enter, {
+            NotABuffer: TypeError, strided: BufferError, released: ValueError,
+            NoneType: TypeError, int: TypeError,
+        })
 
 
 def main():

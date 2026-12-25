@@ -125,18 +125,13 @@ cdef class BufferContext:
     cdef object obj
 
     def __init__(self, obj):
-        if not obj:
-            raise ValueError(f"invalid buffer object {obj!r} evaluates to False ({type(obj)}")
         self.obj = obj
         memset(&self.py_buf, 0, sizeof(Py_buffer))
 
     def __enter__(self):
         if self.py_buf.buf != NULL:
             raise RuntimeError("invalid state: buffer has already been obtained")
-        try:
-            PyObject_GetBuffer(self.obj, &self.py_buf, PyBUF_ANY_CONTIGUOUS)
-        except (TypeError, BufferError) as e:
-            raise ValueError(f"failed to access buffer of {type(self.obj)}: {e}") from e
+        PyObject_GetBuffer(self.obj, &self.py_buf, PyBUF_ANY_CONTIGUOUS)
         return self
 
     def __exit__(self, *_args):
@@ -190,7 +185,7 @@ cdef class MemBufContext:
 
 cdef object buffer_context(object obj):
     if obj is None:
-        raise ValueError(f"no buffer")
+        raise TypeError("no buffer")
     if len(obj)==0:
         raise ValueError(f"empty {type(obj)} buffer")
     if isinstance(obj, MemBuf):
