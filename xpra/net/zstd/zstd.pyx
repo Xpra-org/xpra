@@ -302,6 +302,8 @@ cdef class stream_compressor:
 
 cdef class stream_decompressor:
     cdef ZSTD_DStream* state
+    # True once a frame has been fully decoded, and until more data is received:
+    cdef readonly bint complete
 
     def __cinit__(self):
         self.state = ZSTD_createDStream()
@@ -318,8 +320,14 @@ cdef class stream_decompressor:
         cdef size_t r = ZSTD_initDStream(self.state)
         if ZSTD_isError(r):
             raise_zstd_error(r, "ZSTD_initDStream")
+        self.complete = False
 
     def decompress(self, data: SizedBuffer, maxsize: int = MAX_DECOMPRESSED_SIZE) -> bytes:
+        """
+        Returns all the data that can be decompressed so far,
+        check the `complete` attribute to detect truncated data.
+        `maxsize` only limits the size of the data returned by each call.
+        """
         cdef Py_buffer in_buf
         cdef ZSTD_inBuffer input
         cdef ZSTD_outBuffer output
@@ -341,6 +349,9 @@ cdef class stream_decompressor:
             input.src = in_buf.buf
             input.size = in_buf.len
             input.pos = 0
+            if input.size == 0:
+                return b""
+            self.complete = False
             while True:
                 out_buf = getbuf(out_size, True)
                 out_ptr = <uint8_t*> out_buf.get_mem()
@@ -357,10 +368,10 @@ cdef class stream_decompressor:
                     if total > maxsize:
                         raise ValueError(f"zstd decompression would exceed maximum size allowed {maxsize}")
                     chunks.append((<char*> out_ptr)[:produced])
-                if r == 0 and input.pos >= input.size:
+                # if there is space left in the output buffer, then everything has been flushed:
+                if input.pos >= input.size and (r == 0 or produced < out_size):
+                    self.complete = r == 0
                     break
-                if input.pos >= input.size and produced == 0:
-                    raise ValueError("zstd decompressor expected more input data")
         finally:
             PyBuffer_Release(&in_buf)
         return b"".join(chunks)
@@ -384,4 +395,7 @@ def decompress(data: SizedBuffer, maxsize: int = MAX_DECOMPRESSED_SIZE):
         d = decompressor()
         return d.decompress(data, maxsize)
     sd = stream_decompressor()
-    return sd.decompress(data, maxsize)
+    value = sd.decompress(data, maxsize)
+    if not sd.complete:
+        raise ValueError("zstd decompressor expected more input data")
+    return value

@@ -60,10 +60,15 @@ class TestZstd(unittest.TestCase):
 
     def test_invalid_data(self) -> None:
         for data in (b"", b"\0", b"hello", b"\xff" * 1024):
-            for fn in (zstd.decompress, zstd.decompressor().decompress, zstd.stream_decompressor().decompress):
+            for fn in (zstd.decompress, zstd.decompressor().decompress):
                 with self.subTest(data=data[:16], fn=fn):
                     with self.assertRaises(ValueError):
                         fn(data)
+        # shorter input could be the start of a valid frame:
+        for data in (b"hello", b"\xff" * 1024):
+            with self.subTest(data=data[:16]):
+                with self.assertRaises(ValueError):
+                    zstd.stream_decompressor().decompress(data)
 
     def test_truncated(self) -> None:
         data = os.urandom(4096)
@@ -97,6 +102,39 @@ class TestZstd(unittest.TestCase):
                     zstd.decompressor().decompress(cdata)
                 self.assertEqual(zstd.stream_decompressor().decompress(cdata), data)
                 self.assertEqual(zstd.decompress(cdata), data)
+
+    def test_stream_partial(self) -> None:
+        for data in TEST_INPUTS:
+            sized = bytes(zstd.compress(data))
+            stream = self.stream_compress(data[:1000], data[1000:])
+            for cdata in (sized, stream):
+                for chunk_size in (1, 7, 1000, 200 * 1024):
+                    if len(cdata) // chunk_size > 10000:
+                        continue
+                    with self.subTest(size=len(data), chunk_size=chunk_size):
+                        d = zstd.stream_decompressor()
+                        self.assertFalse(d.complete)
+                        value = b""
+                        for i in range(0, len(cdata), chunk_size):
+                            self.assertFalse(d.complete)
+                            value += d.decompress(cdata[i:i + chunk_size])
+                        self.assertTrue(d.complete)
+                        # don't use `assertEqual`, the diff would be huge:
+                        self.assertTrue(value == data, "data does not match the original")
+                        # no data, no change:
+                        for _ in range(32):
+                            self.assertEqual(d.decompress(b""), b"")
+                        self.assertTrue(d.complete)
+
+    def test_stream_partial_flushed(self) -> None:
+        # flushed data must be available before the end of the frame:
+        c = zstd.stream_compressor()
+        d = zstd.stream_decompressor()
+        for data in (b"hello", b"*" * 1024 * 1024, os.urandom(1024)):
+            self.assertTrue(d.decompress(c.compress(data) + c.flush()) == data)
+            self.assertFalse(d.complete)
+        self.assertEqual(d.decompress(c.compress(b"", end_frame=True)), b"")
+        self.assertTrue(d.complete)
 
     def test_stream_flush(self) -> None:
         c = zstd.stream_compressor(5)
