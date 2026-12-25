@@ -698,10 +698,11 @@ class SocketProtocol:
             payload = data
             size = len(payload)
             if self.cipher_out_name:
+                if proto_flags & FLAGS_NOHEADER:
+                    raise RuntimeError(f"cannot send {packet_type!r} without a header when using encryption")
                 proto_flags |= FLAGS_CIPHER
                 payload, size = self.encrypt(data)
             if proto_flags & FLAGS_NOHEADER:
-                assert not self.cipher_out
                 # for plain/text packets (ie: gibberish response)
                 log("sending %s bytes without header", size)
                 items.append(payload)
