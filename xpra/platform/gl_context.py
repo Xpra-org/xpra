@@ -11,7 +11,10 @@ from xpra.platform import platform_import
 
 class NOGLContext:
     def __init__(self, _alpha=False):
-        raise NotImplementedError()
+        # the platform module could not be imported:
+        # try again, this time raising the `ImportError` so that the caller can report it
+        platform_import({}, "gl_context", True)
+        raise NotImplementedError("no OpenGL context implementation")
 
 
 GLContext = NOGLContext
