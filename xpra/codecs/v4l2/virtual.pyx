@@ -452,6 +452,7 @@ cdef class VirtualWebcam:
             assert input_strides[i]==stride, "invalid stride for plane %s: %s but expected %i" % (i, input_strides[i], stride)
 
         #allocate temporary buffer we use for writing to the device:
+        #(it would leak if `PyObject_GetBuffer` failed below, but we have just verified the same planes)
         cdef size_t l = self.framesize + self.rowstride
         cdef uint8_t* buf = <uint8_t*> memalign(l)
         assert buf!=NULL, "failed to allocate temporary output buffer"
