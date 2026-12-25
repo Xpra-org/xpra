@@ -21,7 +21,7 @@ from xpra.util.thread import check_main_thread
 from xpra.codecs.loader import get_codec
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.video import getVideoHelper, VdictEntry, CodecSpec
-from xpra.codecs.constants import TransientCodecException, CodecStateException, EncodingNotSupported
+from xpra.codecs.constants import TransientCodecException, EncodingNotSupported
 from xpra.codecs.protocols import VideoDecoder, ColorspaceConverter
 from xpra.constants import Gravity
 from xpra.common import PaintCallbacks, noop
@@ -977,9 +977,6 @@ class WindowBackingBase:
                 videolog("paint_with_video_decoder: info=%s", vd.get_info())
             try:
                 img = vd.decompress_image(img_data, options)
-            except CodecStateException as e:
-                restart(str(e))
-                img = None
             except TransientCodecException as e:
                 videolog("%s.decompress_image(..)", vd.get_type(), exc_info=True)
                 videolog.warn(f"Warning: transient error decoding {coding!r} frame with {vd.get_type()}: {e}")

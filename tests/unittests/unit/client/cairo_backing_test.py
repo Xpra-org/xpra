@@ -139,6 +139,31 @@ def _make_backing(wid=1, alpha=True, w=100, h=100):
 
 class TestVideoDecoderLoss(unittest.TestCase):
 
+    def test_video_decoder_state_error(self):
+        from unittest.mock import Mock
+        from xpra.codecs.constants import CodecStateException
+        from xpra.util.objects import typedict
+
+        for options in ({"frame": 1}, {"frame": 1, "delayed": 1}):
+            with self.subTest(options=options):
+                backing = _make_backing()
+                decoder = Mock()
+                decoder.get_encoding.return_value = "h264"
+                decoder.get_width.return_value = 10
+                decoder.get_height.return_value = 10
+                decoder.get_colorspace.return_value = "YUV420P"
+                decoder.decompress_image.side_effect = CodecStateException("decoder is closed")
+                backing._video_decoder = decoder
+                callback = Mock()
+
+                backing.paint_with_video_decoder("h264", b"frame", 0, 0, 10, 10, typedict(options), [callback])
+
+                callback.assert_called_once()
+                self.assertFalse(callback.call_args.args[0])
+                self.assertIn("decoder is closed", callback.call_args.args[1])
+                self.assertIsNone(backing._video_decoder)
+                decoder.clean.assert_called_once_with()
+
     def test_video_decoder_lost(self):
         from unittest.mock import Mock, patch
         from xpra.client.gui.window import backing as backing_module
