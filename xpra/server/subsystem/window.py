@@ -9,6 +9,7 @@ from typing import Any, NoReturn
 from collections.abc import Sequence
 
 from xpra.util.objects import typedict
+from xpra.util.str_fn import csv
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.server.source.window import WindowsConnection
 from xpra.platform.events import add_handler, remove_handler
@@ -77,7 +78,6 @@ class WindowServer(StubSubsystem):
             try:
                 # split on "," or "x":
                 pv = tuple(int(x.strip()) for x in v.replace(",", "x").split("x", 1))
-                assert len(pv) == 2
                 w, h = pv
                 if w <= 0 or h <= 0 or w >= 32768 or h >= 32768:
                     raise ValueError(f"invalid window size {w}x{h}")
@@ -108,9 +108,9 @@ class WindowServer(StubSubsystem):
         from xpra.util.parsing import parse_scaling_value, from0to100
         from xpra.net.control.common import parse_boolean_value, parse_4intlist
         ac = self.args_control
-        ac("focus", "give focus to the window id", validation=[int])
-        ac("map", "maps the window id", validation=[int])
-        ac("unmap", "unmaps the window id", validation=[int])
+        ac("focus", "give focus to the window id", min_args=1, max_args=1, validation=[int])
+        ac("map", "maps the window id", min_args=1, max_args=1, validation=[int])
+        ac("unmap", "unmaps the window id", min_args=1, max_args=1, validation=[int])
         ac("border", "set the default window border for clients, ie: 'red,10' or 'auto,5:off'", min_args=1, max_args=1)
         ac("show-all-windows", "make all the windows visible", max_args=0)
         ac("suspend", "suspend screen updates", max_args=0)
@@ -750,7 +750,8 @@ class WindowServer(StubSubsystem):
         if not isinstance(wid, int):
             raise ValueError(f"argument should have been an int, but found {type(wid)}")
         window = self.get_window(wid)
-        assert window, f"window {wid:#x} not found"
+        if not window:
+            control_error(f"window {wid:#x} not found")
         if window.is_tray():
             return f"cannot map tray window {wid:#x}"
         if window.is_OR():
@@ -771,7 +772,8 @@ class WindowServer(StubSubsystem):
         if not isinstance(wid, int):
             raise ValueError(f"argument should have been an int, but found {type(wid)}")
         window = self.get_window(wid)
-        assert window, f"window {wid:#x} not found"
+        if not window:
+            control_error(f"window {wid:#x} not found")
         if window.is_tray():
             return f"cannot unmap tray window {wid:#x}"
         if window.is_OR():
@@ -940,7 +942,8 @@ class WindowServer(StubSubsystem):
     def control_command_encoding(self, encoding: str, *args) -> str:
         if encoding in ("add", "remove"):
             cmd = encoding
-            assert len(args) > 0
+            if not args:
+                control_error(f"the encoding to {cmd} must be specified")
             encoding = args[0]
             wids = args[1:]
             for ws in tuple(self._ws_from_args(*wids)):
@@ -1077,12 +1080,14 @@ class WindowServer(StubSubsystem):
 
     def control_command_client_property(self, wid: int, uuid, prop: str, value, conv="") -> str:
         wid = int(wid)
-        conv_fn = {
+        CONVERSIONS = {
             "int": int,
             "float": float,
             "": str,
-        }.get(conv)
-        assert conv_fn
+        }
+        conv_fn = CONVERSIONS.get(conv)
+        if not conv_fn:
+            control_error(f"invalid property type {conv!r}, must be one of: " + csv(x for x in CONVERSIONS if x))
         typeinfo = "%s " % (conv or "string")
         value = conv_fn(value)
         self.client_properties.setdefault(wid, {}).setdefault(uuid, {})[prop] = value

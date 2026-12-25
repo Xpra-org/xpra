@@ -236,7 +236,7 @@ class ChildCommandServer(StubSubsystem):
         self.args_control("start", "executes the command arguments in the server context", min_args=1)
         self.args_control("start-child","executes the command arguments in the server context, "
                                         "as a 'child' (honouring exit-with-children)", min_args=1)
-        self.args_control("start-env", "modify the environment used to start new commands", min_args=1)
+        self.args_control("start-env", "modify the environment used to start new commands", min_args=1, max_args=3)
 
     def exec_on_last_client_exit(self, *args) -> None:
         log("exec_on_last_client_exit%s", args)
@@ -590,19 +590,21 @@ class ChildCommandServer(StubSubsystem):
         return "new %scommand started with pid=%s" % (["child ", ""][ignore], proc.pid)
 
     def control_command_start_env(self, action: str = "set", var_name: str = "", value=None) -> str:
+        from xpra.net.control.common import ControlError
         if action != "get" and not var_name:
-            raise RuntimeError("the environment variable name must be specified")
+            raise ControlError("the environment variable name must be specified")
         if action != "get" and not self.start_new_commands:
             # the server can still start commands of its own, ie: `start-on-connect`
-            from xpra.net.control.common import ControlError
             raise ControlError("this feature is currently disabled")
         if action == "unset":
-            assert value is None, f"invalid number of arguments for {action}"
+            if value is not None:
+                raise ControlError(f"invalid number of arguments for {action!r}: no value expected")
             if self.start_env.pop(var_name, None) is None:
                 return f"{var_name!r} is not set"
             return f"{var_name} unset"
         if action == "set":
-            assert value, "the value must be specified"
+            if not value:
+                raise ControlError(f"the value for {var_name!r} must be specified")
             self.start_env[var_name] = value
             return f"{var_name}={value}"
         if action == "get":

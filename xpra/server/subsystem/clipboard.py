@@ -308,9 +308,15 @@ class ClipboardManager(StubSubsystem):
     # Control Commands
     #########################################
 
-    def control_command_clipboard_direction(self, direction: str, *_args) -> str:
+    def get_enabled_helper(self):
         ch = self.helper
-        assert self.enabled and ch
+        if not self.enabled or not ch:
+            from xpra.net.control.common import ControlError
+            raise ControlError("clipboard sharing is disabled")
+        return ch
+
+    def control_command_clipboard_direction(self, direction: str, *_args) -> str:
+        ch = self.get_enabled_helper()
         direction = direction.lower()
         DIRECTIONS = ("to-server", "to-client", "both", "disabled")
         if direction not in DIRECTIONS:
@@ -325,8 +331,7 @@ class ClipboardManager(StubSubsystem):
         return msg
 
     def control_command_clipboard_limits(self, max_send: int, max_recv: int, *_args) -> str:
-        ch = self.helper
-        assert self.enabled and ch
+        ch = self.get_enabled_helper()
         ch.set_limits(max_send, max_recv)
         msg = f"clipboard send limit set to {max_send}, recv limit set to {max_recv} (single copy/paste)"
         log(msg)
