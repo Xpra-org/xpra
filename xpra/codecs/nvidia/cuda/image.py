@@ -6,6 +6,7 @@
 from collections.abc import Buffer
 from time import monotonic
 
+from xpra.common import roundup
 from xpra.util.env import numpy_import_context
 from xpra.codecs.image import ImageWrapper
 from xpra.log import Logger
@@ -19,6 +20,10 @@ with numpy_import_context("CUDA image wrapper import", True):
     from pycuda.driver import (
         pagelocked_empty,
         memcpy_dtoh_async,
+        mem_alloc,
+        mem_get_info,
+        Memcpy2D,
+        Stream,
         LogicError,
     )
 
@@ -108,3 +113,40 @@ class CUDAImageWrapper(ImageWrapper):
         except LogicError:  # pylint: disable=no-member @UndefinedVariable
             log("%s.clean()", self, exc_info=True)
         self.free()
+
+
+def copy_cuda_area(src: int, src_pitch: int, x: int, y: int, width: int, height: int,
+                   pixel_format: str, Bpp: int, cuda_context) -> CUDAImageWrapper:
+    """
+    Copy an area of the packed pixels found at the CUDA device address `src` to a new image,
+    which owns its device memory. The CUDA context must be active.
+    """
+    stream = Stream()
+    dst_pitch = roundup(width * Bpp, 16)
+    buffer_size = height * dst_pitch
+    cuda_device_buffer = mem_alloc(buffer_size)
+    if not cuda_device_buffer:
+        raise MemoryError(f"failed to allocate {buffer_size} bytes of CUDA device memory")
+    free, total = mem_get_info()
+    log("copy_cuda_area: %ix%i at %i,%i from %#x to %#x, size=%i, pitch=%i, device memory: free=%iMB, total=%iMB",
+        width, height, x, y, src, int(cuda_device_buffer), buffer_size, dst_pitch,
+        free // 1024 // 1024, total // 1024 // 1024)
+    copy = Memcpy2D()
+    copy.set_src_device(src)
+    copy.src_x_in_bytes = x * Bpp
+    copy.src_y = y
+    copy.src_pitch = src_pitch
+    copy.width_in_bytes = width * Bpp
+    copy.height = height
+    copy.set_dst_device(cuda_device_buffer)
+    copy.dst_x_in_bytes = 0
+    copy.dst_y = 0
+    copy.dst_pitch = dst_pitch
+    copy(stream)
+    image = CUDAImageWrapper(0, 0, width, height, (), pixel_format, Bpp * 8, dst_pitch, Bpp,
+                             ImageWrapper.PACKED, False, None)
+    image.stream = stream
+    image.cuda_device_buffer = cuda_device_buffer
+    image.cuda_context = cuda_context
+    image.buffer_size = buffer_size
+    return image
