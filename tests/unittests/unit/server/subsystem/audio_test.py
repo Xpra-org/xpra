@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from xpra.util.objects import AdHocStruct, typedict
@@ -40,6 +41,20 @@ class FakeAudioSource:
 
 
 class AudioMixinTest(ServerMixinTest):
+
+    def test_audio_output_skips_disabled_source(self):
+        from xpra.server.subsystem.audio import AudioServer
+
+        calls = []
+        enabled = SimpleNamespace(uuid="enabled", audio_control=lambda *args: calls.append(args) or "started")
+        disabled = SimpleNamespace(uuid="disabled")
+        server = SimpleNamespace(_server_sources={1: disabled, 2: enabled})
+
+        result = AudioServer(server).control_command_audio_output("start")
+
+        self.assertIn("audio is not enabled for this connection", result)
+        self.assertIn("started", result)
+        self.assertEqual(calls, [("start",)])
 
     @classmethod
     def setUpClass(cls):

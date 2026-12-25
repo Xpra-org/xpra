@@ -13,6 +13,7 @@ from xpra.net.control.common import (
     ControlCommand,
     ControlError,
     HelpCommand,
+    control_get_sources,
     parse_4intlist,
     parse_boolean_value,
     process_control_command,
@@ -28,6 +29,15 @@ class ControlCommonTest(unittest.TestCase):
         for invalid in ("garbage", "(1,2,3)", "(1,2,3,'4')", "1"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 parse_4intlist(invalid)
+
+    def test_get_sources(self):
+        source = SimpleNamespace(uuid="known")
+        server = SimpleNamespace(_server_sources={1: source})
+        self.assertEqual(tuple(control_get_sources(server)), (source, ))
+        with self.assertLogs("xpra.net.control.common", level="WARNING") as logs:
+            self.assertEqual(control_get_sources(server, "known,missing"), [source])
+        self.assertIn("missing", logs.output[0])
+        self.assertNotIn("known,", logs.output[0])
 
     def test_boolean_and_argument_validation(self):
         self.assertIs(parse_boolean_value("yes"), True)
