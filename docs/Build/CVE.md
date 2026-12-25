@@ -89,6 +89,7 @@ In both Windows 7.0.3-r0 builds, `libfontconfig-1.dll` and Python's `pyexpat` ar
 The Expat parser in [D-Bus GLib 0.114](https://dbus.freedesktop.org/releases/dbus-glib/dbus-glib-0.114.tar.gz)
 is part of its build tools, which are not bundled; its runtime introspection parser uses GLib's GMarkup.
 In both Windows 7.0.1-r0 builds, `librsvg-2-2.dll` and `libwmf-0-2-7.dll` import libxml2.
+They are its only users in both 7.0.3-r0 builds, where librsvg 2.63.5 has the same XML loader as 2.63.4.
 [librsvg 2.63.4](https://gitlab.gnome.org/GNOME/librsvg/-/blob/2.63.4/rsvg/src/xml/xml2_load.rs#L458)
 creates a fresh SAX2 context with `xmlCreateIOParserCtxt()` for each SVG, parses it with `xmlParseDocument()`,
 and frees the context. Normal SVG start tags reach
@@ -98,6 +99,7 @@ uses libxml2 for optional local font maps, creating and freeing a SAX context fo
 The bundled [GdkPixbuf WMF loader](https://github.com/caolanm/libwmf/blob/v0.2.17/src/io-wmf.c#L134)
 leaves the font-map options disabled.
 Neither DLL imports the libxml2 text-reader APIs or `xmlBufferAddHead()`.
+They do not import the regular expression, XML Schema or RELAX NG APIs either, and neither enables DTD validation.
 
 ## Vulnerabilities
 
@@ -268,3 +270,4 @@ python3 packaging/MSWindows/sbom_vulnerabilities.py --scan 6.5.5-r0 grype.json -
 | [CVE-2026-154740](https://www.cve.org/CVERecord?id=CVE-2026-154740) | sqlite | High | SQLite through 3.55.0 built with FTS5 contains a heap buffer overflow vulnerability in fts5MergePrefixLists() that allows attackers to write past buffer... | [unreleased](https://github.com/sqlite/sqlite/commit/2e21a28e8d6f579abceae3e995797a866e83356e) | off | 7.0.3-r0 |  |  | requires a prefix `MATCH` query on a malformed FTS5 index, from a malicious database file or attacker-controlled SQL: xpra does not use FTS5, the `sqlite` authentication and session registry modules only run fixed or administrator-configured queries, with the values received from the client passed as bound parameters, against a database file chosen by the administrator |
 | [CVE-2026-154741](https://www.cve.org/CVERecord?id=CVE-2026-154741) | sqlite | Medium | SQLite through 3.55.0 built with FTS5 contains a use-after-free vulnerability in fts5ApiCallback() that resolves auxiliary function cursors by forgeable... | [unreleased](https://github.com/sqlite/sqlite/commit/028c36f0c9d947aae67fe00aa37b7464c6596d7a) | off | 7.0.3-r0 |  |  | requires a crafted database with a view which calls the FTS5 `highlight()` function: xpra does not use FTS5, the `sqlite` authentication and session registry modules only run fixed or administrator-configured queries, with the values received from the client passed as bound parameters, against a database file chosen by the administrator |
 | [CVE-2026-154742](https://www.cve.org/CVERecord?id=CVE-2026-154742) | sqlite | Medium | SQLite through 3.55.0 built with FTS5 contains a heap buffer over-read in fts5FlushOneHash() when secure-delete is enabled, caused by fts5SegIterNext() not... | [unreleased](https://github.com/sqlite/sqlite/commit/2e21a28e8d6f579abceae3e995797a866e83356e) | off | 7.0.3-r0 |  |  | requires executing attacker-controlled SQL which modifies an FTS5 table with `secure-delete` enabled: xpra does not use FTS5, the `sqlite` authentication and session registry modules only run fixed or administrator-configured queries, with the values received from the client passed as bound parameters |
+| [CVE-2026-156182](https://www.cve.org/CVERecord?id=CVE-2026-156182) | libxml2 | Medium | `xmlRegExecPushStringInternal()` can dereference a NULL pointer when matching a pattern such as `\P{P}{2}`. | [unreleased](https://gitlab.gnome.org/GNOME/libxml2/-/issues/1256) | off | 7.0.3-r0 |  |  | requires an attacker-supplied pattern to be compiled with `xmlRegexpCompile()` and strings pushed with `xmlRegExecPushString2()`: the [bundled XML callers](#xml-data) only parse documents, and never use the regular expression API or the schema validators built on it |
