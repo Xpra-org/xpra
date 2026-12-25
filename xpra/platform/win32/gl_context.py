@@ -4,7 +4,7 @@
 # later version. See the file COPYING for details.
 
 from typing import Any
-from ctypes import FormatError, sizeof, byref, cast, c_void_p
+from ctypes import FormatError, get_last_error, sizeof, byref, cast, c_void_p  # @UnresolvedImport
 from ctypes.wintypes import LPCWSTR
 from contextlib import nullcontext, AbstractContextManager
 
@@ -56,7 +56,9 @@ class WGLWindowContext:
             raise RuntimeError("wglMakeCurrent failed")
         self.ps = PAINTSTRUCT()
         self.paint_hdc = BeginPaint(self.hwnd, byref(self.ps))
-        assert self.paint_hdc, "BeginPaint: no display device context"
+        if not self.paint_hdc:
+            wglMakeCurrent(0, 0)
+            raise RuntimeError("BeginPaint failed: no display device context for window %#x" % self.hwnd)
         log("BeginPaint hdc=%#x", self.paint_hdc)
         return self
 
@@ -243,7 +245,8 @@ class WGLContext:
         })
         log("DescribePixelFormat: %s", self.pixel_format_props)
         context = wglCreateContext(self.hdc)
-        assert context, "wglCreateContext failed"
+        if not context:
+            raise RuntimeError("wglCreateContext failed: %s" % FormatError(get_last_error()))
         log("wglCreateContext(%#x)=%#x", self.hdc, context)
         return context
 
