@@ -303,12 +303,15 @@ class WebcamForwarder(StubClientSubsystem):
             return False
         log("send_webcam_frame() webcam_device=%s", self.device)
         try:
-            assert self.device_no >= 0, "device number is not set"
-            assert self.device, "no webcam device to capture from"
+            if self.device_no < 0 or not self.device:
+                log("send_webcam_frame() the webcam has been stopped")
+                return False
             encoding = self.encoding
             start = monotonic()
             image = self.device.read()
-            assert image is not None, "capture failed"
+            if image is None:
+                self.webcam_failed(f"no image received from webcam device {self.device_str!r}, is it still connected?")
+                return False
 
             # Apply CSC when the device format is not directly usable by the server
             csc = self.csc
@@ -356,16 +359,18 @@ class WebcamForwarder(StubClientSubsystem):
             return False
         except Exception as e:
             log.error("webcam frame %i failed", self.frame_no, exc_info=True)
-            log.error("Error sending webcam frame: %s", e)
-            self.stop_sending_webcam()
-            summary = "Webcam forwarding has failed"
-            body = "The system encountered the following error:\n" + \
-                   ("%s\n" % e)
-            may_notify_client(self.client, NotificationID.WEBCAM,
-                              summary, body, expire_timeout=10 * 1000, icon_name="webcam")
+            self.webcam_failed(str(e))
             return False
         finally:
             self.lock.release()
+
+    def webcam_failed(self, message: str) -> None:
+        log.error("Error sending webcam frame: %s", message)
+        self.stop_sending_webcam()
+        summary = "Webcam forwarding has failed"
+        body = f"The system encountered the following error:\n{message}\n"
+        may_notify_client(self.client, NotificationID.WEBCAM,
+                          summary, body, expire_timeout=10 * 1000, icon_name="webcam")
 
     ######################################################################
     # packet handlers

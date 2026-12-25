@@ -40,6 +40,31 @@ class WebcamTest(ClientMixinTest):
         assert webcam.resume_restart == ()
         start.assert_called_once_with(7, "/dev/video7")
 
+    def test_no_image(self):
+        # ie: the camera has been unplugged
+        from xpra.client.subsystem import webcam as webcam_module
+        webcam = stubbable(WebcamForwarder)()
+        webcam.client = MagicMock()
+        webcam.server_enabled = True
+        webcam.device = device = MagicMock()
+        device.read.return_value = None
+        webcam.device_no = 7
+        webcam.device_str = "/dev/video7"
+        with patch.object(webcam_module, "may_notify_client") as notify, \
+                patch.object(webcam_module, "log") as log:
+            self.assertFalse(webcam.send_webcam_frame())
+            log.error.assert_called_once()
+            self.assertNotIn("exc_info", log.error.call_args.kwargs)
+            self.assertIn("/dev/video7", notify.call_args.args[3])
+            device.release.assert_called_once()
+            self.assertIsNone(webcam.device)
+            # already stopped, this is not an error:
+            log.error.reset_mock()
+            notify.reset_mock()
+            self.assertFalse(webcam.send_webcam_frame())
+            log.error.assert_not_called()
+            notify.assert_not_called()
+
     def test_webcam(self):
         opts = AdHocStruct()
         opts.webcam = "on"
