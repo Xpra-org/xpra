@@ -19,6 +19,7 @@ from xpra.util.env import envbool, envint, first_time
 from xpra.util.objects import AtomicInteger, typedict
 from xpra.log import Logger
 
+from cpython.unicode cimport PyUnicode_AsWideCharString
 from libc.stddef cimport wchar_t
 from libc.stdint cimport uint8_t, int64_t, uintptr_t
 from libc.string cimport memset, memcpy
@@ -236,8 +237,6 @@ cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
     void PyBuffer_Release(Py_buffer *view)
     int PyBUF_ANY_CONTIGUOUS
-    # cdef extern from "unicodeobject.h":
-    wchar_t* PyUnicode_AsWideCharString(object unicode, Py_ssize_t *size)
     # cdef extern from "pymem.h":
     void PyMem_Free(void *ptr)
 
