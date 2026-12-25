@@ -211,13 +211,18 @@ def decompress_to_rgb(data: SizedBuffer, options: typedict) -> ImageWrapper:
             size = <size_t> stride * config.input.height
             #allocate the buffer:
             buf = <uint8_t*> memalign(size + stride)      #add one line of padding
+        if buf == NULL:
+            raise MemoryError("failed to allocate %i bytes for the webp image" % (size + stride))
+        with nogil:
             config.output.u.RGBA.rgba   = buf
             config.output.u.RGBA.stride = stride
             config.output.u.RGBA.size   = size
             config.output.is_external_memory = 1
 
             ret = WebPDecode(data_buf, data_len, &config)
-    webp_check(ret)
+    if ret != 0:
+        memfree(<void *> buf)
+        webp_check(ret)
     #we use external memory, so this is not needed:
     #WebPFreeDecBuffer(&config.output)
     may_save_image("webp", data)
@@ -307,6 +312,8 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> WebpImageWrapper:
         YUVA.a_size = a_size
         # allocate a buffer big enough for all planes with 1 stride of padding after each:
         buf = <uint8_t*> memalign(y_size + u_size + v_size + a_size + YUVA.y_stride + YUVA.u_stride + YUVA.v_stride + YUVA.a_stride)
+        if buf == NULL:
+            raise MemoryError("failed to allocate the buffer for a %ix%i webp image" % (w, h))
         YUVA.y = buf
         YUVA.u = <uint8_t*> (<uintptr_t> buf + y_size + YUVA.y_stride)
         YUVA.v = <uint8_t*> (<uintptr_t> buf + y_size + YUVA.y_stride + u_size + YUVA.u_stride)
@@ -318,7 +325,9 @@ def decompress_to_yuv(data: SizedBuffer, options: typedict) -> WebpImageWrapper:
         log("WebPDecode: image size %ix%i : buffer=%#x", w, h, <uintptr_t> buf)
         with nogil:
             ret = WebPDecode(data_buf, data_len, &config)
-    webp_check(ret)
+    if ret != 0:
+        memfree(<void *> buf)
+        webp_check(ret)
     if alpha:
         strides = (YUVA.y_stride, YUVA.u_stride, YUVA.v_stride, YUVA.a_stride)
         planes = (

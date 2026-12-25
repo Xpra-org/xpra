@@ -4,11 +4,18 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import unittest
 from importlib import import_module
 
 from xpra.codecs.checks import make_test_image
 from xpra.util.objects import typedict
+
+
+def get_vmsize() -> int:
+    # the leaked buffers may never be written to, so they would not show up in the resident size
+    with open("/proc/self/statm", encoding="latin1") as f:
+        return int(f.read().split()[0]) * os.sysconf("SC_PAGE_SIZE")
 
 
 def compress(encoding: str, width: int, height: int) -> bytes:
@@ -43,6 +50,28 @@ class PictureDecoderErrorsTest(unittest.TestCase):
                 # this raises a `BufferError` if the decoder still holds the buffer:
                 data.append(0)
             decompress(main, typedict())
+
+    @unittest.skipUnless(os.path.exists("/proc/self/statm"), "requires procfs")
+    def test_webp_corrupt_data_leak(self):
+        decoder = self.get_decoder("webp")
+        width, height = 1024, 1024
+        data = compress("webp", width, height)
+        # the header is valid, but the pixel data is missing:
+        truncated = data[:len(data) // 2]
+        for decompress, size in (
+            (decoder.decompress_to_rgb, width * height * 4),
+            (decoder.decompress_to_yuv, width * height * 3 // 2),
+        ):
+            decompress(data, typedict()).free()
+
+            def fail(count: int) -> None:
+                for _ in range(count):
+                    with self.assertRaises(RuntimeError):
+                        decompress(truncated, typedict())
+            fail(5)
+            start = get_vmsize()
+            fail(50)
+            self.assertLess(get_vmsize() - start, 10 * size)
 
 
 def main():
