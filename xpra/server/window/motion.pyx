@@ -194,10 +194,11 @@ cdef class ScrollData:
             return None
         cdef uint16_t m_arr[MAX_MATCHES]    #number of hits
         cdef int16_t s_arr[MAX_MATCHES]     #scroll distance
-        cdef int16_t i
+        #these must be able to hold `2*height`:
+        cdef int i
         cdef uint8_t j
-        cdef int16_t low = 0                #the lowest match value
-        cdef int16_t matches
+        cdef int low = 0                    #the lowest match value
+        cdef int matches
         cdef uint16_t* distances = self.distances
         cdef uint16_t l = self.height
         cdef size_t asize = l*sizeof(uint8_t)
