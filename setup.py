@@ -3404,7 +3404,7 @@ if WIN32 or OSX:
             "cryptography.hazmat.bindings._rust.openssl",
             "cryptography.hazmat.bindings.openssl",
             "cryptography.hazmat.primitives.hashes",
-            "cryptography.hazmat.primitives.asymetric",
+            "cryptography.hazmat.primitives.asymmetric",
             "cryptography.hazmat.primitives.ciphers",
             "cryptography.hazmat.primitives.kdf",
             "cryptography.hazmat.primitives.serialization",
