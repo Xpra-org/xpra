@@ -285,7 +285,7 @@ cdef class X11KeyboardBindingsInstance(X11CoreBindingsInstance):
         for include_path in (".", XKB_CONFIG_ROOT):
             rules_path = os.path.join(include_path, "rules", rules_name)
             if len(rules_path)>=PATH_MAX:
-                log.warn("Warning: rules path too long: %. Ignored.", rules_path)
+                log.warn("Warning: rules path too long: %r, ignored", rules_path)
                 continue
             log("setxkbmap: trying to load rules file %s...", rules_path)
             rules_path = b(rules_path)
@@ -294,7 +294,7 @@ cdef class X11KeyboardBindingsInstance(X11CoreBindingsInstance):
                 log("setxkbmap: loaded rules from %r", s(rules_path))
                 break
         if rules==NULL:
-            log.error("Error: cannot find rules file %r", s(rules_name))
+            log.error("Error: cannot find rules file %r", rules_name)
             return False
 
         # Let the rules file do the magic:
