@@ -337,8 +337,9 @@ cdef void raiseNvFBC(NVFBC_SESSION_HANDLE context, NVFBCSTATUS ret, msg):
     # the function list is cleared by `unload_library`:
     if context and INIT_DONE:
         err_str = function_list.nvFBCGetLastErrorStr(context)
-        if err_str!=NULL:
-            raise NvFBCException(ret, msg+err_str)
+        if err_str!=NULL and err_str[0]:
+            detail = (<bytes> err_str).decode("latin1")
+            raise NvFBCException(ret, f"{msg}: {detail}")
     raise NvFBCException(ret, msg)
 
 
