@@ -8,6 +8,7 @@ import os
 import struct
 import unittest
 import binascii
+from unittest.mock import Mock, patch
 
 from xpra.util.env import OSEnvContext
 from unit.test_util import LoggerSilencer
@@ -92,6 +93,25 @@ class XSettingsTest(unittest.TestCase):
             v = bytes_to_xsettings(data)
             rserial, rsettings = v
             assert len(rsettings)==0
+
+    def test_new_manager(self):
+        # this module must be usable before the display is initialized:
+        from xpra.x11.subsystem import xsettings_manager
+        # large values are not cached by Python, so these are different objects:
+        root, window = int("5000"), int("5000")
+        watcher = Mock(_selection_atom=10)
+
+        def message(xid: int, message_type="MANAGER", atom=10) -> bool:
+            watcher.reset_mock()
+            event = Mock(window=xid, message_type=message_type, data=(0, atom, 0, 0, 0))
+            with patch.object(xsettings_manager, "get_root_xid", return_value=root):
+                xsettings_manager.XSettingsWatcher.do_x11_client_message_event(watcher, event)
+            return watcher.emit.called
+
+        self.assertTrue(message(window))
+        self.assertFalse(message(window + 1))
+        self.assertFalse(message(window, "OTHER"))
+        self.assertFalse(message(window, atom=11))
 
 
 def main():
