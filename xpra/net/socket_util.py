@@ -379,7 +379,7 @@ def looks_like_xpra_packet(data: bytes) -> bool:
     if data[0] != ord("P"):
         return False
     from xpra.net.protocol.header import (
-        unpack_header, HEADER_SIZE, validate_packet_header,
+        unpack_header, HEADER_SIZE, FLAGS_CIPHER, validate_packet_header,
     )
     header = bytes(data).ljust(HEADER_SIZE, b"\0")
     _, protocol_flags, compression_level, packet_index, data_size = unpack_header(header)
@@ -390,6 +390,9 @@ def looks_like_xpra_packet(data: bytes) -> bool:
         return False
     if data_size < 8 or data_size >= 256 * 1024 * 1024:
         return False
+    if protocol_flags == FLAGS_CIPHER:
+        # encrypted, the real header is not visible:
+        return compression_level == 0
     if validate_packet_header(protocol_flags, compression_level, packet_index,
                               modern=True):
         return False

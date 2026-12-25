@@ -305,6 +305,12 @@ class SocketProtocol:
         # ssh channels and wsl processes may output garbage initially,
         # tell the protocol to wait for a valid header:
         self.wait_for_header = envbool("XPRA_WAIT_FOR_HEADER", conn.socktype in ("ssh", "wsl"))
+        # encrypts everything we send and receive, set by `connect_to` or by the server's `make_protocol`:
+        self.secure_channel = conn.secure_channel
+        # nothing is sent until the encryption handshake has completed:
+        self._ready_to_send = Event()
+        if not self.secure_channel:
+            self._ready_to_send.set()
         self.source_has_more = self.source_has_more_start
         self.flush_then_close = self.do_flush_then_close
 
@@ -318,6 +324,8 @@ class SocketProtocol:
     )
 
     def save_state(self) -> dict[str, Any]:
+        if self.secure_channel:
+            raise RuntimeError("the state of an encrypted connection cannot be transferred")
         state = {}
         for x in self.STATE_FIELDS:
             state[x] = getattr(self, x)
@@ -336,6 +344,8 @@ class SocketProtocol:
         return self._closed
 
     def is_transport_encrypted(self) -> bool:
+        if self.secure_channel:
+            return True
         return bool(self._conn and self._conn.socktype in ("ssl", "wss", "ssh", "quic", "wsl"))
 
     def is_sending_encrypted(self) -> bool:
@@ -538,6 +548,8 @@ class SocketProtocol:
             "receive-pending": self.receive_pending,
             "closed": self._closed,
         }
+        if self.secure_channel:
+            info["encryption"] = self.secure_channel.get_info()
         if comp := self.compressor:
             info["compressor"] = comp
         if encoder := self.encoder:
@@ -587,6 +599,10 @@ class SocketProtocol:
             # (start() may be called more than once - ie: by both the caller and the client's `run()`)
             if not self._closed and rpt and not rpt.is_alive():
                 prepare_parse_thread_seccomp(conn)
+                if self.secure_channel:
+                    # the parse thread sends the handshake messages,
+                    # the write thread must not be started from there as it would inherit its seccomp filter:
+                    self.start_write_thread()
                 rpt.start()
 
         self.idle_add(start_network_parse_thread)
@@ -647,6 +663,7 @@ class SocketProtocol:
 
     def write_format_thread_loop(self) -> None:
         log("write_format_thread_loop starting")
+        self._ready_to_send.wait()
         try:
             wakeup = self._source_has_more
             more = False
@@ -691,6 +708,7 @@ class SocketProtocol:
 
     def format_chunks(self, packet_type: str | int, chunks: Iterable[NetPacketType], more=False) -> list[SizedBuffer]:
         """Build the wire representation under the write lock."""
+        channel = self.secure_channel
         items = []
         for proto_flags, index, level, data in chunks:
             if not data:
@@ -703,6 +721,8 @@ class SocketProtocol:
                 proto_flags |= FLAGS_CIPHER
                 payload, size = self.encrypt(data)
             if proto_flags & FLAGS_NOHEADER:
+                if channel:
+                    raise RuntimeError(f"cannot send {packet_type!r} without a header when using encryption")
                 # for plain/text packets (ie: gibberish response)
                 log("sending %s bytes without header", size)
                 items.append(payload)
@@ -713,6 +733,9 @@ class SocketProtocol:
                 # the xpra packet header:
                 # (WebSocketProtocol may also add a websocket header too)
                 header = self.make_chunk_header(packet_type, proto_flags, level, index, size)
+                if channel:
+                    header, payload = channel.seal(header, payload)
+                    size = len(payload)
                 if size < PACKET_JOIN_SIZE:
                     if not isinstance(payload, bytes):
                         payload = memoryview_to_bytes(payload)
@@ -720,6 +743,9 @@ class SocketProtocol:
                 else:
                     items.append(header)
                     items.append(payload)
+        return self.add_frame_header(packet_type, items)
+
+    def add_frame_header(self, packet_type: str | int, items: list[SizedBuffer]) -> list[SizedBuffer]:
         # WebSocket header may be added here:
         if frame_header := self.make_frame_header(packet_type, items):  # pylint: disable=assignment-from-none
             item0 = items[0]
@@ -1203,18 +1229,96 @@ class SocketProtocol:
                 return
             self._internal_error("error in network packet reading/parsing", e, exc_info=True)
 
+    def channel_error(self, message: str) -> None:
+        if not self._closed:
+            self.error = ExitCode.ENCRYPTION
+            self._internal_error(message)
+
+    def do_channel_handshake(self) -> bool:
+        """
+        Sets up the encryption, before sending or receiving any packets.
+        This runs on the parse thread, the login timeout applies.
+        """
+        channel = self.secure_channel
+        plaintext_header = b""
+
+        def send(message: bytes) -> None:
+            header = pack_header(FLAGS_CIPHER, 0, 0, len(message))
+            self.raw_write(self.add_frame_header("encryption", [header + message]), "encryption")
+
+        def receive(size: int) -> bytes:
+            nonlocal plaintext_header
+            header = self.read_header()
+            if not header:
+                raise ConnectionClosedException("the connection was closed during the encryption handshake")
+            if header[0] != PACKET_HEADER_CHAR or header[1] != FLAGS_CIPHER:
+                plaintext_header = header
+                raise ValueError("the other end is not using encryption")
+            if channel.get_sealed_size(header) != size:
+                raise ValueError("invalid encryption handshake message size")
+            message = self.read_exact(size)
+            if message is None:
+                raise ConnectionClosedException("the connection was closed during the encryption handshake")
+            return bytes(message)
+
+        try:
+            channel.handshake(send, receive)
+        except Exception as e:
+            cryptolog("do_channel_handshake()", exc_info=True)
+            if plaintext_header and not channel.initiator:
+                self.send_encryption_required(plaintext_header)
+                # the server may be able to handle it, ie: http requests
+                self.invalid_header(self, plaintext_header, str(e))
+            elif not isinstance(e, ConnectionClosedException):
+                self.channel_error(str(e))
+            elif channel.initiator:
+                # the server does not tell us why it rejects us:
+                self.channel_error(f"{e}, verify the key or password")
+            else:
+                self.read_eof()
+            return False
+        cryptolog("%s is ready", channel)
+        self._ready_to_send.set()
+        return True
+
+    def send_encryption_required(self, header: bytes) -> None:
+        # tell xpra clients why we are going to close the connection, this is not encrypted:
+        if guess_packet_type(header) == "xpra":
+            packet = packet_encoding.pack_one_packet((CONNECTION_CLOSE, "this server requires encryption"))
+            self.raw_write(self.add_frame_header(CONNECTION_CLOSE, [packet]), CONNECTION_CLOSE)
+
+    def read_encrypted(self, header: bytes) -> tuple[bytes, SizedBuffer] | None:
+        """ Returns the packet header and data found in the encrypted chunk that starts with `header` """
+        channel = self.secure_channel
+        try:
+            size = channel.get_sealed_size(header)
+            if size > self.max_packet_size + channel.MAX_OVERHEAD:
+                raise ValueError(f"packet size requested is {size} but maximum allowed is {self.max_packet_size}")
+            data = self.read_exact(size)
+            if data is None:
+                eventlog("parse thread: eof during encrypted payload, exiting")
+                self.read_eof()
+                return None
+            return channel.open(header, data)
+        except ValueError as e:
+            self.channel_error(f"{e}")
+            return None
+
     def do_read_parse_thread_loop(self) -> None:
         """
             Read and process individual network packets.
             The packet header is read first, then the reception buffer is allocated
             using the payload size from the header and filled using recv_into.
-            Optionally decrypt and decompress this data and re-construct the one
+            If the connection is encrypted, then the real header and data are found in this payload.
+            Optionally decompress this data and re-construct the one
             python-object-packet from potentially multiple packets (see packet_index).
             The 8 bytes packet header gives us information on the packet index, packet size and compression.
             The actual processing of the packet is done via the callback process_packet_cb,
             this will be called from this parsing thread so any calls that need to be made
             from the UI thread will need to use a callback (usually via 'idle_add')
         """
+        if self.secure_channel and not self.do_channel_handshake():
+            return
         state = ReceiveState()
         while not self._closed:
             header = self.read_header()
@@ -1222,13 +1326,20 @@ class SocketProtocol:
                 eventlog("parse thread: eof marker, exiting")
                 self.read_eof()
                 return
+            payload = None
+            if self.secure_channel:
+                decrypted = self.read_encrypted(header)
+                if decrypted is None:
+                    return
+                header, payload = decrypted
             if header[0] != PACKET_HEADER_CHAR:
                 self.invalid_header(self, header, f"invalid packet header byte {hex(header[0])}")
                 return
             info = self.parse_packet_header(header)
             if info is None:
                 return
-            payload = self.read_exact(info.payload_size)
+            if payload is None:
+                payload = self.read_exact(info.payload_size)
             if payload is None:
                 eventlog("parse thread: eof during payload, exiting")
                 self.read_eof()
@@ -1295,6 +1406,9 @@ class SocketProtocol:
         # format: struct.pack(b'cBBBL', ...) - HEADER_SIZE bytes
         _, protocol_flags, compression_level, packet_index, data_size = unpack_header(header)
 
+        if protocol_flags == FLAGS_CIPHER and packet_index == 0:
+            self.invalid_header(self, header, "the other end is using encryption, but it is not enabled here")
+            return None
         if error := validate_packet_header(protocol_flags, compression_level, packet_index,
                                            modern=True):
             self.invalid_header(self, header, f"invalid packet header: {error}")
@@ -1463,6 +1577,9 @@ class SocketProtocol:
             self._flush_started = True
             write_lock = self._write_lock
         eventlog("flush_then_close%s closed=%s", (encoder, last_packet, done_callback), self._closed)
+        if not self._ready_to_send.is_set():
+            # we can't send anything before the encryption is ready
+            last_packet = None
         if self._closed or write_lock is None or not write_lock.acquire(timeout=0.1):
             try:
                 self.close()
@@ -1666,6 +1783,7 @@ class SocketProtocol:
         eventlog("terminate_queue_threads()")
         # the format thread will exit:
         self._get_packet_cb = no_packet
+        self._ready_to_send.set()
         self._source_has_more.set()
         # make all the queue based threads exit by adding the empty marker:
         # write queue:

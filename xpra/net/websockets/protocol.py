@@ -161,7 +161,9 @@ class WebSocketProtocol(SocketProtocol):
                         if self._closed:
                             return
                         if self._write_queue.empty():
-                            items = self.format_chunks(packet[0], self.encode(packet)) if packet else []
+                            # we can't send packets before the encryption is ready
+                            send_packet = packet and self._ready_to_send.is_set()
+                            items = self.format_chunks(packet[0], self.encode(packet)) if send_packet else []
                             items.append(frame)
                             self.raw_write(items, "ws-close", on_written=self._close_written, block=False)
                             return
@@ -325,8 +327,11 @@ class WebSocketProtocol(SocketProtocol):
         if opcode == OPCODE.CONTINUE:
             # the size of the whole fragmented message:
             size += len(self.ws_payload)
-        if size > self.max_packet_size:
-            raise ValueError(f"{op} websocket frame of {size} bytes exceeds the {self.max_packet_size} bytes limit")
+        limit = self.max_packet_size
+        if self.secure_channel:
+            limit += self.secure_channel.MAX_OVERHEAD
+        if size > limit:
+            raise ValueError(f"{op} websocket frame of {size} bytes exceeds the {limit} bytes limit")
 
     def _process_ws_ping(self, payload: SizedBuffer) -> None:
         log("_process_ws_ping(%r)", payload)

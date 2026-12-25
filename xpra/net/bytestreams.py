@@ -126,6 +126,8 @@ class Connection:
         self.socktype = socktype
         self.info = info or {}
         self.options = options or {}
+        # the `SecureChannel` that must be used to encrypt this connection:
+        self.secure_channel = None
         self.input_bytecount = 0
         self.input_readcount = 0
         self._read_buffer = b""

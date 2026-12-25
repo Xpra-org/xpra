@@ -11,6 +11,7 @@ There is no I/O here, and no negotiation: any error is fatal to the connection.
 
 from collections.abc import Callable
 from secrets import token_bytes
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 
@@ -97,6 +98,13 @@ class SecureChannel:
 
     def __repr__(self):
         return f"SecureChannel({CIPHER_NAME}, established={self.established})"
+
+    def get_info(self) -> dict[str, Any]:
+        return {
+            "": CIPHER_NAME,
+            "established": self.established,
+            "padding": self.padding,
+        }
 
     def handshake(self, send: Callable[[bytes], None], receive: Callable[[int], bytes]) -> None:
         """ `receive` is given the exact size of the message to return """

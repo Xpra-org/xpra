@@ -399,6 +399,7 @@ class TestKeycloakAuthenticator(unittest.TestCase):
         from xpra.client.base.challenge import Challenge
         proto = SocketProtocol.__new__(SocketProtocol)
         proto.cipher_out_name = "AES"
+        proto.secure_channel = None
         proto._conn = SimpleNamespace(socktype="tcp", options={})
         client_challenge = MagicMock()
         client_challenge.client._protocol = proto

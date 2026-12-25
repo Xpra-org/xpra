@@ -47,7 +47,7 @@ class NetworkServerTest(unittest.TestCase):
         server = SimpleNamespace(subsystems={}, cleanup_protocol=Mock())
         net = NetworkServer(server)
         net._max_connections = 1
-        conn = Mock(spec=SocketConnection)
+        conn = Mock(spec=SocketConnection, secure_channel=None)
         conn.socktype = conn.socktype_wrapped = "tcp"
         conn.remote = ("127.0.0.1", 12345)
         conn.info = conn.options = {}
@@ -95,7 +95,7 @@ class NetworkServerTest(unittest.TestCase):
         server.init_packet_handlers()
         net = server.network
         net._max_connections = 1
-        conn = Mock(error=0)
+        conn = Mock(error=0, secure_channel=None)
         conn.get_info.return_value = {"endpoint": "test"}
         proto = SocketProtocol(conn, server.process_packet)
         init_connection_state(proto)

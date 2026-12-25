@@ -33,6 +33,7 @@ def protocol():
     p.max_packet_size = 1024
     p._closed = False
     p._conn = "test"
+    p.secure_channel = None
     p._threading_lock = threading.RLock()
     p._write_lock = threading.Lock()
     p._close_phase = ClosePhase.OPEN
