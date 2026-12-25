@@ -132,9 +132,11 @@ def do_print_pdf(hdc, title=b"PDF Print Test", pdf_data=None) -> int:
         docinfo = DOCINFO()
         docinfo.lpszDocName = LPCSTR(b"%s\0" % title)
         jobid = StartDocA(hdc, pointer(docinfo))
-        if jobid < 0:
+        if jobid <= 0:
             log.error("Error: StartDocA failed: %i", jobid)
-            return jobid
+            FPDF_CloseDocument(doc)
+            # zero is also an error, but the callers only check for negative values:
+            return jobid or -1
         log("StartDocA()=%i", jobid)
         try:
             for i in range(count):
