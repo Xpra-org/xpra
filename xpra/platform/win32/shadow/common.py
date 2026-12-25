@@ -37,7 +37,7 @@ def get_shape_rectangles(logit=False) -> list:
             return True
         pid = c_ulong()
         thread_id = GetWindowThreadProcessId(hwnd, byref(pid))
-        if pid == ourpid:
+        if pid.value == ourpid:
             log_fn("skipped our own window %#x", hwnd)
             return True
         # skipping IsWindowEnabled check
@@ -47,7 +47,7 @@ def get_shape_rectangles(logit=False) -> list:
             window_title = buf.value
         else:
             window_title = ''
-        log_fn("get_shape_rectangles() found window '%s' with pid=%i and thread id=%i", window_title, pid, thread_id)
+        log_fn("get_shape_rectangles() found window '%s' with pid=%i and thread id=%i", window_title, pid.value, thread_id)
         rect = RECT()
         if GetWindowRect(hwnd, byref(rect)) == 0:  # NOSONAR
             log_fn("GetWindowRect failure")
