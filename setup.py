@@ -1664,15 +1664,17 @@ def check_cython3() -> None:
     try:
         import cython
         print(f"found Cython version {cython.__version__}")
-        version = tuple(int(vpart) for vpart in cython.__version__.split('.')[:2])
-    except (ValueError, ImportError):
+        # ignore any pre-release suffix, ie: "3.1.0a1"
+        version = tuple(int(vpart) for vpart in re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", cython.__version__).groups("0"))
+    except (AttributeError, ImportError):
         warn("unable to detect Cython version")
     else:
         global cython_shared_ENABLED
-        if version < (3, ):
+        # 3.0.6 is the first version to declare `PyUnicode_AsWideCharString` and `PyUnicode_FromWideChar`:
+        if version < (3, 0, 6):
             print("*******************************************")
             print("please switch to Cython 3.1.x")
-            print(f" version {version} is not supported")
+            print(f" version {cython.__version__} is not supported, 3.0.6 or later is required")
             print("*******************************************")
             sys.exit(1)
         if version < (3, 1):
