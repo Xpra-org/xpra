@@ -1295,7 +1295,9 @@ class ApplicationWindow:
         pa = address.split("://")
         if pa[0] in (MODE_TCP, MODE_SSH, MODE_SSL, MODE_QUIC, MODE_WS, MODE_WSS) and len(pa) >= 2:
             props["mode"] = pa[0]
-            host = pa[1]
+            host, _, path = pa[1].partition("/")
+            if path := path.strip("/"):
+                props["path"] = path
             if host.find("@") > 0:
                 username, host = host.rsplit("@", 1)
                 if username.find(":") > 0:

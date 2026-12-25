@@ -29,6 +29,20 @@ class LauncherTest(unittest.TestCase):
             app.connect_builtin()
         return start_client.call_args[0][0]
 
+    def test_url(self):
+        for url, expected in (
+            ("tcp://host:10000", {"mode": "tcp", "host": "host", "port": 10000}),
+            ("xpra+ws://host:10000/", {"mode": "ws", "host": "host", "port": 10000, "path": ""}),
+            ("xpra+tcp://user:pass@host:10000/10?quality=20", {
+                "mode": "tcp", "host": "host", "port": 10000, "path": "10",
+                "username": "user", "password": "pass", "quality": 20,
+            }),
+        ):
+            with self.subTest(url=url):
+                app = launcher.ApplicationWindow()
+                app.update_options_from_url(url)
+                self.assertEqual({k: getattr(app.config, k) for k in expected}, expected)
+
     def test_encryption(self):
         for mode in ("tcp", "ws"):
             base = f"mode={mode}\nhost=host\nport=10000\n"
