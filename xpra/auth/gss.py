@@ -9,10 +9,9 @@ from collections.abc import Sequence
 
 from xpra.os_util import POSIX, getuid
 from xpra.util.io import stderr_print
-from xpra.util.objects import typedict
-from xpra.auth.sys_auth_base import SysAuthenticator, log
+from xpra.auth.sys_auth_base import SysAuthenticator, authenticate_value, log
 from xpra.auth.common import check_kerberos_principal
-from xpra.net.digest import get_salt, get_digests, gendigest
+from xpra.net.digest import get_salt
 
 
 class Authenticator(SysAuthenticator):
@@ -86,19 +85,9 @@ def main(argv) -> int:
         token = argv[2]
         kwargs = {"username": username}
         a = Authenticator(**kwargs)
-        server_salt, digest = a.get_challenge(("gss", ))
-        salt_digest = a.choose_salt_digest(get_digests())
-        assert digest.startswith("gss:"), "unexpected digest %r" % digest
-        client_salt = get_salt(len(server_salt))
-        combined_salt = gendigest(salt_digest, client_salt, server_salt)
-        response = gendigest(digest, token, combined_salt)
-        caps = typedict({
-            "challenge_response": response,
-            "challenge_client_salt": client_salt,
-        })
-        r = a.authenticate(caps)
-        print("success: %s" % bool(r))
-        return r
+        r = authenticate_value(a, token, "gss")
+        print(f"success: {r}")
+        return int(not r)
 
 
 if __name__ == "__main__":

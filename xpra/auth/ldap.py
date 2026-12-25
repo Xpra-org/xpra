@@ -9,12 +9,11 @@ import sys
 import socket
 from collections.abc import Sequence
 
-from xpra.util.objects import typedict
 from xpra.util.str_fn import obsc, strtobytes
 from xpra.util.env import envint
 from xpra.util.io import stderr_print
 from xpra.os_util import POSIX, getuid
-from xpra.auth.sys_auth_base import SysAuthenticator, log
+from xpra.auth.sys_auth_base import SysAuthenticator, authenticate_value, log
 from xpra.log import is_debug_enabled, consume_verbose_argv
 
 LDAP_REFERRALS = envint("XPRA_LDAP_REFERRALS", 0)
@@ -153,7 +152,6 @@ class Authenticator(SysAuthenticator):
 
 def main(argv) -> int:
     # pylint: disable=import-outside-toplevel
-    from xpra.net.digest import get_salt, get_digests, gendigest
     from xpra.platform import program_context
     with program_context("LDAP-Password-Auth", "LDAP-Password-Authentication"):
         consume_verbose_argv(argv, "auth")
@@ -173,19 +171,8 @@ def main(argv) -> int:
         if len(argv) >= 7:
             kwargs["username_format"] = argv[6]
         a = Authenticator(**kwargs)
-        server_salt, digest = a.get_challenge(("xor", ))
-        salt_digest = a.choose_salt_digest(get_digests())
-        assert digest == "xor"
-        client_salt = get_salt(len(server_salt))
-        combined_salt = gendigest(salt_digest, client_salt, server_salt)
-        assert digest == "xor"
-        response = gendigest(digest, password, combined_salt)
-        caps = typedict({
-            "challenge_response": response,
-            "challenge_client_salt": client_salt,
-        })
-        r = a.authenticate(caps)
-        print("success: %s" % bool(r))
+        r = authenticate_value(a, password)
+        print(f"success: {r}")
         return int(not r)
 
 
