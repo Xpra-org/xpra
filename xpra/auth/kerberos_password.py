@@ -7,9 +7,7 @@
 import sys
 from collections.abc import Sequence
 
-from xpra.auth.sys_auth_base import SysAuthenticator, xor, log
-from xpra.net.digest import get_salt, get_digests, gendigest
-from xpra.util.objects import typedict
+from xpra.auth.sys_auth_base import SysAuthenticator, authenticate_value, log
 from xpra.os_util import POSIX, WIN32, getuid
 from xpra.util.io import stderr_print
 
@@ -84,18 +82,9 @@ def main(argv) -> int:
         if len(argv) == 5:
             kwargs["realm"] = argv[4]
         a = Authenticator(**kwargs)
-        server_salt, digest = a.get_challenge(("xor", ))
-        salt_digest = a.choose_salt_digest(get_digests())
-        assert digest == "xor"
-        client_salt = get_salt(len(server_salt))
-        combined_salt = gendigest(salt_digest, client_salt, server_salt)
-        response = xor(password, combined_salt)
-        caps = typedict({
-            "challenge_response": response,
-            "challenge_client_salt": client_salt,
-        })
-        a.authenticate(caps)
-    return 0
+        r = authenticate_value(a, password)
+        print(f"success: {r}")
+        return int(not r)
 
 
 if __name__ == "__main__":

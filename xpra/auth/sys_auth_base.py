@@ -16,7 +16,7 @@ from xpra.util.objects import typedict
 from xpra.util.str_fn import std, obsc, hexstr
 from xpra.util.env import envint
 from xpra.util.parsing import TRUE_OPTIONS
-from xpra.net.digest import get_salt, choose_digest, verify_digest, gendigest
+from xpra.net.digest import get_salt, get_digests, choose_digest, verify_digest, gendigest
 from xpra.auth.option import warn_unused_auth_options
 from xpra.os_util import POSIX, is_admin
 from xpra.log import Logger
@@ -30,10 +30,6 @@ DUMMY_PASSWORD = token_hex(32)
 
 # uid, gid, displays, env_options, session_options
 SessionData = tuple[int, int, list[str], dict[str, str], dict[str, str]]
-
-
-def xor(s1, s2) -> bytes:
-    return b"".join(b"%c" % (a ^ b) for a, b in zip(s1, s2))
 
 
 class SysAuthenticatorBase:
@@ -278,3 +274,21 @@ class SysAuthenticator(SysAuthenticatorBase):
         if self.pw is None:
             raise RuntimeError(f"username {self.username!r} not found")
         return self.pw.pw_gid
+
+
+def authenticate_value(authenticator: SysAuthenticatorBase, value: str, digest="xor") -> bool:
+    """
+    Used by the command line tools to test an authentication module:
+    respond to its challenge with `value`, the same way that a client would.
+    """
+    server_salt, challenge = authenticator.get_challenge((digest, ))
+    # ie: "gss:service"
+    if challenge.split(":", 1)[0] != digest:
+        raise ValueError(f"{authenticator!r} should be using the {digest!r} digest, not {challenge!r}")
+    salt_digest = authenticator.choose_salt_digest(get_digests())
+    client_salt = get_salt(len(server_salt))
+    combined_salt = gendigest(salt_digest, client_salt, server_salt)
+    return bool(authenticator.authenticate(typedict({
+        "challenge_response": gendigest(digest, value, combined_salt),
+        "challenge_client_salt": client_salt,
+    })))
