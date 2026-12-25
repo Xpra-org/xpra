@@ -14,6 +14,7 @@ from typing import Any
 from xpra.util.str_fn import csv
 from xpra.util.env import envbool
 from xpra.common import roundup
+from xpra.codecs.constants import CodecStateException, check_capture_area
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.nvidia.cuda.image import CUDAImageWrapper
 from xpra.codecs.nvidia.util import get_nvidia_module_version, get_cards, get_license_keys, parse_nvfbc_hex_key
@@ -333,8 +334,8 @@ cdef void raiseNvFBC(NVFBC_SESSION_HANDLE context, NVFBCSTATUS ret, msg):
     if ret==0:
         return
     cdef const char *err_str
-    if context:
-        assert INIT_DONE
+    # the function list is cleared by `unload_library`:
+    if context and INIT_DONE:
         err_str = function_list.nvFBCGetLastErrorStr(context)
         if err_str!=NULL:
             raise NvFBCException(ret, msg+err_str)
@@ -359,7 +360,8 @@ def init_nvfbc_library() -> None:
 
 def unload_library() -> None:
     global INIT_DONE
-    assert INIT_DONE
+    if not INIT_DONE:
+        return
     memset(&function_list, 0, sizeof(NVFBC_API_FUNCTION_LIST))
     INIT_DONE = False
 
@@ -413,7 +415,6 @@ cdef NVFBC_SESSION_HANDLE create_context() except 0xffffffff:
     cdef char* ckey
     keys = CLIENT_KEYS_STRS or [None]
     log("create_context() will try with keys: %s", csv(keys))
-    assert len(keys)>0
     for key in keys:
         memset(&params, 0, sizeof(NVFBC_CREATE_HANDLE_PARAMS))
         params.dwVersion = NVFBC_CREATE_HANDLE_PARAMS_VER
@@ -514,7 +515,8 @@ cdef class NvFBC_SysCapture:
     def init_context(self, int width=-1, int height=-1, pixel_format=SYS_PIXEL_FORMAT) -> None:
         log("init_context(%i, %i, %s)", width, height, pixel_format)
         global PIXEL_FORMAT_CONST, INIT_DONE
-        assert INIT_DONE, "module not initialized"
+        if not INIT_DONE:
+            raise CodecStateException("the NvFBC library is not initialized")
         if pixel_format not in PIXEL_FORMAT_CONST:
             raise ValueError(f"unsupported pixel format {pixel_format!r}")
         cdef NVFBC_BUFFER_FORMAT buffer_format = PIXEL_FORMAT_CONST[pixel_format]
@@ -574,15 +576,14 @@ cdef class NvFBC_SysCapture:
         return bool(self.grab_info.bIsNewFrame)
 
     def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0):
-        assert self.context
+        if not self.context:
+            raise CodecStateException("NvFBC capture is closed")
         log("nvfbc sys get_image%s", (x, y, width, height))
         if width==0:
             width = self.grab_info.dwWidth
         if height==0:
             height = self.grab_info.dwHeight
-        assert x>=0 and y>=0 and width>0 and height>0
-        assert x+width<=self.grab_info.dwWidth, "invalid capture width: %i+%i, capture size is only %i" % (x, width, self.grab_info.dwWidth)
-        assert y+height<=self.grab_info.dwHeight, "invalid capture height: %i+%i, capture size is only %i" % (y, height, self.grab_info.dwHeight)
+        check_capture_area("NvFBC", x, y, width, height, self.grab_info.dwWidth, self.grab_info.dwHeight)
         cdef double start = monotonic()
         #TODO: only copy when the next frame is going to overwrite the buffer,
         #or when closing the context
@@ -645,7 +646,8 @@ cdef class NvFBC_CUDACapture:
         self.cuDevicePtr = 0
         self.cuda_context = None
         self.setup = False
-        assert select_device, "CUDA is missing"
+        if not select_device:
+            raise RuntimeError("NvFBC CUDA capture requires CUDA")
         if pixel_format not in PIXEL_FORMAT_CONST:
             raise ValueError(f"unsupported pixel format {pixel_format!r}")
         cdef NVFBC_BUFFER_FORMAT buffer_format = PIXEL_FORMAT_CONST[pixel_format]
@@ -656,7 +658,8 @@ cdef class NvFBC_CUDACapture:
             raise RuntimeError("no valid CUDA device")
         d = self.cuda_device
         self.cuda_context = d.make_context(flags=driver.ctx_flags.SCHED_AUTO)
-        assert self.cuda_context, "failed to create a CUDA context for device %s" % device_info(d)
+        if not self.cuda_context:
+            raise RuntimeError("failed to create a CUDA context for device %s" % device_info(d))
         self.context = create_context()
         get_context_status(self.context)
         create_capture_session(self.context, NVFBC_CAPTURE_SHARED_CUDA)
@@ -706,16 +709,16 @@ cdef class NvFBC_CUDACapture:
         return bool(self.grab_info.bIsNewFrame)
 
     def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0) -> CUDAImageWrapper:
-        assert self.context
+        if not self.context:
+            raise CodecStateException("NvFBC capture is closed")
         log("nvfbc cuda get_image%s", (x, y, width, height))
         if width==0:
             width = self.grab_info.dwWidth
         if height==0:
             height = self.grab_info.dwHeight
-        assert self.cuDevicePtr
-        assert x>=0 and y>=0 and width>0 and height>0
-        assert x+width<=self.grab_info.dwWidth, "invalid capture width: %i+%i, capture size is only %i" % (x, width, self.grab_info.dwWidth)
-        assert y+height<=self.grab_info.dwHeight, "invalid capture height: %i+%i, capture size is only %i" % (y, height, self.grab_info.dwHeight)
+        if not self.cuDevicePtr:
+            raise CodecStateException("NvFBC has not captured any frames yet")
+        check_capture_area("NvFBC", x, y, width, height, self.grab_info.dwWidth, self.grab_info.dwHeight)
         #allocate CUDA device memory:
         cdef int Bpp = len(self.pixel_format)    # ie: "BGR" -> 3
         stream = driver.Stream()
@@ -723,7 +726,8 @@ cdef class NvFBC_CUDACapture:
         dst_pitch = roundup(width*Bpp, 16)
         buffer_size = height*dst_pitch
         cuda_device_buffer = driver.mem_alloc(buffer_size)
-        assert cuda_device_buffer
+        if not cuda_device_buffer:
+            raise MemoryError(f"failed to allocate {buffer_size} bytes of CUDA device memory")
         free, total = driver.mem_get_info()
         log("nvfbc cuda buffer_size=%s, cuda device buffer=%#x, pitch=%i - device memory: free=%iMB, total=%iMB", buffer_size, int(cuda_device_buffer), dst_pitch, free//1024//1024, total//1024//1024)
         log("Memcpy2D: from %#x to %#x, size=%s, frame=%i, allocated images: %i", int(self.cuDevicePtr), int(cuda_device_buffer), buffer_size, self.frames, len(self.images))

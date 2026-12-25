@@ -12,6 +12,7 @@ from unittest.mock import patch
 from xpra.codecs.constants import (
     CodecSpec,
     VideoSpec,
+    check_capture_area,
     get_profile,
     get_subsampling_divs,
     get_x264_preset,
@@ -73,6 +74,21 @@ class CodecConstantsTest(unittest.TestCase):
 
 
 class BufferChecksTest(unittest.TestCase):
+
+    def test_capture_area(self):
+        check_capture_area("test", 0, 0, 640, 480, 640, 480)
+        check_capture_area("test", 600, 400, 40, 80, 640, 480)
+        for x, y, w, h, message in (
+            (0, 0, 0, 480, "invalid test capture size 0x480"),
+            (0, 0, 640, 0, "invalid test capture size 640x0"),
+            (1, 0, 640, 480, "640x480 at 1,0: the capture size is only 640x480"),
+            (0, 1, 640, 480, "640x480 at 0,1: the capture size is only 640x480"),
+            (-1, 0, 10, 10, "10x10 at -1,0"),
+            # must not wrap around:
+            (2**32 - 1, 0, 2, 2, "2x2 at 4294967295,0"),
+        ):
+            with self.subTest(area=(x, y, w, h)), self.assertRaisesRegex(ValueError, message):
+                check_capture_area("test", x, y, w, h, 640, 480)
 
     def test_rgb_buffer(self):
         from xpra.codecs.constants import check_rgb_buffer

@@ -126,7 +126,8 @@ cdef AMFFactory *get_factory():
         res = factory.pVtbl.GetTrace(factory, &trace)
         log(f"amf_encoder_init() GetTrace()={res}")
         if res == 0:
-            assert trace != NULL
+            if trace == NULL:
+                raise RuntimeError("AMF did not return a trace object")
             log(f"Trace.GetGlobalLevel=%i", trace.pVtbl.GetGlobalLevel(trace))
             trace.pVtbl.RegisterWriter(trace, XPRA_TRACER, &xpra_trace_writer, 1)
             if log.is_debug_enabled():
@@ -346,7 +347,8 @@ cdef object get_io_caps(AMFIOCaps *iocaps):
 
 
 cdef object get_plane_info(AMFPlane *plane):
-    assert plane
+    if plane == NULL:
+        raise ValueError("no AMF plane")
     ptype = plane.pVtbl.GetType(plane)
     cdef const AMFPlaneVtbl *pfn = plane.pVtbl
     return {
@@ -364,7 +366,8 @@ cdef object get_plane_info(AMFPlane *plane):
 
 
 cdef object get_data_info(AMFData *data):
-    assert data
+    if data == NULL:
+        raise ValueError("no AMF data")
     cdef const AMFDataVtbl *dfn = data.pVtbl
     return {
         "property-count": dfn.GetPropertyCount(data),
@@ -374,7 +377,8 @@ cdef object get_data_info(AMFData *data):
 
 
 cdef object get_surface_info(AMFSurface *surface):
-    assert surface
+    if surface == NULL:
+        raise ValueError("no AMF surface")
     cdef const AMFSurfaceVtbl *sfn = surface.pVtbl
     fmt = sfn.GetFormat(surface)
     cdef AMF_FRAME_TYPE ftype = sfn.GetFrameType(surface)

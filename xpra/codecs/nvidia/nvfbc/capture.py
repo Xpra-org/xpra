@@ -70,14 +70,17 @@ def main(argv):
             c = get_capture_instance()
             log("Capture=%s", c)
             c.init_context()
-            assert c.refresh()
+            if not c.refresh():
+                raise RuntimeError("no new frame available")
         except Exception as e:
             log("Capture()", exc_info=True)
             log.error("Error: failed to create test capture instance:")
             log.estr(e)
             return 1
         image = c.get_image()
-        assert image
+        if not image:
+            log.error("Error: the test capture did not return an image")
+            return 1
         from PIL import Image
         w = image.get_width()
         h = image.get_height()

@@ -14,7 +14,7 @@ from time import monotonic
 from threading import Lock, RLock
 from collections.abc import Sequence
 
-from xpra.codecs.constants import TransientCodecException
+from xpra.codecs.constants import CodecStateException, TransientCodecException
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, print_nested_dict
 from xpra.util.env import envint, envbool, first_time, numpy_import_context
@@ -339,8 +339,8 @@ def get_devices() -> list[int] | None:
 
 
 def check_devices() -> None:
-    devices = init_all_devices()
-    assert devices, "no valid CUDA devices found!"
+    if not init_all_devices():
+        raise RuntimeError("no valid CUDA devices found")
 
 
 def reset_state() -> None:
@@ -559,7 +559,8 @@ class cuda_device_context:
     __slots__ = ("device_id", "device", "context", "lock", "opengl", "users_lock", "users", "freeing")
 
     def __init__(self, device_id: int, device, opengl=False):
-        assert device, "no cuda device"
+        if not device:
+            raise CodecStateException(f"no cuda device for device id {device_id}")
         self.device_id = device_id
         self.device = device
         self.opengl = opengl

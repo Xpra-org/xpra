@@ -6,9 +6,9 @@
 
 import unittest
 from threading import Event, Thread
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from xpra.codecs.constants import TransientCodecException
+from xpra.codecs.constants import CodecStateException, TransientCodecException
 
 try:
     from xpra.codecs.nvidia.cuda import context
@@ -50,6 +50,13 @@ class TestCUDAContext(unittest.TestCase):
         thread.join(5)
         self.assertFalse(thread.is_alive())
         self.assertEqual(results, [expected])
+
+    def test_no_device(self):
+        with self.assertRaisesRegex(CodecStateException, "device id 3"):
+            context.cuda_device_context(3, None)
+        with patch.object(context, "init_all_devices", return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, "no valid CUDA devices"):
+                context.check_devices()
 
     def test_enter_failure_releases_lock(self):
         for operation in ("creation", "initial-pop", "push"):

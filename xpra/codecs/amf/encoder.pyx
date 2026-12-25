@@ -524,6 +524,10 @@ cdef class Encoder:
             check(res, message)
             self.clean()
 
+    cdef void check_context(self):
+        if self.context == NULL:
+            raise CodecStateException("amf context is not initialized")
+
     def amf_context_init(self) -> None:
         cdef AMFFactory *factory = get_factory()
         cdef AMF_RESULT res = factory.pVtbl.CreateContext(factory, &self.context)
@@ -543,7 +547,8 @@ cdef class Encoder:
             log(f"amf_context_init() InitDX11(%#x)={res}", self.shared_device)
             self.check(res, "AMF DX11 device initialization")
             self.device = self.context.pVtbl.GetDX11Device(self.context, AMF_DX11_0)
-            assert self.device
+            if self.device == NULL:
+                raise RuntimeError("AMF did not return a DX11 device")
             # captured frames can only be used directly if they live on the same device:
             self.gpu_input = int(self.src_format == "BGRX" and self.shared_device != 0
                                  and <uintptr_t> self.device == self.shared_device)
@@ -611,7 +616,8 @@ cdef class Encoder:
         return int(var.int64Value)
 
     def get_caps(self) -> dict:
-        assert self.encoder
+        if self.encoder == NULL:
+            raise CodecStateException("amf encoder is closed")
         cdef AMFCaps *caps
         cdef AMF_RESULT r
         res = self.encoder.pVtbl.GetCaps(self.encoder, &caps)
@@ -620,7 +626,7 @@ cdef class Encoder:
 
     def amf_encoder_init(self, options: typedict) -> None:
         cdef AMFFactory *factory = get_factory()
-        assert factory and self.context
+        self.check_context()
         log(f"amf_encoder_init() for encoding {self.encoding!r}")
 
         amf_codec_name = str(AMF_ENCODINGS[self.encoding])
@@ -768,7 +774,7 @@ cdef class Encoder:
 
     def amf_converter_init(self) -> None:
         cdef AMFFactory *factory = get_factory()
-        assert factory and self.context
+        self.check_context()
         cdef wchar_t *name = PyUnicode_AsWideCharString("AMFVideoConverter", NULL)
         cdef AMF_RESULT res = factory.pVtbl.CreateComponent(factory, self.context, name, &self.converter)
         PyMem_Free(name)
@@ -976,14 +982,15 @@ cdef class Encoder:
             self.frames += 1
 
     cdef void alloc_surface(self, AMFSurface **surface, AMF_MEMORY_TYPE memory, AMF_SURFACE_FORMAT fmt):
-        assert self.context
+        self.check_context()
         memtype = MEMORY_TYPE_STR(memory)
         cdef AMF_RESULT res = self.context.pVtbl.AllocSurface(self.context, memory, fmt,
                                                              self.width, self.height, surface)
         if res:
             self.check(res, f"AMF {memtype} surface initialization for {self.width}x{self.height} {self.src_format}")
         cdef AMFSurface *ptr = surface[0]
-        assert ptr != NULL
+        if ptr == NULL:
+            raise RuntimeError(f"AMF did not return a {memtype} surface")
         if log.is_debug_enabled():
             log(f"{memtype} surface: %s", get_surface_info(ptr))
 
@@ -997,12 +1004,14 @@ cdef class Encoder:
     cdef uintptr_t get_native_plane(self, AMFSurface *surface, unsigned int plane_index):
         # get the D3D11 host destination surface pointer for this plane:
         plane = surface.pVtbl.GetPlaneAt(surface, plane_index)
-        assert plane
+        if plane == NULL:
+            raise RuntimeError(f"AMF surface does not have a plane {plane_index}")
         if log.is_debug_enabled():
             log("plane=%s", get_plane_info(plane))
         # texture is a `ID3D11Texture2D`:
         cdef uintptr_t texture = <uintptr_t> plane.pVtbl.GetNative(plane)
-        assert texture
+        if not texture:
+            raise RuntimeError(f"AMF did not return a texture for plane {plane_index}")
         return texture
 
     cdef AMFSurface *upload(self, AMF_SURFACE_FORMAT fmt, pixels, strides, divs) except NULL:
@@ -1032,7 +1041,8 @@ cdef class Encoder:
                         if py_buf.len < stride * rows:
                             raise ValueError(f"buffer too small for plane {plane_index}: {py_buf.len} < {stride}x{rows}")
                         plane = host_surface.pVtbl.GetPlaneAt(host_surface, plane_index)
-                        assert plane
+                        if plane == NULL:
+                            raise RuntimeError(f"AMF surface does not have a plane {plane_index}")
                         hpitch = plane.pVtbl.GetHPitch(plane)
                         src = <uintptr_t> py_buf.buf
                         dst = <uintptr_t> plane.pVtbl.GetNative(plane)
@@ -1150,7 +1160,8 @@ cdef class Encoder:
                     sleep(0.001)
                 continue
             self.check(res, "AMF query output")
-        assert data
+        if data == NULL:
+            raise RuntimeError(f"AMF encoder did not produce any output after {i + 1} attempts")
         if log.is_debug_enabled():
             log("data=%s", get_data_info(data))
         cdef AMFGuid guid
@@ -1162,11 +1173,13 @@ cdef class Encoder:
             res = data.pVtbl.QueryInterface(data, &guid, <void**> &buffer)
             log(f"QueryInterface()={res} AMFBuffer=%#x", <uintptr_t> buffer)
             self.check(res, "AMF data query interface")
-            assert buffer != NULL
+            if buffer == NULL:
+                raise RuntimeError("AMF encoder output is not a buffer")
             output = <uint8_t*> buffer.pVtbl.GetNative(buffer)
             size = buffer.pVtbl.GetSize(buffer)
             log(f"output=%#x, size=%i", <uintptr_t> output, size)
-            assert output and size
+            if output == NULL or size == 0:
+                raise RuntimeError(f"AMF encoder returned an empty buffer: address={<uintptr_t> output:#x}, {size=}")
             bdata = output[:size]
             if self.file:
                 self.file.write(bdata)

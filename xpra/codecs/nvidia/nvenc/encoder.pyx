@@ -383,6 +383,17 @@ cdef inline raiseNVENC(NVENCSTATUS ret, msg):
         raise NVENCException(ret, msg)
 
 
+cdef void check_count(what: str, uint32_t count):
+    # sanity check, before allocating memory for the list:
+    if count>=2**8:
+        raise RuntimeError(f"nvenc reported too many {what}: {count}")
+
+
+cdef void check_returned(what: str, uint32_t expected, uint32_t count):
+    if count!=expected:
+        raise RuntimeError(f"nvenc returned {count} {what} instead of {expected}")
+
+
 cdef class Encoder:
     cdef unsigned int width
     cdef unsigned int height
@@ -902,7 +913,7 @@ cdef class Encoder:
         cdef GUID codec = self.init_codec()
         cdef NVENCSTATUS r
         cdef NV_ENC_INITIALIZE_PARAMS *params = <NV_ENC_INITIALIZE_PARAMS*> cmalloc(sizeof(NV_ENC_INITIALIZE_PARAMS), "initialization params")
-        assert memset(params, 0, sizeof(NV_ENC_INITIALIZE_PARAMS))!=NULL
+        memset(params, 0, sizeof(NV_ENC_INITIALIZE_PARAMS))
         try:
             self.init_params(codec, params)
             if DEBUG_API:
@@ -927,7 +938,7 @@ cdef class Encoder:
         # reconfigure the live session so a fresh SPS with the updated video_full_range_flag
         # is emitted; resetEncoder + forceIDR make the next frame a self-contained IDR:
         cdef NV_ENC_RECONFIGURE_PARAMS reconfig
-        assert memset(&reconfig, 0, sizeof(NV_ENC_RECONFIGURE_PARAMS))!=NULL
+        memset(&reconfig, 0, sizeof(NV_ENC_RECONFIGURE_PARAMS))
         self.init_params(self.codec, &reconfig.reInitEncodeParams)
         reconfig.version = NV_ENC_RECONFIGURE_PARAMS_VER
         reconfig.resetEncoder = 1
@@ -981,7 +992,7 @@ cdef class Encoder:
         cdef NV_ENC_TUNING_INFO tuning = self.get_tuning()
         log("tuning=%s (%i)", get_tuning_name(tuning), tuning)
 
-        assert memset(params, 0, sizeof(NV_ENC_INITIALIZE_PARAMS))!=NULL
+        memset(params, 0, sizeof(NV_ENC_INITIALIZE_PARAMS))
         params.version = NV_ENC_INITIALIZE_PARAMS_VER
         params.encodeGUID = codec
         params.presetGUID = preset
@@ -1003,7 +1014,7 @@ cdef class Encoder:
         if presetConfig==NULL:
             raise RuntimeError(f"could not find preset {self.preset_name}")
         cdef NV_ENC_CONFIG *config = <NV_ENC_CONFIG*> cmalloc(sizeof(NV_ENC_CONFIG), "encoder config")
-        assert memcpy(config, &presetConfig.presetCfg, sizeof(NV_ENC_CONFIG))!=NULL
+        memcpy(config, &presetConfig.presetCfg, sizeof(NV_ENC_CONFIG))
         free(presetConfig)
         config.version = NV_ENC_CONFIG_VER
         config.profileGUID = profile
@@ -1708,7 +1719,8 @@ cdef class Encoder:
         self.bytes_in += input_size
 
         cdef NV_ENC_INPUT_PTR mappedResource = self.map_input_resource()
-        assert mappedResource!=NULL
+        if mappedResource==NULL:
+            raise RuntimeError("nvenc did not return a mapped input resource")
         try:
             return self.nvenc_compress(input_size, mappedResource, image.get_timestamp(), image.get_full_range(), damage)
         finally:
@@ -1903,7 +1915,8 @@ cdef class Encoder:
     cdef tuple nvenc_compress(self, int input_size, NV_ENC_INPUT_PTR input, timestamp=0, full_range=True, damage=None):
         cdef NV_ENC_PIC_PARAMS pic
         cdef NV_ENC_LOCK_BITSTREAM lockOutputBuffer
-        assert input_size>0, "invalid input size %i" % input_size
+        if input_size<=0:
+            raise ValueError(f"invalid nvenc input size {input_size}")
 
         cdef double start = monotonic()
         # if the colour range changed, reconfigure the encoder so the SPS VUI is updated
@@ -2005,7 +2018,8 @@ cdef class Encoder:
         with nogil:
             r = self.functionList.nvEncLockBitstream(self.context, &lockOutputBuffer)
         raiseNVENC(r, "locking output buffer")
-        assert lockOutputBuffer.bitstreamBufferPtr!=NULL
+        if lockOutputBuffer.bitstreamBufferPtr==NULL:
+            raise RuntimeError("nvenc did not return an output buffer")
         #copy to python buffer:
         size = lockOutputBuffer.bitstreamSizeInBytes
         self.bytes_out += size
@@ -2103,7 +2117,7 @@ cdef class Encoder:
             r = self.functionList.nvEncGetEncodePresetCount(self.context, encode_GUID, &presetCount)
         raiseNVENC(r, "getting preset count for %s" % guidstr(encode_GUID))
         log(f"found {presetCount} presets:")
-        assert presetCount<2**8
+        check_count("presets", presetCount)
         preset_GUIDs = <GUID*> cmalloc(sizeof(GUID) * presetCount, "preset GUIDs")
         try:
             if DEBUG_API:
@@ -2111,7 +2125,7 @@ cdef class Encoder:
             with nogil:
                 r = self.functionList.nvEncGetEncodePresetGUIDs(self.context, encode_GUID, preset_GUIDs, presetCount, &presetsRetCount)
             raiseNVENC(r, "getting encode presets")
-            assert presetsRetCount==presetCount
+            check_returned("presets", presetCount, presetsRetCount)
             unknowns = []
             for x in range(presetCount):
                 preset_GUID = preset_GUIDs[x]
@@ -2159,7 +2173,7 @@ cdef class Encoder:
             r = self.functionList.nvEncGetEncodeProfileGUIDCount(self.context, encode_GUID, &profileCount)
         raiseNVENC(r, "getting profile count")
         log("%s profiles:", profileCount)
-        assert profileCount<2**8
+        check_count("profiles", profileCount)
         cdef GUID* profile_GUIDs = <GUID*> cmalloc(sizeof(GUID) * profileCount, "profile GUIDs")
         PROFILES_GUIDS = get_profile_guids(guidstr(encode_GUID))
         try:
@@ -2169,7 +2183,7 @@ cdef class Encoder:
                 r = self.functionList.nvEncGetEncodeProfileGUIDs(self.context, encode_GUID, profile_GUIDs, profileCount, &profilesRetCount)
             raiseNVENC(r, "getting encode profiles")
             #(void* encoder, GUID encodeGUID, GUID* profileGUIDs, uint32_t guidArraySize, uint32_t* GUIDCount)
-            assert profilesRetCount==profileCount
+            check_returned("profiles", profileCount, profilesRetCount)
             for x in range(profileCount):
                 profile_GUID = profile_GUIDs[x]
                 profile_name = PROFILES_GUIDS.get(guidstr(profile_GUID))
@@ -2192,7 +2206,9 @@ cdef class Encoder:
             r = self.functionList.nvEncGetInputFormatCount(self.context, encode_GUID, &inputFmtCount)
         raiseNVENC(r, "getting input format count")
         log(f"{inputFmtCount} input format types:")
-        assert 0 < inputFmtCount < 2**8
+        if inputFmtCount==0:
+            raise RuntimeError(f"nvenc does not support any input formats for {codecstr(encode_GUID)}")
+        check_count("input formats", inputFmtCount)
         cdef NV_ENC_BUFFER_FORMAT* inputFmts = <NV_ENC_BUFFER_FORMAT*> cmalloc(sizeof(int) * inputFmtCount, "input formats")
         try:
             if DEBUG_API:
@@ -2200,7 +2216,7 @@ cdef class Encoder:
             with nogil:
                 r = self.functionList.nvEncGetInputFormats(self.context, encode_GUID, inputFmts, inputFmtCount, &inputFmtsRetCount)
             raiseNVENC(r, "getting input formats")
-            assert inputFmtsRetCount==inputFmtCount
+            check_returned("input formats", inputFmtCount, inputFmtsRetCount)
             for x in range(inputFmtCount):
                 inputFmt = inputFmts[x]
                 for format_mask in sorted(get_buffer_formats()):
@@ -2240,7 +2256,7 @@ cdef class Encoder:
             r = self.functionList.nvEncGetEncodeGUIDCount(self.context, &GUIDCount)
         raiseNVENC(r, "getting encoder count")
         log(f"found {GUIDCount} encoders:")
-        assert GUIDCount<2**8
+        check_count("codecs", GUIDCount)
         encode_GUIDs = <GUID*> cmalloc(sizeof(GUID) * GUIDCount, "encode GUIDs")
         codecs = {}
         try:
@@ -2249,7 +2265,7 @@ cdef class Encoder:
             with nogil:
                 r = self.functionList.nvEncGetEncodeGUIDs(self.context, encode_GUIDs, GUIDCount, &GUIDRetCount)
             raiseNVENC(r, "getting list of encode GUIDs")
-            assert GUIDRetCount==GUIDCount, "expected %s items but got %s" % (GUIDCount, GUIDRetCount)
+            check_returned("codecs", GUIDCount, GUIDRetCount)
             for x in range(GUIDRetCount):
                 encode_GUID = encode_GUIDs[x]
                 codec_name = CODEC_GUIDS.get(guidstr(encode_GUID))
@@ -2318,7 +2334,8 @@ cdef class Encoder:
         self.functionList.version = NV_ENCODE_API_FUNCTION_LIST_VER
         cdef NVENCSTATUS r = create_nvencode_instance(self.functionList)
         raiseNVENC(r, "getting API function list")
-        assert self.functionList.nvEncOpenEncodeSessionEx!=NULL, "looks like NvEncodeAPICreateInstance failed!"
+        if self.functionList.nvEncOpenEncodeSessionEx==NULL:
+            raise RuntimeError("NvEncodeAPICreateInstance did not return the API functions")
 
         #NVENC init:
         memset(&params, 0, sizeof(NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS))
@@ -2578,7 +2595,8 @@ def selftest(full=False) -> None:
     if not has_nvidia_hardware():
         raise ImportError("no nvidia GPU device found")
     v = get_nvidia_module_version(True)
-    assert NVENCAPI_MAJOR_VERSION>=9, "unsupported NVENC version %i" % NVENCAPI_MAJOR_VERSION
+    if NVENCAPI_MAJOR_VERSION<9:
+        raise RuntimeError(f"unsupported NVENC version {NVENCAPI_MAJOR_VERSION}")
     log("nvidia module version: %s", v)
     if full:
         from xpra.codecs.checks import get_encoder_max_sizes

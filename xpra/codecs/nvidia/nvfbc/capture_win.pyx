@@ -14,7 +14,7 @@ from typing import Any
 from xpra.os_util import WIN32
 from xpra.util.str_fn import csv
 from xpra.common import roundup
-from xpra.codecs.constants import TransientCodecException, CodecStateException
+from xpra.codecs.constants import TransientCodecException, CodecStateException, check_capture_area
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.nvidia.cuda.image import CUDAImageWrapper
 from xpra.codecs.nvidia.util import get_nvidia_module_version, get_cards, get_license_keys, parse_nvfbc_hex_key
@@ -430,6 +430,11 @@ def unload_library() -> None:
     NvFBC = None
 
 
+def check_library() -> None:
+    if not NvFBC:
+        raise CodecStateException("the NvFBC library is not initialized")
+
+
 def set_enabled(enabled : bool=True) -> None:
     lib = init_nvfbc_library()
     r = lib.NvFBC_Enable(int(enabled))
@@ -438,8 +443,7 @@ def set_enabled(enabled : bool=True) -> None:
 
 
 def get_status(int adapter=0) -> dict[str, Any]:
-    global NvFBC
-    assert NvFBC
+    check_library()
     cdef NvFBCStatusEx status
     memset(&status, 0, sizeof(NvFBCStatusEx))
     status.dwVersion = NVFBC_STATUS_VER
@@ -481,8 +485,7 @@ def check_status() -> None:
 
 
 def set_global_flags(DWORD flags) -> None:
-    global NvFBC
-    assert NvFBC
+    check_library()
     cdef NVFBCRESULT res = NvFBC.NvFBC_SetGlobalFlags(flags)
     log("NvFBC_SetGlobalFlags(%i)=%i", flags, res)
     raiseNvFBC(res, "NvFBC_SetGlobalFlags")
@@ -496,7 +499,6 @@ def create_context(int width=-1, int height=-1, interface_type=NVFBC_TO_SYS) -> 
     cdef char* ckey
     keys = CLIENT_KEYS_STRS or [None]
     log("create_context() will try with keys: %s", csv(keys))
-    assert len(keys)>0
     for key in keys:
         memset(&create, 0, sizeof(NvFBCCreateParams))
         create.dwVersion = NVFBC_CREATE_PARAMS_VER
@@ -526,6 +528,19 @@ def create_context(int width=-1, int height=-1, interface_type=NVFBC_TO_SYS) -> 
         }
     log("NvFBC_CreateEx: %s", info)
     return info
+
+
+def check_display_size(int width, int height, info: dict) -> None:
+    maxw = info["max-display-width"]
+    maxh = info["max-display-height"]
+    if width > maxw or height > maxh:
+        raise CodecStateException(f"display size {width}x{height} is too large for NvFBC,"
+                                  f" the maximum supported by this card and driver is {maxw}x{maxh}")
+
+
+def check_capture_origin(unsigned int x, unsigned int y) -> None:
+    if x or y:
+        raise ValueError(f"NvFBC can only capture from the top left corner, not from {x},{y}")
 
 
 cdef dict get_frame_grab_info(NvFBCFrameGrabInfo *grab_info):
@@ -597,11 +612,10 @@ cdef class NvFBC_SysCapture:
         self.pixel_format = pixel_format
         self.framebuffer = NULL
         info = create_context(-1, -1, NVFBC_TO_SYS)
-        maxw = info["max-display-width"]
-        maxh = info["max-display-height"]
-        assert width<=maxw and height<=maxh, "display dimension %ix%i is too large, the maximum supported by this card and driver is %ix%i" % (width, height, maxw, maxh)
+        check_display_size(width, height, info)
         self.context = <NvFBCToSys*> (<uintptr_t> info["context"])
-        assert self.context!=NULL
+        if self.context==NULL:
+            raise RuntimeError("NvFBC_CreateEx did not return a context")
         cdef NVFBC_TOSYS_SETUP_PARAMS params
         memset(&params, 0, sizeof(NVFBC_TOSYS_SETUP_PARAMS))
         params.dwVersion = NVFBC_TOSYS_SETUP_PARAMS_VER
@@ -629,7 +643,8 @@ cdef class NvFBC_SysCapture:
         self.clean()
 
     def refresh(self) -> bool:
-        assert self.context
+        if not self.context:
+            raise CodecStateException("NvFBC capture is closed")
         cdef double start = monotonic()
         memset(&self.grab_info, 0, sizeof(NvFBCFrameGrabInfo))
         memset(&self.grab, 0, sizeof(NVFBC_TOSYS_GRAB_FRAME_PARAMS))
@@ -655,15 +670,15 @@ cdef class NvFBC_SysCapture:
         return True
 
     def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0) -> ImageWrapper:
-        assert self.context
+        if not self.context:
+            raise CodecStateException("NvFBC capture is closed")
         log("nvfbc sys get_image%s", (x, y, width, height))
         if width==0:
             width = self.grab_info.dwWidth
         if height==0:
             height = self.grab_info.dwHeight
-        assert x==0 and y==0 and width>0 and height>0
-        assert x+width<=self.grab_info.dwWidth, "invalid capture width: %i+%i, capture size is only %i" % (x, width, self.grab_info.dwWidth)
-        assert y+height<=self.grab_info.dwHeight, "invalid capture height: %i+%i, capture size is only %i" % (y, height, self.grab_info.dwHeight)
+        check_capture_origin(x, y)
+        check_capture_area("NvFBC", x, y, width, height, self.grab_info.dwWidth, self.grab_info.dwHeight)
         cdef double start = monotonic()
         #TODO: only copy when the next frame is going to overwrite the buffer,
         #or when closing the context
@@ -732,16 +747,16 @@ cdef class NvFBC_CUDACapture:
             raise RuntimeError("no valid CUDA device")
         d = self.cuda_device
         self.cuda_context = d.make_context(flags=driver.ctx_flags.SCHED_AUTO | driver.ctx_flags.MAP_HOST)
-        assert self.cuda_context, "failed to create a CUDA context for device %s" % device_info(d)
+        if not self.cuda_context:
+            raise RuntimeError("failed to create a CUDA context for device %s" % device_info(d))
         self.cuda_context.pop()
         self.cuda_context.push()
         #NvFBC init:
         info = create_context(-1, -1, NVFBC_SHARED_CUDA)
-        maxw = info["max-display-width"]
-        maxh = info["max-display-height"]
-        assert width<=maxw and height<=maxh, "display dimension %ix%i is too large, maximum supported by this card and driver is %ix%i" % (width, height, maxw, maxh)
+        check_display_size(width, height, info)
         self.context = <NvFBCCuda*> (<uintptr_t> info["context"])
-        assert self.context!=NULL
+        if self.context==NULL:
+            raise RuntimeError("NvFBC_CreateEx did not return a context")
         self.context.NvFBCCudaGetMaxBufferSize(&self.max_buffer_size)
         log("NvFBCCudaGetMaxBufferSize: %#x", self.max_buffer_size)
         cdef NVFBC_CUDA_SETUP_PARAMS params
@@ -775,13 +790,16 @@ cdef class NvFBC_CUDACapture:
         return True
 
     def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0) -> SharedCUDAImageWrapper:
-        assert self.context
+        if not self.context:
+            raise CodecStateException("NvFBC capture is closed")
         log("nvfbc cuda get_image%s", (x, y, width, height))
         if width==0:
             width = self.grab_info.dwWidth
         if height==0:
             height = self.grab_info.dwHeight
-        assert x==0 and y==0 and width>0 and height>0
+        check_capture_origin(x, y)
+        if width==0 or height==0:
+            raise ValueError(f"invalid NvFBC capture size {width}x{height}")
         cdef double start = monotonic()
         #allocate CUDA device memory:
         if not self.cuda_device_buffer:
@@ -805,9 +823,7 @@ cdef class NvFBC_CUDACapture:
             raise RuntimeError(f"CUDA Grab Frame failed: {get_error_name(res)}")
         cdef double end = monotonic()
         log("NvFBCCudaGrabFrame: info=%s, elapsed=%ims", get_frame_grab_info(&self.grab_info), int((end-start)*1000))
-        assert x==0 and y==0 and width>0 and height>0
-        assert x+width<=self.grab_info.dwWidth, "invalid capture width: %i+%i, capture size is only %i" % (x, width, self.grab_info.dwWidth)
-        assert y+height<=self.grab_info.dwHeight, "invalid capture height: %i+%i, capture size is only %i" % (y, height, self.grab_info.dwHeight)
+        check_capture_area("NvFBC", x, y, width, height, self.grab_info.dwWidth, self.grab_info.dwHeight)
         Bpp = len(self.pixel_format)    # ie: "BGR" -> 3
         image = SharedCUDAImageWrapper(0, 0, width, height, (), self.pixel_format, Bpp*8, int(self.grab_info.dwBufferWidth*Bpp),
                                        Bpp, ImageWrapper.PACKED, False, None)

@@ -486,6 +486,15 @@ def check_max_size(codec: str, width: int, height: int, max_width: int, max_heig
         raise ValueError(f"{codec} image size {width}x{height} is larger than expected: {max_width}x{max_height}")
 
 
+def check_capture_area(codec: str, x: int, y: int, width: int, height: int, max_width: int, max_height: int) -> None:
+    """ verify that the area to capture is within the bounds of the last frame grabbed, raises ValueError """
+    if width <= 0 or height <= 0:
+        raise ValueError(f"invalid {codec} capture size {width}x{height}")
+    if x < 0 or y < 0 or x + width > max_width or y + height > max_height:
+        raise ValueError(f"invalid {codec} capture area {width}x{height} at {x},{y}:"
+                         f" the capture size is only {max_width}x{max_height}")
+
+
 # Live codec instances are tracked per `codec_class`, not per `CodecSpec` object:
 # specs are cheap throw-away objects, re-created by every `get_specs()` call since #4483,
 # so anything stored on the spec itself is lost as soon as the list is regenerated.
