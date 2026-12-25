@@ -56,6 +56,7 @@ class TestCompression(unittest.TestCase):
         r = compression.compressed_wrapper("test", b"a" * max(1, (compression.MIN_COMPRESS_SIZE + 1)))
         if not r.datatype.startswith("raw"):
             raise Exception(f"should not be able to use the wrapper without enabling a compressor, but got {r!r}")
+        compression.init_all()
         for x in ("lz4", "zstd", "brotli", "none"):
             if not compression.use(x):
                 continue
@@ -69,23 +70,24 @@ class TestCompression(unittest.TestCase):
                         bytearray(b"hello"),
                         b"1" * 1024 * 1024 * 16,
                 ):
-                    v = compression.compressed_wrapper("test", data, level=level, **kwargs)
-                    assert v
-                    assert repr(v)
-                    assert compression.get_compression_type(v.level)
-                    #and back:
-                    try:
-                        d = compression.decompress_by_name(v.data, v.algorithm)
-                        assert d
-                        if x != "none":
-                            #we can't do none,
-                            #because it would be mistaken for "zlib"
-                            #(for historical reasons - 'zlib' uses level=0, and 'none' has no level)
-                            d = compression.decompress(v.data, v.level)
-                            assert d
-                    except Exception:
-                        print(f"error decompressing {v} - generated with settings: {kwargs}")
-                        raise
+                    with self.subTest(compressor=x, level=level, size=len(data)):
+                        v = compression.compressed_wrapper("test", data, level=level, **kwargs)
+                        assert repr(v)
+                        if x == "none" or len(data) <= compression.MIN_COMPRESS_SIZE:
+                            # not compressed:
+                            self.assertEqual(v.datatype, "raw test")
+                            self.assertEqual(bytes(v.data), bytes(data))
+                            continue
+                        self.assertEqual(v.algorithm, x)
+                        self.assertEqual(compression.get_compression_type(v.level), x)
+                        self.assertLess(len(v.data), len(data))
+                        # and back:
+                        # (don't use `assertEqual` on the data: the diff would be huge)
+                        for d in (
+                            compression.decompress_by_name(v.data, v.algorithm),
+                            compression.decompress(v.data, v.level),
+                        ):
+                            self.assertTrue(bytes(d) == bytes(data), "data does not match the original")
 
     def test_lz4(self):
         try:
