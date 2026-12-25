@@ -48,6 +48,31 @@ class CursorClientTest(unittest.TestCase):
         if BACKWARDS_COMPATIBLE:
             self.assertEqual(caps["size"], 12)
 
+    def test_server_caps(self):
+        from xpra.server.subsystem.cursor import CursorManager
+        from xpra.util.objects import typedict
+        for enabled in (True, False):
+            manager = CursorManager()
+            manager.enabled = enabled
+            caps = manager.get_caps(None)
+            cursor = self.make_cursor()
+            cursor.client_supports = True
+            self.assertTrue(cursor.parse_server_capabilities(typedict(caps)))
+            self.assertEqual(cursor.server_enabled, enabled)
+            # the server can enable cursors later:
+            self.assertTrue(cursor.enabled)
+        # older servers don't send the flag:
+        for caps, enabled in (({"cursor": {"sizes": {}}}, True), ({"cursor": True}, True),
+                              ({"cursor": False, "cursors": False}, False), ({}, BACKWARDS_COMPATIBLE)):
+            self.assertTrue(cursor.parse_server_capabilities(typedict(caps)))
+            self.assertEqual(cursor.server_enabled, enabled)
+        # an explicit flag takes precedence over the legacy capability:
+        self.assertTrue(cursor.parse_server_capabilities(typedict({"cursor": {"enabled": False}, "cursors": True})))
+        self.assertFalse(cursor.server_enabled)
+        cursor.client_supports = False
+        self.assertTrue(cursor.parse_server_capabilities(typedict({"cursor": {"enabled": True}})))
+        self.assertFalse(cursor.enabled)
+
     def test_disabled_by_server(self):
         cursor = self.make_cursor()
         cursor.queued = ()

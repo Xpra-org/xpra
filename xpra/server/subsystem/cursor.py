@@ -74,7 +74,8 @@ class CursorManager(StubSubsystem):
         return -1, -1
 
     def get_caps(self, source) -> dict[str, Any]:
-        cursor_caps = {}
+        # cursors can be toggled at runtime, see `toggle_features`:
+        cursor_caps: dict[str, Any] = {"enabled": self.enabled}
         sizes = cursor_caps.setdefault("sizes", {})
         dsize = self.get_default_cursor_size()
         if min(dsize) > 0:
