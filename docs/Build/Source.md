@@ -179,7 +179,6 @@ evolution report. Regenerate comparable values with the commands above.
 | Pierre Ossman | 1 | [xpra/net/websockets/header.py](https://github.com/Xpra-org/xpra/blob/master/xpra/net/websockets/header.py) |
 | Richard Outerbridge | 1 | [xpra/net/rfb/d3des.py](https://github.com/Xpra-org/xpra/blob/master/xpra/net/rfb/d3des.py) |
 | Serviware (Arthur Huillet, <ahuillet@serviware.com>) | 35 |  |
-| Yann Collet | 1 | [xpra/buffers/xxh3.h](https://github.com/Xpra-org/xpra/blob/master/xpra/buffers/xxh3.h) |
 | Yusuke Shinyama | 1 | [xpra/net/rfb/d3des.py](https://github.com/Xpra-org/xpra/blob/master/xpra/net/rfb/d3des.py) |
 
 

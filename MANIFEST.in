@@ -1,7 +1,6 @@
 include COPYING README.md
 include xpra/buffers/memalign.h
 include xpra/buffers/memalign.c
-include xpra/buffers/xxh3.h
 include xpra/codecs/jph/jph_common.h
 include xpra/codecs/jph/jph_decode.cpp
 include xpra/codecs/jph/jph_decode.h
