@@ -902,7 +902,8 @@ cdef class Encoder:
         # `update_cfg` only modifies our copy of the configuration:
         self.update_cfg()
         cdef vpx_codec_err_t ret = vpx_codec_enc_config_set(self.context, &self.cfg)
-        assert ret==0, "failed to update encoder configuration, vpx_codec_enc_config_set returned %s" % ret
+        if ret!=0:
+            raise RuntimeError(f"failed to update the {self.encoding} encoder configuration: {get_error_string(ret)}")
 
 
 def selftest(full=False) -> None:

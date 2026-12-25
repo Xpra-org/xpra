@@ -386,6 +386,13 @@ cdef MemBuf encode_rgb(tjhandle compressor, image, int quality, int grayscale=0,
                          quality, tjpf, subsamp)
 
 
+cdef MemBuf make_output(unsigned char *out, unsigned long out_size):
+    if out==NULL or out_size==0:
+        raise RuntimeError("jpeg compression produced no data")
+    log("output is %s bytes", out_size)
+    return makebuf(out, out_size, 0)
+
+
 cdef MemBuf do_encode_rgb(tjhandle compressor, pfstr, pixels,
                    int width, int height, int stride,
                    int quality, TJPF tjpf, TJSAMP subsamp):
@@ -414,9 +421,7 @@ cdef MemBuf do_encode_rgb(tjhandle compressor, pfstr, pixels,
         log.error(" quality=%i (from %i), flags=%x", norm_quality(quality), quality, flags)
         log.error(" pixel format=%s", pfstr)
         return None
-    assert out_size>0 and out!=NULL, "jpeg compression produced no data"
-    log("output is %s bytes", out_size)
-    return makebuf(out, out_size, 0)
+    return make_output(out, out_size)
 
 
 cdef MemBuf encode_yuv(tjhandle compressor, image, int quality, int grayscale=0):
@@ -492,8 +497,7 @@ cdef MemBuf do_encode_yuv(tjhandle compressor, pfstr, planes,
     finally:
         for bc in contexts:
             bc.__exit__()
-    assert out_size>0 and out!=NULL, "jpeg compression produced no data"
-    return makebuf(out, out_size, 0)
+    return make_output(out, out_size)
 
 
 def selftest(full=False) -> None:

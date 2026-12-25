@@ -87,7 +87,8 @@ def decompress(data, maxsize=MAX_DECOMPRESSED_SIZE) -> bytes:
     log("brotli.decompress(%i bytes, %i)", available_in, maxsize)
     try:
         state = BrotliDecoderCreateInstance(NULL, NULL, NULL)
-        assert state!=NULL, "failed to allocate a brotli decoder instance"
+        if state==NULL:
+            raise MemoryError("failed to allocate a brotli decoder instance")
         while True:
             available_out = len(out_buf)
             out_ptr = <uint8_t*> out_buf.get_mem()
@@ -105,7 +106,8 @@ def decompress(data, maxsize=MAX_DECOMPRESSED_SIZE) -> bytes:
                 if available_in<=0:
                     raise ValueError("brotli decompressor expected more input data")
                 continue
-            assert r==BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT or r==BROTLI_DECODER_RESULT_SUCCESS, "unknown return value %i" % r
+            if r not in (BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT, BROTLI_DECODER_RESULT_SUCCESS):
+                raise RuntimeError(f"unexpected brotli decoder result {int(r)}")
             decoded = len(out_buf) - available_out
             if decoded:
                 out_ptr = <uint8_t*> out_buf.get_mem()

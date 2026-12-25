@@ -74,7 +74,8 @@ cdef class ScrollData:
         cdef uint16_t l = len(arr)
         cdef size_t asize = l*(sizeof(uint64_t))
         self.a2 = <uint64_t*> memalign(asize)
-        assert self.a2!=NULL, "checksum memory allocation failed"
+        if self.a2==NULL:
+            raise MemoryError(f"failed to allocate {asize} bytes for the checksums")
         for i,v in enumerate(arr):
             self.a2[i] = <uint64_t> abs(v)
 
@@ -116,7 +117,8 @@ cdef class ScrollData:
         assert self.a2==NULL
         cdef size_t asize = height*(sizeof(uint64_t))
         self.a2 = <uint64_t*> memalign(asize)
-        assert self.a2!=NULL, "checksum memory allocation failed"
+        if self.a2==NULL:
+            raise MemoryError(f"failed to allocate {asize} bytes for the checksums")
         #checksum each line of the pixel array:
         cdef Py_ssize_t min_buf_len = <Py_ssize_t> rowstride*height
         cdef uint64_t *a2 = self.a2
@@ -154,7 +156,8 @@ cdef class ScrollData:
         cdef uint64_t a2v
         if self.distances==NULL:
             self.distances = <uint16_t*> memalign(2*l*sizeof(uint16_t))
-            assert self.distances!=NULL, "distance memory allocation failed"
+            if self.distances==NULL:
+                raise MemoryError(f"failed to allocate memory for the distances of {l} lines")
         cdef uint32_t matches = 0
         with nogil:
             memset(self.distances, 0, 2*l*sizeof(uint16_t))
@@ -204,7 +207,8 @@ cdef class ScrollData:
         cdef size_t asize = l*sizeof(uint8_t)
         #use a temporary buffer to track the lines we have already dealt with:
         cdef uint8_t *line_state = <uint8_t*> malloc(asize)
-        assert line_state!=NULL, "state map memory allocation failed"
+        if line_state==NULL:
+            raise MemoryError(f"failed to allocate {asize} bytes for the state map")
         #find the best values (highest match count):
         with nogil:
             memset(line_state, 0, asize)

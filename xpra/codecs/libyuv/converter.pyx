@@ -560,7 +560,8 @@ def argb_to_gray(image: ImageWrapper) -> ImageWrapper:
             result = ARGBGrayTo(src, stride,
                                 buf, dst_stride,
                                 width, height)
-    assert result==0, "libyuv ARGBGrayTo failed and returned %i" % result
+    if result!=0:
+        raise RuntimeError(f"libyuv ARGBGrayTo failed and returned {result}")
     out = memoryview(output_buffer)
     gray_image = ImageWrapper(0, 0, width, height, (out,), image.get_pixel_format(), 24, dst_stride, image.get_bytesperpixel(), ImageWrapper.PACKED)
     log("argb_to_gray(%s)=%s", image, gray_image)
@@ -601,7 +602,8 @@ def argb_scale(image: ImageWrapper, int src_width, int src_height,
                                stride, src_width, src_height,
                                buf, dst_stride, dst_width, dst_height,
                                filtermode)
-    assert result==0, "libyuv ARGBScale failed and returned %i" % result
+    if result!=0:
+        raise RuntimeError(f"libyuv ARGBScale failed and returned {result}")
     out = memoryview(output_buffer)
     scaled_image = ImageWrapper(0, 0, dst_width, dst_height, (out,),
                                 image.get_pixel_format(), image.get_depth(), dst_stride, bpp, ImageWrapper.PACKED)

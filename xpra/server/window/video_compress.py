@@ -1956,7 +1956,7 @@ class WindowVideoSource(WindowSource):
             if match_pct >= min_percent:
                 self.encode_scrolling(scroll_data, image, options, match_pct, max_zones)
                 return True
-        except (TypeError, ValueError, BufferError, RuntimeError):
+        except (TypeError, ValueError, BufferError, RuntimeError, MemoryError):
             scrolllog("do_scroll_encode(%s, %s)", image, options, exc_info=True)
             if not self.is_cancelled():
                 scrolllog.error("Error during scrolling detection")

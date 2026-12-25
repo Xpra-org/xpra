@@ -21,6 +21,7 @@ from cpython.buffer cimport PyObject_GetBuffer, PyBuffer_Release, PyBUF_ANY_CONT
 from xpra.buffers.membuf cimport memalign, memfree, buffer_context    # pylint: disable=syntax-error
 
 
+from libc.errno cimport errno
 from libc.stdint cimport uint32_t, uint8_t
 from libc.string cimport memset, memcpy
 
@@ -316,11 +317,14 @@ cdef class VirtualWebcam:
         self.device_name = device or os.environ.get("XPRA_VIDEO_DEVICE", "/dev/video1")
         log("v4l2 using device %s", self.device_name)
         self.device = open(self.device_name, "w+b", 0)
-        r = ioctl(self.device.fileno(), VIDIOC_QUERYCAP, &vid_caps)
+        cdef int fd = self.device.fileno()
+        cdef int r = ioctl(fd, VIDIOC_QUERYCAP, &vid_caps)
+        cdef int err = errno
         log("ioctl(%s, VIDIOC_QUERYCAP, %#x)=%s", self.device_name, <unsigned long> &vid_caps, r)
-        assert r>=0, "VIDIOC_QUERYCAP ioctl failed on %s" % self.device_name
+        if r<0:
+            raise OSError(err, f"VIDIOC_QUERYCAP ioctl failed: {os.strerror(err)}", self.device_name)
         memset(&vid_format, 0, sizeof(vid_format))
-        r = ioctl(self.device.fileno(), VIDIOC_G_FMT, &vid_format)
+        r = ioctl(fd, VIDIOC_G_FMT, &vid_format)
         log("ioctl(%s, VIDIOC_G_FMT, %#x)=%s", self.device_name, <unsigned long> &vid_format, r)
         if r>=0:
             log("current device capture format:")
@@ -342,9 +346,11 @@ cdef class VirtualWebcam:
         vid_format.fmt.pix.ycbcr_enc = V4L2_YCBCR_ENC_601
         vid_format.fmt.pix.quantization = V4L2_QUANTIZATION_LIM_RANGE
         #vid_format.fmt.pix.xfer_func = V4L2_XFER_FUNC_DEFAULT
-        r = ioctl(self.device.fileno(), VIDIOC_S_FMT, &vid_format)
+        r = ioctl(fd, VIDIOC_S_FMT, &vid_format)
+        err = errno
         log("ioctl(%s, VIDIOC_S_FMT, %#x)=%s", self.device_name, <unsigned long> &vid_format, r)
-        assert r>=0, "VIDIOC_S_FMT ioctl failed on %s" % self.device_name
+        if r<0:
+            raise OSError(err, f"VIDIOC_S_FMT ioctl failed: {os.strerror(err)}", self.device_name)
         self.show_vid_format(&vid_format)
         self.width = vid_format.fmt.pix.width
         self.height = vid_format.fmt.pix.height
@@ -463,7 +469,8 @@ cdef class VirtualWebcam:
         cdef size_t framesize = self.get_framesize()
         cdef size_t l = framesize + self.rowstride
         cdef uint8_t* buf = <uint8_t*> memalign(l)
-        assert buf!=NULL, "failed to allocate temporary output buffer"
+        if buf==NULL:
+            raise MemoryError(f"failed to allocate {l} bytes for the temporary output buffer")
 
         cdef Py_buffer py_buf[3]
         for i in range(3):

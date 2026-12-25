@@ -157,7 +157,8 @@ def init_client_mmap(mmap_group="", socket_filename: str = "", size: int = 128 *
             set_mmap_group(fd, mmap_group, socket_filename)
             log("using mmap file %s, fd=%s, size=%s", mmap_filename, fd, mmap_size)
             os.lseek(fd, mmap_size - 1, os.SEEK_SET)
-            assert os.write(fd, b'\x00')
+            if os.write(fd, b'\x00') != 1:
+                raise OSError(f"failed to extend mmap file {mmap_filename!r} to {mmap_size} bytes")
             os.lseek(fd, 0, os.SEEK_SET)
             mmap_area = mmap.mmap(fd, length=mmap_size)
             if MADVISE:

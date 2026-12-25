@@ -8,6 +8,7 @@ import os
 import mmap
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from xpra.os_util import WIN32
 from xpra.net.common import MmapPointerError
@@ -134,6 +135,16 @@ class MmapIOTest(unittest.TestCase):
             self.assertEqual(filename, path)
             area.close()
             os.unlink(path)
+
+    def test_init_client_mmap_write_failure(self):
+        if WIN32:
+            return
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(io.os, "write", return_value=0), patch.object(io, "log") as log:
+                enabled = init_client_mmap(size=MIN_SIZE, filename=tmpdir)[0]
+            self.assertFalse(enabled)
+            self.assertIn("failed to extend mmap file", str(log.estr.call_args[0][0]))
+            self.assertEqual(os.listdir(tmpdir), [])
 
     def safe_open(self, tmpdir: str, filename: str, uids=()) -> int:
         with silence_warn(io), silence_error(io):
