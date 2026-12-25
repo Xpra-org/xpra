@@ -201,9 +201,9 @@ def upnp_add(socktype: str, info, options: dict):
         add = get_action(service, "AddPortMapping")
         delete = get_action(service, "DeletePortMapping")
         if not add:
-            return err("service %s does not support 'AddPortMapping'")
+            return err(f"service {service} does not support 'AddPortMapping'")
         if not delete:
-            return err("service %s does not support 'DeletePortMapping'")
+            return err(f"service {service} does not support 'DeletePortMapping'")
         kwargs = {
             "NewRemoteHost": remote_host,
             "NewExternalPort": external_port,
