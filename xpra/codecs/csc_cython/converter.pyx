@@ -33,6 +33,18 @@ cdef inline int roundup(int n, int m) noexcept nogil:
     return (n + m - 1) & ~(m - 1)
 
 
+cdef void *alloc_output(size_t size) except NULL:
+    """
+    Allocates the output buffer, `CythonImageWrapper` will free it.
+    It would leak if `PyObject_GetBuffer` failed before we get that far,
+    but the same planes have just been verified by `validate_rgb_image` or `validate_planar3_image`.
+    """
+    cdef void *buf = memalign(size)
+    if buf == NULL:
+        raise MemoryError(f"failed to allocate {size} bytes")
+    return buf
+
+
 #precalculate indexes in native endianness:
 cdef uint8_t BGRX_R, BGRX_G, BGRX_B, BGRX_X
 cdef uint8_t RGBX_R, RGBX_G, RGBX_B, RGBX_X
@@ -869,7 +881,7 @@ cdef class Converter:
         log("do_RGB_to_YUV420P(%s, %i, %i, %i, %i) input=%s, strides=%s", image, Bpp, Rindex, Gindex, Bindex, len(pixels), input_stride)
 
         #allocate output buffer:
-        cdef unsigned char *output_image = <unsigned char*> memalign(self.buffer_size)
+        cdef unsigned char *output_image = <unsigned char*> alloc_output(self.buffer_size)
         cdef unsigned char *Y = output_image + self.offsets[0]
         cdef unsigned char *U = output_image + self.offsets[1]
         cdef unsigned char *V = output_image + self.offsets[2]
@@ -1010,7 +1022,7 @@ cdef class Converter:
         log("do_RGB_to_YUV420P16(%s, %i, %i, %i, %i) input=%s, strides=%s", image, Bpp, Rindex, Gindex, Bindex, len(pixels), input_stride)
 
         #allocate output buffer:
-        cdef unsigned char *output_image = <unsigned char*> memalign(self.buffer_size)
+        cdef unsigned char *output_image = <unsigned char*> alloc_output(self.buffer_size)
         # strides are in bytes; uint16 planes are indexed in short units:
         cdef unsigned short *Y = <unsigned short *> (output_image + self.offsets[0])
         cdef unsigned short *U = <unsigned short *> (output_image + self.offsets[1])
@@ -1115,7 +1127,7 @@ cdef class Converter:
         log("do_RGB_to_YUV444P(%s, %i, %i, %i, %i) input=%s, strides=%s", image, Bpp, Rindex, Gindex, Bindex, len(pixels), input_stride)
 
         #allocate output buffer:
-        cdef unsigned char *output_image = <unsigned char*> memalign(self.buffer_size)
+        cdef unsigned char *output_image = <unsigned char*> alloc_output(self.buffer_size)
         cdef unsigned char *Y = output_image + self.offsets[0]
         cdef unsigned char *U = output_image + self.offsets[1]
         cdef unsigned char *V = output_image + self.offsets[2]
@@ -1211,7 +1223,7 @@ cdef class Converter:
         log("r210_to_YUV444P10(%s) input=%s, strides=%s", image, len(pixels), input_stride)
 
         #allocate output buffer:
-        cdef void *output_image = memalign(self.buffer_size)
+        cdef void *output_image = alloc_output(self.buffer_size)
         cdef unsigned short *Y = <unsigned short *> ((<uintptr_t> output_image) + self.offsets[0])
         cdef unsigned short *U = <unsigned short *> ((<uintptr_t> output_image) + self.offsets[1])
         cdef unsigned short *V = <unsigned short *> ((<uintptr_t> output_image) + self.offsets[2])
@@ -1249,7 +1261,7 @@ cdef class Converter:
         cdef unsigned char full_range = image.get_full_range()
 
         #allocate output buffer:
-        cdef char *output_image = <char *> memalign(self.buffer_size)
+        cdef char *output_image = <char *> alloc_output(self.buffer_size)
         cdef unsigned int stride = self.dst_strides[0]
 
         cdef unsigned int YUVstrides[3]
@@ -1290,7 +1302,7 @@ cdef class Converter:
         cdef unsigned int height = self.dst_height
 
         #allocate output buffer:
-        cdef char *output_image = <char *> memalign(self.buffer_size)
+        cdef char *output_image = <char *> alloc_output(self.buffer_size)
         cdef unsigned int stride = self.dst_strides[0]
         cdef unsigned char full_range = image.get_full_range()
 
@@ -1332,7 +1344,7 @@ cdef class Converter:
         cdef unsigned int height = self.dst_height
 
         #allocate output buffer:
-        cdef char *output_image = <char *> memalign(self.buffer_size)
+        cdef char *output_image = <char *> alloc_output(self.buffer_size)
         cdef unsigned int stride = self.dst_strides[0]
         cdef unsigned char full_range = image.get_full_range()
 
@@ -1386,7 +1398,7 @@ cdef class Converter:
         log("r210_to_BGR48(%s) input=%s, strides=%s", image, len(pixels), input_stride)
 
         #allocate output buffer:
-        cdef unsigned short *bgr48 = <unsigned short*> memalign(self.dst_sizes[0])
+        cdef unsigned short *bgr48 = <unsigned short*> alloc_output(self.dst_sizes[0])
 
         cdef unsigned int w = self.src_width
         cdef unsigned int h = self.src_height
@@ -1439,7 +1451,7 @@ cdef class Converter:
         assert self.dst_sizes[0]>=dst_stride*h
 
         #allocate output buffer:
-        cdef unsigned int *r210 = <unsigned int*> memalign(self.dst_sizes[0])
+        cdef unsigned int *r210 = <unsigned int*> alloc_output(self.dst_sizes[0])
 
         cdef uintptr_t gbrp10[3]
         cdef unsigned int i
@@ -1472,7 +1484,7 @@ cdef class Converter:
         cdef unsigned int height = self.dst_height
 
         #allocate output buffer:
-        cdef unsigned char *output_image = <unsigned char*> memalign(self.buffer_size)
+        cdef unsigned char *output_image = <unsigned char*> alloc_output(self.buffer_size)
         cdef unsigned short *Y16 = <unsigned short *> (output_image + self.offsets[0])
         cdef unsigned short *U16 = <unsigned short *> (output_image + self.offsets[1])
         cdef unsigned short *V16 = <unsigned short *> (output_image + self.offsets[2])
@@ -1541,7 +1553,7 @@ cdef class Converter:
         log("do_YUV420P_to_RGB(%s) strides=%s", (image, Bpp, Rindex, Gindex, Bindex, Xindex), input_strides)
 
         #allocate output buffer:
-        cdef unsigned char *output_image = <unsigned char*> memalign(self.buffer_size)
+        cdef unsigned char *output_image = <unsigned char*> alloc_output(self.buffer_size)
 
         #copy to local variables:
         cdef unsigned int stride = self.dst_strides[0]
@@ -1644,7 +1656,7 @@ cdef class Converter:
         log("do_RGBP_to_RGB(%s) strides=%s", (image, Rsrc, Gsrc, Bsrc, Rdst, Gdst, Bdst, Xdst), input_strides)
 
         #allocate output buffer:
-        cdef unsigned char *output_image = <unsigned char*> memalign(self.buffer_size)
+        cdef unsigned char *output_image = <unsigned char*> alloc_output(self.buffer_size)
 
         #copy to local variables:
         cdef unsigned int Rstride = input_strides[Rsrc]
@@ -1716,7 +1728,7 @@ cdef class Converter:
         cdef unsigned int dst_stride = self.dst_strides[0]
         log("do_BGR_to_BGRX(%s) input_stride=%i, dst_stride=%i", image, input_stride, dst_stride)
 
-        output_image = <unsigned char*> memalign(self.buffer_size)
+        output_image = <unsigned char*> alloc_output(self.buffer_size)
 
         cdef uintptr_t buf
         with buffer_context(pixels) as bc:
@@ -1763,7 +1775,7 @@ cdef class Converter:
         cdef unsigned int dst_stride = self.dst_strides[0]
         log("do_BGR_to_RGB(%s) input_stride=%i, dst_stride=%i", image, input_stride, dst_stride)
 
-        output_image = <unsigned char*> memalign(self.buffer_size)
+        output_image = <unsigned char*> alloc_output(self.buffer_size)
 
         cdef uintptr_t buf
         with buffer_context(pixels) as bc:
