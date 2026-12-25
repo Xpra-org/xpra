@@ -5,16 +5,27 @@
 # pylint: disable-msg=E1101
 
 from typing import Any
+from collections.abc import Callable
 
 from xpra.util.objects import typedict
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.net.common import Packet, packet_handler
-from xpra.util.parsing import str_to_bool, parse_sharing
+from xpra.util.parsing import parse_bool_or, parse_sharing, print_bool
 from xpra.net.constants import ConnectionMessage
 from xpra.net.packet_type import SHARING_LOCK, SHARING_TOGGLE
 from xpra.log import Logger
 
 log = Logger("server", "sharing")
+
+
+def parse_control_value(name: str, value, parser: Callable[[str], bool | None]) -> bool | None:
+    """ `None` means "auto": the clients can choose """
+    parsed = parser(str(value))
+    if parsed is None and str(value).lower().strip() != "auto":
+        # don't let a typo unlock the session:
+        from xpra.net.control.common import ControlError
+        raise ControlError(f"invalid {name} value {value!r}, use 'yes', 'no' or 'auto'")
+    return parsed
 
 
 class SharingServer(StubSubsystem):
@@ -207,10 +218,10 @@ class SharingServer(StubSubsystem):
     #########################################
 
     def control_command_set_lock(self, lock) -> str:
-        self.lock = str_to_bool(lock)
+        self.lock = parse_control_value("lock", lock, lambda value: parse_bool_or("lock", value))
         self.setting_changed("lock", self.lock is not False)
         self.setting_changed("lock-toggle", self.lock is None)
-        return f"lock set to {self.lock}"
+        return f"lock set to {print_bool('lock', self.lock)}"
 
     def _sharing_clients(self, exclude=None) -> dict[int, Any]:
         """Returns {counter: proto} for all connected clients that require sharing, excluding `exclude`."""
@@ -221,14 +232,14 @@ class SharingServer(StubSubsystem):
         }
 
     def control_command_set_sharing(self, sharing) -> str:
-        sharing = str_to_bool(sharing)
-        message = f"sharing set to {sharing}"
+        sharing = parse_control_value("sharing", sharing, parse_sharing)
+        message = f"sharing set to {print_bool('sharing', sharing)}"
         if sharing == self.sharing:
             return message
         self.sharing = sharing
         self.setting_changed("sharing", sharing is not False)
         self.setting_changed("sharing-toggle", sharing is None)
-        if not sharing:
+        if sharing is False:
             # keep only the first-connected client that requires sharing
             sharing_clients = self._sharing_clients()
             n = len(sharing_clients)

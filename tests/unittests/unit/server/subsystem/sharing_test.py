@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.net.common import Packet
+from xpra.net.control.common import ControlError
 from xpra.server.subsystem import sharing
 
 
@@ -55,23 +56,44 @@ class SharingPacketTest(unittest.TestCase):
         return server, settings
 
     def test_set_lock(self) -> None:
-        for arg, expected in (("no", False), ("yes", True)):
-            server, settings = self.make_control_server()
+        for arg, expected in (("no", False), ("yes", True), ("auto", None)):
+            server, settings = self.make_control_server(lock=True)
             message = sharing.SharingServer.control_command_set_lock(server, arg)
-            self.assertEqual(message, f"lock set to {expected}")
+            self.assertEqual(message, f"lock set to {arg}")
             self.assertEqual(server.lock, expected)
             # what the clients are told:
-            self.assertEqual(settings, {"lock": expected, "lock-toggle": False})
+            self.assertEqual(settings, {"lock": expected is not False, "lock-toggle": expected is None})
+        server, settings = self.make_control_server(lock=True)
+        with self.assertRaises(ControlError):
+            sharing.SharingServer.control_command_set_lock(server, "flase")
+        self.assertIs(server.lock, True)
+        self.assertEqual(settings, {})
 
     def test_set_sharing(self) -> None:
-        for arg, expected in (("no", False), ("yes", True)):
-            for current in (None, not expected, expected):
+        for arg, expected in (("no", False), ("yes", True), ("auto", None)):
+            for current in (None, False, True):
                 server, settings = self.make_control_server(sharing=current)
                 message = sharing.SharingServer.control_command_set_sharing(server, arg)
-                self.assertEqual(message, f"sharing set to {expected}")
+                self.assertEqual(message, f"sharing set to {arg}")
                 self.assertEqual(server.sharing, expected)
-                changed = {} if current is expected else {"sharing": expected, "sharing-toggle": False}
+                changed = {} if current is expected else {
+                    "sharing": expected is not False,
+                    "sharing-toggle": expected is None,
+                }
                 self.assertEqual(settings, changed)
+        server, settings = self.make_control_server(sharing=False)
+        with self.assertRaises(ControlError):
+            sharing.SharingServer.control_command_set_sharing(server, "flase")
+        self.assertIs(server.sharing, False)
+        self.assertEqual(settings, {})
+
+    def test_set_sharing_disconnects(self) -> None:
+        # only `no` disconnects the other clients:
+        for arg, count in (("no", 1), ("auto", 0)):
+            server, _ = self.make_control_server(sharing=True)
+            server._sharing_clients = lambda: {1: "p1", 2: "p2"}
+            sharing.SharingServer.control_command_set_sharing(server, arg)
+            self.assertEqual(server.network.disconnect_client.call_count, count)
 
 
 def main():
