@@ -27,14 +27,13 @@ from xpra.log import Logger
 
 log = Logger("encoder", "libva")
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint8_t, uintptr_t
 from libc.string cimport memset
 
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 
 cdef void libva_log_callback(const char *msg) noexcept with gil:

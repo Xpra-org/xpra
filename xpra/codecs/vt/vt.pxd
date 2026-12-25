@@ -13,8 +13,6 @@ from libc.stdint cimport uint8_t, uint32_t, int32_t, int64_t
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 
 cdef extern from "CoreFoundation/CoreFoundation.h":

@@ -15,14 +15,13 @@ log = Logger("auth")
 
 from ctypes import addressof, create_string_buffer, sizeof
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uintptr_t   # pylint: disable=syntax-error
 from libc.string cimport memset
 
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 cdef extern from "string.h":
     char *strdup(const char *s1)

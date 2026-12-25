@@ -14,6 +14,8 @@ from xpra.common import SizedBuffer
 from xpra.codecs.constants import check_image_size
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.debug import may_save_image
+from cpython.buffer cimport PyBUF_WRITE
+from cpython.memoryview cimport PyMemoryView_FromMemory
 from xpra.buffers.membuf cimport memalign, memfree, buffer_context
 
 from xpra.codecs.argb.argb cimport show_plane_range
@@ -26,10 +28,6 @@ cdef uint8_t SHOW_PLANE_RANGES = envbool("XPRA_SHOW_PLANE_RANGES", False)
 
 cdef extern from *:
     ctypedef unsigned long size_t
-
-cdef extern from "Python.h":
-    object PyMemoryView_FromMemory(char *mem, Py_ssize_t size, int flags)
-    int PyBUF_WRITE
 
 cdef extern from "webp/decode.h":
 

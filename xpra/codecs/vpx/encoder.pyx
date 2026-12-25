@@ -22,6 +22,7 @@ from xpra.os_util import WIN32, OSX, POSIX
 from xpra.util.env import envint, envbool
 from xpra.util.objects import AtomicInteger, typedict
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from xpra.codecs.vpx.vpx cimport (
     vpx_img_fmt_t, vpx_codec_iface_t,
     vpx_codec_iter_t, vpx_codec_flags_t, vpx_codec_err_t,
@@ -80,8 +81,6 @@ DEF VPX_CODEC_USE_HIGHBITDEPTH = 0x40000
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 cdef extern from "vpx/vp8cx.h":
     const vpx_codec_iface_t *vpx_codec_vp8_cx()

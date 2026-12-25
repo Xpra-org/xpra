@@ -9,6 +9,7 @@ from threading import Lock
 from xpra.util.env import envint
 from xpra.log import Logger
 
+from cpython.unicode cimport PyUnicode_FromWideChar
 from libc.stddef cimport wchar_t, size_t
 from libc.stdint cimport uintptr_t
 
@@ -133,13 +134,6 @@ VENDORS: dict[int, str] = {
 ctypedef struct LUID:
     DWORD LowPart
     LONG HighPart
-
-
-cdef extern from "Python.h":
-    int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
-    object PyUnicode_FromWideChar(wchar_t *w, Py_ssize_t size)
 
 
 cdef extern from "string.h":

@@ -3,6 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint8_t, uint32_t
 from xpra.buffers.membuf cimport MemBuf, getbuf
 
@@ -13,8 +14,6 @@ log = Logger("brotli")
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 cdef extern from "brotli/decode.h":
     ctypedef enum BrotliDecoderResult:

@@ -22,6 +22,7 @@ from xpra.codecs.constants import (
     VideoSpec, get_profile, get_level, get_level_value, get_level_tuple, unsupported_level, is_video_content,
 )
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libcpp cimport bool as bool_t
 from libc.string cimport memset
 from libc.stdint cimport uint8_t, uintptr_t
@@ -40,8 +41,6 @@ DEF MAX_LAYER_NUM_OF_FRAME = 128
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 cdef extern from "wels/codec_app_def.h":
     int VIDEO_BITSTREAM_AVC

@@ -6,6 +6,7 @@
 # cython: wraparound=False
 
 
+from cpython.buffer cimport PyObject_CheckBuffer, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint32_t, uint8_t
 
 from xpra.buffers.membuf cimport MemBuf, getbuf
@@ -17,10 +18,7 @@ log = Logger("zstd")
 
 
 cdef extern from "Python.h":
-    int PyObject_CheckBuffer(object obj)
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 
 cdef extern from "zstd.h":

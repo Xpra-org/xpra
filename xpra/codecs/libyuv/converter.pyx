@@ -18,6 +18,8 @@ from xpra.util.objects import typedict
 from xpra.util.env import envbool
 from xpra.codecs.constants import get_subsampling_divs, get_plane_name, CSCSpec, check_image_size, check_plane_buffer, MAX_IMAGE_PIXELS
 from xpra.codecs.image import ImageWrapper
+from cpython.buffer cimport PyBUF_WRITE
+from cpython.memoryview cimport PyMemoryView_FromMemory
 from xpra.buffers.membuf cimport getbuf, MemBuf, memalign, memfree, buffer_context    # pylint: disable=syntax-error
 
 from xpra.codecs.argb.argb cimport show_plane_range
@@ -26,10 +28,6 @@ from libc.stdint cimport uint8_t, uintptr_t
 
 cdef uint8_t SHOW_PLANE_RANGES = envbool("XPRA_SHOW_PLANE_RANGES", False)
 
-
-cdef extern from "Python.h":
-    object PyMemoryView_FromMemory(char *mem, Py_ssize_t size, int flags)
-    int PyBUF_WRITE
 
 cdef extern from "libyuv/convert_argb.h" namespace "libyuv":
     #RGBX / RGBA source (`ABGR` in libyuv's own naming: R,G,B,A/pad in memory)

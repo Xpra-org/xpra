@@ -11,6 +11,8 @@ from time import monotonic
 from threading import Lock, RLock
 
 from xpra.x11.bindings.core import call_context_check  # @UnresolvedImport
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS, PyBUF_READ, PyBUF_WRITE
+from cpython.memoryview cimport PyMemoryView_FromMemory
 from xpra.x11.bindings.core cimport X11CoreBindingsInstance, import_check
 from xpra.x11.bindings.xlib cimport (
     XImage, Display, Pixmap,
@@ -39,12 +41,7 @@ FREE_LOCK_TIMEOUT: float = envfloat("XPRA_IMAGE_FREE_LOCK_TIMEOUT", 5.0)
 
 
 cdef extern from "Python.h":
-    object PyMemoryView_FromMemory(char *mem, Py_ssize_t size, int flags)
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
-    int PyBUF_READ
-    int PyBUF_WRITE
 
 
 cdef extern from "sys/ipc.h":

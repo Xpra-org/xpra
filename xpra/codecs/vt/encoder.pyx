@@ -27,6 +27,7 @@ from xpra.codecs.constants import (
     VideoSpec, get_profile, get_level, get_level_value, get_level_tuple, unsupported_level, is_screen_content,
 )
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.string cimport memset, memcpy
 from libc.stdint cimport uint8_t, int32_t, int64_t, uintptr_t
 

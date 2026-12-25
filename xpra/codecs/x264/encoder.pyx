@@ -23,6 +23,7 @@ from xpra.codecs.constants import (
 )
 from collections import deque
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.string cimport memset
 from libc.stdint cimport int64_t, uint64_t, uint8_t, uintptr_t
 from xpra.buffers.membuf cimport memalign, memfree
@@ -54,8 +55,6 @@ DEF X264_MBINFO_CONSTANT = 1
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 
 cdef extern from "string.h":

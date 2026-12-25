@@ -20,10 +20,6 @@ ctypedef void* AMFDataAllocatorCB
 ctypedef void* AMFComponentOptimizationCallback
 
 
-cdef extern from "Python.h":
-    object PyUnicode_FromWideChar(wchar_t *w, Py_ssize_t size)
-
-
 cdef extern from "string.h":
     size_t wcslen(const wchar_t *str)
 

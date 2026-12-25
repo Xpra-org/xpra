@@ -15,7 +15,7 @@
 
 #cython: wraparound=False
 
-from cpython.buffer cimport PyBuffer_FillInfo    # pylint: disable=syntax-error
+from cpython.buffer cimport PyBuffer_FillInfo, PyBuffer_Release, PyBUF_ANY_CONTIGUOUS    # pylint: disable=syntax-error
 from libc.stdlib cimport free
 from libc.string cimport memset
 from libc.stdint cimport uintptr_t
@@ -23,8 +23,6 @@ from libc.stdint cimport uintptr_t
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 cdef extern from "memalign.h":
     void *xmemalign(size_t size) nogil

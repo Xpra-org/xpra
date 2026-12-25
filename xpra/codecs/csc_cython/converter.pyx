@@ -19,16 +19,14 @@ from xpra.codecs.image import ImageWrapper
 from xpra.log import Logger
 log = Logger("csc", "cython")
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS, PyBUF_WRITE
+from cpython.memoryview cimport PyMemoryView_FromMemory
 from libc.stdint cimport uint8_t, uintptr_t # pylint: disable=syntax-error
 from xpra.buffers.membuf cimport memalign, memfree, buffer_context
 
 
 cdef extern from "Python.h":
-    object PyMemoryView_FromMemory(char *mem, Py_ssize_t size, int flags)
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
-    int PyBUF_WRITE
 
 
 cdef inline int roundup(int n, int m) noexcept nogil:

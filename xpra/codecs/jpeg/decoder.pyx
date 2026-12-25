@@ -15,6 +15,7 @@ from xpra.util.objects import reverse_dict, typedict
 from xpra.common import SizedBuffer
 from xpra.codecs.constants import check_image_size
 from xpra.codecs.image import ImageWrapper
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from xpra.buffers.membuf cimport getbuf, MemBuf  # pylint: disable=syntax-error
 from libc.stdint cimport uintptr_t
 from libc.string cimport memset  # pylint: disable=syntax-error
@@ -28,8 +29,6 @@ ctypedef int TJCS
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 cdef extern from "turbojpeg.h":
     TJSAMP  TJSAMP_444

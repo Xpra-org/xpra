@@ -8,7 +8,8 @@ from ctypes import CDLL, c_uint64, c_int, c_void_p, byref, POINTER
 from xpra.common import noop
 from xpra.log import Logger
 
-from cpython.unicode cimport PyUnicode_AsWideCharString
+from cpython.mem cimport PyMem_Free
+from cpython.unicode cimport PyUnicode_AsWideCharString, PyUnicode_FromWideChar
 from libc.stddef cimport wchar_t
 from libc.stdint cimport uint64_t, uintptr_t
 from libc.string cimport memset
@@ -30,11 +31,6 @@ from xpra.codecs.amf.amf cimport (
 
 cdef extern from "core/Factory.h":
     cdef const char* AMF_DLL_NAMEA
-
-
-cdef extern from "Python.h":
-    object PyUnicode_FromWideChar(wchar_t *w, Py_ssize_t size)
-    void PyMem_Free(void *ptr)
 
 
 cdef extern from "string.h":

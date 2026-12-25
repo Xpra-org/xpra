@@ -6,6 +6,7 @@
 from xpra.common import SizedBuffer
 #cython: wraparound=False, boundscheck=False
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from libc.stdint cimport uint32_t, uintptr_t   # pylint: disable=syntax-error
 from xpra.buffers.membuf cimport getbuf, MemBuf
 from libc.string cimport memset
@@ -13,8 +14,6 @@ from libc.string cimport memset
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 
 def xor_str(a: SizedBuffer, b: SizedBuffer) -> memoryview:

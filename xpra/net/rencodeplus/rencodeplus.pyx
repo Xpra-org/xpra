@@ -30,6 +30,7 @@ from collections.abc import Sequence, Mapping
 
 from xpra.common import SizedBuffer
 
+from cpython.buffer cimport PyBuffer_Release, PyBUF_ANY_CONTIGUOUS
 from cpython cimport bool
 from libc.stdlib cimport realloc, free
 from libc.string cimport memcpy
@@ -39,8 +40,6 @@ __version__ = ("Cython", 1, 0, 10)
 
 cdef extern from "Python.h":
     int PyObject_GetBuffer(object obj, Py_buffer *view, int flags)
-    void PyBuffer_Release(Py_buffer *view)
-    int PyBUF_ANY_CONTIGUOUS
 
 
 cdef bool big_endian = sys.byteorder != "little"
