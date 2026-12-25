@@ -654,9 +654,9 @@ The steps below assume that the client and server have been configured to use au
 * each authentication module specifies the type of password hashing it supports (usually [HMAC](https://en.wikipedia.org/wiki/Hash-based_message_authentication_code))
 * some authentication modules (`pam`, `win32`, `kerberos-password`, `ldap` and `ldap3`) require the actual password to be sent across to perform the authentication on the server - they therefore use the weak `xor` hashing, which is insecure
 * you must use [encryption](../Network/Encryption.md) to be able to use `xor` hashing so that the password is protected during the exchange: the system will refuse to send a `xor` hashed password unencrypted
-* encryption is processed before authentication
+* encryption is processed before authentication: [AES](../Network/AES.md) encryption can use the password of the `password`, `file` and `env` modules
 * when used over TCP sockets, password authentication is vulnerable to man-in-the-middle attacks where an attacker could intercept the initial exchange and use the stolen authentication challenge response to access the session, [encryption](../Network/Encryption.md) prevents that
-* the client does not verify the authenticity of the server, using [encryption](../Network/Encryption.md) effectively does
+* the client does not verify the authenticity of the server, use [SSL](../Network/SSL.md) or [SSH](../Network/SSH.md) for this. With [AES](../Network/AES.md) encryption, the client only verifies that the server has the same key or password
 * enabling `auth` [debug logging](Logging.md) may leak some authentication information
 * if you are concerned about security, use [SSH](../Network/SSH.md) as transport instead
 

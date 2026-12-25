@@ -159,6 +159,10 @@ and from that host xpra will set up an SSH connection to the xpra server.
 The password need only be specified when the server authentication module
 requires it.
 .P
+If the server uses AES encryption, the \fBOPTIONS\fP must include it, ie:
+\fItcp://frodo:14500/?encryption=AES&keyfile=./key.txt\fP.
+Without a key, the password is used instead.
+.P
 .SS vnc://[[USERNAME][:PASSWORD]@]HOST[:VNC_PORT]/
 Connect using the RFB protocol. (aka VNC)
 This mode only works against VNC servers or an xpra server in desktop or
@@ -998,6 +1002,15 @@ TCP sockets may also process HTTP / Websocket connections
 if the \fBhtml\fP switch is enabled.
 TCP sockets may also be upgraded to SSL sockets if the
 \fBssl\fP switch is enabled.
+
+The connections can be encrypted using a key, which must be shared with
+the clients, ie:
+\fIbind-tcp=0.0.0.0:14500,encryption=AES,keyfile=./key.txt\fP.
+Use \fBopenssl rand \-hex 32\fP to generate one.
+Without a key, the password is used instead: this requires the
+\fIpassword\fP, \fIfile\fP or \fIenv\fP authentication module.
+The same options can be used with \fBbind\fP, \fBbind-ws\fP,
+\fBbind-ssl\fP, \fBbind-wss\fP and \fBbind-vsock\fP.
 .TP
 
 \fB\-\-bind\-ws\fP=\fI[HOST]:PORT[,PROPERTIES]\fP
@@ -1496,7 +1509,7 @@ On the server, this is enabled when SSL is configured unless explicitly disabled
 Native Xpra clients connecting over plain TCP must opt in with
 \fB\-\-ssl\-upgrade=yes\fP to allow the server to request a TLS upgrade
 before authentication. The server needs a TLS certificate and must allow
-SSL upgrades on that connection; the client must not request AES encryption.
+SSL upgrades on that connection; it must not be using AES encryption.
 After the TLS handshake, the client sends its hello again over TLS.
 The connection stays plain TCP if the server does not offer an upgrade.
 
@@ -1536,46 +1549,6 @@ Defaults to 600. This is ignored when \fImmap-group\fP is enabled.
 
 
 .SS Options for seamless, desktop, upgrade and attach
-.TP
-\fB\-\-encryption\fP=\fICIPHER\fP
-Specifies the cipher to use for securing the connection from
-prying eyes.
-This option requires the use of the \fB\-\-encryption\-keyfile\fP option.
-The only ciphers supported at present are:
-.RS
-.IP \fBAES\fP
-For servers, this allows the client to choose any of the modes
-it wants to use.
-For clients, this is an alias for \fIAES-CBC\fP and
-using a more specific mode should be preferred.
-.IP \fBAES-CBC\fP
-\fIAES\fP in \fIcipher block chaining\fP mode
-.IP \fBAES-GCM\fP
-\fIAES\fP in \fIgalois/counter mode\fP
-.IP \fBAES-CFB\fP
-\fIAES\fP in \fIcipher feedback\fP mode
-.IP \fBAES-CTR\fP
-\fIAES\fP in \fIcounter\fP mode
-.RE
-.PP
-If the client requests encryption it will be used by both the client
-and server for all communication after the initial password verification,
-but only if the server supports this feature too.
-Note: this feature has not been extensively reviewed and as it is
-it should not be considered safe from determined attackers.
-.TP
-\fB\-\-tcp\-encryption\fP=\fICIPHER\fP
-Just like the \fBencryption\fP switch, except this one only applies
-to TCP sockets (sockets defined using the \fBbind-tcp\fP switch).
-.TP
-\fB\-\-encryption\-keyfile\fP=\fIFILENAME\fP
-Specifies the key to use with the encryption cipher specified
-with \fB\-\-encryption\fP.  The client and server must use the
-same keyfile contents.
-.TP
-\fB\-\-tcp\-encryption\-keyfile\fP=\fIFILENAME\fP
-Just like the \fBencryption-keyfile\fP switch, except this one only applies
-to TCP sockets (sockets defined using the \fBbind-tcp\fP switch).
 .TP
 \fB\-\-idle\-timeout\fP=\fIIDLETIMEOUT\fP
 The connection will be terminated if there is no user activity

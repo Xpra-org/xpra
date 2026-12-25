@@ -115,6 +115,7 @@ For these reasons, it may be worth considering [desktop mode](Desktop.md) instea
 ### [Network](../Network) and [Authentication](Authentication.md)
 Xpra supports natively many different types of network connections (`tcp`, `ssl`, `ws`, `wss`, `vnc`, `ssh`, `vsock`, `quic`, `wt`, etc) and most of these can be [encrypted](../Network/Encryption.md) and multiplexed through a single port.
 The safest option will depend on the type of xpra client connecting - but generally speaking, `ssl`, `quic` and `ssh` are considered the safest as they provide host verification and encryption in one protocol.
+[AES](../Network/AES.md) encryption can be used if you can share a key or password securely, but it does not verify the identity of each server.
 Each connection can also combine any number of [authentication modules](./Authentication.md#server-authentication-modules).
 
 ### [Logging](Logging.md) and diagnostics

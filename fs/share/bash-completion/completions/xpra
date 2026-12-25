@@ -39,8 +39,8 @@ _xpra() {
         --compression-level --compressors --control --csc-modules --cursors
         --daemon --dbus --dbus-control --dbus-launch --debug --delay-tray
         --desktop-fullscreen --desktop-scaling --displayfd --dock-icon --dpi
-        --enable-pings --enable-sharing --encoding --encodings --encryption
-        --encryption-keyfile --env --exec-wrapper --exit-ssh
+        --enable-pings --enable-sharing --encoding --encodings
+        --env --exec-wrapper --exit-ssh
         --exit-with-children --exit-with-client --exit-with-windows
         --file-size-limit --file-transfer --forward-xdg-open --gid --gstreamer
         --headerbar --html --http --http-scripts --idle-timeout
@@ -72,7 +72,7 @@ _xpra() {
         --start-new-commands --start-on-connect --start-on-disconnect
         --start-on-last-client-exit --start-via-proxy --swap-keys --sync-xvfb
         --systemd-run --systemd-run-args --system-proxy-socket --system-tray
-        --tcp-auth --tcp-encryption --tcp-encryption-keyfile
+        --tcp-auth
         --terminate-children --title --tray --tray-icon --uid --use-display
         --username --video --video-decoders --video-encoders --video-scaling
         --vsock-auth --webcam --websocket-upgrade --window-close --window-icon
@@ -80,7 +80,7 @@ _xpra() {
 
     # options that take a file or directory path
     case "$prev" in
-        --password-file|--encryption-keyfile|--tcp-encryption-keyfile|\
+        --password-file|\
         --ssl-cert|--ssl-key|--ssl-ca-certs|--ssl-ca-data|\
         --clipboard-filter-file|--pidfile|--log-file|--tray-icon|\
         --window-icon|--dock-icon|--exec-wrapper|--xvfb)

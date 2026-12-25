@@ -495,12 +495,6 @@
 <path fill="none" stroke="#46627d" stroke-width="1.2" d="M265.86,-1000C306.48,-1000 384.98,-1000 435.14,-1000"/>
 <polygon fill="#46627d" stroke="#46627d" stroke-width="1.2" points="435.04,-1002.45 442.04,-1000 435.04,-997.55 435.04,-1002.45"/>
 </g>
-<!-- Encryption -->
-<g id="node46" class="node">
-<title>Encryption</title>
-<path fill="#ffffff" stroke="#9aaabd" d="M262.56,-1074C262.56,-1074 214.53,-1074 214.53,-1074 208.53,-1074 202.53,-1068 202.53,-1062 202.53,-1062 202.53,-1050 202.53,-1050 202.53,-1044 208.53,-1038 214.53,-1038 214.53,-1038 262.56,-1038 262.56,-1038 268.56,-1038 274.56,-1044 274.56,-1050 274.56,-1050 274.56,-1062 274.56,-1062 274.56,-1068 268.56,-1074 262.56,-1074"/>
-<text xml:space="preserve" text-anchor="middle" x="238.54" y="-1053.42" font-family="sans-serif" font-size="11.00">encryption</text>
-</g>
 <!-- Sharing -->
 <g id="node47" class="node">
 <title>Sharing</title>

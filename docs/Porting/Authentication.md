@@ -21,11 +21,11 @@ you do not trust: they protect the whole session, and they verify the server.
 2. When the connection requires authentication, the server answers with:
 
    ```text
-   ["challenge", server_salt:bytes, auth_caps:map, digest:str, salt_digest:str, prompt:str]
+   ["challenge", server_salt:bytes, unused:map, digest:str, salt_digest:str, prompt:str]
    ```
 
    * `server_salt`: 64 random bytes.
-   * `auth_caps`: encryption parameters for the optional AES layer, empty otherwise.
+   * `unused`: always empty.
    * `digest`: the digest to use for the response, chosen from the client's `digest`
      list. It may carry a suffix after a colon, ie: `gss:xpra@host` or
      `SCRAM-SHA-256:client-first`: the client selects its handler using the part
@@ -69,8 +69,7 @@ A client MUST NOT send a response computed with `xor`, `des`, `kerberos`, `gss` 
 `keycloak` over a connection that is not encrypted (TLS, WebSocket over TLS, SSH, QUIC,
 or the AES layer), except to a local socket: the secret can be recovered from the
 response. The reference client checks this for `xor` and `des`. For `keycloak`,
-both the client and the server require an encrypted transport such as TLS, WSS,
-SSH or QUIC. The Xpra AES packet layer alone is insufficient.
+both the client and the server require the connection to be encrypted.
 
 <div class="docs-section-heading" markdown="1">
 

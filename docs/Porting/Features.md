@@ -48,6 +48,6 @@ see [connection profiles](../Network/Protocol.md#54-connection-profiles).
 These exist in the reference implementation but are not specified well enough to be
 implemented from the documentation alone:
 
-* the optional AES encryption layer, see [AES](../Network/AES.md): use TLS, SSH or QUIC instead;
+* the optional AES encryption layer: use TLS, SSH or QUIC instead, or see the technical details in [AES](../Network/AES.md);
 * the exact contents of `info-response`, which are diagnostic and change between
   versions (the structure is outlined in [info](../Subsystems/Info.md)).

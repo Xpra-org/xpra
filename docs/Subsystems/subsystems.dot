@@ -56,7 +56,7 @@ digraph Subsystems {
         Clipboard [label="clipboard"]; FileT [label="file"]; Printer [label="printer"];
         Notification [label="notification"]; Command [label="command"]; Logging [label="logging"];
         Ping [label="ping"]; Bandwidth [label="bandwidth"]; Shell [label="shell"]; MMap [label="mmap"];
-        DBus [label="dbus"]; Encryption [label="encryption"]; Sharing [label="sharing"];
+        DBus [label="dbus"]; Sharing [label="sharing"];
         ClientSession [label="client_session"];
     }
 

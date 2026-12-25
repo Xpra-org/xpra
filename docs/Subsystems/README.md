@@ -149,7 +149,6 @@ graph LR
         Shell[shell]
         MMap[mmap]
         DBus[dbus]
-        Encryption[encryption]
         Sharing[sharing]
         ClientSession[client_session]
         Settings[settings]
@@ -206,7 +205,6 @@ These subsystems involve communication between client and server.
 | [Cursor](Cursor.md)             | [cursor](https://github.com/Xpra-org/xpra/blob/master/xpra/client/subsystem/cursor.py)             | [cursor](https://github.com/Xpra-org/xpra/blob/master/xpra/server/subsystem/cursor.py)             | [cursor](https://github.com/Xpra-org/xpra/blob/master/xpra/server/source/cursor.py)         | n/a                                                   |
 | [Display](Display.md)           | [display](https://github.com/Xpra-org/xpra/blob/master/xpra/client/subsystem/display.py)           | [display](https://github.com/Xpra-org/xpra/blob/master/xpra/server/subsystem/display.py)           | [display](https://github.com/Xpra-org/xpra/blob/master/xpra/server/source/display.py)       | Automatically configured                              |
 | [Encoding](Encoding.md)         | [encoding](https://github.com/Xpra-org/xpra/blob/master/xpra/client/subsystem/encoding.py)         | [encoding](https://github.com/Xpra-org/xpra/blob/master/xpra/server/subsystem/encoding.py)         | [encoding](https://github.com/Xpra-org/xpra/blob/master/xpra/server/source/encoding.py)     | Automatically configured                              |
-| [Encryption](n/a)               | n/a                                                                                                 | [encryption](https://github.com/Xpra-org/xpra/blob/master/xpra/server/subsystem/encryption.py)     | n/a                                                                                          | [encryption](../Network/Encryption.md)                |
 | [File](File.md)                 | [file](https://github.com/Xpra-org/xpra/blob/master/xpra/client/base/file.py)                                                                                                 | [file](https://github.com/Xpra-org/xpra/blob/master/xpra/server/subsystem/file.py)                 | [file](https://github.com/Xpra-org/xpra/blob/master/xpra/server/source/file.py)             | [file transfers](../Features/File-Transfers.md)       |
 | [GSettings](GSettings.md)       | [gsettings](https://github.com/Xpra-org/xpra/blob/master/xpra/client/subsystem/gsettings.py)       | [gsettings](https://github.com/Xpra-org/xpra/blob/master/xpra/server/subsystem/gsettings.py)       | none                                                                                         | n/a                                                   |
 | [Info](Info.md)                 | [server_info](https://github.com/Xpra-org/xpra/blob/master/xpra/client/subsystem/server_info.py)   | [info](https://github.com/Xpra-org/xpra/blob/master/xpra/server/subsystem/info.py)                 | n/a                                                                                          |                                                       |

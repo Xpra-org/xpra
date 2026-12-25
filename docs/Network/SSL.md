@@ -78,7 +78,7 @@ xpra attach tcp://127.0.0.1:10000/ --ssl-upgrade=yes
 
 The client advertises the top-level `ssl-upgrade: true` capability in its `hello`.
 The server can then offer an upgrade if it has a TLS certificate, SSL upgrades
-are enabled for the connection, and the client did not request AES encryption.
+are enabled for the connection, and it is not using [AES](AES.md) encryption.
 The client acknowledges the offer, performs a TLS handshake on the same socket,
 and sends its `hello` again over TLS. See the
 [protocol](Protocol.md#53-authentication-and-upgrade-packets) for the packet exchange.

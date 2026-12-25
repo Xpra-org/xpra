@@ -36,7 +36,7 @@ are outside this specification: the mapping of the record stream onto each
 transport, including QUIC datagrams, is described in
 [transports](../Porting/Transports.md).
 
-Xpra's AES packet extension is also outside this specification. A peer MAY
+Xpra's [AES](AES.md) packet extension is also outside this specification. A peer MAY
 recognize protocol flag `0x02` as an extension marker, but a conforming
 implementation need not implement it and MUST NOT advertise it merely because
 it implements this RFC. Deployments SHOULD use TLS or SSH for confidentiality
@@ -379,7 +379,7 @@ so that the client never sends its full capabilities before being challenged.
 
 The server MAY answer a client `hello` with `ssl-upgrade` before authentication,
 when the connection is plain TCP, the client set the top-level `ssl-upgrade`
-boolean to true, it did not request `encryption`, and the server has a TLS
+boolean to true, the AES packet extension is not used, and the server has a TLS
 certificate. TLS and upgrades must also be enabled for that server connection.
 The `attributes` contain `cert-data:bytes`, consisting only of the canonical PEM
 certificate blocks extracted from the server's certificate chain. Private keys
