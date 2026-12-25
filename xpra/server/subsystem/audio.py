@@ -435,5 +435,10 @@ class AudioServer(StubSubsystem):
         msg = []
         from xpra.net.control.common import control_get_sources
         for csource in tuple(control_get_sources(self.server)):
-            msg.append(f"{csource} : " + str(csource.audio_control(*args)))
+            audio_control = getattr(csource, "audio_control", None)
+            if callable(audio_control):
+                result = audio_control(*args)
+            else:
+                result = "audio is not enabled for this connection"
+            msg.append(f"{csource} : {result}")
         return csv(msg)
