@@ -636,7 +636,7 @@ class ShadowServer(ShadowServerBase):
                 return True
             pid = c_ulong()
             thread_id = GetWindowThreadProcessId(hwnd, byref(pid))
-            if pid == ourpid:
+            if pid.value == ourpid:
                 log("skipped our own window %#x, thread id=%#x", hwnd, thread_id)
                 return True
             rect = RECT()
