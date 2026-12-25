@@ -54,6 +54,24 @@ class CursorClientTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             cursor._process_data(Packet("cursor-data", "raw", 1025, 1, 0, 0, 1, b"", "left_ptr"))
 
+    def test_server_caps(self):
+        from xpra.server.subsystem.cursor import CursorManager
+        from xpra.util.objects import typedict
+        for enabled in (True, False):
+            manager = CursorManager()
+            manager.enabled = enabled
+            caps = manager.get_caps(None)
+            cursor = self.make_cursor()
+            cursor.client_supports = True
+            self.assertTrue(cursor.parse_server_capabilities(typedict(caps)))
+            self.assertEqual(cursor.server_enabled, enabled)
+            # the server can enable cursors later:
+            self.assertTrue(cursor.enabled)
+        # older servers don't send the flag:
+        for caps, enabled in (({"cursor": {"sizes": {}}}, True), ({"cursor": True}, True), ({}, False)):
+            self.assertTrue(cursor.parse_server_capabilities(typedict(caps)))
+            self.assertEqual(cursor.server_enabled, enabled)
+
     def test_disabled_by_server(self):
         cursor = self.make_cursor()
         cursor.queued = ()

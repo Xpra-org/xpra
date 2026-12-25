@@ -138,9 +138,14 @@ class CursorClient(StubClientSubsystem):
         cursor = c.get("cursor")
         self.server_enabled = bool(cursor)
         if isinstance(cursor, dict):
-            self.default_data = typedict(cursor).tupleget("default", ())
-        self.enabled = self.server_enabled and self.client_supports
-        log("parse_server_capabilities(..) cursor=%s, default=%s", self.enabled, self.default_data)
+            tdcursor = typedict(cursor)
+            self.default_data = tdcursor.tupleget("default", ())
+            # older servers do not send this flag:
+            self.server_enabled = tdcursor.boolget("enabled", True)
+        # this is the user's preference, the server can enable cursors later:
+        self.enabled = self.client_supports
+        log("parse_server_capabilities(..) cursor=%s, server enabled=%s, default=%s",
+            self.enabled, self.server_enabled, self.default_data)
         return True
 
     def _decode_cursor(self, new_cursor: list) -> None:
