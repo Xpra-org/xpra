@@ -7,6 +7,7 @@
 import unittest
 
 from xpra.net.common import Packet
+from xpra.server.subsystem.sharing import SharingServer
 from xpra.server.subsystem.settings import SettingsServer
 from xpra.server.subsystem.stub import StubSubsystem
 from unit.server.subsystem.servermixintest_util import FakeServerBase
@@ -98,6 +99,19 @@ class SettingsTest(unittest.TestCase):
         # legacy packet:
         self.settings._process_readonly_toggled(proto2, Packet("readonly-toggled", True))
         self.assertTrue(source2.client_readonly)
+
+    def test_set_lock_broadcasts_parsed_value(self) -> None:
+        source = FakeSource("one")
+        self.server.sources[object()] = source
+        self.server.setting_changed = self.settings.setting_changed
+        sharing = SharingServer(self.server)
+
+        for arg, expected in (("no", False), ("yes", True)):
+            with self.subTest(arg=arg):
+                source.settings.clear()
+                self.assertEqual(sharing.control_command_set_lock(arg), f"lock set to {expected}")
+                self.assertIs(sharing.lock, expected)
+                self.assertEqual(source.settings, [("lock", expected), ("lock-toggle", False)])
 
 
 def main():
