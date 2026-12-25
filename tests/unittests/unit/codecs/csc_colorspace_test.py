@@ -293,6 +293,26 @@ class Test_CSC_Colorspace(unittest.TestCase):
             value = "lossless" if snr == float("inf") else f"{snr:5.1f} dB"
             print(f"  {f'{mod} BGRX->{out_csc} {cs_range}':40} : {value}")
 
+    def test_csc_cython_yuv420p_dimensions(self):
+        csc = loader.load_codec("csc_cython")
+        if not csc:
+            self.skipTest("csc_cython is not available")
+        for w, h in ((63, 63), (64, 64), (65, 65), (66, 66), (1, 1), (2, 3)):
+            uvw, uvh = (w + 1) // 2, (h + 1) // 2
+            image = ImageWrapper(0, 0, w, h, (b"\x80" * (w * h), b"\x80" * (uvw * uvh), b"\x80" * (uvw * uvh)),
+                                 "YUV420P", 24, (w, uvw, uvw), planes=ImageWrapper.PLANAR_3)
+            converter = csc.Converter()
+            converter.init_context(w, h, "YUV420P", w, h, "BGRX", typedict())
+            out = converter.convert_image(image)
+            stride = out.get_rowstride()
+            pixels = memoryview_to_bytes(out.get_plane(0))
+            # every pixel is the same grey, including the last row and column:
+            expected = pixels[:4] * w
+            self.assertEqual(expected[3], 255)
+            with self.subTest(width=w, height=h):
+                for y in range(h):
+                    self.assertEqual(pixels[y * stride:y * stride + w * 4], expected)
+
     def test_libyuv_downscale_thin_lines(self):
         # 1-pixel lines every 5 pixels must come out as the same grey when downscaling by 5,
         # wherever they fall: a bilinear filter only samples 2x2 source pixels per output pixel,
