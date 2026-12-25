@@ -129,6 +129,20 @@ class TestMain(unittest.TestCase):
         # unencoded paths are unchanged:
         self.assertEqual(_test_parse_display_name("ssh://host/plain").get("display"), "plain")
 
+    def test_ssh_host_alias_preserves_case(self):
+        for url, port in (
+            ("ssh://MixedCaseAlias/", None),
+            ("ssh://user@MixedCaseAlias:2222/10", 2222),
+            ("vnc+ssh://MixedCaseAlias/0", None),
+        ):
+            with self.subTest(url=url):
+                desc = _test_parse_display_name(url)
+                self.assertEqual(desc["host"], "MixedCaseAlias")
+                self.assertEqual(desc.get("port"), port)
+                self.assertEqual(desc["full_ssh"][-1], "MixedCaseAlias")
+        self.assertEqual(_test_parse_display_name("ssh://[::1]:2222/")["host"], "::1")
+        self.assertEqual(_test_parse_display_name("tcp://MixedCaseHost:10000/")["host"], "mixedcasehost")
+
     def test_query_string_not_strict_by_default(self):
         # by default (XPRA_PARSING_STRICT off) any query option is accepted,
         # including ones that are not in the URL allow-list:

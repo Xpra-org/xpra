@@ -377,6 +377,10 @@ def parse_display_name(opts, display_name: str, cmdline=(),
 
     def add_host_port(default_port=DEFAULT_PORT) -> tuple[str, int]:
         host = parsed.hostname or "127.0.0.1"
+        if protocol in ("ssh", "vnc+ssh") and ":" not in host:
+            # hostname is always lowercase, but ssh host aliases are case-sensitive
+            # (IPv6 addresses contain ":" and don't need this)
+            host = parsed.netloc.split("@")[-1].split(":")[0] or host
         port = parsed.port or default_port
         desc["host"] = host
         desc["local"] = is_local(host)
