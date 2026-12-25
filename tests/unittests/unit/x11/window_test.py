@@ -133,6 +133,25 @@ class X11WindowTest(ServerTestUtil):
         model.show()
         return model
 
+    def test_setup_failure_is_undone(self):
+        from xpra.x11.bindings.core import get_root_xid
+        from xpra.x11.bindings.window import X11WindowBindings
+        from xpra.x11.common import Unmanageable
+        from xpra.x11.dispatch import event_receivers_map
+        from xpra.x11.error import xsync
+        from xpra.x11.models import window
+        X11Window = X11WindowBindings()
+        xid = self.start_window()
+        # the window disappears after it has been reparented:
+        bindings = Mock(wraps=X11Window)
+        bindings.geometry_with_border = Mock(return_value=None)
+        with patch.object(window, "X11Window", bindings):
+            with self.assertRaises(Unmanageable):
+                window.WindowModel(get_root_xid(), xid, (1024, 768))
+        self.assertFalse(event_receivers_map.get(xid))
+        with xsync:
+            self.assertEqual(X11Window.getParent(xid), get_root_xid())
+
     def test_class_hint(self):
         from xpra.x11.bindings.classhint import XClassHintBindings
         from xpra.x11.bindings.core import get_root_xid

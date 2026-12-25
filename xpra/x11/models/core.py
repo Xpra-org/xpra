@@ -403,7 +403,7 @@ class CoreX11WindowModel(WindowModelStub):
         try:
             with xsync:
                 self.setup()
-        except XError as e:
+        except (XError, Unmanageable) as e:
             log("failed to setup %#x", self.xid, exc_info=True)
             try:
                 with xsync:
