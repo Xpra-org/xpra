@@ -34,9 +34,6 @@ log = Logger("encoder", "avif")
 
 from libc.stdint cimport uint8_t, uint32_t, uintptr_t
 
-cdef extern from *:
-    ctypedef unsigned long size_t
-
 
 AVIF_PIXEL_FORMAT: dict[int, str] = {
     AVIF_PIXEL_FORMAT_NONE      : "NONE",

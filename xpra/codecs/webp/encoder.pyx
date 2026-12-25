@@ -51,10 +51,6 @@ cdef inline int MAX(int a, int b) noexcept nogil:
     return b
 
 
-cdef extern from *:
-    ctypedef unsigned long size_t
-
-
 DEF WEBP_MAX_DIMENSION = 16383
 
 cdef extern from "webp/encode.h":

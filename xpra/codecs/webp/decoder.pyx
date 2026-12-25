@@ -26,9 +26,6 @@ DEF ALIGN = 4
 cdef uint8_t SHOW_PLANE_RANGES = envbool("XPRA_SHOW_PLANE_RANGES", False)
 
 
-cdef extern from *:
-    ctypedef unsigned long size_t
-
 cdef extern from "webp/decode.h":
 
     int WebPGetDecoderVersion()
