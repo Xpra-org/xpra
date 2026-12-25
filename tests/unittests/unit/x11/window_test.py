@@ -134,6 +134,18 @@ class X11WindowTest(ServerTestUtil):
         model.show()
         return model
 
+    def test_class_hint(self):
+        from xpra.x11.bindings.classhint import XClassHintBindings
+        from xpra.x11.bindings.core import get_root_xid
+        from xpra.x11.bindings.window import X11WindowBindings
+        from xpra.x11.error import xsync
+        with xsync:
+            xid = X11WindowBindings().CreateWindow(get_root_xid(), 0, 0, 10, 10)
+            self.assertIsNone(XClassHintBindings().getClassHint(xid))
+            XClassHintBindings().setClassHint(xid, "class", "name")
+            self.assertEqual(XClassHintBindings().getClassHint(xid), (b"name", b"class"))
+            X11WindowBindings().DestroyWindow(xid)
+
     def test_dismiss_grabbed_popup(self):
         from xpra.x11.subsystem.display import x11_ungrab
         from xpra.x11.subsystem.window import SeamlessWindowServer
