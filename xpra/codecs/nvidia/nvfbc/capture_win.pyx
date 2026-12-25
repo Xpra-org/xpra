@@ -8,6 +8,7 @@
 
 import os
 import sys
+from weakref import WeakSet
 from time import monotonic
 from typing import Any, Dict
 
@@ -16,7 +17,7 @@ from xpra.util.str_fn import csv
 from xpra.common import roundup
 from xpra.codecs.constants import TransientCodecException, CodecStateException
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.nvidia.cuda.image import CUDAImageWrapper
+from xpra.codecs.nvidia.cuda.image import CUDAImageWrapper, copy_cuda_area
 from xpra.codecs.nvidia.util import get_nvidia_module_version, get_cards, get_license_keys, parse_nvfbc_hex_key
 
 from xpra.log import Logger
@@ -528,6 +529,14 @@ def create_context(int width=-1, int height=-1, interface_type=NVFBC_TO_SYS) -> 
     return info
 
 
+def check_capture_area(x: int, y: int, width: int, height: int, max_width: int, max_height: int) -> None:
+    if width <= 0 or height <= 0:
+        raise ValueError(f"invalid NvFBC capture size {width}x{height}")
+    if x < 0 or y < 0 or x + width > max_width or y + height > max_height:
+        raise ValueError(f"invalid NvFBC capture area {width}x{height} at {x},{y}:"
+                         f" the capture size is only {max_width}x{max_height}")
+
+
 cdef dict get_frame_grab_info(NvFBCFrameGrabInfo *grab_info):
     return {
         "width"             : int(grab_info.dwWidth),
@@ -661,14 +670,13 @@ cdef class NvFBC_SysCapture:
             width = self.grab_info.dwWidth
         if height==0:
             height = self.grab_info.dwHeight
-        assert x==0 and y==0 and width>0 and height>0
-        assert x+width<=self.grab_info.dwWidth, "invalid capture width: %i+%i, capture size is only %i" % (x, width, self.grab_info.dwWidth)
-        assert y+height<=self.grab_info.dwHeight, "invalid capture height: %i+%i, capture size is only %i" % (y, height, self.grab_info.dwHeight)
+        check_capture_area(x, y, width, height, self.grab_info.dwWidth, self.grab_info.dwHeight)
         cdef double start = monotonic()
         #TODO: only copy when the next frame is going to overwrite the buffer,
         #or when closing the context
         cdef unsigned int Bpp = len(self.pixel_format)    # ie: "BGR" -> 3
-        cdef unsigned int grab_stride = self.grab_info.dwWidth*Bpp
+        #the rows can be padded: `dwBufferWidth` is the width of the buffer, in pixels
+        cdef unsigned int grab_stride = self.grab_info.dwBufferWidth*Bpp
         cdef unsigned int stride = grab_stride
         cdef size_t size
         cdef MemBuf buf
@@ -687,7 +695,7 @@ cdef class NvFBC_SysCapture:
                     buf_ptr += stride
         else:
             #copy whole:
-            size = self.grab_info.dwBufferWidth*self.grab_info.dwHeight*Bpp
+            size = grab_stride*self.grab_info.dwHeight
             buf = padbuf(size, stride)
             buf_ptr = <uintptr_t> buf.get_mem()
             with nogil:
@@ -716,6 +724,7 @@ cdef class NvFBC_CUDACapture:
     cdef object cuda_device
     cdef object cuda_context
     cdef object cuda_device_buffer
+    cdef object images      #copies, which must be freed before the context
     cdef NvFBCFrameGrabInfo grab_info
     cdef NVFBC_CUDA_GRAB_FRAME_PARAMS grab
 
@@ -723,6 +732,7 @@ cdef class NvFBC_CUDACapture:
 
     def init_context(self, int width=-1, int height=-1, pixel_format="BGRX") -> None:
         log("init_context(%i, %i, %s)", width, height, pixel_format)
+        self.images = WeakSet()
         if pixel_format not in ("BGRX", "r210"):
             raise ValueError(f"unsupported pixel format {pixel_format!r}")
         self.pixel_format = pixel_format
@@ -774,14 +784,10 @@ cdef class NvFBC_CUDACapture:
     def refresh(self) -> bool:
         return True
 
-    def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0) -> SharedCUDAImageWrapper:
-        assert self.context
+    def get_image(self, unsigned int x=0, unsigned int y=0, unsigned int width=0, unsigned int height=0) -> CUDAImageWrapper:
+        if not self.context:
+            raise CodecStateException("NvFBC capture is closed")
         log("nvfbc cuda get_image%s", (x, y, width, height))
-        if width==0:
-            width = self.grab_info.dwWidth
-        if height==0:
-            height = self.grab_info.dwHeight
-        assert x==0 and y==0 and width>0 and height>0
         cdef double start = monotonic()
         #allocate CUDA device memory:
         if not self.cuda_device_buffer:
@@ -805,11 +811,22 @@ cdef class NvFBC_CUDACapture:
             raise RuntimeError(f"CUDA Grab Frame failed: {get_error_name(res)}")
         cdef double end = monotonic()
         log("NvFBCCudaGrabFrame: info=%s, elapsed=%ims", get_frame_grab_info(&self.grab_info), int((end-start)*1000))
-        assert x==0 and y==0 and width>0 and height>0
-        assert x+width<=self.grab_info.dwWidth, "invalid capture width: %i+%i, capture size is only %i" % (x, width, self.grab_info.dwWidth)
-        assert y+height<=self.grab_info.dwHeight, "invalid capture height: %i+%i, capture size is only %i" % (y, height, self.grab_info.dwHeight)
-        Bpp = len(self.pixel_format)    # ie: "BGR" -> 3
-        image = SharedCUDAImageWrapper(0, 0, width, height, None, self.pixel_format, Bpp*8, int(self.grab_info.dwBufferWidth*Bpp), Bpp, False, None)
+        #the size is only known after grabbing a frame:
+        if width==0:
+            width = self.grab_info.dwWidth
+        if height==0:
+            height = self.grab_info.dwHeight
+        check_capture_area(x, y, width, height, self.grab_info.dwWidth, self.grab_info.dwHeight)
+        Bpp = 4     # "BGRX" or "r210"
+        cdef unsigned int grab_stride = self.grab_info.dwBufferWidth*Bpp
+        if x>0 or y>0:
+            #the shared buffer always starts at 0,0 so this area must be copied:
+            image = copy_cuda_area(int(self.cuda_device_buffer), grab_stride,
+                                   x, y, width, height, self.pixel_format, Bpp, self.cuda_context)
+            self.images.add(image)
+            return image
+        image = SharedCUDAImageWrapper(0, 0, width, height, None, self.pixel_format, Bpp*8, grab_stride,
+                                       Bpp, ImageWrapper.PACKED, False, None)
         image.cuda_device_buffer = self.cuda_device_buffer
         image.cuda_context = self.cuda_context
         image.buffer_size = self.max_buffer_size
@@ -819,6 +836,10 @@ cdef class NvFBC_CUDACapture:
         log("clean()")
         cuda_context = self.cuda_context
         self.cuda_context = None
+        images = tuple(self.images or ())
+        self.images = None
+        for image in images:
+            image.clean()
         if self.setup:
             self.setup = False
             if self.context:
