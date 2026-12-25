@@ -243,11 +243,11 @@ class TestParseScalingValue(unittest.TestCase):
         self.assertEqual(parse_scaling_value("2"), (1, 2))
 
     def test_upscale_raises(self):
-        with self.assertRaises((AssertionError, ValueError)):
+        with self.assertRaises(ValueError):
             parse_scaling_value("3:2")
 
     def test_zero_raises(self):
-        with self.assertRaises((AssertionError, ValueError)):
+        with self.assertRaises(ValueError):
             parse_scaling_value("0:1")
 
 

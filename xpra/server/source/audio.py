@@ -574,7 +574,8 @@ class AudioConnection(AudioKeepaliveMixin, StubClientConnection):
         return msg
 
     def audio_control_fadeout(self, delay_str="") -> str:
-        assert self.audio_source, "no active audio capture"
+        if not self.audio_source:
+            return "no active audio capture"
         delay = 1000
         if delay_str:
             delay = max(1, min(10 * 1000, int(delay_str)))

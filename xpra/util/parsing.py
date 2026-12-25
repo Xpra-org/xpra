@@ -92,12 +92,15 @@ def parse_scaling(desktop_scaling: str, root_w: int, root_h: int,
             for l in limp:
                 try:
                     ldef = l.split(":")
-                    assert len(ldef) == 2, "could not find 2 parts separated by ':' in '%s'" % ldef
+                    if len(ldef) != 2:
+                        raise ValueError(f"could not find 2 parts separated by ':' in {l!r}")
                     dims = ldef[0].split("x")
-                    assert len(dims) == 2, "could not find 2 dimensions separated by 'x' in '%s'" % ldef[0]
+                    if len(dims) != 2:
+                        raise ValueError(f"could not find 2 dimensions separated by 'x' in {ldef[0]!r}")
                     x, y = int(dims[0]), int(dims[1])
                     scaleparts = ldef[1].replace("*", "x").replace("/", "x").split("x")
-                    assert len(scaleparts) <= 2, "found more than 2 scaling dimensions!"
+                    if len(scaleparts) > 2:
+                        raise ValueError(f"found more than 2 scaling dimensions in {ldef[1]!r}")
                     if len(scaleparts) == 1:
                         sx = sy = float(scaleparts[0])
                     else:
@@ -272,11 +275,13 @@ def parse_scaling_value(v) -> tuple[int, int] | None:
     values = v.replace("/", ":").replace(",", ":").split(":", 1)
     values = [int(x) for x in values]
     for x in values:
-        assert x > 0, f"invalid scaling value {x}"
+        if x <= 0:
+            raise ValueError(f"invalid scaling value {x} in {v!r}, it must be positive")
     if len(values) == 1:
         ret = 1, values[0]
     else:
-        assert values[0] <= values[1], "cannot upscale"
+        if values[0] > values[1]:
+            raise ValueError(f"invalid scaling value {v!r}: cannot upscale")
         ret = values[0], values[1]
     return ret
 
