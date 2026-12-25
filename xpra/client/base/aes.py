@@ -112,7 +112,6 @@ class AES(StubClientSubsystem):
         if self.get_encryption():
             # server uses a new cipher after second hello:
             key = self.get_encryption_key()
-            assert key, "encryption key is missing"
             if not self.set_server_encryption(caps, key):
                 return False
         return True
@@ -194,8 +193,8 @@ class AES(StubClientSubsystem):
             else:
                 log(f"get_encryption_key() file {keyfile!r} does not exist")
         XPRA_ENCRYPTION_KEY = "XPRA_ENCRYPTION_KEY"
-        keydata = strtobytes(os.environ.get(XPRA_ENCRYPTION_KEY, ""))
+        keydata = strtobytes(os.environ.get(XPRA_ENCRYPTION_KEY, "")).strip(b"\n\r")
         log(f"get_encryption_key() got %i bytes from {XPRA_ENCRYPTION_KEY!r} environment variable",len(keydata))
         if keydata:
-            return keydata.strip(b"\n\r")
+            return keydata
         raise InitExit(ExitCode.ENCRYPTION, "no encryption key")

@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 from xpra.client.base import aes
 from xpra.client.base.aes import AES
 from xpra.config import InitExit
+from xpra.exit_codes import ExitCode
 from xpra.util.objects import typedict
 from unit.test_util import stubbable
 
@@ -47,8 +48,10 @@ class AESTest(unittest.TestCase):
             self.assertEqual(client({"keyfile": keyfile.name}).get_encryption_key(), b"file-key")
         with patch.dict(os.environ, {"XPRA_ENCRYPTION_KEY": "env-key\n"}):
             self.assertEqual(client().get_encryption_key(), b"env-key")
-        with patch.dict(os.environ, {}, clear=True), self.assertRaises(InitExit):
-            client().get_encryption_key()
+        for env in ({}, {"XPRA_ENCRYPTION_KEY": "\r\n"}):
+            with patch.dict(os.environ, env, clear=True), self.assertRaises(InitExit) as cm:
+                client().get_encryption_key()
+            self.assertEqual(cm.exception.status, ExitCode.ENCRYPTION)
 
     def test_cipher_caps(self):
         value = client({"encryption": "AES-GCM"})
@@ -97,7 +100,6 @@ class AESTest(unittest.TestCase):
         rfb.client._protocol.set_cipher_out.assert_not_called()
 
     def test_setup_connection_quic(self):
-        from xpra.exit_codes import ExitCode
         value = client({"encryption": "AES-GCM"})
         conn = value.client._protocol._conn
         conn.socktype_wrapped = "quic"

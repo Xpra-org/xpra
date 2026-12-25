@@ -333,7 +333,7 @@ class XpraClientBase(PacketDispatcher):
         except InitExit as e:
             log.error("error preparing connection:")
             log.estr(e)
-            self.quit(ExitCode.INTERNAL_ERROR)
+            self.quit(e.status)
             return
         except Exception as e:
             log.error("error preparing connection: %s", e, exc_info=True)
