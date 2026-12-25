@@ -48,6 +48,29 @@ class ConnectionGrammarTest(unittest.TestCase):
         with patch.dict(connection.OPTION_TYPES, {"encoding": list}):
             self.assertEqual(connection.parse_URL("tcp://host/?encoding=rgb&encoding=h264")[1], {"encoding": ["rgb", "h264"]})
 
+    def test_url_encryption(self):
+        # these must never be ignored, or we would connect without encryption
+        key = "k" * 10
+        for query, expected in (
+            ("encryption=AES", "encryption=AES"),
+            ("encryption=AES&quality=75&keydata=" + key, "encryption=AES&keydata=" + key),
+            ("padding=0&encryption-keydata=" + key, "padding=0&encryption-keydata=" + key),
+            # not valid, but that's for `parse_encryption_options` to verify:
+            ("encryption=&keydata=", "encryption=&keydata="),
+            ("encryption=AES&encryption=no", "encryption=AES&encryption=no"),
+        ):
+            with self.subTest(query=query):
+                for scheme in ("xpra+tcp", "ws"):
+                    address = connection.parse_URL(f"{scheme}://user@host:10000/?{query}", warn=Mock())[0]
+                    self.assertEqual(address, f"{scheme.removeprefix('xpra+')}://user@host:10000//?{expected}")
+                self.assertEqual(connection.parse_URL(f"tcp://host?{query}", warn=Mock())[0], f"tcp://host?{expected}")
+                with self.assertRaisesRegex(InitException, "is not allowed in URLs"):
+                    connection.parse_URL(f"tcp://host/?{query}", "strict", warn=Mock())
+        # links must not choose which file to open:
+        for option in ("keyfile", "encryption-keyfile"):
+            with self.assertRaisesRegex(InitException, f"option '{option}' is not allowed in URLs"):
+                connection.parse_URL(f"tcp://host/?encryption=AES&{option}=./key.txt", warn=Mock())
+
     def test_parameters_independent_of_scheme_registration(self):
         for schemes in ([], ["tcp"]):
             with patch.object(parse, "uses_params", schemes):

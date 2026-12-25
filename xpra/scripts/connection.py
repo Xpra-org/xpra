@@ -15,7 +15,7 @@ from urllib import parse
 from xpra.config import InitException
 from xpra.config.types import OPTION_TYPES, URL_SAFE_OPTIONS
 from xpra.config.validation import validate_config
-from xpra.net.crypto import ENCRYPTION_OPTIONS
+from xpra.net.crypto import ENCRYPTION_OPTIONS, KEYFILE_OPTIONS
 from xpra.net.constants import IP_SOCKTYPES, SOCKET_TYPES, URL_MODES
 from xpra.util.io import warn
 
@@ -30,15 +30,22 @@ def parse_URL(url: str, attach_urls="yes", *, warn: Callable = warn) -> tuple[st
     address = str(up.netloc)
     qpos = url.find("?")
     options = {}
+    encryption: dict[str, list[str]] = {}
     if qpos > 0:
         params_str = url[qpos + 1:]
         params = parse_qs(params_str, keep_blank_values=True)
         f_params: dict[str, Any] = {}
         for k, v in params.items():
             # URLs are untrusted: only allow a safe subset of options,
-            # never commands, environment, file paths, auth or encryption settings:
+            # never commands, environment, file paths or auth settings:
             # with `attach-urls=strict`, no options at all are allowed,
             # only the address part of the URL is used:
+            if k in ENCRYPTION_OPTIONS:
+                # ignoring these would connect without encryption:
+                if attach_urls == "strict" or k in KEYFILE_OPTIONS:
+                    raise InitException(f"option {k!r} is not allowed in URLs")
+                encryption[k] = v
+                continue
             if attach_urls == "strict" or k not in URL_SAFE_OPTIONS:
                 warn(f"Warning: option {k!r} is not allowed in URLs and will be ignored")
                 continue
@@ -55,6 +62,9 @@ def parse_URL(url: str, attach_urls="yes", *, warn: Callable = warn) -> tuple[st
         address = f"{scheme}://{address}"
     if up.path:
         address += "/"+up.path
+    if encryption:
+        # these only apply to this address, see `parse_encryption_options`:
+        address += "?" + parse.urlencode(encryption, doseq=True)
     return address, options
 
 

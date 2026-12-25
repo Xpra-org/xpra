@@ -11,14 +11,14 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.client.base.ssl_upgrade import SSLUpgrade
-from xpra.config import InitExit
+from xpra.config import InitException, InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net import connect
 from xpra.net.common import Packet
 from xpra.net.crypto import EncryptionOptions
 from xpra.scripts import clients
 from xpra.scripts.connection import redact_key
-from xpra.scripts.parsing import parse_display_name
+from xpra.scripts.parsing import parse_cmdline, parse_display_name
 from unit.scripts.parse_display_name_test import _test_opts
 
 KEY = os.urandom(32)
@@ -56,6 +56,27 @@ class ClientEncryptionTest(unittest.TestCase):
             with self.subTest(uri=uri), self.assertRaises(InitExit) as cm:
                 parse_display_name(_test_opts(), uri)
             self.assertEqual(cm.exception.status, ExitCode.ENCRYPTION)
+
+    def test_links(self) -> None:
+        def get_desc(url: str, *args: str) -> dict:
+            opts, args = parse_cmdline(["xpra", "attach", url, *args])
+            return parse_display_name(_test_opts(), args[1])
+
+        for scheme, mode in (("xpra+tcp", "tcp"), ("xpra", "tcp"), ("xpraws", "ws")):
+            for path in ("", "/", "/10"):
+                url = f"{scheme}://user:foo@host:10000{path}"
+                desc = get_desc(f"{url}?keydata={KEY.hex()}&padding=16&quality=10")
+                self.assertEqual((desc["type"], desc["host"], desc["port"]), (mode, "host", 10000))
+                self.assertEqual(desc["encryption"], EncryptionOptions(KEY, 16))
+                desc = get_desc(f"{url}?encryption=AES")
+                self.assertEqual(desc["encryption"].key, b"")
+                self.assertEqual(desc["password"], "foo")
+                self.assertFalse(get_desc(url).get("encryption"))
+                for query in ("encryption=", "encryption=AES-CTR", "keydata=weak", "encryption=no&keydata=" + KEY.hex()):
+                    with self.subTest(query=query), self.assertRaises(InitExit):
+                        get_desc(f"{url}?{query}")
+                with self.assertRaises(InitException):
+                    get_desc(f"{url}?encryption=AES", "--attach-urls=strict")
 
     def test_redact_key(self) -> None:
         for value, expected in (

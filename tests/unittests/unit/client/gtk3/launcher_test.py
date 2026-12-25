@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from xpra.client.gtk3 import launcher
+from xpra.config import InitExit
 
 
 class LauncherTest(unittest.TestCase):
@@ -42,6 +43,21 @@ class LauncherTest(unittest.TestCase):
                 app = launcher.ApplicationWindow()
                 app.update_options_from_url(url)
                 self.assertEqual({k: getattr(app.config, k) for k in expected}, expected)
+
+    def test_url_encryption(self):
+        key = os.urandom(32).hex()
+        app = launcher.ApplicationWindow()
+        app.update_options_from_url(f"xpra+tcp://host:10000/?keydata={key}&padding=16")
+        params = self.get_connection(app)
+        self.assertEqual({k: params.get(k) for k in ("encryption", "encryption-keydata", "padding")},
+                         {"encryption": "AES", "encryption-keydata": key, "padding": "16"})
+        app = launcher.ApplicationWindow()
+        app.update_options_from_url("ws://user:foo@host:10000/?encryption=AES")
+        params = self.get_connection(app)
+        self.assertEqual((params["encryption"], params["password"]), ("AES", "foo"))
+        for query in ("encryption=", "encryption=other", "keydata=weak", "encryption=no&keydata=" + key):
+            with self.subTest(query=query), self.assertRaises(InitExit):
+                launcher.ApplicationWindow().update_options_from_url("tcp://host:10000/?" + query)
 
     def test_encryption(self):
         for mode in ("tcp", "ws"):

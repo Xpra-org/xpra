@@ -399,17 +399,13 @@ def connect_client_app(app, cmdline: list[str], opts, extra_args: list[str], mod
             if server_socket := os.environ.get("XPRA_SERVER_SOCKET", ""):
                 extra_args = [f"socket://{server_socket}"]
         display_desc = do_pick_display(opts, extra_args, cmdline)
-        if len(extra_args) == 1:
-            uri = extra_args[0]
-            obsc_uri = redact_key(uri)
-            if opts.password:
-                obsc_uri = obsc_uri.replace(opts.password, "********")
-            if uri in cmdline and obsc_uri != uri:
-                # hide the password and encryption key from the URI:
-                obsc_cmdline = list(cmdline)
-                obsc_cmdline[cmdline.index(uri)] = obsc_uri
-                if not OSX:
-                    set_proc_title(" ".join(obsc_cmdline))
+        # hide the encryption key and password from the URI:
+        obsc_cmdline = [redact_key(arg) for arg in cmdline]
+        if len(extra_args) == 1 and opts.password and extra_args[0] in cmdline:
+            i = cmdline.index(extra_args[0])
+            obsc_cmdline[i] = obsc_cmdline[i].replace(opts.password, "********")
+        if obsc_cmdline != list(cmdline) and not OSX:
+            set_proc_title(" ".join(obsc_cmdline))
         # use a custom proxy command for run mode:
         if mode in ("run", "exec") and display_desc.get("type", "") == "ssh":
             # when using the ssh transport,

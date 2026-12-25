@@ -16,6 +16,7 @@ Then it morphed into something quite messy. Sorry.
 import os.path
 import sys
 import traceback
+from urllib.parse import parse_qsl
 from typing import Any
 from collections.abc import Callable
 
@@ -43,7 +44,8 @@ from xpra.scripts.main import configure_network, configure_env, configure_loggin
 from xpra.scripts.clients import make_client
 from xpra.net.connect import connect_to
 from xpra.common import noop, may_show_progress
-from xpra.scripts.connection import is_local, parse_URL
+from xpra.net.crypto import CIPHER, parse_encryption_options
+from xpra.scripts.connection import is_local, parse_URL, redact_key
 from xpra.scripts.parsing import get_ssh_args, parse_ssh_option, get_ssh_proxy_args, get_ssl_options
 from xpra.exit_codes import RETRY_EXIT_CODES, ExitCode, ExitValue, exit_str
 from xpra.platform.info import get_username
@@ -89,6 +91,8 @@ LAUNCHER_OPTION_TYPES = {
     "path": str,
     "encryption": str,
     "encryption-keyfile": str,
+    "encryption-keydata": str,
+    "padding": str,
     "autoconnect": bool,
     "ssh_port": int,
     "proxy_host": str,
@@ -109,6 +113,8 @@ LAUNCHER_DEFAULTS = {
     "path": "",
     "encryption": "",
     "encryption-keyfile": "",
+    "encryption-keydata": "",
+    "padding": "",
     "autoconnect": False,
     "ssh_port": 22,
     "proxy_host": "",
@@ -996,10 +1002,9 @@ class ApplicationWindow:
             if self.config.mode in (MODE_SSL, MODE_WSS, MODE_QUIC) and self.nostrict_host_check.get_active():
                 params["strict-host-check"] = False
 
-        if self.config.encryption:
-            params["encryption"] = self.config.encryption
-        if self.config.encryption_keyfile:
-            params["encryption-keyfile"] = self.config.encryption_keyfile
+        for option in ("encryption", "encryption-keyfile", "encryption-keydata", "padding"):
+            if value := getattr(self.config, option.replace("-", "_")):
+                params[option] = value
         if self.config.password:
             params.setdefault("password", self.config.password)
 
@@ -1224,15 +1229,16 @@ class ApplicationWindow:
     def set_mode(self, mode: str) -> None:
         if mode.endswith(ENCRYPTED):
             mode = mode.removesuffix(ENCRYPTED)
-            self.config.encryption = "AES"
+            self.config.encryption = CIPHER
         elif mode in (MODE_TCP, MODE_WS) or mode != self.config.mode:
-            self.config.encryption = self.config.encryption_keyfile = ""
+            self.config.encryption = self.config.encryption_keyfile = self.config.encryption_keydata = self.config.padding = ""
         # else: the session file may enable encryption with other modes
         self.config.mode = mode
 
     def update_gui_from_config(self) -> None:
         mode = (self.config.mode or "").lower()
-        if mode in (MODE_TCP, MODE_WS) and (self.config.encryption or self.config.encryption_keyfile):
+        config = self.config
+        if mode in (MODE_TCP, MODE_WS) and (config.encryption or config.encryption_keyfile or config.encryption_keydata):
             mode += ENCRYPTED
         active = 0
         for i, e in enumerate(get_connection_modes()):
@@ -1292,7 +1298,14 @@ class ApplicationWindow:
 
     def update_options_from_url(self, url: str) -> None:
         address, props = parse_URL(url, getattr(self.config, "attach_urls", "yes"))
+        address, _, query = address.partition("?")
         pa = address.split("://")
+        encryption = dict(parse_qsl(query, keep_blank_values=True))
+        # this verifies the values:
+        if parse_encryption_options(pa[0], dict(encryption)):
+            props["encryption"] = CIPHER
+            props["encryption-keydata"] = encryption.get("keydata", encryption.get("encryption-keydata", ""))
+            props["padding"] = encryption.get("padding", "")
         if pa[0] in (MODE_TCP, MODE_SSH, MODE_SSL, MODE_QUIC, MODE_WS, MODE_WSS) and len(pa) >= 2:
             props["mode"] = pa[0]
             host, _, path = pa[1].partition("/")
@@ -1380,7 +1393,7 @@ def main(argv: list[str]) -> int:
 
 def do_main(argv: list[str]) -> int:
     from xpra.util.system import SIGNAMES
-    from xpra.scripts.main import InitExit, InitInfo
+    from xpra.config import InitException, InitExit, InitInfo
     from xpra.platform.gui import init as gui_init, ready as gui_ready
     from xpra.gtk.util import init_display_source
 
@@ -1458,8 +1471,13 @@ def do_main(argv: list[str]) -> int:
                             app.show()
 
                     def open_URL(url: str) -> None:
-                        log("open_URL(%s)", url)
-                        app.update_options_from_url(url)
+                        log("open_URL(%s)", redact_key(url))
+                        try:
+                            app.update_options_from_url(url)
+                        except (InitException, InitExit) as e:
+                            app.set_info_text(str(e), True)
+                            app.show()
+                            return
                         # the compressors and packet encoders cannot be changed from the UI
                         # so apply them now:
                         configure_network(app.config)
