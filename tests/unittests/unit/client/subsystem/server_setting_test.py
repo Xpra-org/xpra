@@ -44,6 +44,9 @@ class FakeUIClient:
     def send(self, *_args) -> None:
         pass
 
+    def set_windows_cursor(self, *_args) -> None:
+        pass
+
     def setting_change(self, setting: str, value) -> None:
         self._process_setting_change(Packet("setting-change", setting, value))
 

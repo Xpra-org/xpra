@@ -84,6 +84,9 @@ class CursorClient(StubClientSubsystem):
 
     def server_cursors_changed(self, _setting: str, value) -> None:
         self.server_enabled = bool(value)
+        if not self.server_enabled:
+            # `enabled` is the user's preference, so it is not modified
+            self.reset_cursor()
 
     def load(self) -> None:
         # re-apply cursors when the scaling changes:
@@ -170,7 +173,7 @@ class CursorClient(StubClientSubsystem):
 
     @packet_handler(CURSOR_DATA, main_thread=True)
     def _process_data(self, packet: Packet) -> None:
-        if not self.enabled:
+        if not (self.enabled and self.server_enabled):
             return
         packet.check_len(9, 9)
         encoding = packet.get_str(1, 16)

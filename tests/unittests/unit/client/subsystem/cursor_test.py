@@ -24,6 +24,7 @@ class CursorClientTest(unittest.TestCase):
 
         cursor = Handler()
         cursor.enabled = True
+        cursor.server_enabled = True
         return cursor
 
     def test_default_size_is_in_server_logical_pixels(self):
@@ -52,6 +53,22 @@ class CursorClientTest(unittest.TestCase):
             cursor._process_data(Packet("cursor-data", "raw", 2, 2, 1, 1, 1, b"short", "left_ptr"))
         with self.assertRaises(ValueError):
             cursor._process_data(Packet("cursor-data", "raw", 1025, 1, 0, 0, 1, b"", "left_ptr"))
+
+    def test_disabled_by_server(self):
+        cursor = self.make_cursor()
+        cursor.queued = ()
+        packet = Packet("cursor-data", "raw", 2, 2, 1, 1, 1, b"\0" * 16, "left_ptr")
+        with patch.object(type(cursor), "reset_cursor") as reset:
+            cursor.server_cursors_changed("cursors", False)
+            reset.assert_called_once()
+            cursor._process_data(packet)
+            self.assertEqual(cursor.queued, ())
+            # the user's preference is preserved, so cursors work again when re-enabled:
+            self.assertTrue(cursor.enabled)
+            cursor.server_cursors_changed("cursors", True)
+            reset.assert_called_once()
+        cursor._process_data(packet)
+        self.assertTrue(cursor.queued)
 
     def test_png_cursor_size_limit(self):
         from xpra.client.subsystem.cursor import decompress_cursor_data, MAX_CURSOR_DIMENSION
