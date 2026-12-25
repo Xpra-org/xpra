@@ -342,22 +342,32 @@ class Test_Roundtrip(unittest.TestCase):
                         if enc_spec.codec_type.startswith("nv"):
                             continue
                         for out_csc in enc_spec.output_colorspaces:
-                            bcsc = first_cpu_spec(vh.get_csc_specs(out_csc).get(rgb_format))
-                            if not bcsc:
-                                continue
                             for decoder_spec in decs.get(out_csc, ()):
                                 if decoder_spec.codec_type.startswith("nv"):
                                     continue
+                                # the decoder's output may use a different layout from the stream's colorspace,
+                                # ie: most hardware decoders output "NV12" for "YUV420P" streams
+                                bcscs = {
+                                    cs: first_cpu_spec(vh.get_csc_specs(cs).get(rgb_format))
+                                    for cs in decoder_spec.output_colorspaces
+                                }
+                                if not bcscs or not all(bcscs.values()):
+                                    print(f"skipping {encoding} {out_csc} {decoder_spec.codec_type} decoder:"
+                                          f" cannot convert all of {tuple(bcscs)} to {rgb_format}")
+                                    continue
                                 # only test a size that every stage accepts as-is
                                 # (a stage may require even dimensions: mask 0xFFFE):
-                                width_mask = enc_spec.width_mask & decoder_spec.width_mask & fcsc.width_mask & bcsc.width_mask
-                                height_mask = enc_spec.height_mask & decoder_spec.height_mask & fcsc.height_mask & bcsc.height_mask
+                                width_mask = enc_spec.width_mask & decoder_spec.width_mask & fcsc.width_mask
+                                height_mask = enc_spec.height_mask & decoder_spec.height_mask & fcsc.height_mask
+                                for bcsc in bcscs.values():
+                                    width_mask &= bcsc.width_mask
+                                    height_mask &= bcsc.height_mask
                                 for width, height in TEST_SIZES:
                                     if width != (width & width_mask) or height != (height & height_mask):
                                         continue
                                     signal, noise = self._test_rgb_data(
                                         encoding, enc_spec.codec_class, decoder_spec.codec_class,
-                                        fcsc, bcsc, base_options, rgb_format,
+                                        fcsc, bcscs, base_options, rgb_format,
                                         in_csc, out_csc, width, height,
                                         quality=quality, full_range=enc_spec.full_range)
                                     key = (encoding, enc_spec.codec_type, decoder_spec.codec_type,
@@ -375,7 +385,7 @@ class Test_Roundtrip(unittest.TestCase):
         return out_image
 
     def _test_rgb_data(self, encoding, encoder_class, decoder_class,
-                       fcsc, bcsc, base_options, rgb_format,
+                       fcsc, bcscs, base_options, rgb_format,
                        in_csc, out_csc, width, height, quality=100, full_range=True):
         log("test_rgb%s" % ((encoding, encoder_class, decoder_class, rgb_format,
                              in_csc, out_csc, width, height, quality),))
@@ -406,9 +416,11 @@ class Test_Roundtrip(unittest.TestCase):
         if not yuv_out:
             raise ValueError("no image from decoder")
         # 5. YUV -> RGB (csc step on the way out):
-        rgb_out = self._csc_image(bcsc, yuv_out, out_csc, rgb_format, width, height, csc_options)
+        yuv_format = yuv_out.get_pixel_format()
+        self.assertIn(yuv_format, bcscs, f"unexpected pixel format from {decoder}")
+        rgb_out = self._csc_image(bcscs[yuv_format], yuv_out, yuv_format, rgb_format, width, height, csc_options)
         # 6. compare the RGB images, ignoring the unused 'X' channel:
-        out_pixels = rgb_out.get_pixels()
+        out_pixels = memoryview(rgb_out.get_pixels())
         out_stride = rgb_out.get_rowstride()
         xi = rgb_format.find("X")
         Bpp = len(rgb_format)
