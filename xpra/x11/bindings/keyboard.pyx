@@ -24,6 +24,7 @@ from xpra.x11.bindings.core cimport X11CoreBindingsInstance, import_check
 from libc.locale cimport LC_ALL, setlocale      # pylint: disable=syntax-error
 from libc.stdint cimport uintptr_t
 from libc.stdlib cimport free, malloc
+from libc.string cimport memset
 
 from xpra.util.str_fn import csv
 from xpra.log import Logger
@@ -156,6 +157,7 @@ cdef extern from "X11/extensions/XKBrules.h":
     Bool XkbRF_SetNamesProp(Display *dpy, char *rules_file, XkbRF_VarDefsPtr var_defs)
     Bool XkbRF_GetComponents(XkbRF_RulesPtr rules, XkbRF_VarDefsPtr var_defs, XkbComponentNamesPtr names)
     XkbRF_RulesPtr XkbRF_Load(char *base, char *locale, Bool wantDesc, Bool wantRules)
+    void XkbRF_Free(XkbRF_RulesPtr rules, Bool freeRules)
 
 
 cdef extern from "X11/XKBlib.h":
@@ -297,54 +299,69 @@ cdef class X11KeyboardBindingsInstance(X11CoreBindingsInstance):
             log.error("Error: cannot find rules file %r", rules_name)
             return False
 
-        # Let the rules file do the magic:
-        cdef Bool r = XkbRF_GetComponents(rules, &rdefs, &rnames)
-        log("XkbRF_GetComponents(%#x, %#x, %#x)=%s", <uintptr_t> rules, <uintptr_t> &rdefs, <uintptr_t> &rnames, bool(r))
-        if not r:
-            log.error("Error: no keyboard components found in rules file %r", rules_name)
-            log.error(" for model=%r, layout=%r, variant=%r, options=%r", model, layout, variant, options)
-            return False
-        props = self.getXkbProperties()
-        if rnames.keycodes:
-            props["keycodes"] = s(rnames.keycodes)
-        if rnames.symbols:
-            props["symbols"] = s(rnames.symbols)
-        if rnames.types:
-            props["types"] = s(rnames.types)
-        if rnames.compat:
-            props["compat"] = s(rnames.compat)
-        if rnames.geometry:
-            props["geometry"] = s(rnames.geometry)
-        if rnames.keymap:
-            props["keymap"] = s(rnames.keymap)
-        # ote: this value is from XkbRF_VarDefsRec as XkbComponentNamesRec has no layout attribute
-        #(and we want to make sure we don't use the default value from getXkbProperties above)
-        if rdefs.layout:
-            props["layout"] = s(rdefs.layout)
-        log("setxkbmap: properties=%s", props)
-        # trip out strings inside parenthesis if any:
-        filtered_props = {}
-        for k,v in props.items():
-            ps = v.find("(")
-            if ps>=0:
-                v = v[:ps]
-            filtered_props[k] = v
-        log("setxkbmap: filtered properties=%s", filtered_props)
-        cdef XkbDescPtr xkb = XkbGetKeyboardByName(self.display, XkbUseCoreKbd, &rnames,
-                                   XkbGBN_AllComponentsMask,
-                                   XkbGBN_AllComponentsMask & (~XkbGBN_GeometryMask), True)
-        log("setxkbmap: XkbGetKeyboardByName returned %#x", <unsigned long> xkb)
-        if not xkb:
-            log.error("Error loading new keyboard description")
-            return False
-        # update the XKB root property:
-        if rules_name and (model or layout):
-            brules = b(rules_name)
-            if not XkbRF_SetNamesProp(self.display, brules, &rdefs):
-                log.error("Error updating the XKB names property")
+        cdef Bool r
+        cdef XkbDescPtr xkb = NULL
+        memset(&rnames, 0, sizeof(rnames))
+        try:
+            # Let the rules file do the magic:
+            r = XkbRF_GetComponents(rules, &rdefs, &rnames)
+            log("XkbRF_GetComponents(%#x, %#x, %#x)=%s", <uintptr_t> rules, <uintptr_t> &rdefs, <uintptr_t> &rnames, bool(r))
+            if not r:
+                log.error("Error: no keyboard components found in rules file %r", rules_name)
+                log.error(" for model=%r, layout=%r, variant=%r, options=%r", model, layout, variant, options)
                 return False
-            log("X11 keymap property updated: %s", self.getXkbProperties())
-        return True
+            props = self.getXkbProperties()
+            if rnames.keycodes:
+                props["keycodes"] = s(rnames.keycodes)
+            if rnames.symbols:
+                props["symbols"] = s(rnames.symbols)
+            if rnames.types:
+                props["types"] = s(rnames.types)
+            if rnames.compat:
+                props["compat"] = s(rnames.compat)
+            if rnames.geometry:
+                props["geometry"] = s(rnames.geometry)
+            if rnames.keymap:
+                props["keymap"] = s(rnames.keymap)
+            # ote: this value is from XkbRF_VarDefsRec as XkbComponentNamesRec has no layout attribute
+            #(and we want to make sure we don't use the default value from getXkbProperties above)
+            if rdefs.layout:
+                props["layout"] = s(rdefs.layout)
+            log("setxkbmap: properties=%s", props)
+            # trip out strings inside parenthesis if any:
+            filtered_props = {}
+            for k,v in props.items():
+                ps = v.find("(")
+                if ps>=0:
+                    v = v[:ps]
+                filtered_props[k] = v
+            log("setxkbmap: filtered properties=%s", filtered_props)
+            xkb = XkbGetKeyboardByName(self.display, XkbUseCoreKbd, &rnames,
+                                       XkbGBN_AllComponentsMask,
+                                       XkbGBN_AllComponentsMask & (~XkbGBN_GeometryMask), True)
+            log("setxkbmap: XkbGetKeyboardByName returned %#x", <unsigned long> xkb)
+            if not xkb:
+                log.error("Error loading new keyboard description")
+                return False
+            # update the XKB root property:
+            if rules_name and (model or layout):
+                brules = b(rules_name)
+                if not XkbRF_SetNamesProp(self.display, brules, &rdefs):
+                    log.error("Error updating the XKB names property")
+                    return False
+                log("X11 keymap property updated: %s", self.getXkbProperties())
+            return True
+        finally:
+            XkbRF_Free(rules, True)
+            # the names are allocated by `XkbRF_GetComponents`:
+            free(rnames.keymap)
+            free(rnames.keycodes)
+            free(rnames.types)
+            free(rnames.compat)
+            free(rnames.symbols)
+            free(rnames.geometry)
+            if xkb!=NULL:
+                XkbFreeKeyboard(xkb, 0, True)
 
     def set_layout_group(self, int grp) -> int:
         log("setting XKB layout group %s", grp)
