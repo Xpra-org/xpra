@@ -101,7 +101,7 @@ class ControlHandler(StubSubsystem):
     @packet_handler(CONTROL_REQUEST, main_thread=True)
     def _process_request(self, protocol, packet: Packet) -> None:
         """ client sent a command request through its normal channel """
-        assert len(packet) >= 2, "invalid command request packet (too small!)"
+        packet.check_len(2)
         # this may end up calling do_handle_command_request via the adapter
         code, msg = self.process_control_command(protocol, *packet[1:])
         log("command request returned: %s (%s)", code, msg)

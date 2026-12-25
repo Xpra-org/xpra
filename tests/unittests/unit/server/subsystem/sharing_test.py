@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+# This file is part of Xpra.
+# Copyright (C) 2026 Antoine Martin <antoine@xpra.org>
+# Xpra is released under the terms of the GNU GPL v2, or, at your option, any
+# later version. See the file COPYING for details.
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from xpra.net.common import Packet
+from xpra.server.subsystem import sharing
+
+
+class SharingPacketTest(unittest.TestCase):
+
+    def make_server(self, **kwargs):
+        source = SimpleNamespace(counter=1, share=True, lock=False)
+        other = SimpleNamespace(counter=2, share=True, lock=False)
+        network = Mock()
+        fake = SimpleNamespace(
+            sharing=None, lock=None, network=network,
+            server=SimpleNamespace(_server_sources={"p1": source, "p2": other}),
+            get_server_source={"p1": source, "p2": other}.get,
+        )
+        fake.__dict__.update(kwargs)
+        return fake, source
+
+    def test_toggle(self) -> None:
+        server, source = self.make_server()
+        sharing.SharingServer._process_toggle(server, "p1", Packet("sharing-toggle", False))
+        self.assertFalse(source.share)
+        server.network.disconnect_client.assert_called_once()
+
+    def test_toggle_refused(self) -> None:
+        for value in (True, False):
+            server, source = self.make_server(sharing=value)
+            with patch.object(sharing, "log") as log:
+                sharing.SharingServer._process_toggle(server, "p1", Packet("sharing-toggle", False))
+            log.warn.assert_called()
+            self.assertTrue(source.share)
+            server.network.disconnect_client.assert_not_called()
+
+    def test_lock(self) -> None:
+        for value, expected in ((None, True), (True, False), (False, False)):
+            server, source = self.make_server(lock=value)
+            with patch.object(sharing, "log") as log:
+                sharing.SharingServer._process_lock(server, "p1", Packet("sharing-lock", True))
+            self.assertEqual(source.lock, expected)
+            self.assertEqual(log.warn.called, value is not None)
+
+
+def main():
+    unittest.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -343,7 +343,11 @@ class ProxyServer(ServerCore):
 
     @packet_handler(SHUTDOWN_SERVER, manual=True)
     def _process_proxy_shutdown_server(self, proto, _packet: Packet) -> None:
-        assert proto in self._requests
+        if proto not in self._requests:
+            msg = "this connection has not requested to stop the proxy server"
+            log.warn(f"Warning: shutdown refused, {msg}")
+            self.network.send_disconnect(proto, msg)
+            return
         self.clean_quit(False)
 
     def handle_stop_command(self, *args) -> str:

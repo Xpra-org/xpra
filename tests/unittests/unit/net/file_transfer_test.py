@@ -1643,6 +1643,17 @@ class TestProcessFileDataResponse(unittest.TestCase):
             h._process_data_response(pkt)
             m.assert_called_once()
 
+    def test_open_file_not_offered(self):
+        h = _FullHandler()
+        h.open_files = True
+        self._register(h, "s2b", openit=False)
+        pkt = Packet("send-data-response", "s2b", OPEN)
+        with patch("xpra.net.file_transfer.GLib") as glib, \
+             patch("xpra.net.file_transfer.filelog") as log:
+            h._process_data_response(pkt)
+            glib.idle_add.assert_not_called()
+            log.warn.assert_called()
+
     def test_accept_url_calls_do_send_open_url(self):
         h = _FullHandler()
         self._register(h, "s3", datatype="url", url="https://example.com")

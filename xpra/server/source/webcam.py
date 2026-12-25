@@ -178,7 +178,8 @@ class WebcamConnection(StubClientConnection):
 
     def start_virtual_webcam(self, device_id, w: int, h: int) -> bool:
         log("start_virtual_webcam%s", (device_id, w, h))
-        assert w > 0 and h > 0
+        if w <= 0 or h <= 0:
+            raise ValueError(f"invalid webcam dimensions: {w}x{h}")
         if self.webcam_forwarding_devices.get(device_id):
             log.warn("Warning: virtual webcam device %s already in use,", device_id)
             log.warn(" stopping it first")
@@ -277,8 +278,8 @@ class WebcamConnection(StubClientConnection):
             if encoding == "mmap":
                 chunks = options.pop("chunks", ())
                 mmap_read_area = getattr(self, "mmap_read_area", None)
-                assert mmap_read_area, "no mmap read area!"
-                assert self.mmap_supported, "mmap is not supported, yet the client used it!?"
+                if not mmap_read_area:
+                    raise ValueError("received an mmap webcam frame, but there is no mmap read area")
                 pixels, free = mmap_read_area.mmap_read(*chunks)
                 rgb_pixel_format = options.get("pixel-format", "BGRX")
                 # the chunks may not hold enough pixels for the frame:

@@ -173,9 +173,12 @@ class SharingServer(StubSubsystem):
 
     @packet_handler(SHARING_TOGGLE)
     def _process_toggle(self, proto, packet: Packet) -> None:
-        assert self.sharing is None
         ss = self.get_server_source(proto)
         if not ss:
+            return
+        if self.sharing is not None:
+            log.warn(f"Warning: ignoring sharing request from client {ss.counter}")
+            log.warn(f" sharing is always {'enabled' if self.sharing else 'disabled'} on this server")
             return
         sharing = packet.get_bool(1)
         log("client %i set sharing to %s", ss.counter, sharing)
@@ -189,10 +192,15 @@ class SharingServer(StubSubsystem):
 
     @packet_handler(SHARING_LOCK)
     def _process_lock(self, proto, packet: Packet) -> None:
-        assert self.lock is None
-        if ss := self.get_server_source(proto):
-            ss.lock = packet.get_bool(1)
-            log("lock set to %s for client %i", ss.lock, ss.counter)
+        ss = self.get_server_source(proto)
+        if not ss:
+            return
+        if self.lock is not None:
+            log.warn(f"Warning: ignoring lock request from client {ss.counter}")
+            log.warn(f" locking is always {'enabled' if self.lock else 'disabled'} on this server")
+            return
+        ss.lock = packet.get_bool(1)
+        log("lock set to %s for client %i", ss.lock, ss.counter)
 
     #########################################
     # Control Commands

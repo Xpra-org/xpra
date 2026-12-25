@@ -1295,7 +1295,10 @@ class FileTransferHandler(FileTransferAttributes):
                 self.schedule_file_io(self.do_send_file, spd.url, spd.mimetype, spd.data, spd.filesize,
                                       spd.printit, spd.openit, spd.options, send_id)
             else:
-                assert spd.openit and accept == OPEN
+                if not spd.openit:
+                    filelog.warn("Warning: refused request to open the file %r", spd.url)
+                    filelog.warn(" it was only offered for download")
+                    return
                 if not self.open_files:
                     filelog.warn("Warning: refused request to open the file %r", spd.url)
                     filelog.warn(" opening files is disabled")
@@ -1306,7 +1309,6 @@ class FileTransferHandler(FileTransferAttributes):
             if accept == ACCEPT:
                 self.do_send_open_url(spd.url, send_id)
             else:
-                assert accept == OPEN
                 if not self.open_url:
                     filelog.warn("Warning: refused request to open the url %r", spd.url)
                     filelog.warn(" opening urls is disabled")
