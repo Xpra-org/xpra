@@ -299,7 +299,6 @@ cdef class VirtualWebcam:
     cdef unsigned int width
     cdef unsigned int height
     cdef unsigned int rowstride
-    cdef size_t framesize
     cdef object src_format
     cdef object device
     cdef object device_name
@@ -332,16 +331,12 @@ cdef class VirtualWebcam:
             self.show_vid_format(&vid_format)
         assert self.src_format in PIX_FMT, "unknown pixel format %s" % self.src_format
         cdef int pixel_format = PIX_FMT[self.src_format]
-        divs = get_subsampling_divs(self.src_format)    #ie: YUV420P ->  (1, 1), (2, 2), (2, 2)
-        self.framesize = 0
-        for xdiv, ydiv in divs:
-            self.framesize += self.rowstride//xdiv*(self.height//ydiv)
         vid_format.type = V4L2_BUF_TYPE_VIDEO_OUTPUT
         vid_format.fmt.pix.width = self.width
         vid_format.fmt.pix.height = self.height
         vid_format.fmt.pix.bytesperline = self.rowstride
         vid_format.fmt.pix.pixelformat = pixel_format
-        vid_format.fmt.pix.sizeimage = self.framesize
+        vid_format.fmt.pix.sizeimage = self.get_framesize()
         vid_format.fmt.pix.field = V4L2_FIELD_NONE
         #vid_format.fmt.pix.n_v4l_planes = 3
         vid_format.fmt.pix.colorspace = V4L2_COLORSPACE_SRGB
@@ -364,6 +359,16 @@ cdef class VirtualWebcam:
         log("internal format(%s)=%s", parsed_pixel_format, self.src_format)
         #assert self.src_format in get_input_colorspaces(), "invalid pixel format used: %s" % self.src_format
 
+
+    cdef size_t get_framesize(self) except 0:
+        # the driver may change the dimensions and format in `init_device`,
+        # so this must always be calculated from the current values:
+        cdef size_t framesize = 0
+        for xdiv, ydiv in get_subsampling_divs(self.src_format):    #ie: YUV420P ->  (1, 1), (2, 2), (2, 2)
+            framesize += self.rowstride//xdiv*(self.height//ydiv)
+        if framesize==0:
+            raise ValueError(f"invalid {self.src_format} frame size {self.width}x{self.height}, rowstride={self.rowstride}")
+        return framesize
 
     def get_equiv_format(self, fmt:str) -> str:
         return {"YU12" : "YUV420P", "YV12" : "YVU420P", "GREY" : "YUV420P"}.get(fmt, fmt)
@@ -394,7 +399,6 @@ cdef class VirtualWebcam:
         self.rowstride = 0
         self.src_format = ""
         self.frames = 0
-        self.framesize = 0
         d = self.device
         if d:
             self.device = None
@@ -453,7 +457,8 @@ cdef class VirtualWebcam:
 
         #allocate temporary buffer we use for writing to the device:
         #(it would leak if `PyObject_GetBuffer` failed below, but we have just verified the same planes)
-        cdef size_t l = self.framesize + self.rowstride
+        cdef size_t framesize = self.get_framesize()
+        cdef size_t l = framesize + self.rowstride
         cdef uint8_t* buf = <uint8_t*> memalign(l)
         assert buf!=NULL, "failed to allocate temporary output buffer"
 
@@ -488,7 +493,7 @@ cdef class VirtualWebcam:
                 memcpy(buf+i, Vbuf, s)
             for i in range(3):
                 PyBuffer_Release(&py_buf[i])
-            self.device.write(buf[:self.framesize])
+            self.device.write(buf[:framesize])
             self.device.flush()
         finally:
             memfree(buf)
