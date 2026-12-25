@@ -101,8 +101,8 @@ from xpra.codecs.nvidia.nvenc.api cimport (
 
 
 TEST_ENCODINGS = os.environ.get("XPRA_NVENC_ENCODINGS", "h264,h265,av1").split(",")
-assert (x for x in TEST_ENCODINGS in ("h264", "h265", "av1")), "invalid list of encodings: %s" % (TEST_ENCODINGS,)
-assert len(TEST_ENCODINGS)>0, "no encodings enabled!"
+if any(x not in ("h264", "h265", "av1") for x in TEST_ENCODINGS):
+    raise ValueError("invalid list of encodings: %s" % (TEST_ENCODINGS,))
 DESIRED_PRESET = os.environ.get("XPRA_NVENC_PRESET", "")
 # NVENC requires compute capability value 0x30 or above:
 DESIRED_TUNING = os.environ.get("XPRA_NVENC_TUNING", "")
