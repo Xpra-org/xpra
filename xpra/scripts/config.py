@@ -15,7 +15,7 @@ from xpra.util.parsing import (
     TRUE_OPTIONS, FALSE_OPTIONS,
     str_to_bool, parse_bool_or, parse_bool_or_number, parse_number,
 )
-from xpra.util.str_fn import csv
+from xpra.util.str_fn import csv, obsc, redact_uri
 from xpra.exit_codes import ExitCode, ExitValue
 from xpra.os_util import WIN32, OSX, POSIX, getuid, getgid, get_username_for_uid
 from xpra.util.env import osexpand, envbool
@@ -1478,7 +1478,14 @@ def do_validate_config(d:dict, discard, extras_types:dict, extras_validation:dic
 
 class XpraConfig:
     def __repr__(self):
-        return f"XpraConfig({self.__dict__})"
+        # used for debug logging, so don't show the passwords:
+        values = dict(self.__dict__)
+        for field in ("password", "ssl_key_password"):
+            if value := values.get(field):
+                values[field] = obsc(value)
+        if uris := values.get("register"):
+            values["register"] = [redact_uri(uri) for uri in uris]
+        return f"XpraConfig({values})"
 
     def clone(self) -> Self:
         c = XpraConfig()

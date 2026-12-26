@@ -12,9 +12,38 @@ import unittest
 from unittest.mock import patch
 
 from xpra.scripts.config import (
-    read_xpra_conf, fixup_keyboard, fixup_options, dict_to_validated_config, get_defaults,
+    read_xpra_conf, fixup_keyboard, fixup_options, dict_to_config, dict_to_validated_config, get_defaults,
 )
 from xpra.util.parsing import FALSE_OPTIONS, TRUE_OPTIONS
+
+
+class ConfigReprTest(unittest.TestCase):
+
+    def test_repr_hides_the_passwords(self):
+        values = {
+            "password": "S3cret",
+            "ssl-key-password": "KeyS3cret",
+            "register": ["tcp://bob:S3cret@host/", "tcp://host/"],
+        }
+        options = dict_to_config(values)
+        with patch.dict(os.environ):
+            os.environ.pop("XPRA_OBSCURE_PASSWORDS", None)
+            text = repr(options)
+        self.assertNotIn("S3cret", text)
+        self.assertIn("'password': '******'", text)
+        self.assertIn("'ssl_key_password': '*********'", text)
+        self.assertIn("['tcp://bob:***@host/', 'tcp://host/']", text)
+        self.assertEqual((options.password, options.ssl_key_password, options.register), tuple(values.values()))
+        self.assertEqual(repr(dict_to_config({"password": "", "register": []})), "XpraConfig({'password': '', 'register': []})")
+
+    def test_repr_redacts_registration_uri_with_password_obscuring_disabled(self):
+        options = dict_to_config({"password": "S3cret", "register": ["tcp://bob:URIS3cret@host/?token=V4lue"]})
+        with patch.dict(os.environ, {"XPRA_OBSCURE_PASSWORDS": "0"}):
+            text = repr(options)
+        self.assertIn("'password': 'S3cret'", text)
+        self.assertIn("['tcp://bob:***@host/?..']", text)
+        self.assertNotIn("URIS3cret", text)
+        self.assertNotIn("V4lue", text)
 
 
 class UnexpandTest(unittest.TestCase):
