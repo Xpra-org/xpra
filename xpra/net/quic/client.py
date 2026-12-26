@@ -3,6 +3,9 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
+import ssl
+import sys
 import socket
 import ipaddress
 from queue import Queue
@@ -27,7 +30,7 @@ from xpra.os_util import POSIX
 from xpra.scripts.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net.bytestreams import pretty_socket
-from xpra.net.socket_util import get_ssl_verify_mode, create_udp_socket
+from xpra.net.socket_util import get_ssl_verify_mode, get_ssl_ca_certs_paths, create_udp_socket
 from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.asyncio_thread import get_threaded_loop
 from xpra.net.quic.common import USER_AGENT, MAX_DATAGRAM_FRAME_SIZE, binary_headers
@@ -192,6 +195,30 @@ async def get_address_options(host:str, port:int) -> Tuple:
     return tuple(addr_info for addr_info in infos if addr_info[0] in family_options)
 
 
+def find_ca_bundle() -> str:
+    # aioquic cannot use SSLContext.load_default_certs(), so locate a PEM bundle.
+    candidates = []
+    try:
+        import certifi
+        candidates.append(certifi.where())
+    except ImportError:
+        pass
+    exe_dir = os.path.dirname(getattr(sys, "executable", ""))
+    if exe_dir:
+        candidates.append(os.path.join(exe_dir, "lib", "certifi", "cacert.pem"))
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return ""
+
+
+def load_trust_anchors(configuration:QuicConfiguration, ca_certs:str) -> None:
+    cafile, capath = get_ssl_ca_certs_paths(ca_certs)
+    if not cafile and not capath:
+        cafile = find_ca_bundle()
+    configuration.load_verify_locations(cafile or None, capath or None)
+
+
 def quic_connect(host : str, port : int, path : str,
                  ssl_cert : str, ssl_key : str, ssl_key_password : str,
                  ssl_ca_certs, ssl_server_verify_mode : str, ssl_server_name : str):
@@ -201,8 +228,8 @@ def quic_connect(host : str, port : int, path : str,
         max_datagram_frame_size=MAX_DATAGRAM_FRAME_SIZE,
         )
     configuration.verify_mode = get_ssl_verify_mode(ssl_server_verify_mode)
-    if ssl_ca_certs:
-        configuration.load_verify_locations(ssl_ca_certs)
+    if configuration.verify_mode!=ssl.CERT_NONE:
+        load_trust_anchors(configuration, ssl_ca_certs)
     if ssl_cert:
         configuration.load_cert_chain(ssl_cert, ssl_key or None, ssl_key_password or None)
     if ssl_server_name:

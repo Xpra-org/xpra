@@ -1168,6 +1168,24 @@ def get_ssl_verify_mode(verify_mode_str:str):
         raise InitException(f"invalid ssl verify-mode {verify_mode_str!r}, must be one of: "+csv(values))
     return ssl_cert_reqs
 
+def get_ssl_ca_certs_paths(ca_certs:str) -> tuple[str, str]:
+    """Return the CA file and directory for an explicit TLS trust setting."""
+    ca_certs = ca_certs or ""
+    if ca_certs.lower()=="default":
+        ca_certs = ""
+    elif ca_certs=="auto":
+        ca_certs = find_ssl_cert("ca-cert.pem") or ""
+    if not ca_certs:
+        return "", ""
+    if not os.path.exists(ca_certs):
+        raise InitException(f"invalid ssl-ca-certs file or directory: {ca_certs}")
+    if os.path.isdir(ca_certs):
+        return "", ca_certs
+    if not os.path.isfile(ca_certs):
+        raise InitException(f"{ca_certs!r} is not a valid ca file")
+    return ca_certs, ""
+
+
 def get_ssl_wrap_socket_context(cert=None, key=None, key_password=None, ca_certs=None, ca_data=None,
                         protocol:str="TLSv1_2",
                         client_verify_mode:str="none", server_verify_mode:str="required", verify_flags:str="X509_STRICT",
