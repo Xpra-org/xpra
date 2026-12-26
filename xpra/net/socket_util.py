@@ -3,6 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import binascii
 import os.path
 import socket
 from time import sleep, monotonic
@@ -1206,8 +1207,15 @@ def get_ssl_wrap_socket_context(cert=None, key=None, key_password=None, ca_certs
         values = [k[len("PROTOCOL_"):] for k in dir(ssl) if k.startswith("PROTOCOL_")]
         raise InitException(f"invalid ssl-protocol {protocol!r}, must be one of: "+csv(values))
     ssllog(" protocol=%#x", proto)
-    #ca_data may be hex encoded:
-    ca_data = parse_encoded_bin_data(ca_data)
+    #ca_data may be hex or base64 encoded. An explicit but invalid value must
+    # not fall through to the system trust store.
+    encoded_ca_data = ca_data
+    try:
+        ca_data = parse_encoded_bin_data(ca_data)
+    except (ValueError, binascii.Error) as e:
+        raise InitException(f"invalid ssl-ca-data: {e}") from None
+    if encoded_ca_data and not ca_data:
+        raise InitException("invalid ssl-ca-data: not hex or base64 encoded")
     ssllog(" cadata=%s", ellipsizer(ca_data))
 
     kwargs = {
