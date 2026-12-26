@@ -644,7 +644,7 @@ def parse_bind_ip(bind_ip: list[str], default_port=DEFAULT_PORT, min_port=0) -> 
             parts = split_dict_str(spec, ",")
             # ie: "127.0.0.1:10000"
             ip_port = parts[0]
-            if ":" not in spec:
+            if ":" not in ip_port:
                 raise InitException("port must be specified as [HOST]:PORT")
             host, port = ip_port.rsplit(":", 1)
             if host == "":
@@ -704,7 +704,7 @@ def parse_bind_vsock(bind_vsock: list[str]) -> dict[tuple[int, int], dict]:
             try:
                 iport = int(cid_port[1])
             except ValueError:
-                raise ValueError(f"vsock port must be an integer, {cid_port[0]!r} is not")
+                raise ValueError(f"vsock port must be an integer, {cid_port[1]!r} is not")
             options = {}
             if len(parts) > 1:
                 options = parse_simple_dict(",".join(parts[1:]))
