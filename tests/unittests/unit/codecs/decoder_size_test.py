@@ -46,6 +46,17 @@ class DecoderSizeTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "exceeds"):
                     decode(bytes(oversized))
 
+        # A failed decode must release the writable input's buffer export.
+        invalid = data + b"invalid alpha"
+        with self.assertRaises((ValueError, RuntimeError)):
+            decoder.decompress_to_rgb("RGBA", invalid, len(data))
+        with self.assertRaises(ValueError):
+            decoder.decompress_to_rgb("RGBA", data, len(data))
+        invalid = bytearray(b"invalid jpeg")
+        with self.assertRaises(RuntimeError):
+            decoder.decompress_to_yuv(invalid)
+        invalid.append(0)
+
     def test_vpx(self):
         try:
             from xpra.codecs.vpx import decoder

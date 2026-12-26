@@ -165,7 +165,9 @@ def decompress_to_yuv(data, unsigned char nplanes=3) -> ImageWrapper:
         raise
 
     subsamp_str = TJSAMP_STR.get(subsamp, subsamp)
-    assert subsamp in (TJSAMP_444, TJSAMP_422, TJSAMP_420, TJSAMP_GRAY), "unsupported JPEG colour subsampling: %s" % subsamp_str
+    if subsamp not in (TJSAMP_444, TJSAMP_422, TJSAMP_420, TJSAMP_GRAY):
+        close()
+        raise ValueError("unsupported JPEG colour subsampling: %s" % subsamp_str)
     log("jpeg.decompress_to_yuv size: %4ix%-4i, subsampling=%-4s, colorspace=%s",
         w, h, subsamp_str, TJCS_STR.get(cs, cs))
     if nplanes==3:
@@ -256,6 +258,12 @@ def decompress_to_rgb(rgb_format:str, data:bytes, unsigned long alpha_offset=0) 
     cdef uintptr_t buf = <uintptr_t> py_buf.buf
     cdef unsigned long buf_size = py_buf.len
     if alpha_offset>0:
+        if alpha_offset>=buf_size:
+            close()
+            raise ValueError(f"jpeg data buffer is too small, expected more than {alpha_offset} but got {buf_size}")
+        if len(rgb_format)!=4 or "A" not in rgb_format:
+            close()
+            raise ValueError(f"unsupported rgb format for alpha: {rgb_format!r}")
         buf_size = alpha_offset
     log("decompressing buffer at %#x of size %i", buf, buf_size)
     r = tjDecompressHeader3(decompressor,
@@ -283,7 +291,12 @@ def decompress_to_rgb(rgb_format:str, data:bytes, unsigned long alpha_offset=0) 
     if size // stride != <size_t> h:
         close()
         raise ValueError(f"jpeg image size {w}x{h} overflows the output buffer size")
-    cdef MemBuf membuf = getbuf(size)
+    cdef MemBuf membuf
+    try:
+        membuf = getbuf(size)
+    except Exception:
+        close()
+        raise
     cdef unsigned char *dst_buf = <unsigned char*> membuf.get_mem()
     with nogil:
         r = tjDecompress2(decompressor,
@@ -305,26 +318,34 @@ def decompress_to_rgb(rgb_format:str, data:bytes, unsigned long alpha_offset=0) 
     if alpha_offset:
         bpp = 32
         alpha_index = rgb_format.find("A")
-        assert alpha_index>=0, "no 'A' in %s" % rgb_format
-        assert len(rgb_format)==4, "unsupported rgb format for alpha: %s" % rgb_format
-        assert <unsigned long> py_buf.len>alpha_offset, "alpha offset is beyond the end of the compressed buffer"
         buf = (<uintptr_t> py_buf.buf) + alpha_offset
         buf_len = py_buf.len - alpha_offset
         r = tjDecompressHeader3(decompressor,
                                 <const unsigned char *> buf, buf_len,
                                 &aw, &ah, &subsamp, &cs)
-        assert aw==w and ah==h, "alpha plane dimensions %ix%i don't match main image %ix%i" % (
-            aw, ah, w, h)
+        if r:
+            err = get_error_str()
+            close()
+            raise RuntimeError(f"failed to decompress JPEG alpha header: {err!r}")
+        if aw!=w or ah!=h:
+            close()
+            raise ValueError("alpha plane dimensions %ix%i don't match main image %ix%i" % (aw, ah, w, h))
         subsamp_str = TJSAMP_STR.get(subsamp, subsamp)
         log("found alpha plane %r at %#x size %i", subsamp_str, buf, buf_len)
-        assert subsamp==TJSAMP_GRAY, "unsupported JPEG alpha subsampling: %s" % subsamp_str
+        if subsamp!=TJSAMP_GRAY:
+            close()
+            raise ValueError("unsupported JPEG alpha subsampling: %s" % subsamp_str)
         for i in range(3):
             strides[i] = 0
             planes[i] = NULL
         alpha_stride = tjPlaneWidth(0, w, subsamp)
         strides[0] = alpha_stride
         alpha_size = tjPlaneSizeYUV(0, w, alpha_stride, h, subsamp)
-        alpha = getbuf(alpha_size)
+        try:
+            alpha = getbuf(alpha_size)
+        except Exception:
+            close()
+            raise
         alpha_plane = <unsigned char*> alpha.get_mem()
         planes[0] = alpha_plane
         with nogil:
