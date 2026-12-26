@@ -11,7 +11,7 @@ from xpra.util.screen import log_screen_sizes, MonitorLayout, combine_monitor_la
 from xpra.util.str_fn import (
     std, alnum, nonl, pver,
     single_line, clean_text, truncate, ascii_lower,
-    obsc, csv, is_valid_hostname,
+    obsc, redact_uri, csv, is_valid_hostname,
     ellipsize, repr_ellipsized, Ellipsizer,
     decode_str,
     sort_human, sorted_nicely,
@@ -313,6 +313,75 @@ class TestObsc(unittest.TestCase):
         with OSEnvContext():
             os.environ["XPRA_OBSCURE_PASSWORDS"] = "0"
             self.assertEqual(obsc("secret"), "secret")
+
+
+class TestRedactURI(unittest.TestCase):
+
+    def test_unchanged(self):
+        for uri in (
+            "", ":10", ":10.0", "wayland-0", "@xpra/10", "10",
+            "tcp://host", "tcp://host/", "tcp://host:10000/10", "tcp://bob@host:10000/10",
+            "tcp://[::1]:10000/", "tcp://::1:10000/", "vsock://10:any/", "vnc+ssh://bob@host/10",
+            "socket:///run/user/1000/xpra/10", "socket://bob@/run/user/1000/xpra/10",
+            "named-pipe://Xpra\\10",
+        ):
+            self.assertEqual(redact_uri(uri), uri)
+
+    def test_redacted(self):
+        for uri, expected in {
+            "tcp://bob:secret@host:10000/10": "tcp://bob:***@host:10000/10",
+            "tcp://:secret@host/": "tcp://:***@host/",
+            "tcp://bob:secret@[::1]:10000/": "tcp://bob:***@[::1]:10000/",
+            "xpra+tcp://bob:secret@host/": "xpra+tcp://bob:***@host/",
+            "socket://bob:secret@/run/xpra/10": "socket://bob:***@/run/xpra/10",
+            # unescaped characters:
+            "tcp://bob:sec@ret@host/": "tcp://bob:***@host/",
+            "tcp://bob:sec/ret@host/10": "tcp://bob:***@host/10",
+            "tcp://bob:sec?ret@host/10": "tcp://bob:***@host/10",
+            "tcp://bob:sec#ret@host/10": "tcp://bob:***@host/10",
+            "tcp://bob:s@ec/ret@host/10": "tcp://bob:***@host/10",
+            "tcp://bob:12/secret@host/10": "tcp://bob:***@host/10",
+            "tcp://bob:sec=ret@host/10": "tcp://bob:***@host/10",
+            "tcp://bob:sec/ret==@host/10": "tcp://bob:***@..",
+            "tcp://bob:/sec=ret@host/10": "tcp://bob:***@..",
+            "tcp://bob:sec]/r=et@host/10": "tcp://bob:***@..",
+            "tcp://bob:s@ec/r=et@host/10": "tcp://bob:***@..",
+            # malformed URIs:
+            "bob:secret@host": "bob:***@host",
+            "bob:sec://ret@host": "bob:***@host",
+            "tcp:bob:secret@host/": "tcp:***@host/",
+            "tcp:/bob:secret@host/": "tcp:***@host/",
+            "tcp:///bob:secret@host/": "tcp:///bob:***@host/",
+            "tcp://[bob:secret@host/": "tcp://[bob:***@host/",
+            "socket://bob:secret/run/xpra/10": "socket://bob:***@/run/xpra/10",
+            "socket://bob:/sec=ret@/run/xpra/10": "socket://bob:***@..",
+            # options:
+            "tcp://host:10000/?password=secret": "tcp://host:10000/?..",
+            "tcp://host:10000/10?a=b&password=sec/ret": "tcp://host:10000/10?..",
+            "tcp://host:10000/?password=sec@ret": "tcp://host:10000/?..",
+            "tcp://[::1]:10000/?password=sec@ret": "tcp://[::1]:10000/?..",
+            "tcp://bob@host/?password=sec@ret": "tcp://bob@host/?..",
+            "tcp://host/?password=sec#ret": "tcp://host/?..",
+            "tcp://host/?password=sec\nret": "tcp://host/?..",
+            "tcp://host/10#secret": "tcp://host/10#..",
+            "tcp://host/10;password=secret": "tcp://host/10;..",
+            "tcp://host/10,password=secret": "tcp://host/10,..",
+            "tcp://host/10,password=sec@ret": "tcp://host/10,..",
+            "tcp://host/password=secret": "tcp://host/..",
+            "tcp://host/password=sec,ret": "tcp://host/..",
+            "tcp://host:10000,password=secret": "tcp://host:10000,..",
+            "tcp:host:10000?password=secret": "tcp:host:10000?..",
+            ":10?password=secret": ":10?..",
+            # both:
+            "tcp://bob:secret@host/?password=secret": "tcp://bob:***@host/?..",
+            "tcp://bob:secret@host/?password=sec@ret": "tcp://bob:***@..",
+            "tcp://bob:sec/ret@host/?password=secret": "tcp://bob:***@host/?..",
+            "tcp://bob:sec/ret@host/?password=sec@ret": "tcp://bob:***@..",
+        }.items():
+            with self.subTest(uri=uri):
+                self.assertEqual(redact_uri(uri), expected)
+                # logged after being parsed, or sent as the endpoint after being redacted:
+                self.assertEqual(redact_uri(expected), expected)
 
 
 class TestCsv(unittest.TestCase):
