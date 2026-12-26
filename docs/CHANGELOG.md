@@ -2,6 +2,7 @@
 
 ## [5.1.x] Unreleased
 * 🖧 Network:
+  * [close VSOCK connections and failed connection attempts without leaking file descriptors](https://github.com/Xpra-org/xpra/commit/3a348e0a14)
   * [retain per-socket authentication options on QUIC connections](https://github.com/Xpra-org/xpra/commit/6124c218e6)
   * [redirect HTTP directory requests to their URL path without exposing server filesystem paths](https://github.com/Xpra-org/xpra/commit/8433d721cd)
   * [avoid out-of-bounds WebSocket masking on short frames and correct masking across frame fragments](https://github.com/Xpra-org/xpra/commit/92822c60b504cb39e4a79db00b9699bbbbc66e47c)

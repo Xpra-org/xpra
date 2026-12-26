@@ -6,7 +6,9 @@
 #cython: boundscheck=False, wraparound=False
 
 import socket as pysocket
+import os
 from libc.string cimport memset  #pylint: disable=syntax-error
+from libc.errno cimport errno
 
 
 cdef extern from "unistd.h":
@@ -88,22 +90,29 @@ def bind_vsocket(sock_type=SOCK_STREAM, cid=VMADDR_CID_HOST, port=VMADDR_PORT_AN
     vmsock.svm_cid = cid    #VMADDR_CID_HOST
     vmsock.svm_port = port
 
+    cdef int err
     if bind(sockfd, <sockaddr*> &vmsock, sizeof(sockaddr_vm)):
+        err = errno
         close(sockfd)
-        raise RuntimeError("failed to bind to AF_VSOCK socket %i:%i", cid, port)
+        raise OSError(err, f"failed to bind to vsock {cid}:{port}: {os.strerror(err)}")
 
     cdef socklen_t socklen = sizeof(sockaddr_vm)
     if getsockname(sockfd, <sockaddr *> &vmsock, &socklen):
         close(sockfd)
         raise RuntimeError("getsockname failed")
     log("cid=%s, port=%i", CID_TYPES.get(vmsock.svm_cid, vmsock.svm_cid), vmsock.svm_port)
-    vsock = VSocket(sockfd)
+    vsock = VSocket(sockfd, sock_type)
     return vsock
 
 class VSocket:
-    def __init__(self, sockfd):
+    def __init__(self, sockfd, sock_type=SOCK_STREAM):
+        # A socket constructed from fileno owns the descriptor; fromfd duplicates it.
+        try:
+            self.sock = pysocket.socket(AF_VSOCK, sock_type, 0, sockfd)
+        except Exception:
+            close(sockfd)
+            raise
         self.sockfd = sockfd
-        self.sock = pysocket.fromfd(sockfd, AF_VSOCK, 0)
         self.address = None
 
     def __getattr__(self, attr):
@@ -113,12 +122,12 @@ class VSocket:
         cdef sockaddr_vm vmsock
         cdef socklen_t socklen = sizeof(sockaddr_vm)
         memset(&vmsock, 0, socklen)
-        cdef int fd = accept(self.sockfd, <sockaddr*> &vmsock, &socklen)
+        cdef int fd = accept(self.sock.fileno(), <sockaddr*> &vmsock, &socklen)
+        cdef int err = errno
         if fd<0:
-            raise RuntimeError("accept failed: %s" % fd)
+            raise OSError(err, f"vsock accept failed: {os.strerror(err)}")
         self.address = (vmsock.svm_cid, vmsock.svm_port)
-        conn = pysocket.fromfd(fd, AF_VSOCK, 0)
-        return VSocket(conn.fileno()), self.address
+        return VSocket(fd), self.address
 
     def getsockname(self):
         return self.address
@@ -146,8 +155,11 @@ def connect_vsocket(sock_type=SOCK_STREAM, cid=VMADDR_CID_ANY, port=VMADDR_PORT_
     vmsock.svm_cid = cid
     vmsock.svm_port = port
 
+    cdef int err
     if connect(sockfd, <sockaddr *> &vmsock, sizeof(sockaddr_vm)):
-        raise RuntimeError("failed to connect to server vsock %i:%i" % (cid, port))
+        err = errno
+        close(sockfd)
+        raise OSError(err, f"failed to connect to vsock {cid}:{port}: {os.strerror(err)}")
 
-    vsock = VSocket(sockfd)
+    vsock = VSocket(sockfd, sock_type)
     return vsock
