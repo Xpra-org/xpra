@@ -511,7 +511,7 @@ def parse_resolution(res_str, default_refresh_rate=DEFAULT_REFRESH_RATE//1000) -
         w, h = RESOLUTION_ALIASES[res_part]
     else:
         try:
-            parts = tuple(int(x) for x in res_part.replace(",", "x").split("X", 1))
+            parts = tuple(int(x) for x in res_part.replace(",", "X").split("X", 1))
         except ValueError:
             raise ValueError(f"failed to parse resolution {res_str!r}") from None
         if len(parts) != 2:
