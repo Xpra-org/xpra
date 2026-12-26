@@ -8,6 +8,7 @@
   * [release connection capacity when an HTTP request takes over a socket](https://github.com/Xpra-org/xpra/commit/2a01dc9780a2fb153fab8bf0b26c82312ab97985)
   * [limit QUIC WebSocket and WebTransport streams when connection capacity is exhausted](https://github.com/Xpra-org/xpra/commit/e2cb65530a28c98c8e432c69f8c532fb745caaa4)
 * 🌈 Encodings:
+  * [prevent scroll detection from hanging on images taller than 16383 pixels](https://github.com/Xpra-org/xpra/commit/26995b91e2)
   * [avoid a V4L2 buffer overflow when the driver changes webcam frame dimensions](https://github.com/Xpra-org/xpra/commit/5ca64bcb73)
   * [avoid a crash when the x264 encoder cannot open a context](https://github.com/Xpra-org/xpra/commit/c731a781ae)
   * [release WebP pixel buffers when decoding fails](https://github.com/Xpra-org/xpra/commit/9e7fd64afe)
