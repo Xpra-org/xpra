@@ -79,28 +79,35 @@ def obsc(v) -> str:
 
 def redact_uri(uri: str) -> str:
     """
-    Return a copy of `uri` with credentials and the query string redacted —
-    the password in the userinfo is replaced with `***`, and the entire
-    query string (which may carry `password=`, `token=`, etc.) is replaced
-    with `?<redacted>`. Suitable for logging and `xpra info` output when
-    the caller doesn't have FULL_INFO > 1 clearance.
+    Return a copy of `uri` which is suitable for logging, error messages and `xpra info`:
+    the password is replaced with `***` and the options (which may carry `password=`, `token=`, etc)
+    are replaced with `..`, ie: `tcp://bob:***@host/10?..`, `tcp://host/10,..` or `tcp://host/..`
+    The URI may not be valid, so this errs on the side of hiding too much.
     """
     if not uri:
         return uri
-    from urllib.parse import urlsplit, urlunsplit  # pylint: disable=import-outside-toplevel
-    try:
-        parts = urlsplit(uri)
-    except ValueError:
-        return "<redacted>"
-    netloc = parts.netloc
-    if "@" in netloc:
-        userinfo, _, hostpart = netloc.rpartition("@")
-        if ":" in userinfo:
-            user, _, _ = userinfo.partition(":")
-            userinfo = f"{user}:***"
-        netloc = f"{userinfo}@{hostpart}"
-    query = "<redacted>" if parts.query else ""
-    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+    scheme = re.match(r"([a-zA-Z][\w+.-]*://)?", uri).group()
+    address = uri[len(scheme):]
+    netloc = re.split("[/?#]", address, maxsplit=1)[0]
+    if scheme == "socket://" and ":" in netloc and "@" not in address:
+        # there is no host, so this must be: "socket://username:password/path"
+        address = netloc + "@" + address[len(netloc):]
+        netloc += "@"
+    end = netloc.rfind("@")
+    last = address.rfind("@")
+    if last > end and ":" in address[:last]:
+        # this could be a password containing an unescaped "/", "?" or "#",
+        # or just an option, ie: "tcp://host:10000/?password=p@ssword"
+        if "=" not in address[len(netloc):last]:
+            end = last
+        elif not re.fullmatch(r"([^:@]*@)?(\[[^]]*]|[^:@]*)(:\d+)?", netloc):
+            # not just "username@host:port", so we can't tell where the password ends:
+            return scheme + address.partition(":")[0] + ":***@.."
+    userinfo, address = address[:end + 1], address[end + 1:]
+    if ":" in userinfo:
+        userinfo = userinfo.partition(":")[0] + ":***@"
+    # options can also be found in the path, see `add_path`:
+    return scheme + userinfo + re.sub(r"(?s)(?:([?#,;])|[^/?#,;]*=).+", r"\1..", address)
 
 
 def convert(text: str) -> float | str:
