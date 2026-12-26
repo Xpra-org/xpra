@@ -30,14 +30,6 @@ from xpra.platform.win32.common import (
 
 log = Logger("shadow", "win32")
 
-NULLREGION = 1      #The region is empty.
-SIMPLEREGION = 2    #The region is a single rectangle.
-COMPLEXREGION = 3   #The region is more than a single rectangle.
-REGION_CONSTS : Dict[int,str] = {
-                NULLREGION      : "the region is empty",
-                SIMPLEREGION    : "the region is a single rectangle",
-                COMPLEXREGION   : "the region is more than a single rectangle",
-                }
 DISABLE_DWM_COMPOSITION = envbool("XPRA_DISABLE_DWM_COMPOSITION", False)
 
 class PALETTEENTRY(Structure):
@@ -175,52 +167,34 @@ class GDICapture:
                 return None
             self.bit_depth = GetDeviceCaps(self.dc, win32con.BITSPIXEL)
             self.memdc = CreateCompatibleDC(self.dc)
-            assert self.memdc, "failed to get a compatible drawing context from %s" % self.dc
+            if not self.memdc:
+                log.error("Error: failed to get a compatible drawing context")
+                log.error(" from drawing context %#x", self.dc)
+                self.clean_dc()
+                return None
         bitmap = CreateCompatibleBitmap(self.dc, width, height)
         if not bitmap:
             log.error("Error: failed to get a compatible bitmap")
             log.error(" from drawing context %#x with size %ix%i", self.dc, width, height)
             self.clean_dc()
             return None
-        r = SelectObject(self.memdc, bitmap)
-        if not r:
-            log.error("Error: cannot select bitmap object")
-            return None
-        select_time = time.time()
-        log("get_image up to SelectObject (%s) took %ims", REGION_CONSTS.get(r, r), (select_time-start)*1000)
+        old_bitmap = None
+        pixels = None
         try:
-            if BitBlt(self.memdc, 0, 0, width, height, self.dc, x, y, win32con.SRCCOPY)==0:
-                e = get_last_error()
-                #rate limit the error message:
-                now = time.time()
-                if now-self.bitblt_err_time>10:
-                    log.error("Error: failed to blit the screen, error %i", e)
-                    self.bitblt_err_time = now
-                return None
-        except Exception as e:
-            log("BitBlt error", exc_info=True)
-            log.error("Error: cannot capture screen with BitBlt")
-            log.estr(e)
+            old_bitmap = SelectObject(self.memdc, bitmap)
+            if old_bitmap:
+                log("get_image up to SelectObject took %ims", (time.time()-start)*1000)
+                rowstride = roundup(width*self.bit_depth//8, 2)
+                pixels = self.copy_pixels(bitmap, x, y, width, height, rowstride)
+            else:
+                log.error("Error: cannot select bitmap object")
+        finally:
+            if old_bitmap and self.memdc:
+                SelectObject(self.memdc, old_bitmap)
+            DeleteObject(bitmap)
+        if not pixels:
             self.clean_dc()
             return None
-        bitblt_time = time.time()
-        log("get_image BitBlt took %ims", (bitblt_time-select_time)*1000)
-        rowstride = roundup(width*self.bit_depth//8, 2)
-        buf_size = rowstride*height
-        buf = create_string_buffer(b"", buf_size)
-        log("GetBitmapBits(%#x, %#x, %#x)", bitmap, buf_size, addressof(buf))
-        r = GetBitmapBits(bitmap, buf_size, byref(buf))
-        if not r:
-            log.error("Error: failed to copy screen bitmap data")
-            self.clean_dc()
-            return None
-        pixels : Any = buf
-        if r!=buf_size:
-            log.warn("Warning: truncating pixel buffer, got %i bytes but expected %i", r, buf_size)
-            pixels = buf[:r]
-        log("get_image GetBitmapBits took %ims", (time.time()-bitblt_time)*1000)
-        DeleteObject(bitmap)
-        assert pixels, "no pixels returned from GetBitmapBits"
         rgb_format = RGB_FORMATS.get(self.bit_depth)
         if not rgb_format:
             raise ValueError("unsupported bit depth: %s" % self.bit_depth)
@@ -232,6 +206,37 @@ class GDICapture:
             v.set_palette(palette)
         log("get_image%s=%s took %ims", (x, y, width, height), v, (time.time()-start)*1000)
         return v
+
+    def copy_pixels(self, bitmap, x:int, y:int, width:int, height:int, rowstride:int):
+        start = time.time()
+        try:
+            if BitBlt(self.memdc, 0, 0, width, height, self.dc, x, y, win32con.SRCCOPY)==0:
+                error = get_last_error()
+                now = time.time()
+                if now-self.bitblt_err_time>10:
+                    log.error("Error: failed to blit the screen, error %i", error)
+                    self.bitblt_err_time = now
+                return None
+        except Exception as e:
+            log("BitBlt error", exc_info=True)
+            log.error("Error: cannot capture screen with BitBlt")
+            log.estr(e)
+            return None
+        bitblt_time = time.time()
+        log("get_image BitBlt took %ims", (bitblt_time-start)*1000)
+        buf_size = rowstride*height
+        buf = create_string_buffer(b"", buf_size)
+        log("GetBitmapBits(%#x, %#x, %#x)", bitmap, buf_size, addressof(buf))
+        result = GetBitmapBits(bitmap, buf_size, byref(buf))
+        if not result:
+            log.error("Error: failed to copy screen bitmap data")
+            return None
+        pixels : Any = buf
+        if result!=buf_size:
+            log.warn("Warning: truncating pixel buffer, got %i bytes but expected %i", result, buf_size)
+            pixels = buf[:result]
+        log("get_image GetBitmapBits took %ims", (time.time()-bitblt_time)*1000)
+        return pixels
 
     def take_screenshot(self) -> Optional[Tuple[int,int,str,int,bytes]]:
         x, y, w, h = get_virtualscreenmetrics()
