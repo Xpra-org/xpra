@@ -4,6 +4,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import socket
 import unittest
 from collections import deque
 from queue import Queue
@@ -58,16 +59,77 @@ class NetworkServerTest(unittest.TestCase):
         net._potential_protocols.append(proto)
         self.assertTrue(net.too_many_connections("tcp"))
 
-        with patch.object(NetworkServer, "can_upgrade", return_value=True), \
-                patch.object(NetworkServer, "start_http_socket") as start_http, \
-                patch("xpra.server.subsystem.network.has_websocket_handler", return_value=True):
-            start_http.side_effect = lambda *_args: self.assertNotIn(proto, net._potential_protocols)
-            net.invalid_header(proto, b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
-
-        start_http.assert_called_once()
+        with patch("xpra.server.subsystem.network.GLib.idle_add") as idle_add:
+            net.invalid_header(proto, b"GET / HT")
         self.assertTrue(proto.is_closed())
         self.assertNotIn(proto, net._potential_protocols)
+        # still counted until the http handler takes over:
+        self.assertTrue(net.too_many_connections("tcp"))
+        callback, *args = idle_add.call_args.args
+        with patch("xpra.server.subsystem.network.start_thread", side_effect=RuntimeError("no threads")):
+            self.assertRaises(RuntimeError, callback, *args)
+        conn.close.assert_called_once()
         self.assertFalse(net.too_many_connections("tcp"))
+
+    def late_http(self, request: bytes, more: bytes = b""):
+        """ sends the request to a protocol which is already running, returns what the http handler is given """
+        packet_encoding.init_encoders("none")
+        compression.init_compressors("none")
+        net = NetworkServer(SimpleNamespace(subsystems={}, cleanup_protocol=Mock()))
+        client, sock = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(sock.close)
+        conn = SocketConnection(sock, "local", ("127.0.0.1", 12345), "target", "tcp")
+        proto = SocketProtocol(conn, Mock())
+        init_connection_state(proto)
+        proto.invalid_header = net.invalid_header
+        net._potential_protocols.append(proto)
+        client.sendall(request)
+        calls = []
+        threads = []
+
+        def start_http(*args) -> None:
+            threads.append(current_thread())
+            calls.append(args)
+        with patch.object(NetworkServer, "can_upgrade", return_value=True), \
+                patch.object(NetworkServer, "start_http_socket", side_effect=start_http), \
+                patch("xpra.server.subsystem.network.has_websocket_handler", return_value=True), \
+                patch("xpra.server.network_util.GLib.timeout_add") as timeout_add, \
+                patch("xpra.server.subsystem.network.GLib.idle_add") as idle_add:
+            proto.do_read_parse_thread_loop()
+            # the parse thread has a seccomp filter, new threads must be started from the main thread:
+            idle_add.assert_called_once()
+            self.assertEqual(calls, [])
+            callback, *args = idle_add.call_args.args
+            self.assertFalse(callback(*args))
+            if more:
+                client.sendall(more)
+            deadline = monotonic() + 5
+            while net._connecting and monotonic() < deadline:
+                sleep(0.01)
+        self.assertEqual(net._connecting, 0)
+        self.assertEqual(len(net._potential_protocols), 0)
+        self.assertNotIn(current_thread(), threads)
+        return conn, client, calls, timeout_add
+
+    def test_late_http(self):
+        request = b"GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        for size in (len(request), 8):
+            with self.subTest(size=size):
+                conn, _, calls, timeout_add = self.late_http(request[:size], request[size:])
+                self.assertEqual(calls, [("tcp", conn, conn.options, False, request)])
+                timeout_add.assert_not_called()
+                # the http handler must see the whole request:
+                self.assertEqual(conn._socket.makefile("rb").readline(), request.split(b"\n")[0] + b"\n")
+                self.assertEqual(conn.socktype_wrapped, "tcp")
+
+    def test_late_http_incomplete(self):
+        for request, more in ((b"GET /ind", b""), (b"GET /ind", b"ex.html\r\n")):
+            with self.subTest(request=request, more=more):
+                _, client, calls, timeout_add = self.late_http(request, more)
+                self.assertEqual(calls, [])
+                self.assertIn(b"400", client.recv(1024).splitlines()[0])
+                timeout_add.assert_called_once()
 
     def make_encryption_server(self, **options):
         auth = AuthenticationManager()

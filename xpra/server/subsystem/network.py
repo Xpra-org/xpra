@@ -755,11 +755,7 @@ class NetworkServer(StubSubsystem):
         if packet_type == "http" and hasattr(proto, "steal_connection"):
             # try again to wrap this socket:
             bufs = [data]
-
-            def addbuf(buf) -> None:
-                bufs.append(buf)
-
-            conn = proto.steal_connection(addbuf)
+            conn = proto.steal_connection(bufs.append)
             # The stolen protocol will not emit CONNECTION_LOST, so release its admission slot here.
             try:
                 self._potential_protocols.remove(proto)
@@ -770,18 +766,39 @@ class NetworkServer(StubSubsystem):
             netlog(f"stole connection: {type(conn)}")
             # verify that it is not wrapped yet:
             if isinstance(conn, SocketConnection) and conn.socktype_wrapped == conn.socktype:
-                conn.enable_peek(b"".join(bufs))
-                conn.set_active(True)
-                cont, conn, peek_data = self.may_wrap_socket(conn, conn.socktype, conn.info, conn.options,
-                                                             b"".join(bufs))
-                netlog("wrap : may_wrap_socket(..)=(%s, %s, %r)", cont, conn, Ellipsizer(peek_data))
-                if not cont:
-                    return
+                with self._connecting_lock:
+                    self._connecting += 1
+                # we are running in the parse thread: start the new thread from the main thread
+                # so that the http handler does not inherit the seccomp filter
+                GLib.idle_add(self.start_late_http, conn, b"".join(bufs))
+                return
             if conn:
                 # the connection object is now removed from the protocol object,
                 # so we have to close it explicitly if we have not wrapped it successfully:
                 force_close_connection(conn)
         proto._invalid_header(proto, data, msg)
+
+    def start_late_http(self, conn, header: bytes) -> bool:
+        try:
+            start_thread(self.handle_late_http, "late-http-connection", True, args=(conn, header))
+        except Exception:
+            self.connection_handled()
+            force_close_connection(conn)
+            raise
+        return False
+
+    def handle_late_http(self, conn, header: bytes) -> None:
+        try:
+            conn.enable_peek(header)
+            conn.set_active(True)
+            # the parser only reads the packet header, the rest of the request is still in the socket:
+            peek_data = peek_connection(conn)
+            cont = self.may_wrap_socket(conn, conn.socktype, conn.remote, conn.options, peek_data)[0]
+            netlog("handle_late_http(%s, %r) peek_data=%r, cont=%s", conn, header, Ellipsizer(peek_data), cont)
+            if cont:
+                new_conn_err(conn, conn._socket, conn.socktype, conn.remote, "http", "invalid http request")
+        finally:
+            self.connection_handled()
 
     def start_http_socket(self, socktype: str, conn, socket_options: dict[str, Any], is_ssl: bool = False,
                           peek_data: bytes = b""):
