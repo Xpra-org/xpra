@@ -9,9 +9,20 @@ from typing import Any
 from xpra.net.common import Packet, packet_handler
 from xpra.server.subsystem.pointer import PointerManager
 from xpra.net.packet_type import POINTER_DEVICES
+from xpra.util.str_fn import repr_ellipsized
 from xpra.log import Logger
 
 log = Logger("pointer")
+
+
+def check_input_devices(devices: dict) -> None:
+    """ the devices are used for the pointer events of all the clients, so they must be well-formed """
+    for deviceid, device_data in devices.items():
+        if not isinstance(deviceid, int) or not isinstance(device_data, dict):
+            raise ValueError(f"invalid input device {repr_ellipsized(deviceid)}")
+        classes = device_data.get("classes") or {}
+        if not isinstance(classes, dict) or not all(isinstance(defs, dict) for defs in classes.values()):
+            raise ValueError(f"invalid classes for input device {deviceid}")
 
 
 class X11PointerManager(PointerManager):
@@ -120,7 +131,10 @@ class X11PointerManager(PointerManager):
         return 0, 0
 
     @packet_handler(POINTER_DEVICES, main_thread=True)
-    def _process_devices(self, _proto, packet: Packet) -> None:
+    def _process_devices(self, proto, packet: Packet) -> None:
+        if self.is_readonly(proto):
+            return
+        check_input_devices(packet.get_dict(2))
         self.input_devices_format = packet.get_str(1)
         self.input_devices_data = packet.get_dict(2)
         if log.is_debug_enabled():
