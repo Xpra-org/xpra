@@ -29,6 +29,7 @@ log = Logger("client", "encoding")
 
 # the hardware decoders disabled under seccomp, which would load their libraries on the decode thread:
 SECCOMP_HARDWARE_DECODERS: dict[str, str] = {
+    "libva": "xpra.codecs.libva.decoder",
     "nvdec": "xpra.codecs.nvidia.nvdec.decoder",
     "nvjpeg": "xpra.codecs.nvidia.nvjpeg.decoder",
     "vpl": "xpra.codecs.vpl.decoder",
@@ -199,7 +200,7 @@ class Encodings(StubClientSubsystem):
             return video_decoders
         if not seccomp.is_enabled():
             return video_decoders
-        disabled = ("no-vpl", "no-nvdec")
+        disabled = ("no-libva", "no-vpl", "no-nvdec")
         filtered = [entry for entry in video_decoders if entry not in disabled]
         # Keep the explicit exclusions so "all" cannot re-enable them.
         for entry in disabled:

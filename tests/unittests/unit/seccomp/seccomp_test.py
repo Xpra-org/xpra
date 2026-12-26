@@ -23,9 +23,9 @@ class SeccompTest(unittest.TestCase):
 
     @staticmethod
     def assert_decoder_exclusions(testcase: unittest.TestCase, filtered: tuple[str, ...]) -> None:
-        testcase.assertGreaterEqual(len(filtered), 3)
+        testcase.assertGreaterEqual(len(filtered), 4)
         testcase.assertEqual(filtered[0], "all")
-        testcase.assertEqual(set(filtered[1:]), {"no-nvdec", "no-vpl"})
+        testcase.assertEqual(set(filtered[1:]), {"no-libva", "no-nvdec", "no-vpl"})
 
     def test_filter_video_decoder_options(self):
         with patch.object(seccomp, "LINUX", True), \
