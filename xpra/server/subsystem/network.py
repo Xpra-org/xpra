@@ -543,7 +543,8 @@ class NetworkServer(StubSubsystem):
         sock = getattr(conn, "_socket", sock)
         sock.settimeout(self._socket_timeout)
         log_new_connection(conn, address)
-        proto = self.make_protocol(socktype, conn, socket_options, pre_read=pre_read)
+        # the connection may have been upgraded, ie: to "ssl" or "ssh"
+        proto = self.make_protocol(conn.socktype, conn, socket_options, pre_read=pre_read)
         rfb = self.get_subsystem("rfb")
         rfb_upgrade = getattr(rfb, "_rfb_upgrade", 0)
         if socktype == "tcp" and not peek_data and rfb_upgrade > 0 and not proto.secure_channel:
@@ -645,6 +646,7 @@ class NetworkServer(StubSubsystem):
         if encryption and getattr(protocol, "secure_channel", None) is not conn.secure_channel:
             raise ValueError(f"{socktype} connections cannot be used with encryption")
         protocol._pre_read = list(pre_read)
+        # only used for logging: `socktype_wrapped` is the one that selects the authentication modules
         protocol.socket_type = socktype
         self._potential_protocols.append(protocol)
         init_connection_state(protocol)

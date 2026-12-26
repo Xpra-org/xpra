@@ -437,11 +437,7 @@ def log_connection_timeout(protocol) -> None:
 
 def get_protocol_type(protocol) -> str:
     # ie: "ws", "ssl" or "quic"
-    socktype = getattr(protocol, "socket_type", "")
-    if socktype in ("", "tcp"):
-        # the connection may have been upgraded, ie: to "ssl"
-        return getattr(protocol._conn, "socktype", "") or "tcp"
-    return socktype
+    return getattr(protocol, "socket_type", "") or getattr(protocol._conn, "socktype", "") or "tcp"
 
 
 def get_protocol_info(protocol) -> str:

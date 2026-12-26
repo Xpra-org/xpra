@@ -68,8 +68,7 @@ class TestNetworkUtil(unittest.TestCase):
     def test_protocol_type(self):
         for protocol_type, conn_type, expected in (
                 ("tcp", "tcp", "tcp"),
-                # ssl on a tcp socket:
-                ("tcp", "ssl", "ssl"),
+                ("ssl", "ssl", "ssl"),
                 ("wss", "wss", "wss"),
                 # quic connections use websockets:
                 ("quic", "wss", "quic"),

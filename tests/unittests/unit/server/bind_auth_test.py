@@ -33,6 +33,7 @@ from xpra.net.socket_util import BIND_OPTION_TYPES, create_sockets, parse_bind_o
 from xpra.scripts.config import make_defaults_struct
 from xpra.scripts.parsing import parse_command_line
 from xpra.server.auth import AuthenticationManager
+from xpra.server.network_util import get_protocol_type
 from xpra.server.rdp.server import RDPServer
 from xpra.server.rfb.server import RFBServer
 from xpra.server.subsystem.network import NetworkServer
@@ -228,6 +229,12 @@ class BindAuthTest(unittest.TestCase):
         conn = quic_connect(host, port, "/", False, "", "", "", "", "", "none", "", client_class)
         self.addCleanup(conn.close)
 
+    def check_types(self, proto, bind_type: str, client: str) -> None:
+        # the type of the listener selects the authentication modules:
+        self.assertEqual(proto._conn.socktype_wrapped, bind_type)
+        # what the client is really using, which is shown in the log:
+        self.assertEqual(get_protocol_type(proto), bind_type if client == "xpra" else client)
+
     def get_auth(self, bind_type: str, client: str, socket_auth: str, type_auth: str) -> list[str]:
         """ returns the passwords of the authentication modules used for this client """
         network = self.make_network(bind_type, socket_auth, type_auth)
@@ -240,9 +247,11 @@ class BindAuthTest(unittest.TestCase):
                     from xpra.server.rfb.protocol import RFBServerProtocol
                     proto = wait_for(lambda: next((p for p in tuple(network._potential_protocols)
                                                    if isinstance(p, RFBServerProtocol)), None), "no RFB protocol")
+                    self.check_types(proto, bind_type, client)
                     # the RFB protocol runs the authentication itself:
                     return [proto._authenticator.value] if proto._authenticator else []
                 proto = wait_for(lambda: next(iter(network._potential_protocols), None), "no protocol")
+            self.check_types(proto, bind_type, client)
             # what the server does with a `hello` that has no password:
             caps = typedict({"digest": ("hmac+sha512", ), "salt-digest": ("hmac+sha512", )})
             auth = network.get_subsystem("auth")

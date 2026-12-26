@@ -152,9 +152,10 @@ class ServerSSLConnectionTest(unittest.TestCase):
         self.assertEqual(len(self.protocols), 1, "the connection was not handed over to a protocol")
         proto_socktype, conn = self.protocols[0]
         self.conns.append(conn)
-        # upgraded connections keep the socktype of the listener:
-        self.assertEqual(proto_socktype, socktype)
+        self.assertEqual(proto_socktype, "ssl")
         self.assertEqual(conn.socktype, "ssl")
+        # upgraded connections keep the socktype of the listener, which selects the authentication modules:
+        self.assertEqual(conn.socktype_wrapped, socktype)
         # the read and write threads need the ssl calls to be serialized, see #4918:
         self.assertIsInstance(conn, SSLSocketConnection)
         self.assertIs(conn._socket, self.ssl_sockets[0])
@@ -214,8 +215,9 @@ class ServerSSLConnectionTest(unittest.TestCase):
         self.assertEqual(len(self.protocols), 1, "the connection was not handed over to a protocol")
         proto_socktype, conn = self.protocols[0]
         self.conns.append(conn)
-        self.assertEqual(proto_socktype, "tcp")
+        self.assertEqual(proto_socktype, "ssl")
         self.assertEqual(conn.socktype, "ssl")
+        self.assertEqual(conn.socktype_wrapped, "tcp")
         self.assertEqual(conn.read(1024), b"hello")
         conn.write(b"world")
         self.assertEqual(result["conn"].read(1024), b"world")
