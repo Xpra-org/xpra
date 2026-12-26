@@ -123,9 +123,10 @@ class X11PointerManager(PointerManager):
     def _process_devices(self, _proto, packet: Packet) -> None:
         self.input_devices_format = packet.get_str(1)
         self.input_devices_data = packet.get_dict(2)
-        from xpra.util.str_fn import print_nested_dict
-        log("client %s input devices:", self.input_devices_format)
-        print_nested_dict(self.input_devices_data, print_fn=log)
+        if log.is_debug_enabled():
+            from xpra.util.str_fn import print_nested_dict
+            log("client %s input devices:", self.input_devices_format)
+            print_nested_dict(self.input_devices_data, print_fn=log)
         self.setup_input_devices()
 
     def setup_input_devices(self) -> None:
