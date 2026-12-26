@@ -112,6 +112,15 @@ def get_ssh_command(display_desc: dict) -> list[str]:
     return cmd
 
 
+def redact_ssh_command(cmd: list[str], display_desc: dict) -> list[str]:
+    # putty only accepts passwords on the command line,
+    # the proxy's is found within the single `-proxycmd` argument, see `get_ssh_proxy_args`:
+    redacted = ["***" if i > 0 and cmd[i - 1] == "-pw" else arg for i, arg in enumerate(cmd)]
+    if proxy_password := display_desc.get("proxy_password"):
+        redacted = [arg.replace(f"-pw {proxy_password}", "-pw ***") for arg in redacted]
+    return redacted
+
+
 def get_ssh_kwargs(exit_ssh=False) -> dict:
     kwargs = {
         "stderr": sys.stderr,
@@ -153,11 +162,11 @@ def start_ssh(display_desc: dict, debug_cb: Callable = noop, **popen_kwargs) -> 
         kwargs["env"] = restore_script_env(env)
 
         log_fn = log.info if is_debug_enabled("ssh") else log.debug
-        log_fn("executing ssh command: " + shlex.join(cmd))
+        log_fn("executing ssh command: " + shlex.join(redact_ssh_command(cmd, display_desc)))
         log_fn(f"{kwargs=}")
         child = Popen(cmd, **kwargs)
     except OSError as e:
-        cmd_info = shlex.join(cmd)
+        cmd_info = shlex.join(redact_ssh_command(cmd, display_desc))
         raise InitExit(ExitCode.SSH_FAILURE,
                        f"Error running ssh command {cmd_info!r}: {e}") from None
     return child, cmd, sshpass_command
@@ -209,7 +218,7 @@ def connect_to(display_desc: dict, debug_cb: Callable = noop, ssh_fail_cb=connec
                     log.error(f" for server: {display_name}")
                 else:
                     log.error(f"The SSH process has terminated with exit code {exitcode}")
-                ssh_cmd_info = " ".join(display_desc["full_ssh"])
+                ssh_cmd_info = " ".join(redact_ssh_command(display_desc["full_ssh"], display_desc))
                 log.error(" the command line used was:")
                 log.error(f" {ssh_cmd_info}")
             raise ConnectionClosedException(error_message) from None
