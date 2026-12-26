@@ -40,6 +40,14 @@ class TypedictTest(unittest.TestCase):
         with patch.object(typedict, "_warn"):
             self.assertEqual(typedict({"items": [None]}).tupleget("items", default, item_type=(int, float)), default)
 
+    def test_list_bounds_warnings(self):
+        values = typedict({"items": [1, 2, 3]})
+        for bounds, limit in (({"min_items": 4, "max_items": 6}, 4), ({"min_items": 1, "max_items": 2}, 2)):
+            with self.subTest(bounds=bounds), patch.object(typedict, "_warn") as warn:
+                self.assertEqual(values.inttupleget("items", (), **bounds), ())
+                fmt, *args = warn.call_args.args
+                self.assertIn(f"{limit} allowed, but got 3", fmt % tuple(args))
+
     def test_list_conversion_keeps_all_items_and_does_not_modify_input(self):
         original = ["1", b"2", 3]
         values = typedict({"items": original, "wrapped": {"": [b"one", "two"]}})
