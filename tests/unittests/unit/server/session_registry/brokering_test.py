@@ -203,6 +203,32 @@ class TestRegisterHandover(unittest.TestCase):
             self.assertIn((" %s", "`register` requests are not enabled on this socket"), warnings)
 
 
+class TestRegisterLogging(unittest.TestCase):
+
+    def test_password_not_logged(self):
+        from xpra.scripts.config import make_defaults_struct
+        from xpra.server.subsystem.register import RegisterSubsystem
+        opts = make_defaults_struct()
+        opts.register = ["tcp://bob:secret@127.0.0.1:1/", "invalid://bob:\\secret@127.0.0.1:1/"]
+        sub = RegisterSubsystem(MagicMock())
+        with patch("xpra.server.subsystem.register.log") as log:
+            sub.init(opts)
+            log.warn.assert_called_once()
+            (uri, desc), = sub._descs.items()
+            self.assertEqual(desc["password"], "secret")
+            with patch("xpra.server.subsystem.register.connect_to", return_value=None):
+                self.assertEqual(sub._attempt_registration(uri, desc), (False, False))
+
+            def fail(_desc):
+                sub._shutdown.set()
+                raise OSError("connection refused")
+            with patch("xpra.server.subsystem.register.connect_to", side_effect=fail):
+                sub._registration_loop(uri, desc)
+        self.assertEqual(log.warn.call_count, 3)
+        self.assertNotIn("secret", str(log.mock_calls))
+        self.assertIn("tcp://bob:***@127.0.0.1:1/", str(log.warn.call_args))
+
+
 class TestBrokerHandover(unittest.TestCase):
 
     def test_handover_is_sent_before_the_client_hello(self):

@@ -15,7 +15,7 @@ from typing import Any, NoReturn
 from collections.abc import Callable, Sequence
 from importlib.util import find_spec
 
-from xpra.util.str_fn import csv
+from xpra.util.str_fn import csv, redact_uri
 from xpra.util.version import full_version_str
 from xpra.util.parsing import (
     FALSE_OPTIONS, TRUE_OPTIONS, SYNC_SUBSYSTEMS,
@@ -384,7 +384,7 @@ def do_parse_display_name(opts, display_name: str, cmdline=(),
         opts.display = display_name
         return desc
 
-    raise InitExit(ExitCode.UNSUPPORTED, f"unknown protocol {protocol!r} for display name: {display_name!r}")
+    raise InitExit(ExitCode.UNSUPPORTED, f"unknown protocol {protocol!r} for display name: {redact_uri(display_name)!r}")
 
 
 def get_ssl_options(desc, opts, cmdline, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
