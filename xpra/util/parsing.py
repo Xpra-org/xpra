@@ -267,7 +267,11 @@ def parse_scaling_value(v) -> tuple[int, int] | None:
         return None
     if v.endswith("%"):
         num = int(v[:-1])
+        if num <= 0:
+            raise ValueError(f"invalid scaling value {v!r}, it must be positive")
         denom = 100
+        if num > denom:
+            raise ValueError(f"invalid scaling value {v!r}: cannot upscale")
         for div in (2, 5):
             while (num % div) == 0 and (denom % div) == 0:
                 num = num // div

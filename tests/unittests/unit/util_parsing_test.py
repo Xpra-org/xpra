@@ -240,6 +240,11 @@ class TestParseScalingValue(unittest.TestCase):
         self.assertEqual(parse_scaling_value("100%"), (1, 1))
         self.assertEqual(parse_scaling_value("25%"), (1, 4))
 
+    def test_percent_out_of_range(self):
+        for value in ("150%", "101%", "0%", "-50%"):
+            with self.assertRaises(ValueError):
+                parse_scaling_value(value)
+
     def test_ratio_colon(self):
         self.assertEqual(parse_scaling_value("1:2"), (1, 2))
         self.assertEqual(parse_scaling_value("2:3"), (2, 3))
