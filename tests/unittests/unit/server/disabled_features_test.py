@@ -262,6 +262,21 @@ class DisabledFeaturesTest(unittest.TestCase):
                 proc = subprocess.run((sys.executable, "-c", script), env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_http_disabled_imports(self):
+        # the network subsystem is always used, but `xpra.net.http` is blocked when `http` is disabled:
+        script = "\n".join((
+            "from xpra.config.defaults import make_defaults_struct",
+            "from xpra.server.features import set_server_features",
+            "opts = make_defaults_struct()",
+            "opts.http = False",
+            "set_server_features(opts, 'seamless')",
+            "from xpra.server.subsystem.network import NetworkServer",
+            "NetworkServer().init(opts)",
+        ))
+        env = dict(os.environ) | {"XPRA_ENFORCE_FEATURES": "1"}
+        proc = subprocess.run((sys.executable, "-c", script), env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_toggle_feature(self):
         server = self.make_server()
         control = server.subsystems["control"]

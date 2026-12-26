@@ -21,7 +21,6 @@ from xpra.net.common import (
     pretty_socket, has_websocket_handler, connection_close_info, MAX_DISCONNECT_MESSAGE, HttpResponse, Packet, packet_handler,
 )
 from xpra.net.constants import MAX_PACKET_SIZE, IP_SOCKTYPES, ConnectionMessage
-from xpra.net.http.common import DEFAULT_HTTP_HOSTS, parse_http_hosts
 from xpra.net.socket_util import (
     setup_local_sockets, add_listen_socket, accept_connection, guess_packet_type,
     peek_connection, close_sockets, SocketListener, socket_fast_read,
@@ -133,7 +132,7 @@ class NetworkServer(StubSubsystem):
         self.ssh_upgrade = False
         self.rdp_upgrade = False
         self.http = False
-        self.http_hosts = DEFAULT_HTTP_HOSTS
+        self.http_hosts: frozenset[str] = frozenset()
         self.http_origin = "auto"
         self._html: bool | None = False
         self._www_dir: str = ""
@@ -150,10 +149,13 @@ class NetworkServer(StubSubsystem):
         self.unix_socket_paths = []
         self.dotxpra = DotXpra(opts.socket_dirs + opts.client_socket_dirs)
         self.http = opts.http
-        try:
-            self.http_hosts = parse_http_hosts(opts.http_hosts)
-        except ValueError as e:
-            raise InitException(str(e)) from e
+        if self.http:
+            # this module cannot be imported when the `http` feature is disabled:
+            from xpra.net.http.common import parse_http_hosts
+            try:
+                self.http_hosts = parse_http_hosts(opts.http_hosts)
+            except ValueError as e:
+                raise InitException(str(e)) from e
         self.http_origin = opts.http_origin
         self.websocket_upgrade = opts.websocket_upgrade
         self.ssh_upgrade = opts.ssh_upgrade
