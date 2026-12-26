@@ -100,6 +100,19 @@ class TestVerifyScaling(unittest.TestCase):
         self.assertFalse(verify_csc_and_encoder(ve, None, (1, 1), scores))
 
 
+class TestScalingOptions(unittest.TestCase):
+
+    def test_parse_scaling_options(self):
+        for value, expected in (
+            ("", ()),
+            ("1/4,2/3,1/1", ((1, 4), (2, 3), (1, 1))),
+            ("0.25,1", ((1, 4), (1, 1))),
+            ("25%,50%,100%", ((1, 4), (1, 2), (1, 1))),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(video_compress.parse_scaling_options_str(value), expected)
+
+
 class TestCalculateScaling(unittest.TestCase):
 
     def setUp(self):
