@@ -241,6 +241,18 @@ class TestServerCore(unittest.TestCase):
             self.assertFalse(authenticate())
             start_thread.assert_not_called()
 
+    def test_ssl_socket_options(self):
+        server = ServerCore.__new__(ServerCore)
+        server._ssl_attributes = {"cert": "/a.pem", "client-verify-mode": "none"}
+        options = {"ssl-cert": "/b.pem", "ssl-key-password": "x", "auth": "none", "ssl-mode": "tcp", "ssl-upgrade": "no"}
+        self.assertEqual(server.get_ssl_socket_options(options), {
+            "cert": "/b.pem",
+            "client_verify_mode": "none",
+            "key_password": "x",
+        })
+        self.assertEqual(server._ssl_attributes["cert"], "/a.pem")
+        self.assertEqual(server.get_ssl_socket_options({"ssl-client-verify-mod": "required"})["client_verify_mod"], "required")
+
     def check_ssl_upgrade(self, caps, expected, *, socktype="tcp", options=None, enabled=True, cert="cert.pem"):
         server = ServerCore.__new__(ServerCore)
         server.compression_level = 0

@@ -112,12 +112,12 @@ class ServerSSLConnectionTest(unittest.TestCase):
         for ssl_sock in self.ssl_sockets:
             ssl_sock.close()
 
-    def listen(self, socktype: str) -> SocketListener:
+    def listen(self, socktype: str, options: dict | None = None) -> SocketListener:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.addCleanup(sock.close)
         sock.bind(("127.0.0.1", 0))
         sock.listen(1)
-        return SocketListener(socktype, sock, sock.getsockname(), {}, lambda: None, sock.close)
+        return SocketListener(socktype, sock, sock.getsockname(), options or {}, lambda: None, sock.close)
 
     def connect(self, listener: SocketListener) -> socket.socket:
         client = socket.create_connection(listener.address, timeout=10)
@@ -134,8 +134,8 @@ class ServerSSLConnectionTest(unittest.TestCase):
         self.server.handle_new_connection(listener, conn)
         self.assertEqual(self.server._connecting, 0)
 
-    def check_connection(self, socktype: str) -> None:
-        listener = self.listen(socktype)
+    def check_connection(self, socktype: str, options: dict | None = None) -> None:
+        listener = self.listen(socktype, options)
         client = self.connect(listener)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
@@ -166,7 +166,7 @@ class ServerSSLConnectionTest(unittest.TestCase):
         self.check_connection("ssl")
 
     def test_tcp_upgraded_to_ssl(self) -> None:
-        self.check_connection("tcp")
+        self.check_connection("tcp", {"ssl-mode": "tcp", "ssl-upgrade": "no"})
 
     def assert_closed(self) -> None:
         self.assertEqual(self.protocols, [], "the connection should not have been handed over to a protocol")

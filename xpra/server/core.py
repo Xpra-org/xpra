@@ -1150,6 +1150,9 @@ class ServerCore(GLibServer):
         for k, v in socket_options.items():
             # options use '-' but attributes and parameters use '_':
             k = k.replace("-", "_")
+            if k in ("ssl_mode", "ssl_upgrade"):
+                # these options are handled by the server:
+                continue
             if k.startswith("ssl_"):
                 k = k[4:]
                 kwargs[k] = v
