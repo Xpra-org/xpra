@@ -173,12 +173,14 @@ to authorized users. If a client can reach the Xpra listener directly, it can su
 * `xpra seamless --bind-tcp=0.0.0.0:10000,auth=password(value=mysecret)`
 * `xpra seamless --bind-tcp=0.0.0.0:10000,auth=file(filename=/path/to/mypasswordfile.txt)`
 * `xpra seamless --bind-tcp=0.0.0.0:10000,auth=sqlite(filename=/path/to/userlist.sdb)`
-* `xpra seamless --bind-tcp=0.0.0.0:10000,auth=otpscreen(mode=alphanumeric,count=8,timeout=60)`
+* `xpra seamless --bind-tcp=0.0.0.0:10000,auth=ratelimit,auth=otpscreen(mode=alphanumeric,count=8,timeout=60)`
 * `xpra shadow --bind-tcp=0.0.0.0:10000,auth=notify(timeout=20)`
 
 Beware when mixing environment variables and password files as the latter may contain a trailing newline character whereas the former often do not.
 
 The `otpscreen` module accepts the following options: `mode` (`digits`, `alpha` or `alphanumeric`, default `digits`), `count` (number of characters in the generated secret, default `6`), `timeout` (how long the code is valid, in seconds, default `120`), and `display` (which display to open the dialog on, default `auto` which reuses the server's saved `DISPLAY` / `WAYLAND_DISPLAY`).
+Every connection opens a new dialog with a new code, so the number of guesses is not limited: chain the `ratelimit` module **before** `otpscreen`, as in the example above, so that clients that keep sending the wrong code are rejected before another dialog is opened.
+Clients that disconnect without sending a code are not counted as failures and can still open dialogs, and local clients are never rate limited (see _rate limiting_ below).
 
 The `notify` module asks the current user(s) of the session to allow the connection, and waits for an answer.
 On Linux and other dbus platforms, it sends a notification with `Allow` and `Deny` actions to the notification service on the server's session bus.
