@@ -6,12 +6,12 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from xpra.net.socket_util import SocketListener
 from xpra.server import network_util
 from xpra.server.network_util import (
-    can_upgrade, get_protocol_type, get_ssl_socket_options, get_socket_info, find_www_dir,
+    can_upgrade, get_protocol_type, get_ssl_socket_options, get_socket_info, find_www_dir, wrap_ssl_socket,
 )
 
 
@@ -54,6 +54,25 @@ class TestNetworkUtil(unittest.TestCase):
         assert get_ssl_socket_options(attrs, {"ssl-mode": "tcp", "ssl-upgrade": "no"}) == get_ssl_socket_options(attrs, {})
         # but typos must not be ignored:
         assert get_ssl_socket_options(attrs, {"ssl-client-verify-mod": "required"})["client_verify_mod"] == "required"
+
+    def test_ssl_wrap_error_shows_the_certificate_paths(self):
+        for attrs, options, expected in (
+                # the server's own `ssl-cert` option:
+                ({"cert": "/server/cert.pem", "key": "/server/key.pem"}, {}, "'/server/cert.pem', '/server/key.pem'"),
+                # just for this socket:
+                ({}, {"ssl-cert": "/socket/cert.pem"}, "'/socket/cert.pem'"),
+                ({"cert": "/server/cert.pem"}, {"ssl-cert": "/socket/cert.pem"}, "'/socket/cert.pem'"),
+                ({}, {}, ""),
+        ):
+            with self.subTest(attrs=attrs, options=options), \
+                    patch("xpra.net.tls.socket.ssl_wrap_socket", side_effect=OSError("cannot load")), \
+                    patch.object(network_util, "first_time", return_value=True), \
+                    patch.object(network_util, "log") as log:
+                sock = Mock()
+                self.assertIsNone(wrap_ssl_socket("tcp", sock, options, attrs))
+                sock.close.assert_called_once()
+                messages = [call.args[0] % call.args[1:] for call in log.error.call_args_list]
+                self.assertIn(f" check your certificate paths: {expected}" if expected else " no certificate paths specified", messages)
 
     def test_socket_info(self):
         sockets = [

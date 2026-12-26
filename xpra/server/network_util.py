@@ -347,7 +347,8 @@ def wrap_ssl_socket(socktype: str, sock, socket_options: dict, ssl_attributes: d
         return ssl_sock
     except Exception as e:
         ssllog("SSL error", exc_info=True)
-        ssl_paths = [socket_options.get(x, kwargs.get(x)) for x in ("ssl-cert", "ssl-key")]
+        # `kwargs` has both the server's ssl attributes and the socket's own `ssl-` options:
+        ssl_paths = [kwargs.get(x) for x in ("cert", "key")]
         cpaths = csv(f"{x!r}" for x in ssl_paths if x)
         log_fn = log.error if first_time(f"ssl-wrap-{socktype}-{socket_options}") else log.debug
         log_fn("Error: failed to create SSL socket")
