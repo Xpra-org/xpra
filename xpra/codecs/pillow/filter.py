@@ -3,6 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 from typing import Any, Sequence
 from PIL import Image, ImageFilter
 
@@ -81,7 +82,7 @@ class Filter:
         assert src_format == "BGRX" and dst_format == "BGRX", "this module only handles BGRX"
         self.width = src_width
         self.height = src_height
-        transform_str = options.strget("transform", "BLUR")
+        transform_str = options.strget("transform") or os.environ.get("XPRA_IMAGEFILTER_TRANSFORM", "BLUR")
         if transform_str.isupper():  # ie: "BLUR"
             self.transform = getattr(ImageFilter, transform_str)
         else:
