@@ -128,4 +128,6 @@ You can specify the password to use on the command line URI:
 ```
 xpra attach ssh://USERNAME:PASSWORD@HOSTNAME/
 ```
+Special characters have to be [percent-encoded](../Usage/Authentication.md#usernames).
+
 But this exposes the password in the process list: [obfuscate passwords](https://github.com/Xpra-org/xpra/issues/3196)

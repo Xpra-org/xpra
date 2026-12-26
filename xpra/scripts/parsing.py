@@ -243,10 +243,11 @@ def do_parse_display_name(opts, display_name: str, cmdline=(),
     )
 
     def add_credentials() -> None:
-        if username := parsed.username or opts.username or os.environ.get("XPRA_USERNAME", ""):
+        # the values from the URI may be percent-encoded, see #5260
+        if username := parse.unquote(parsed.username or "") or opts.username or os.environ.get("XPRA_USERNAME", ""):
             desc["username"] = username
             opts.username = username
-        password = parsed.password or opts.password
+        password = parse.unquote(parsed.password or "") or opts.password
         if not password and opts.password_file:
             password = load_password_file(opts.password_file[0])
         if password:

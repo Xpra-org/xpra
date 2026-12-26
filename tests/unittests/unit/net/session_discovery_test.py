@@ -151,6 +151,16 @@ class TestSessionGrouping(unittest.TestCase):
         self.assertTrue(endpoint_uri("", make_endpoint(mode="named-pipe")).startswith("named-pipe://192.0.2.1"))
         self.assertTrue(endpoint_uri("", make_endpoint(mode="vnc+ssh")).startswith("vnc+ssh://192.0.2.1"))
 
+    def test_endpoint_uri_escapes_the_password(self):
+        from xpra.config.defaults import make_defaults_struct
+        from xpra.scripts.parsing import parse_display_name
+        endpoint = make_endpoint(username="alice")
+        self.assertEqual(endpoint_uri("a/b", endpoint), "tcp://alice:a%2Fb@192.0.2.1/10")
+        for password in ("secret", "a/b?c#d@e:f", "ab%2Fcd", "100%", "a b+c", "p\u00e4ss"):
+            with self.subTest(password=password):
+                desc = parse_display_name(make_defaults_struct(), endpoint_uri(password, endpoint))
+                self.assertEqual((desc["username"], desc["password"], desc["host"]), ("alice", password, "192.0.2.1"))
+
     def test_endpoint_uri_rejects_unsafe_display(self):
         # an untrusted advertisement must not be able to smuggle URL syntax
         # (query string, extra host, path traversal, ...) into the attach URI:

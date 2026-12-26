@@ -9,7 +9,7 @@ import shlex
 import os.path
 from collections import deque
 from subprocess import Popen, PIPE
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from collections.abc import Callable
 
 from xpra.util.glib import register_os_signals
@@ -867,7 +867,7 @@ class StartSession(Gtk.Window):
             scheme = "ssh" if mode == MODE_NESTED_SSH else mode.lower()
             uri = f"{scheme}://"
             if username := self.username_entry.get_text():
-                uri += f"{username}@"
+                uri += quote(username, safe="") + "@"
             if host := self.host_entry.get_text():
                 uri += host
             try:

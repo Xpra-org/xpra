@@ -7,6 +7,7 @@ import re
 import socket
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 from xpra.net.constants import DEFAULT_PORTS
 from xpra.util.objects import typedict
@@ -264,7 +265,7 @@ def get_uri(password: str, interface, protocol, name: str, stype: str, domain, h
     uri = f"{mode}://"
     if username:
         if password:
-            uri += f"{username}:{password}@{address}"
+            uri += f"{username}:{quote(password, safe='')}@{address}"
         else:
             uri += f"{username}@{address}"
     else:
