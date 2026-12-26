@@ -23,7 +23,7 @@ from xpra.server.glib_server import GLibServer
 from xpra.util import subsystem as dispatch
 from xpra.util.parsing import TRUE_OPTIONS
 from xpra.net.common import (
-    is_connection_readonly, is_request_allowed, Packet,
+    is_connection_closing, is_connection_readonly, is_request_allowed, Packet,
     FULL_INFO, LOG_HELLO, MIN_PROTOCOL_VERSION, packet_handler,
 )
 from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
@@ -314,8 +314,12 @@ class ServerCore(GLibServer):
     def is_readonly(self, proto=None) -> bool:
         if self.readonly:
             return True
-        ss = self.get_server_source(proto) if proto else None
-        return bool(ss and getattr(ss, "effective_readonly", lambda: False)())
+        if not proto:
+            return False
+        if ss := self.get_server_source(proto):
+            return bool(getattr(ss, "effective_readonly", lambda: False)())
+        # `hello` requests don't have a source either, but their connection is still open:
+        return is_connection_closing(proto)
 
     def get_sources_by_type(self, atype=object, exclude=None) -> Sequence:
         if client_session := self.get_subsystem("client-session"):

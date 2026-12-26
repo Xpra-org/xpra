@@ -160,6 +160,54 @@ class ChildCommandProcessGroupTest(unittest.TestCase):
         server.readonly = True
         self.assertTrue(ServerCore.is_readonly(server, "proto"))
 
+    def test_is_readonly_without_a_source(self):
+        from xpra.server.core import ServerCore
+        from xpra.server.subsystem.stub import StubSubsystem
+        server = AdHocStruct()
+        server.readonly = False
+        server.get_server_source = lambda _proto: None
+        subsystem = StubSubsystem(server)
+        for disconnecting, closed in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(disconnecting=disconnecting, closed=closed):
+                proto = Mock(disconnecting=disconnecting)
+                proto.is_closed.return_value = closed
+                # the `hello` requests don't have a source, only refuse the packets of the clients that have gone:
+                expected = disconnecting or closed
+                self.assertEqual(ServerCore.is_readonly(server, proto), expected)
+                self.assertEqual(subsystem.is_readonly(proto), expected)
+
+    def test_readonly_client_disconnects_after_start(self):
+        # the packet is queued for the main thread, which runs after the client's source has been removed:
+        from xpra.net.common import Packet
+        from xpra.server.core import ServerCore
+        from xpra.server.subsystem.command import ChildCommandServer
+        from xpra.server.subsystem.network import NetworkServer
+        for readonly in (True, False):
+            for disconnect in (True, False):
+                with self.subTest(readonly=readonly, disconnect=disconnect):
+                    proto = Mock(disconnecting=False, main_calls_queued=0, main_calls_done=0, socket_type="tcp")
+                    proto.is_closed.return_value = False
+                    sources = {proto: Mock(**{"effective_readonly.return_value": readonly})}
+                    queue = []
+                    server = Mock(spec=ServerCore, readonly=False, subsystems={}, call_in_main_thread=queue.append)
+                    server.get_server_source = sources.get
+                    server.cleanup_protocol = sources.pop
+                    server.packet_handler_args = lambda *args: args
+                    server.queue_main_call = ServerCore.queue_main_call
+                    command = ChildCommandServer(server)
+                    command.start_new_commands = True
+                    with patch.object(ChildCommandServer, "start_command", return_value=None) as start_command, \
+                            patch("xpra.server.subsystem.command.log"), patch("xpra.server.subsystem.network.netlog"):
+                        packet = Packet(COMMAND_START, "test", "true", True)
+                        ServerCore.call_packet_handler(server, True, command._process_start, proto, packet)
+                        if disconnect:
+                            NetworkServer(server).disconnect_protocol(proto, "client request")
+                            self.assertEqual(sources, {})
+                        start_command.assert_not_called()
+                        for call in queue:
+                            call()
+                    self.assertEqual(start_command.called, not readonly and not disconnect)
+
     def test_launch_process_group(self):
         from xpra.server.subsystem import command
         callback = Mock()

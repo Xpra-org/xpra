@@ -557,6 +557,15 @@ def is_connection_readonly(proto) -> bool:
     return str_to_bool(options.get("readonly", False))
 
 
+def is_connection_closing(proto) -> bool:
+    """
+    Once a client is disconnected, its source is removed and we can no longer tell if it was readonly,
+    but its packets may still be queued for the main thread.
+    One of these flags is always set before the source is removed.
+    """
+    return bool(getattr(proto, "disconnecting", False) or getattr(proto, "is_closed", noop)())
+
+
 def parse_thread_getloadavg() -> bool:
     """
     Whether the ping handlers can call `getloadavg()`, they run on the network parse thread.
