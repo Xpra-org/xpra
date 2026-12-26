@@ -88,6 +88,24 @@ class TestVersionUtilModule(unittest.TestCase):
         self.assertIs(config["ipv4"]["ip"]["forward"], False)
         self.assertIs(config["ipv4"]["tcp"]["dsack"], True)
 
+    def test_net_sys_config_ports(self):
+        values = {
+            "/proc/sys/net/ipv4/ip_local_port_range": "32768\t60999\n",
+            "/proc/sys/net/ipv4/ip_local_reserved_ports": "8080,9148-9150\n",
+        }
+
+        def fake_open(path, *_args, **_kwargs):
+            if path not in values:
+                raise FileNotFoundError(path)
+            return io.StringIO(values[path])
+
+        with patch.object(net_util, "net_sys_config", {}), \
+                patch.object(net_util.os.path, "exists", return_value=True), \
+                patch.object(net_util.io, "open", fake_open):
+            config = get_net_sys_config()
+        self.assertEqual(config["ipv4"]["ip"]["local_port_range"], (32768, 60999))
+        self.assertEqual(config["ipv4"]["ip"]["local_reserved_ports"], "8080,9148-9150")
+
     def test_ssl_info(self):
         assert get_ssl_info(True)
 
