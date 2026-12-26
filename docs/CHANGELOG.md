@@ -37,6 +37,8 @@
   * [release GDI bitmaps when screen capture fails](https://github.com/Xpra-org/xpra/commit/e0377cf6dd)
   * [exclude Xpra's own windows from Windows shadow sessions](https://github.com/Xpra-org/xpra/commit/38add26902)
   * [restore taskbar lookup for Show Desktop and shadow capture](https://github.com/Xpra-org/xpra/commit/3d8b61682b)
+* Packaging:
+  * [include the cryptography asymmetric module in Windows and macOS bundles](https://github.com/Xpra-org/xpra/commit/2ce7409e73)
 
 ## [5.1.8] 2026-11-24
 * Client and display:
