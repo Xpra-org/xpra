@@ -129,6 +129,20 @@ class SSHExecClientTest(unittest.TestCase):
             self.assertEqual(child.returncode, 7)
             terminate.assert_not_called()
 
+    def test_failure_does_not_log_the_password(self):
+        conn = exec_client.connect_to({
+            "display_name": "ssh://alice:secret@fixture/10",
+            "full_ssh": [sys.executable, "-c", "raise SystemExit(255)"],
+            "remote_xpra": ["xpra"], "proxy_command": ["_proxy"], "display_as_args": [],
+            "host": "fixture", "env": os.environ.copy(),
+        })
+        self.addCleanup(conn.close)
+        conn.process[0].wait(timeout=5)
+        with patch.object(exec_client, "log") as log:
+            self.assertRaises(exec_client.ConnectionClosedException, conn.read, 1)
+        log.error.assert_any_call(" for server: ssh://alice:***@fixture/10")
+        self.assertNotIn("secret", str(log.mock_calls))
+
 
 if __name__ == "__main__":
     unittest.main()
