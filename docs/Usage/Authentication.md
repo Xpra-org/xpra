@@ -413,6 +413,10 @@ xpra attach tcp://username:password@host:port/
 ```
 </details>
 
+Since this is a URI, special characters in the username or password have to be percent-encoded,
+ie: `%2F` for `/`, `%3F` for `?`, `%23` for `#` and `%25` for `%`.
+To use the password `a/b%`: `tcp://username:a%2Fb%25@host:port/`.
+
 When an authentication module is used to secure a single session, many modules will completely ignore the username part, and it can be omitted from the connection string.
 This [can be overriden for some modules](https://github.com/Xpra-org/xpra/issues/4294).
 <details markdown="1">

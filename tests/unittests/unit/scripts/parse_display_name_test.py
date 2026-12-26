@@ -129,6 +129,26 @@ class TestMain(unittest.TestCase):
         # unencoded paths are unchanged:
         self.assertEqual(_test_parse_display_name("ssh://host/plain").get("display"), "plain")
 
+    def test_percent_encoded_credentials(self):
+        # see #5260
+        schemes = ("tcp", "ssl", "ssh") if WIN32 else ("tcp", "ssl", "ssh", "socket")
+        for scheme in schemes:
+            for userinfo, username, password in (
+                ("bob:a%2Fb%3Fc%23d%40e%3Af", "bob", "a/b?c#d@e:f"),
+                ("bob%40domain:secret", "bob@domain", "secret"),
+                ("bob%3A1:secret", "bob:1", "secret"),
+                ("bob:a:b@c", "bob", "a:b@c"),
+                # only decoded once:
+                ("bob:ab%252Fcd", "bob", "ab%2Fcd"),
+                # not an escape sequence:
+                ("bob:100%", "bob", "100%"),
+                ("bob:a+b", "bob", "a+b"),
+            ):
+                uri = f"{scheme}://{userinfo}@/path" if scheme == "socket" else f"{scheme}://{userinfo}@host/"
+                with self.subTest(uri=uri):
+                    r = _test_parse_display_name(uri)
+                    self.assertEqual((r.get("username"), r.get("password")), (username, password))
+
     def test_ssh_host_alias_preserves_case(self):
         for url, port in (
             ("ssh://MixedCaseAlias/", None),

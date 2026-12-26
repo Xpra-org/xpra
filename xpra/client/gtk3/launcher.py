@@ -16,7 +16,7 @@ Then it morphed into something quite messy. Sorry.
 import os.path
 import sys
 import traceback
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, unquote
 from typing import Any
 from collections.abc import Callable
 
@@ -1325,8 +1325,8 @@ class ApplicationWindow:
                 username, host = host.rsplit("@", 1)
                 if username.find(":") > 0:
                     username, password = username.split(":", 1)
-                    props["password"] = password
-                props["username"] = username
+                    props["password"] = unquote(password)
+                props["username"] = unquote(username)
             if host.find(":") > 0:
                 host, port = host.rsplit(":", 1)
                 props["port"] = int(port)
