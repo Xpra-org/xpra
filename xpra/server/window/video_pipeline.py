@@ -70,6 +70,8 @@ def get_pipeline_options(encodings: Iterable[str], width: int, height: int, src_
     max_width, max_height = (16384, 16384) if settings.text_hint else settings.max_size
     cached_w = cached_h = 4096
     cached_scaling = calculate_scaling(width, height, cached_w, cached_h)
+    # upscaling has to be verified against the limits of each encoder:
+    cached_upscaling = cached_scaling[0] > cached_scaling[1]
     scores = []
     all_no_match = {}
     csc_specs = specs.get_csc_specs(src_format)
@@ -109,7 +111,7 @@ def get_pipeline_options(encodings: Iterable[str], width: int, height: int, src_
                 max_w = min(encoder_spec.max_w, max_width)
                 max_h = min(encoder_spec.max_h, max_height)
                 if (csc_spec and csc_spec.can_scale) or encoder_spec.can_scale:
-                    if width <= max_w and height <= max_h and cached_w >= width and cached_h >= height:
+                    if not cached_upscaling and width <= max_w and height <= max_h and cached_w >= width and cached_h >= height:
                         scaling = cached_scaling
                     else:
                         scaling = calculate_scaling(width, height, max_w, max_h)

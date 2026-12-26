@@ -176,6 +176,17 @@ class VideoPipelineTest(unittest.TestCase):
                 self.select(replace(self.settings, max_size=max_size), width=width, height=height)
                 self.assertEqual(self.scaling.call_count, expected_calls)
 
+    def test_upscaling_uses_candidate_limits(self):
+        # fits in 4096x4096, but not within the limits of this encoder:
+        self.encoder.can_scale = True
+        self.encoder.max_w, self.encoder.max_h = 3840, 2160
+        self.scaling.side_effect = ((2, 1), (1, 1))
+        result, = self.select(width=1920, height=1200)
+        self.assertEqual(result.scaling, (1, 1))
+        self.assertEqual(tuple(call.args for call in self.scaling.call_args_list), (
+            (1920, 1200, 4096, 4096), (1920, 1200, 3840, 2160),
+        ))
+
     def test_text_overrides_video_size_limits(self):
         self.encoder.can_scale = True
         self.encoder.max_w = self.encoder.max_h = 20000

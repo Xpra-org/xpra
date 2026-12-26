@@ -87,6 +87,10 @@ def find_scaling(width: int, height: int, max_width: int, max_height: int,
 
 def get_min_required_scaling(state: ScalingState, settings: ScalingSettings, default: Scaling = (1, 1)) -> Scaling:
     mw, mh = state.max_width, state.max_height
+    num, den = default
+    if num > den and (state.width*num > mw*den or state.height*num > mh*den):
+        # `find_scaling` only verifies the unscaled size, don't upscale beyond the limits:
+        default = 1, 1
     if settings.downscale and state.client_render_size != (0, 0):
         # There is no need to send more pixels than the client will render.
         # But the render size can be for a previous window size (ie: 1x1 for a window that is now 360x380),

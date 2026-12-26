@@ -43,6 +43,28 @@ class ScalingPolicyTest(unittest.TestCase):
         # When the size does not fit, existing behavior selects the largest fit.
         self.assertEqual(get_min_required_scaling(state, self.settings, (1, 3)), (1, 2))
 
+    def test_upscaling_stays_within_limits(self):
+        for width, height, max_width, max_height, scaling, expected in (
+            (1920, 1080, 4096, 4096, (2, 1), (2, 1)),
+            (2048, 2048, 4096, 4096, (2, 1), (2, 1)),
+            (2050, 1080, 4096, 4096, (2, 1), (1, 1)),
+            (1920, 1200, 3840, 2160, (2, 1), (1, 1)),
+            (1920, 1200, 3840, 2160, (3, 2), (3, 2)),
+            # still has to be downscaled:
+            (8192, 4096, 4096, 4096, (2, 1), (1, 2)),
+        ):
+            with self.subTest(size=(width, height), maximum=(max_width, max_height), scaling=scaling):
+                state = replace(self.state, width=width, height=height, max_width=max_width, max_height=max_height)
+                self.assertEqual(get_min_required_scaling(state, self.settings, scaling), expected)
+
+    def test_upscaling_and_client_render_size(self):
+        # an explicit request is honoured if the client renders the window at its real size:
+        state = replace(self.state, width=1920, height=1080, client_render_size=(1920, 1080))
+        self.assertEqual(get_min_required_scaling(state, self.settings, (2, 1)), (2, 1))
+        # but not if the client is downscaling it:
+        state = replace(state, client_render_size=(960, 540))
+        self.assertEqual(get_min_required_scaling(state, self.settings, (2, 1)), (1, 2))
+
     def test_option_order_and_equivalent_ratios(self):
         state = replace(self.state, max_width=1024)
         settings = replace(self.settings, options=((1, 2), (1, 1), (1, 4), (2, 4)))
