@@ -86,15 +86,19 @@ def restore_script_env(env):
 
 def shellsub(s: str, subs: dict) -> str:
     """ shell style string substitution using the dictionary given """
-    for var, value in subs.items():
+    def sub(match) -> str:
+        var = match.group(1) or match.group(2)
+        if var not in subs:
+            return match.group(0)
+        value = subs[var]
         try:
-            vstr = str(value)
-            s = s.replace(f"${var}", vstr)
-            s = s.replace("${%s}" % var, vstr)
+            return str(value)
         except (TypeError, ValueError):
             msg = f"failed to substitute {var!r} with value {value!r} ({type(value)}) in {s!r}"
             raise ValueError(msg) from None
-    return s
+
+    # use a single pass, so that the values are never expanded again:
+    return re.sub(r"\$(?:\{([^}]+)\}|([A-Za-z_][A-Za-z0-9_]*))", sub, s)
 
 
 def osexpand(s: str, actual_username="", uid=-1, gid=-1, subs=None) -> str:
