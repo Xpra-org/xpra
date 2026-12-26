@@ -98,7 +98,7 @@ Some of these modules require extra [dependencies](../Build/Dependencies.md).
 
 Beware when mixing environment variables and password files as the latter may contain a trailing newline character whereas the former often do not.
 
-The `otpscreen` module accepts the following options: `mode` (`digits`, `alpha` or `alphanumeric`, default `digits`), `count` (number of characters in the generated secret, default `6`), `timeout` (how long the dialog stays up, in seconds, default `120`), and `display` (which display to open the dialog on, default `auto` which reuses the server's saved `DISPLAY` / `WAYLAND_DISPLAY`).
+The `otpscreen` module accepts the following options: `mode` (`digits`, `alpha` or `alphanumeric`, default `digits`), `count` (number of characters in the generated secret, default `6`), `timeout` (how long the code is valid, in seconds, default `120`), and `display` (which display to open the dialog on, default `auto` which reuses the server's saved `DISPLAY` / `WAYLAND_DISPLAY`).
 
 The `notify` module asks the current user(s) of the session to allow the connection, and waits for an answer.
 On Linux and other dbus platforms, it sends a notification with `Allow` and `Deny` actions to the notification service on the server's session bus.
