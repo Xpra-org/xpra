@@ -377,7 +377,8 @@ class VideoQualitySelectionTest(unittest.TestCase):
 
 class ScalingCacheTest(unittest.TestCase):
 
-    def test_candidate_limits_override_generic_scaling(self) -> None:
+    @staticmethod
+    def make_source() -> tuple[WindowVideoSource, SimpleNamespace]:
         source = WindowVideoSource.__new__(WindowVideoSource)
         source.video_helper = Mock()
         source.video_helper.get_csc_specs.return_value = {}
@@ -406,6 +407,10 @@ class ScalingCacheTest(unittest.TestCase):
         source.matches_video_subregion = Mock(return_value=None)
         source.get_video_fps = Mock(return_value=0)
         source.is_cancelled = Mock(return_value=False)
+        return source, encoder_spec
+
+    def test_candidate_limits_override_generic_scaling(self) -> None:
+        source, _ = self.make_source()
         source.calculate_scaling = Mock(side_effect=((1, 1), (2, 3)))
 
         with patch(
@@ -420,6 +425,20 @@ class ScalingCacheTest(unittest.TestCase):
             (3000, 2000, 2048, 2048),
         ))
         self.assertEqual(get_pipeline_score.call_args.args[5], (2, 3))
+
+    def test_upscaling_uses_candidate_limits(self) -> None:
+        source, encoder_spec = self.make_source()
+        encoder_spec.max_w, encoder_spec.max_h = 3840, 2160
+        source.calculate_scaling = Mock(side_effect=((2, 1), (1, 1)))
+
+        with patch("xpra.server.window.video_compress.get_pipeline_score", return_value=(1,)) as get_pipeline_score:
+            source.get_video_pipeline_options(("h264",), 1920, 1200, "RGB")
+
+        self.assertEqual(tuple(call.args for call in source.calculate_scaling.call_args_list), (
+            (1920, 1200, 4096, 4096),
+            (1920, 1200, 3840, 2160),
+        ))
+        self.assertEqual(get_pipeline_score.call_args.args[5], (1, 1))
 
 
 def main() -> None:

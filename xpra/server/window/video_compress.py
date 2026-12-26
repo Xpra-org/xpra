@@ -1431,6 +1431,7 @@ class WindowVideoSource(WindowSource):
         ffps = self.get_video_fps(width, height)
         cached_w = cached_h = 4096
         cached_scaling = [cached_w, cached_h, self.calculate_scaling(width, height, cached_w, cached_h)]
+        cached_upscaling = cached_scaling[2][0] > cached_scaling[2][1]
         scores = []
         all_no_match = {}
         csc_specs = vh.get_csc_specs(src_format)
@@ -1479,7 +1480,7 @@ class WindowVideoSource(WindowSource):
                     max_h = min(encoder_spec.max_h, vmh)
                     if (csc_spec and csc_spec.can_scale) or encoder_spec.can_scale:
                         if (
-                            width <= max_w and height <= max_h
+                            not cached_upscaling and width <= max_w and height <= max_h
                             and cached_scaling[0] >= width and cached_scaling[1] >= height
                         ):
                             scaling = cached_scaling[2]
@@ -1569,6 +1570,10 @@ class WindowVideoSource(WindowSource):
         def get_min_required_scaling(default_value=(1, 1)) -> tuple[int, int]:
             mw = max_w
             mh = max_h
+            num, den = default_value
+            if num > den and (width*num > mw*den or height*num > mh*den):
+                # The unscaled size may fit while the requested upscale exceeds the encoder limits.
+                default_value = 1, 1
             if crs != (0, 0):
                 # if the client is going to downscale things anyway,
                 # then there is no need to send at a higher resolution than that:

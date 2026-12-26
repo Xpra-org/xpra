@@ -42,6 +42,26 @@ class ScalingPolicyTest(unittest.TestCase):
         with patch.object(video_compress, "SCALING_HARDCODED", (1, 2)):
             self.assertEqual(self.source.calculate_scaling(360, 380), (1, 2))
 
+    def test_upscaling_stays_within_limits(self):
+        for width, height, max_width, max_height, scaling, expected in (
+            (1920, 1080, 4096, 4096, (2, 1), (2, 1)),
+            (2048, 2048, 4096, 4096, (2, 1), (2, 1)),
+            (2050, 1080, 4096, 4096, (2, 1), (1, 1)),
+            (1920, 1200, 3840, 2160, (2, 1), (1, 1)),
+            (1920, 1200, 3840, 2160, (3, 2), (3, 2)),
+            (8192, 4096, 4096, 4096, (2, 1), (1, 2)),
+        ):
+            with self.subTest(size=(width, height), maximum=(max_width, max_height), scaling=scaling):
+                with patch.object(video_compress, "SCALING_HARDCODED", scaling):
+                    self.assertEqual(self.source.calculate_scaling(width, height, max_width, max_height), expected)
+
+    def test_upscaling_and_client_render_size(self):
+        with patch.object(video_compress, "SCALING_HARDCODED", (2, 1)):
+            self.source.client_render_size = (1920, 1080)
+            self.assertEqual(self.source.calculate_scaling(1920, 1080), (2, 1))
+            self.source.client_render_size = (960, 540)
+            self.assertEqual(self.source.calculate_scaling(1920, 1080), (1, 2))
+
     def test_is_stale_render_size(self):
         for window_size, render_size, stale in (
             ((360, 380), (1, 1), True),
