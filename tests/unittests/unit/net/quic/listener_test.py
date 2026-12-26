@@ -225,6 +225,7 @@ class TestNewHttpHandler(unittest.TestCase):
         # the authentication modules need the address of the client, ie: `ratelimit`
         from xpra.auth.ratelimit import Authenticator
         from xpra.auth.otpscreen import get_peer
+        from xpra.server.network_util import get_protocol_info
         from xpra.util.objects import typedict
         self.addCleanup(Authenticator.reset)
 
@@ -242,6 +243,8 @@ class TestNewHttpHandler(unittest.TestCase):
                 for port in (5000, 5001):
                     conn = connect(("10.0.0.2", port), protocol, extra)
                     assert get_peer(conn) == f"10.0.0.2:{port}"
+                    # used for logging, ie: "Disconnecting client 10.0.0.2:5000:"
+                    assert get_protocol_info(MagicMock(_conn=conn)) == f" 10.0.0.2:{port}"
                     limiter = ratelimit(conn)
                     assert limiter.authenticate(typedict())
                     limiter.auth_failed()

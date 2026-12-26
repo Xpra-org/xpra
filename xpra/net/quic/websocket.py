@@ -60,7 +60,7 @@ class WebSocketConnection(XpraQuicConnection):
 class ServerWebSocketConnection(WebSocketConnection):
     def __init__(self, connection, scope: dict,
                  stream_id: int, transmit: Callable[[], None], options: dict):
-        super().__init__(connection, stream_id, transmit, "", 0, "wss", info=None, options=options)
+        super().__init__(connection, stream_id, transmit, *scope["client"], "wss", info=None, options=options)
         self.scope: dict = scope
         # the client's address, ie: for the `ratelimit` authentication module
         self.remote = scope["client"]
