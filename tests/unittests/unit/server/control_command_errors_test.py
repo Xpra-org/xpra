@@ -7,7 +7,7 @@
 import unittest
 from types import SimpleNamespace
 
-from xpra.net.control.common import ControlCode, process_control_command
+from xpra.net.control.common import ControlCode, log, process_control_command
 
 
 class ControlCommandErrorsTest(unittest.TestCase):
@@ -29,7 +29,7 @@ class ControlCommandErrorsTest(unittest.TestCase):
         return process_control_command(self.protocol, self.commands, *args)
 
     def check_error(self, expected: str, *args) -> None:
-        with self.subTest(args=args), self.assertLogs("xpra.net.control.common", level="ERROR") as logs:
+        with self.subTest(args=args), self.assertLogs(log._logger, level="ERROR") as logs:
             code, message = self.run_command(*args)
             self.assertEqual(code, ControlCode.FAILED)
             self.assertIn(expected, message)

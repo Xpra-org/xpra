@@ -47,6 +47,11 @@ class TestVersionUtilModule(unittest.TestCase):
 
         t("50%", (0.5, 0.5))
 
+    def test_invalid_scaling_values(self):
+        for value in ("1/0", "0/0", "1x0/0", "nan"):
+            with self.subTest(value=value):
+                self.assertEqual(parse_scaling(value, 1920, 1080), (1, 1))
+
 
 def main():
     unittest.main()
