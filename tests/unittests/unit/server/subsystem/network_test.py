@@ -222,7 +222,7 @@ class NetworkServerTest(unittest.TestCase):
         server.init_packet_handlers()
         net = server.network
         net._max_connections = 1
-        conn = Mock(error=0, secure_channel=None)
+        conn = Mock(error=0, secure_channel=None, socktype="tcp")
         conn.get_info.return_value = {"endpoint": "test"}
         proto = SocketProtocol(conn, server.process_packet)
         init_connection_state(proto)
@@ -259,7 +259,7 @@ class NetworkServerTest(unittest.TestCase):
     def test_force_cleanup_closes_draining_pending_protocol(self):
         server = SimpleNamespace(subsystems={}, cleanup_protocol=Mock())
         net = NetworkServer(server)
-        proto = Mock(_conn=None)
+        proto = Mock(_conn=None, socket_type="tcp")
         init_connection_state(proto)
         proto.is_closed.return_value = False
         net._potential_protocols.append(proto)
@@ -274,7 +274,7 @@ class NetworkServerTest(unittest.TestCase):
         network.init_packet_handlers()
         for packet_type in (GIBBERISH, INVALID):
             with self.subTest(packet_type=packet_type):
-                proto = Mock(_conn=None)
+                proto = Mock(_conn=None, socket_type="tcp")
                 init_connection_state(proto)
                 proto.is_closed.return_value = False
                 message = "parser detail\n\x1b[2J\u202e" + "x" * 10000

@@ -153,7 +153,7 @@ class TestServerCore(unittest.TestCase):
         server = ServerCore.__new__(ServerCore)
         server.subsystems = {"network": network}
         server.compression_level = 0
-        proto = Mock()
+        proto = Mock(socket_type="tcp")
         proto._conn = SimpleNamespace(socktype="tcp", socktype_wrapped="tcp", options={})
         proto.secure_channel = None
         proto.enable_encoder_from_caps.return_value = True
