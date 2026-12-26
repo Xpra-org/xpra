@@ -235,7 +235,7 @@ def env_from_sourcing(file_to_source_path: str, include_unexported_variables: bo
         decode = decode_dict
     else:
         source = "set -a && " if include_unexported_variables else ""
-        source += f". {filename}"
+        source += f". {shlex.join(cmd)}"
         # ie: this is "python3.9 -c" on Posix
         # (but our 'Python_exec_cmd.exe' wrapper on MS Windows):
         python_cmd = " ".join(get_python_exec_command())

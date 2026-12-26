@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+import shlex
 import sys
 import tempfile
 from pathlib import Path
@@ -421,9 +422,23 @@ class TestSourceEnvironment(unittest.TestCase):
                     command = popen.call_args.args[0]
                     if header.startswith(b"#!"):
                         self.assertEqual(command[:2], ["/bin/bash", "-c"])
-                        self.assertIn(f"set -a && . {filename}", command[2])
+                        self.assertIn(f"set -a && . {shlex.quote(str(filename))} 1>&2", command[2])
                     else:
                         self.assertEqual(command, [str(filename)])
+
+    def test_script_with_spaces_and_arguments(self):
+        with tempfile.TemporaryDirectory(prefix="source env") as directory:
+            filename = Path(directory) / "source-env"
+            filename.write_text("#!/bin/sh\n")
+            proc = Mock(returncode=0)
+            proc.communicate.return_value = b'{"EXPORTED":"value"}', b""
+            with patch.object(env, "Popen", return_value=proc) as popen, \
+                    patch("xpra.platform.paths.get_python_exec_command", return_value=["python3", "-c"]), \
+                    patch("xpra.util.io.which", return_value="/bin/bash"):
+                self.assertEqual(env.env_from_sourcing(f"{shlex.quote(str(filename))} arg 'two words'"), {"EXPORTED": "value"})
+                command = popen.call_args.args[0]
+                self.assertEqual(command[:2], ["/bin/bash", "-c"])
+                self.assertTrue(command[2].startswith(f". '{filename}' arg 'two words' 1>&2 && "), command[2])
 
     def test_sourcing_failures_and_malformed_output(self):
         with tempfile.TemporaryDirectory() as directory, patch("xpra.log.Logger"):
