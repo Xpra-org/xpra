@@ -186,7 +186,7 @@ def parse_content_types(lines) -> dict[str, dict[Any, tuple[str, str]]]:
             continue
         # ignore comments:
         # "text    #some comments here" > "text"
-        content_type = validate_content_type(content_type.split(":")[0].strip(), "content-type configuration")
+        content_type = validate_content_type(content_type.split("#", 1)[0].strip(), "content-type configuration")
         prop_name, regex = parts
         try:
             c = re.compile(regex)
@@ -241,14 +241,14 @@ def parse_content_categories_file(lines) -> ConfDict:
     d: dict[str, str] = {}
     for line in lines:
         parts = line.rsplit(":", 1)
-        # ie: "title:helloworld=text   #some comments here" -> "title:helloworld", "text   #some comments here"
+        # ie: "audio:audio   #some comments here" -> "audio", "audio   #some comments here"
         if len(parts) != 2:
             log.warn("Warning: invalid content-type definition")
-            log.warn(" %r is missing a '='", line)
+            log.warn(" %r is missing a ':'", line)
             continue
         category, content_type = parts
         source = "content-categories configuration"
-        d[category.strip("\t ").lower()] = validate_content_type(content_type.strip("\t "), source)
+        d[category.strip("\t ").lower()] = validate_content_type(content_type.split("#", 1)[0].strip("\t "), source)
     log("parse_content_categories_file(%s)=%s", lines, d)
     return d
 
