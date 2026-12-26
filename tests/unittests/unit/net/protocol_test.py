@@ -11,6 +11,7 @@ from threading import Event, Thread, current_thread, main_thread
 from unittest.mock import patch
 from collections.abc import Sequence
 
+from xpra.exit_codes import ExitCode
 from xpra.os_util import gi_import
 from xpra.util.str_fn import csv
 from xpra.util.env import envint, envbool
@@ -128,6 +129,16 @@ class ProtocolTest(unittest.TestCase):
                         getattr(proto, retire)()
                     proto._read_parse_thread_loop()
                 self.assertEqual(events, [] if retire else ["tcp", "parse"])
+
+    def test_parse_thread_error(self) -> None:
+        for error, expected in ((None, ExitCode.OK), (PermissionError("blocked"), ExitCode.INTERNAL_ERROR)):
+            with self.subTest(error=error):
+                proto = self.make_memory_protocol()
+                with patch.object(proto, "idle_add"), silence_error(socket_handler), \
+                        patch.object(socket_handler, "install_parse_thread_seccomp"), \
+                        patch.object(proto, "do_read_parse_thread_loop", side_effect=error):
+                    proto._read_parse_thread_loop()
+                self.assertEqual(proto.error, expected)
 
     def test_close_during_parse_startup(self) -> None:
         proto = self.make_memory_protocol()

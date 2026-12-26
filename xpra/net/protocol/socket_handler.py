@@ -1100,6 +1100,7 @@ class SocketProtocol:
         except Exception as e:
             if self._closed:
                 return
+            self.error = ExitCode.INTERNAL_ERROR
             self._internal_error("error in network packet reading/parsing", e, exc_info=True)
 
     def do_read_parse_thread_loop(self) -> None:
