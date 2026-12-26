@@ -1132,7 +1132,8 @@ class SeamlessWindowServer(WindowServer):
 
         workspacelog("workspace from client properties %s: %s", new_client_properties, wn(workspace))
         if workspace >= 0:
-            window.move_to_workspace(workspace)
+            if not self.is_readonly(proto):
+                window.move_to_workspace(workspace)
             new_client_properties.pop("workspace", None)
         super()._set_client_properties(proto, wid, window, new_client_properties)
 
