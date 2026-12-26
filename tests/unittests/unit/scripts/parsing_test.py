@@ -283,6 +283,41 @@ class TestParseEnv(unittest.TestCase):
 
 class TestParseURL(unittest.TestCase):
 
+    def test_encryption_options(self):
+        key = os.urandom(32).hex()
+        for scheme in ("xpra+tcp", "xpra", "xpraws", "ws"):
+            address, opts = parse_URL(f"{scheme}://user:password@host:10000/?quality=75&keydata={key}")
+            self.assertEqual(opts["quality"], 75)
+            self.assertIn(f"?encryption=AES&keydata={key}", address)
+            self.assertTrue(address.startswith(("tcp://", "ws://")))
+        for query in ("encryption=", "encryption=no", "encryption=AES-GCM", "keydata=weak",
+                      f"encryption=no&keydata={key}", f"keydata={key}&keydata={key}",
+                      "keyfile=./key.txt", "encryption-keyfile=./key.txt", "padding=16"):
+            with self.subTest(query=query), self.assertRaises(InitException):
+                parse_URL(f"tcp://host:10000/?{query}")
+        with self.assertRaises(InitException):
+            parse_URL(f"tcp://host:10000/?keydata={key}", "strict")
+        for scheme in ("ssh", "quic", "rfb"):
+            with self.assertRaises(InitException):
+                parse_URL(f"{scheme}://host:10000/?keydata={key}")
+
+    def test_encryption_link_reaches_connection(self):
+        key = os.urandom(32).hex()
+        for scheme in ("xpra", "xpra+tcp", "xpraws"):
+            opts, args = parse_cmdline(["xpra", "attach", f"{scheme}://user:password@host:10000/10?keydata={key}"])
+            desc = parse_display_name(opts, args[1])
+            self.assertEqual(desc["type"], "ws" if scheme == "xpraws" else "tcp")
+            self.assertEqual((desc["encryption"], desc["keydata"], desc["display"]), ("AES", key, "10"))
+            self.assertNotIn(key, desc["display_name"])
+            opts, args = parse_cmdline(["xpra", "attach", f"{scheme}://user:password@host:10000/?encryption=AES"])
+            desc = parse_display_name(opts, args[1])
+            self.assertEqual(desc["password"], "password")
+            self.assertNotIn("keydata", desc)
+        with self.assertRaises(InitException):
+            parse_cmdline(["xpra", "attach", f"xpra://host:10000/?keydata={key}", "--attach-urls=strict"])
+        with patch.dict(os.environ, {"XPRA_PARSING_STRICT": "1"}), self.assertRaises(InitException):
+            parse_display_name(_make_opts(), f"tcp://host:10000/?keydata={key}")
+
     def test_tcp_with_params(self):
         address, opts = parse_URL("tcp://host:10000/?compression_level=1")
         self.assertIn("host:10000", address)

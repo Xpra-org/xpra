@@ -159,18 +159,25 @@ def parse_URL(url: str, attach_urls="yes") -> tuple[str, dict]:
         raise InitException(f"invalid value for `attach-urls`: {attach_urls!r} (must be `yes`, `no` or `strict`)")
     if attach_urls == "no":
         raise InitException(f"URLs are not allowed: {url!r} (see the `attach-urls` option)")
-    from urllib.parse import urlparse, parse_qs
+    from urllib.parse import urlparse, parse_qs, urlencode
     up = urlparse(url)
     address = str(up.netloc)
     qpos = url.find("?")
     options = {}
+    encryption: dict[str, list[str]] = {}
     if qpos > 0:
         params_str = url[qpos + 1:]
         params = parse_qs(params_str, keep_blank_values=True)
         f_params: dict[str, Any] = {}
         for k, v in params.items():
+            if k in ("encryption", "keydata", "encryption-keydata", "padding", "keyfile", "encryption-keyfile"):
+                # Silently dropping these would turn an encrypted link into a plain connection.
+                if attach_urls == "strict" or k in ("keyfile", "encryption-keyfile"):
+                    raise InitException(f"option {k!r} is not allowed in URLs")
+                encryption[k] = v
+                continue
             # URLs are untrusted: only allow a safe subset of options,
-            # never commands, environment, file paths, auth or encryption settings:
+            # never commands, environment, file paths or auth settings:
             # with `attach-urls=strict`, no options at all are allowed,
             # only the address part of the URL is used:
             if attach_urls == "strict" or k not in URL_SAFE_OPTIONS:
@@ -182,13 +189,34 @@ def parse_URL(url: str, attach_urls="yes") -> tuple[str, dict]:
             else:
                 f_params[k] = v
         options = validate_config(f_params)
-    scheme = up.scheme
-    if scheme.startswith("xpra+"):
-        scheme = scheme.removeprefix("xpra+")
+    if encryption:
+        if "padding" in encryption:
+            raise InitException("option 'padding' is not supported in v7.x URLs")
+        if any(len(values) != 1 or not values[0] for values in encryption.values()):
+            raise InitException("encryption options in URLs require a single non-empty value")
+        if "keydata" in encryption and "encryption-keydata" in encryption:
+            raise InitException("more than one encryption key was specified")
+        cipher = encryption.get("encryption", ["AES"])[0]
+        if cipher not in ("AES", "AES-CBC", "AES-CTR"):
+            raise InitException(f"unsupported URL encryption {cipher!r}")
+        keydata = encryption.get("keydata", encryption.get("encryption-keydata", []))
+        if keydata:
+            from xpra.util.parsing import parse_encoded_bin_data
+            key = parse_encoded_bin_data(keydata[0])
+            if len(key) != 32 or len(set(key)) < 16 or all(32 <= c < 127 for c in key):
+                raise InitException("invalid encryption key in URL: use a random 32-byte key")
+            encryption = {"encryption": [cipher], "keydata": keydata}
+        else:
+            encryption = {"encryption": [cipher]}
+    scheme = URL_MODES.get(up.scheme, up.scheme)
+    if encryption and scheme not in ("tcp", "ws", "ssl", "wss"):
+        raise InitException(f"URL encryption cannot be used with {scheme!r} connections")
     if scheme in IP_SOCKTYPES:
         address = f"{scheme}://{address}"
     if up.path:
         address += "/"+up.path
+    if encryption:
+        address += "?" + urlencode(encryption, doseq=True)
     return address, options
 
 
@@ -418,6 +446,8 @@ def parse_display_name(opts, display_name: str, cmdline=(),
                 warn(f"ignoring {k} override from query string")
                 continue
             if strict and k not in URL_SAFE_OPTIONS:
+                if k in ("encryption", "keydata", "encryption-keydata", "padding", "keyfile", "encryption-keyfile"):
+                    raise InitException(f"option {k!r} cannot be ignored in connection strings")
                 warn(f"Warning: option {k!r} is not allowed in connection strings and will be ignored")
                 continue
             if len(v) == 1:
@@ -579,6 +609,9 @@ def parse_display_name(opts, display_name: str, cmdline=(),
         host, port = add_host_port(DEFAULT_PORTS.get(protocol, DEFAULT_PORT))
         add_path()
         add_query()
+        if "keydata" in desc:
+            from xpra.util.str_fn import redact_uri
+            desc["display_name"] = redact_uri(display_name)
         # parse ssl options when ssl is mandatory for this protocol,
         # or when the connection may be auto-upgraded to ssl;
         # avoid importing the ssl libraries otherwise:

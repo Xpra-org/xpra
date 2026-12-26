@@ -12,12 +12,25 @@ from xpra.client.base.command import RunClient
 from xpra.client.base.client import XpraClientBase
 from xpra.exit_codes import ExitCode
 from xpra.net.constants import SocketState
+from xpra.os_util import OSX
 from xpra.scripts.config import make_defaults_struct
 from xpra.scripts.main import connect_client_app, create_client_app, do_run_mode, run_proxy_run
 from xpra.scripts.parsing import mode_needs_ssh_agent
 
 
 class RunRoutingTest(unittest.TestCase):
+    @unittest.skipIf(OSX, "process title is not changed on macOS")
+    def test_link_secrets_redacted_from_process_title(self):
+        uri = "xpra://user:password@host:10000/?keydata=secret"
+        opts = make_defaults_struct()
+        with patch("xpra.scripts.main.do_pick_display", return_value={"type": "tcp"}), \
+             patch("xpra.scripts.main.connect_to_server"), patch("xpra.scripts.main.set_proc_title") as set_title:
+            connect_client_app(Mock(), ["xpra", "attach", uri], opts, [uri], "attach", [])
+        set_title.assert_called_once()
+        title = set_title.call_args.args[0]
+        self.assertNotIn("password", title)
+        self.assertNotIn("secret", title)
+
     def test_client_dispatch(self):
         for mode in ("run", "exec"):
             with patch("xpra.scripts.main.basic_client_features"):

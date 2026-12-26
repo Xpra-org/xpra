@@ -4,12 +4,33 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import unittest
+from unittest.mock import patch
 
 from xpra.client.gtk3 import launcher
+from xpra.scripts.config import InitException
 
 
 class LauncherTest(unittest.TestCase):
+
+    def test_url_encryption(self):
+        key = os.urandom(32).hex()
+        app = launcher.ApplicationWindow()
+        app.update_options_from_url(f"xpra+tcp://host:10000/?keydata={key}")
+        self.assertEqual((app.config.mode, app.config.encryption, app.config.keydata), ("tcp", "AES", key))
+        with patch.object(app, "start_client") as start, \
+             patch.object(launcher, "configure_env"), patch.object(launcher, "configure_logging"), \
+             patch.object(launcher, "configure_network"), patch.object(launcher, "get_ssl_options", return_value={}):
+            app.connect_builtin()
+        self.assertEqual((start.call_args.args[0]["encryption"], start.call_args.args[0]["keydata"]), ("AES", key))
+        app = launcher.ApplicationWindow()
+        app.update_options_from_url("xpraws://user:password@host:10000/?encryption=AES")
+        self.assertEqual((app.config.mode, app.config.encryption, app.config.keydata, app.config.password),
+                         ("ws", "AES", "", "password"))
+        for query in ("encryption=", "keydata=weak", "keyfile=./key.txt", "padding=16"):
+            with self.subTest(query=query), self.assertRaises(InitException):
+                launcher.ApplicationWindow().update_options_from_url(f"tcp://host:10000/?{query}")
 
     def test_url(self):
         for url, expected in (

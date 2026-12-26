@@ -16,6 +16,7 @@ Then it morphed into something quite messy. Sorry.
 import os.path
 import sys
 import traceback
+from urllib.parse import parse_qsl
 from typing import Any
 from collections.abc import Callable
 
@@ -27,7 +28,7 @@ from xpra.gtk.widget import (
     set_widget_bg_color, set_widget_fg_color, red, black,
 )
 from xpra.gtk.pixbuf import get_icon_pixbuf
-from xpra.util.str_fn import csv
+from xpra.util.str_fn import csv, redact_uri
 from xpra.util.parsing import parse_simple_dict
 from xpra.os_util import WIN32, OSX, gi_import
 from xpra.util.env import IgnoreWarningsContext
@@ -84,6 +85,7 @@ LAUNCHER_OPTION_TYPES = {
     "password": str,
     "mode": str,
     "path": str,
+    "keydata": str,
     "autoconnect": bool,
     "ssh_port": int,
     "proxy_host": str,
@@ -102,6 +104,7 @@ LAUNCHER_DEFAULTS = {
     "password": "",
     "mode": MODE_TCP,  # tcp,ssh,..
     "path": "",
+    "keydata": "",
     "autoconnect": False,
     "ssh_port": 22,
     "proxy_host": "",
@@ -159,7 +162,8 @@ def get_connection_modes() -> list[str]:
         pass
     # assume crypto is available
     try:
-        from xpra.net.crypto import get_modes
+        from xpra.net.crypto import crypto_backend_init, get_modes
+        crypto_backend_init()
         for mode in get_modes():
             modes.append(f"tcp + aes-{mode.lower()}")
     except ImportError:
@@ -1000,6 +1004,11 @@ class ApplicationWindow:
             if self.config.mode in (MODE_SSL, MODE_WSS, MODE_QUIC) and self.nostrict_host_check.get_active():
                 params["strict-host-check"] = False
 
+        if self.config.encryption:
+            params["encryption"] = self.config.encryption
+        if self.config.keydata:
+            params["keydata"] = self.config.keydata
+
         # print("connect_to(%s)" % params)
         # UGLY warning: the username may have been updated during display parsing,
         # or the config file may contain a username which is different from the default one
@@ -1219,18 +1228,29 @@ class ApplicationWindow:
 
         mode_enc = self.mode_combo.get_active_text().lower()
         if mode_enc.startswith(MODE_TCP):
+            if mode_enc != self.config.mode and "aes" not in mode_enc:
+                self.config.keydata = ""
+                self.config.encryption = ""
             self.config.mode = MODE_TCP
             if mode_enc.find("aes") > 0:
                 self.config.encryption = "AES-" + mode_enc.split("aes-")[1].upper()
         elif mode_enc in (MODE_SSL, MODE_QUIC, MODE_SSH, MODE_WS, MODE_WSS, MODE_NESTED_SSH, MODE_WSL):
+            if mode_enc != self.config.mode:
+                self.config.keydata = ""
+                self.config.encryption = ""
             self.config.mode = mode_enc
-            self.config.encryption = ""
         log("update_options_from_gui() %s",
             (self.config.username, self.config.password, self.config.mode, self.config.encryption,
              self.config.host, self.config.port, self.config.ssh_port))
 
     def update_gui_from_config(self) -> None:
         mode = (self.config.mode or "").lower()
+        if mode == MODE_TCP and self.config.encryption:
+            cipher = self.config.encryption.lower()
+            if cipher == "aes":
+                from xpra.net.crypto import DEFAULT_MODE
+                cipher = f"aes-{DEFAULT_MODE.lower()}"
+            mode = f"tcp + {cipher}"
         active = 0
         for i, e in enumerate(get_connection_modes()):
             if e.lower() == mode:
@@ -1290,6 +1310,11 @@ class ApplicationWindow:
     def update_options_from_url(self, url: str) -> None:
         from xpra.scripts.parsing import parse_URL
         address, props = parse_URL(url, getattr(self.config, "attach_urls", "yes"))
+        address, _, query = address.partition("?")
+        encryption = dict(parse_qsl(query, keep_blank_values=True))
+        if encryption:
+            props["encryption"] = encryption["encryption"]
+            props["keydata"] = encryption.get("keydata", "")
         pa = address.split("://")
         if pa[0] in (MODE_TCP, MODE_SSH, MODE_SSL, MODE_QUIC, MODE_WS, MODE_WSS) and len(pa) >= 2:
             props["mode"] = pa[0]
@@ -1324,7 +1349,7 @@ class ApplicationWindow:
             setattr(self.config, fn, v)
         self.config_keys = self.config_keys.union(set(props.keys()))
         self.parse_ssh()
-        log("_apply_props(%s) populated config with keys '%s', ssh=%s", props, options.keys(), self.config.ssh)
+        log("_apply_props(keys=%s) populated config with keys '%s', ssh=%s", tuple(props), options.keys(), self.config.ssh)
 
     def choose_session_file(self, title: str, action, action_button, callback: Callable):
         file_filter = Gtk.FileFilter()
@@ -1379,6 +1404,7 @@ def main(argv: list[str]) -> int:
 def do_main(argv: list[str]) -> int:
     from xpra.util.system import SIGNAMES
     from xpra.scripts.main import InitExit, InitInfo
+    from xpra.scripts.config import InitException
     from xpra.platform.gui import init as gui_init, ready as gui_ready
     from xpra.gtk.util import init_display_source
 
@@ -1459,8 +1485,13 @@ def do_main(argv: list[str]) -> int:
                             app.show()
 
                     def open_URL(url: str) -> None:
-                        log("open_URL(%s)", url)
-                        app.update_options_from_url(url)
+                        log("open_URL(%s)", redact_uri(url))
+                        try:
+                            app.update_options_from_url(url)
+                        except (InitException, InitExit) as e:
+                            app.set_info_text(str(e), True)
+                            app.show()
+                            return
                         # the compressors and packet encoders cannot be changed from the UI
                         # so apply them now:
                         configure_network(app.config)

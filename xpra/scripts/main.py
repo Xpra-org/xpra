@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable
 
 from xpra.common import noerr, noop, may_show_progress, may_notify_client, set_progress_process
 from xpra.util.pid import load_pid, kill_pid
-from xpra.util.str_fn import csv, print_nested_dict, sorted_nicely, bytestostr
+from xpra.util.str_fn import csv, print_nested_dict, sorted_nicely, bytestostr, redact_uri
 from xpra.util.env import envint, envbool, osexpand, filter_env, save_env, get_saved_env, OSEnvContext
 from xpra.util.parsing import (
     ALL_BOOLEAN_OPTIONS,
@@ -1512,16 +1512,9 @@ def connect_client_app(app, cmdline: list[str], opts, extra_args: list[str], mod
             if server_socket:
                 extra_args = [f"socket://{server_socket}"]
         display_desc = do_pick_display(opts, extra_args, cmdline)
-        if len(extra_args) == 1 and opts.password:
-            uri = extra_args[0]
-            if uri in cmdline and opts.password in uri:
-                # hide the password from the URI:
-                i = cmdline.index(uri)
-                # cmdline[i] = uri.replace(opts.password, "*"*len(opts.password))
-                obsc_cmdline = list(cmdline)
-                obsc_cmdline[i] = uri.replace(opts.password, "********")
-                if not OSX:
-                    set_proc_title(" ".join(obsc_cmdline))
+        obsc_cmdline = [redact_uri(arg) if "://" in arg else arg for arg in cmdline]
+        if obsc_cmdline != cmdline and not OSX:
+            set_proc_title(" ".join(obsc_cmdline))
         # use a custom proxy command for run mode:
         if mode in ("run", "exec") and display_desc.get("type", "") == "ssh":
             # when using the ssh transport,
