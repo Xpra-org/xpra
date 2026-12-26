@@ -34,6 +34,8 @@ def _make_protocol(xpra_server=None):
     protocol._handlers = {}
     protocol._http = None
     protocol._quic = MagicMock()
+    protocol.client_address = ("127.0.0.1", 9999)
+    protocol.handshake_completed = False
     protocol.transport = MagicMock()
     protocol.transport.get_extra_info = lambda k: None
     protocol.transmit = MagicMock()
@@ -77,7 +79,6 @@ class TestNewHttpHandler(unittest.TestCase):
     def _make_protocol_with_http(self):
         p = _make_protocol()
         p._http = MagicMock()
-        p.quic_connection.get_peer_address.return_value = ("127.0.0.1", 9999)
         return p
 
     def _make_headers_event(self, method, path, protocol=None, extra=()):
@@ -229,7 +230,7 @@ class TestNewHttpHandler(unittest.TestCase):
 
         def connect(address: tuple, protocol: str, extra: list):
             p = self._make_protocol_with_http()
-            p.quic_connection.get_peer_address.return_value = address
+            p.client_address = address
             return p.new_http_handler(self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra))
 
         def ratelimit(conn) -> Authenticator:
@@ -246,7 +247,7 @@ class TestNewHttpHandler(unittest.TestCase):
                     limiter.auth_failed()
                 assert not ratelimit(connect(("10.0.0.2", 5002), protocol, extra)).authenticate(typedict())
                 # other clients are not affected:
-                assert ratelimit(connect(("10.0.0.3", 5000, 0, 0), protocol, extra)).authenticate(typedict())
+                assert ratelimit(connect(("10.0.0.3", 5000), protocol, extra)).authenticate(typedict())
 
     def test_too_many_connections(self):
         # websocket and WebTransport streams count towards the connection limit:
@@ -339,13 +340,100 @@ class TestNewHttpHandler(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
+class TestClientAddress(unittest.TestCase):
+    """
+    Uses a real aioquic client which can send from any address,
+    but only receives what the server sends to `CLIENT`.
+    """
+    SERVER = ("10.0.0.1", 10000)
+    CLIENT = ("10.0.0.2", 5000)
+    SPOOFED = ("10.0.0.3", 6000)
+
+    def connect(self, **kwargs):
+        return asyncio.run(self.do_connect(**kwargs))
+
+    async def do_connect(self, first: tuple = CLIENT, last: tuple = CLIENT, request: tuple = CLIENT):
+        # the address used for the first datagram, for the end of the handshake and for the request
+        from aioquic.h3.connection import H3_ALPN, H3Connection
+        from aioquic.quic.configuration import QuicConfiguration
+        from aioquic.quic.connection import QuicConnection
+        from aioquic.quic.events import HandshakeCompleted
+        from xpra.net.quic.listener import HttpServerProtocol
+        from unit.net.quic.datagram_test import make_certificate
+        now = [1000.0]
+        asyncio.get_running_loop().time = lambda: now[0]
+        client = QuicConnection(configuration=QuicConfiguration(alpn_protocols=H3_ALPN, is_client=True, verify_mode=0))
+        config = QuicConfiguration(alpn_protocols=H3_ALPN, is_client=False)
+        config.certificate, config.private_key = make_certificate()
+        xpra_server = MagicMock(http_origin="auto", http_hosts=DEFAULT_HTTP_HOSTS)
+        xpra_server.too_many_connections.return_value = False
+        server = HttpServerProtocol(QuicConnection(
+            configuration=config,
+            original_destination_connection_id=client.original_destination_connection_id,
+        ), xpra_server=xpra_server, socket_options={})
+        sent = []
+        transport = MagicMock()
+        transport.sendto = lambda data, addr: sent.append((data, addr))
+        transport.get_extra_info = lambda k: None
+        server.connection_made(transport)
+        addresses = [first]
+        completed = False
+
+        def exchange(address: tuple) -> None:
+            nonlocal completed
+            for data, _ in client.datagrams_to_send(now=now[0]):
+                server.datagram_received(data, addresses.pop() if addresses else address)
+            for data, address in sent:
+                if address == self.CLIENT:
+                    client.receive_datagram(data, self.SERVER, now=now[0])
+            sent.clear()
+            while event := client.next_event():
+                completed |= isinstance(event, HandshakeCompleted)
+            # so that lost packets are sent again:
+            now[0] += 1
+            for quic in (client, server._quic):
+                timer = quic.get_timer()
+                if timer is not None and timer <= now[0]:
+                    quic.handle_timer(now=now[0])
+            server.transmit()
+
+        client.connect(self.SERVER, now=now[0])
+        while not completed and now[0] < 1010:
+            exchange(self.CLIENT)
+        if not completed:
+            return None
+        exchange(last)
+        H3Connection(client).send_headers(client.get_next_available_stream_id(), [
+            (b":method", b"CONNECT"), (b":protocol", b"websocket"), (b":scheme", b"https"),
+            (b":authority", b"localhost"), (b":path", b"/"), XPRA_SUBPROTOCOL,
+        ])
+        exchange(request)
+        for _ in range(5):
+            exchange(self.CLIENT)
+        xpra_server.make_protocol.assert_called_once()
+        return xpra_server.make_protocol.call_args.args[1]
+
+    def test_same_address(self):
+        assert self.connect().remote == self.CLIENT
+
+    def test_moved_after_handshake(self):
+        # the connection still works, but we keep the address that we know is valid
+        assert self.connect(request=self.SPOOFED).remote == self.CLIENT
+
+    def test_spoofed_end_of_handshake(self):
+        assert self.connect(last=self.SPOOFED, request=self.SPOOFED).remote == self.CLIENT
+
+    def test_spoofed_first_datagram(self):
+        assert self.connect(first=self.SPOOFED) is None
+
+
+@unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
 class TestStreamHandlers(unittest.TestCase):
     """ handlers are only kept while their stream is open """
 
     def setUp(self):
         self.p = _make_protocol()
         self.p._http = MagicMock()
-        self.p.quic_connection.get_peer_address.return_value = ("127.0.0.1", 9999)
 
     @staticmethod
     def headers(method="GET", protocol=b"", extra=()):
