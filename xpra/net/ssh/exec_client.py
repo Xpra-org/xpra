@@ -20,6 +20,7 @@ from xpra.util.thread import start_thread
 from xpra.exit_codes import ExitCode
 from xpra.os_util import gi_import, WIN32, OSX, POSIX
 from xpra.util.env import envbool, restore_script_env, get_saved_env
+from xpra.util.str_fn import redact_uri
 from xpra.log import Logger, is_debug_enabled
 
 # pylint: disable=import-outside-toplevel
@@ -183,7 +184,7 @@ def connect_to(display_desc: dict, debug_cb: Callable = noop, ssh_fail_cb=connec
                         log.error(f" {sshpass_error}")
                     else:
                         log.error(" check your username, hostname, display number, firewall, etc")
-                    display_name = display_desc["display_name"]
+                    display_name = redact_uri(display_desc["display_name"])
                     log.error(f" for server: {display_name}")
                 else:
                     log.error(f"The SSH process has terminated with exit code {exitcode}")

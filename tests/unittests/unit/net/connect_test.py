@@ -73,6 +73,24 @@ class ConnectToSocketTest(unittest.TestCase):
                 server.close()
                 abstract.close()
 
+    def test_endpoint_does_not_contain_the_password(self):
+        from xpra.net.connect import connect_to_socket
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sockpath = os.path.join(tmpdir, "socket")
+            server = socket.socket(socket.AF_UNIX)
+            server.bind(sockpath)
+            server.listen(1)
+            conn = connect_to_socket({
+                "display_name": f"socket://alice:secret@{sockpath}",
+                "socket_path": sockpath,
+                "timeout": 5,
+            })
+            try:
+                self.assertEqual(conn.get_info().get("endpoint"), f"socket://alice:***@{sockpath}")
+            finally:
+                conn.close()
+                server.close()
+
 
 class ConnectToTCPTest(unittest.TestCase):
 
