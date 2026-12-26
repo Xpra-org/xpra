@@ -6,6 +6,7 @@
 
 import os
 import sys
+import tempfile
 import time
 import unittest
 from select import select
@@ -142,6 +143,39 @@ class SSHExecClientTest(unittest.TestCase):
             self.assertRaises(exec_client.ConnectionClosedException, conn.read, 1)
         log.error.assert_any_call(" for server: ssh://alice:***@fixture/10")
         self.assertNotIn("secret", str(log.mock_calls))
+
+    def test_failure_does_not_log_the_putty_password(self):
+        from xpra.scripts.ssh_args import get_ssh_args, get_ssh_proxy_args
+        with tempfile.TemporaryDirectory() as tmpdir:
+            plink = os.path.join(tmpdir, "plink")
+            desc = {
+                "display_name": "ssh://alice:S3%20cret@fixture/10", "is_putty": True,
+                "remote_xpra": ["xpra"], "proxy_command": ["_proxy"], "display_as_args": [],
+                "host": "fixture", "username": "alice", "password": "S3 cret",
+                "proxy_host": "proxy", "proxy_username": "bob", "proxy_password": "H1 dden",
+            }
+            desc["full_ssh"] = [plink] + get_ssh_args(desc, [plink]) + get_ssh_proxy_args(desc, [plink])
+            command = str(desc["full_ssh"])
+            self.assertIn("S3 cret", command)
+            self.assertIn("H1 dden", command)
+            with patch.object(exec_client, "log") as log:
+                # the command does not exist yet:
+                with self.assertRaises(exec_client.InitExit) as context:
+                    exec_client.connect_to(desc)
+                with open(plink, "w", encoding="utf8") as f:
+                    f.write("#!/bin/sh\nexit 1\n")
+                os.chmod(plink, 0o700)
+                conn = exec_client.connect_to(desc)
+                self.addCleanup(conn.close)
+                conn.process[0].wait(timeout=5)
+                self.assertRaises(exec_client.ConnectionClosedException, conn.read, 1)
+        # only the text is redacted, not the command we run:
+        self.assertIn("S3 cret", conn.process[2])
+        log.error.assert_any_call(" the command line used was:")
+        for message in (str(context.exception), str(log.error.mock_calls)):
+            self.assertEqual(message.count("***"), 3 if "for server" in message else 2, message)
+        for text in ("S3", "cret", "H1", "dden"):
+            self.assertNotIn(text, str(context.exception) + str(log.mock_calls))
 
 
 if __name__ == "__main__":
