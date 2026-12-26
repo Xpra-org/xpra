@@ -52,6 +52,39 @@ class Test_CSC_Colorspace(unittest.TestCase):
                     output.free()
                     converter.clean()
 
+    def test_yuv420p_rejects_short_chroma_planes(self):
+        csc_mod = loader.load_codec("csc_cython")
+        if not csc_mod:
+            self.skipTest("csc_cython is not available")
+        converter = csc_mod.ColorspaceConverter()
+        converter.init_context(4, 4, "YUV420P", 4, 4, "RGBX")
+        try:
+            for planes, strides in (
+                ((bytes(16), bytes(1), bytes(4)), (4, 2, 2)),
+                ((bytes(16), bytes(4), bytes(4)), (4, 1, 2)),
+            ):
+                with self.subTest(strides=strides, chroma_size=len(planes[1])):
+                    image = ImageWrapper(0, 0, 4, 4, planes, "YUV420P", 24,
+                                         strides, 1, ImageWrapper.PLANAR_3)
+                    with self.assertRaises(ValueError):
+                        converter.convert_image(image)
+        finally:
+            converter.clean()
+
+    def test_gbrp10_rejects_one_byte_samples(self):
+        csc_mod = loader.load_codec("csc_cython")
+        if not csc_mod:
+            self.skipTest("csc_cython is not available")
+        converter = csc_mod.ColorspaceConverter()
+        converter.init_context(2, 2, "GBRP10", 2, 2, "r210")
+        image = ImageWrapper(0, 0, 2, 2, (bytes(4), bytes(4), bytes(4)),
+                             "GBRP10", 30, (2, 2, 2), 2, ImageWrapper.PLANAR_3)
+        try:
+            with self.assertRaises(ValueError):
+                converter.convert_image(image)
+        finally:
+            converter.clean()
+
     def test_r210_to_YUV420P(self):
         csc_mod = loader.load_codec("csc_cython")
         if not csc_mod:

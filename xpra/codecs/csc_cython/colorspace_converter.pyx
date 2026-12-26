@@ -14,7 +14,7 @@ from typing import Tuple, Dict, List, Any
 from xpra.log import Logger
 log = Logger("csc", "cython")
 
-from xpra.codecs.codec_constants import csc_spec, get_subsampling_divs
+from xpra.codecs.codec_constants import csc_spec, get_subsampling_divs, get_plane_name, check_plane_buffer
 from xpra.codecs.image_wrapper import ImageWrapper
 
 from libc.stdint cimport uint8_t, uintptr_t # pylint: disable=syntax-error
@@ -753,6 +753,19 @@ cdef class ColorspaceConverter:
         assert image.get_width()>=self.src_width, "invalid image width: %s (minimum is %s)" % (image.get_width(), self.src_width)
         assert image.get_height()>=self.src_height, "invalid image height: %s (minimum is %s)" % (image.get_height(), self.src_height)
         assert image.get_pixels(), "failed to get pixels from %s" % image
+        planes = image.get_pixels()
+        strides = image.get_rowstride()
+        divs = get_subsampling_divs(self.src_format)
+        if len(planes)!=3 or len(strides)!=3 or len(divs)!=3:
+            raise ValueError("invalid planar image plane count")
+        sample_size = 2 if self.src_format.endswith(("P10", "P16", "LE")) else 1
+        for i in range(3):
+            xdiv, ydiv = divs[i]
+            width = (self.src_width+xdiv-1)//xdiv
+            height = (self.src_height+ydiv-1)//ydiv
+            with buffer_context(planes[i]) as bc:
+                check_plane_buffer(len(bc), width, height, strides[i], sample_size,
+                                   "%s plane %s" % (self.src_format, get_plane_name(self.src_format, i)))
 
     def GBRP10_to_r210(self, image):
         self.validate_planar3_image(image)
