@@ -107,6 +107,42 @@ class H264ProfileTest(unittest.TestCase):
         if not tested:
             self.skipTest("no H.264 software encoder available")
 
+    def test_openh264_decoder_encoder_delay(self):
+        encoder_module = loader.load_codec("enc_openh264")
+        decoder_module = loader.load_codec("dec_openh264")
+        if not encoder_module or not decoder_module:
+            self.skipTest("OpenH264 encoder and decoder are not available")
+        width = height = 128
+        encoder = encoder_module.Encoder()
+        try:
+            encoder.init_context("h264", width, height, "YUV420P", typedict({"h264.profile": "main", "quality": 90}))
+            frames = []
+            for luma in (0x40, 0xc0):
+                image = make_test_image("YUV420P", width, height, (luma, 0x80, 0x80))
+                data, client_options = encoder.compress_image(image, typedict())
+                self.assertTrue(data)
+                frames.append((data, client_options))
+        finally:
+            encoder.clean()
+
+        for in_order in (True, False):
+            with self.subTest(in_order=in_order):
+                decoder = decoder_module.Decoder()
+                try:
+                    init_options = {"b-frames": False} if in_order else {}
+                    decoder.init_context("h264", width, height, "YUV420P", typedict(init_options))
+                    for (data, client_options), delayed, luma in zip(frames, (1, 0), (0x40, 0xc0)):
+                        options = typedict({**client_options, "delayed": delayed})
+                        decoded = decoder.decompress_image(data, options)
+                        if not in_order and delayed:
+                            self.assertIsNone(decoded)
+                        else:
+                            self.assertIsNotNone(decoded)
+                            self.assertAlmostEqual(decoded.get_pixels()[0][0], luma, delta=2)
+                            decoded.free()
+                finally:
+                    decoder.clean()
+
 
 if __name__ == "__main__":
     unittest.main()

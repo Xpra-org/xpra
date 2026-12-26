@@ -168,6 +168,7 @@ cdef class Decoder:
     cdef object colorspace
     cdef bint full_range
     cdef bint delayed
+    cdef bint in_order
 
     cdef object __weakref__
 
@@ -181,6 +182,9 @@ cdef class Decoder:
         self.colorspace = colorspace
         self.full_range = True
         self.delayed = False
+        # the frames can also be delayed by the encoder's threads, which preserves their order,
+        # in which case the encoder tells us that there are no b-frames:
+        self.in_order = not options.boolget("b-frames", True)
         self.frames = 0
         cdef long r = WelsCreateDecoder(&self.context)
         if r:
@@ -243,9 +247,14 @@ cdef class Decoder:
         cdef unsigned char* src
         cdef int src_len = 0
         cdef uint8_t *yuv[3]
-        if options.intget("delayed", 0) > 0:
+        cdef uint8_t *flush_yuv[3]
+        cdef SBufferInfo flush_info
+        cdef int still_delayed = options.intget("delayed", 0)
+        if still_delayed > 0 and not self.in_order:
             self.delayed = True
         cdef bint delayed = self.delayed
+        # the encoder has been flushed, there are no other frames to wait for:
+        cdef bint drain = delayed and still_delayed <= 0
         assert self.context!=NULL, "decoder is closed"
         start = monotonic()
         with buffer_context(data) as bc:
@@ -260,6 +269,16 @@ cdef class Decoder:
                     # can be no B-frames to reorder, so drain the current frame now.
                     memset(&buf_info, 0, sizeof(SBufferInfo))
                     r = self.context.FlushFrame(yuv, &buf_info)
+                while drain:
+                    # we can only return one picture, so use the last one:
+                    memset(&flush_info, 0, sizeof(SBufferInfo))
+                    r |= self.context.FlushFrame(flush_yuv, &flush_info)
+                    if r or flush_info.iBufferStatus != 1:
+                        break
+                    buf_info = flush_info
+                    yuv[0] = flush_yuv[0]
+                    yuv[1] = flush_yuv[1]
+                    yuv[2] = flush_yuv[2]
         if r:
             msg = ERROR_STR.get(r, "unknown")
             raise RuntimeError(f"openh264 frame decoding error {msg!r}")
