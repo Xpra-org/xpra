@@ -425,9 +425,8 @@ cdef class Encoder:
         if frame_type:
             client_options["type"] = frame_type
         if self.delayed:
-            self.delayed = max(0, self.delayed - 1)
             client_options["delayed"] = self.delayed
-            if self.frames == 0 and self.delayed:
+            if self.frames == 0:
                 # the frames are late, but still in order (see `GopRefDist` in `vpl_encode.c`):
                 client_options["b-frames"] = False
         if self.range_pending or (self.frames == 0 and not self.full_range):
@@ -525,6 +524,8 @@ cdef class Encoder:
                 last_sts = vpl_encoder_get_last_status(self.context)
                 raise RuntimeError("vpl flush error: %s (detail: %s, sts=%d)" % (
                     vpl_encode_status_str(status).decode("latin-1"), detail, last_sts))
+            # unlike `compress_image`, we get a frame out without adding a new one:
+            self.delayed = max(0, self.delayed - 1)
             return self._make_result(&frame)
 
 
