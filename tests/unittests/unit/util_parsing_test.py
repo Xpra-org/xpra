@@ -411,6 +411,10 @@ class TestParseResolution(unittest.TestCase):
     def test_with_refresh_rate(self):
         self.assertEqual(parse_resolution("1920x1080@60"), (1920, 1080, 60))
 
+    def test_comma_separator(self):
+        self.assertEqual(parse_resolution("1920,1080@60"), (1920, 1080, 60))
+        self.assertEqual(parse_resolution("1920,1080"), parse_resolution("1920x1080"))
+
     def test_alias_4k(self):
         w, h, _ = parse_resolution("4K")
         self.assertEqual((w, h), (3840, 2160))
