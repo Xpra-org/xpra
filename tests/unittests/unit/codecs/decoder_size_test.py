@@ -57,6 +57,22 @@ class DecoderSizeTest(unittest.TestCase):
             decoder.decompress_to_yuv(invalid)
         invalid.append(0)
 
+    def test_webp_decode_failure(self):
+        try:
+            from PIL import Image, features
+            from xpra.codecs.webp import decoder
+        except ImportError as e:
+            self.skipTest(str(e))
+        if not features.check("webp"):
+            self.skipTest("Pillow WebP support is unavailable")
+        buf = BytesIO()
+        Image.effect_noise((256, 256), 50).save(buf, format="WEBP")
+        data = buf.getvalue()
+        truncated = data[:len(data) // 2]
+        for decode in (lambda value: decoder.decompress(value, False), decoder.decompress_yuv):
+            with self.assertRaises(RuntimeError):
+                decode(truncated)
+
     def test_vpx(self):
         try:
             from xpra.codecs.vpx import decoder

@@ -230,6 +230,8 @@ def decompress(data, has_alpha, rgb_format=None, rgb_formats=()):
     cdef size_t size = stride * config.input.height
     #allocate the buffer:
     cdef uint8_t *buf = <uint8_t*> memalign(size + stride)      #add one line of padding
+    if buf==NULL:
+        raise MemoryError("failed to allocate %i bytes for the webp image" % (size + stride))
     cdef WebpBufferWrapper b = WebpBufferWrapper(<uintptr_t> buf, size)
     config.output.u.RGBA.rgba   = buf
     config.output.u.RGBA.stride = stride
@@ -239,12 +241,16 @@ def decompress(data, has_alpha, rgb_format=None, rgb_formats=()):
     cdef VP8StatusCode ret = 0
     cdef size_t data_len
     cdef const uint8_t* data_buf
-    with buffer_context(data) as bc:
-        data_len = len(bc)
-        data_buf = <const uint8_t*> (<uintptr_t> int(bc))
-        with nogil:
-            ret = WebPDecode(data_buf, data_len, &config)
-    webp_check(ret)
+    try:
+        with buffer_context(data) as bc:
+            data_len = len(bc)
+            data_buf = <const uint8_t*> (<uintptr_t> int(bc))
+            with nogil:
+                ret = WebPDecode(data_buf, data_len, &config)
+        webp_check(ret)
+    except Exception:
+        b.free()
+        raise
     #we use external memory, so this is not needed:
     #WebPFreeDecBuffer(&config.output)
     may_save_image("webp", data)
@@ -289,6 +295,8 @@ def decompress_yuv(data, has_alpha=False):
     YUVA.a_size = a_size
     #allocate a buffer big enough for all planes with 1 stride of padding after each:
     cdef uint8_t *buf = <uint8_t*> memalign(y_size + u_size + v_size + a_size + YUVA.y_stride + YUVA.u_stride + YUVA.v_stride + YUVA.a_stride)
+    if buf==NULL:
+        raise MemoryError("failed to allocate the buffer for a %ix%i webp image" % (w, h))
     YUVA.y = buf
     YUVA.u = <uint8_t*> (<uintptr_t> buf + y_size + YUVA.y_stride)
     YUVA.v = <uint8_t*> (<uintptr_t> buf + y_size + YUVA.y_stride + u_size + YUVA.u_stride)
@@ -304,12 +312,16 @@ def decompress_yuv(data, has_alpha=False):
     cdef VP8StatusCode ret = 0
     cdef size_t data_len
     cdef const uint8_t* data_buf
-    with buffer_context(data) as bc:
-        data_len = len(bc)
-        data_buf = <const uint8_t*> (<uintptr_t> int(bc))
-        with nogil:
-            ret = WebPDecode(data_buf, data_len, &config)
-    webp_check(ret)
+    try:
+        with buffer_context(data) as bc:
+            data_len = len(bc)
+            data_buf = <const uint8_t*> (<uintptr_t> int(bc))
+            with nogil:
+                ret = WebPDecode(data_buf, data_len, &config)
+        webp_check(ret)
+    except Exception:
+        free(<void *> buf)
+        raise
     if alpha:
         planes = (
             PyMemoryView_FromMemory(<char *> YUVA.y, y_size, PyBUF_WRITE),
