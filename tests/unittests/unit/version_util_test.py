@@ -141,7 +141,8 @@ class TestVersionMetadata(unittest.TestCase):
 
     def test_revision_and_build_formatting(self):
         source = SimpleNamespace(REVISION=123, LOCAL_MODIFICATIONS=2, BRANCH="master", COMMIT="abcd")
-        build = SimpleNamespace(build={"type": "light", "python": "3.14.8", "date": "2026-10-21"}, lib_test="1.2")
+        build = SimpleNamespace(build={"type": "light", "python": "3.14.8", "date": "2026-10-21"},
+                                libs={"libc": "2.42", "x264": "0.165.x", "gtk+-3.0": "3.24.51"})
         with patch.dict(sys.modules, {"xpra.src_info": source, "xpra.build_info": build}), \
                 patch.object(xpra, "build_info", build, create=True), \
                 patch.dict(os.environ, {"XPRA_CURRENT_VERSION_BRANCH": ""}):
@@ -152,7 +153,7 @@ class TestVersionMetadata(unittest.TestCase):
             self.assertIn("beta (light build)", version.full_version_str())
             info = version.get_build_info(2)
             self.assertEqual(info["python"], (3, 14, 8))
-            self.assertEqual(info["lib"], {"test": (1, 2)})
+            self.assertEqual(info["lib"], {"libc": (2, 42), "x264": (0, 165, "x"), "gtk+-3.0": (3, 24, 51)})
             self.assertEqual(version.get_build_info(0), {"date": "2026-10-21"})
             os.environ["XPRA_CURRENT_VERSION_BRANCH"] = "v8.0.x"
             self.assertEqual(version.get_branch(), "v8.0.x")
