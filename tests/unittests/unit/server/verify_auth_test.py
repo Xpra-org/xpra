@@ -77,6 +77,16 @@ class VerifyAuthTest(unittest.TestCase):
         self.assertEqual(caps["challenge_client_salt"], b"wxyz")
         self.assertEqual(caps["challenge_response"], b"response")
 
+    def test_ssh_listener_auth_is_not_treated_as_none(self):
+        server = server_core.ServerCore.__new__(server_core.ServerCore)
+        server.auth_classes = {"tcp": ()}
+        server.display_name = ":100"
+        conn = SimpleNamespace(socktype_wrapped="tcp")
+        upgraded = SimpleNamespace(socktype_wrapped="ssh")
+        with patch("xpra.server.ssh.make_ssh_server_connection", return_value=upgraded) as make_connection:
+            server.handle_ssh_connection(conn, {"auth": "file:filename=users.txt"})
+        self.assertFalse(make_connection.call_args.kwargs["none_auth"])
+
     def test_readonly_hello_control_commands(self):
         server = server_core.ServerCore.__new__(server_core.ServerCore)
         server.readonly = False

@@ -1431,7 +1431,8 @@ class ServerCore:
     def handle_ssh_connection(self, conn, socket_options):
         from xpra.server.ssh import make_ssh_server_connection, log as sshlog
         socktype = conn.socktype_wrapped
-        none_auth = not self.auth_classes[socktype]
+        # A listener's auth option overrides the default for this socket type.
+        none_auth = not (socket_options.get("auth") or self.auth_classes[socktype])
         sshlog("handle_ssh_connection(%s, %s) socktype wrapped=%s", conn, socket_options, socktype)
         def ssh_password_authenticate(username, password) -> bool:
             if not POSIX or getuid()!=0:
