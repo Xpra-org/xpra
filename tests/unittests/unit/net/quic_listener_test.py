@@ -13,9 +13,19 @@ from aioquic.h3.events import DataReceived, HeadersReceived
 
 from xpra.net.quic.listener import HttpServerProtocol, MAX_SESSIONS
 from xpra.net.quic.webtransport import WebTransportHandler
+from xpra.net.quic.listener import listen_quic
+from xpra.scripts.config import InitExit
+from xpra.exit_codes import ExitCode
 
 
 class QuicListenerTest(unittest.TestCase):
+
+    def test_required_client_certificates_are_rejected(self):
+        server = MagicMock()
+        server.get_ssl_socket_options.return_value = {"client_verify_mode": "required"}
+        with self.assertRaises(InitExit) as failure:
+            listen_quic(object(), server, {})
+        self.assertEqual(failure.exception.status, ExitCode.SSL_FAILURE)
 
     def make_protocol(self):
         protocol = HttpServerProtocol.__new__(HttpServerProtocol)

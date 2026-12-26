@@ -245,9 +245,12 @@ async def do_listen(sock, xpra_server, cert, key, retry, socket_options):
         raise
 
 def listen_quic(sock, xpra_server, socket_options : Dict):
+    from ssl import CERT_REQUIRED
     log(f"listen_quic({sock}, {xpra_server}, {socket_options})")
-    from xpra.net.socket_util import find_ssl_cert
+    from xpra.net.socket_util import find_ssl_cert, get_ssl_verify_mode
     ssl_socket_options = xpra_server.get_ssl_socket_options(socket_options)
+    if get_ssl_verify_mode(ssl_socket_options.get("client_verify_mode") or "none")==CERT_REQUIRED:
+        raise InitExit(ExitCode.SSL_FAILURE, "QUIC does not support `ssl-client-verify-mode=required`")
     cert = ssl_socket_options.get("cert") or find_ssl_cert("cert.pem") or find_ssl_cert("ssl-cert.pem")
     key = ssl_socket_options.get("key") or find_ssl_cert("key.pem")
     if not cert:

@@ -10,6 +10,7 @@
 * 🌈 Encodings:
   * [reject unsafe image dimensions and short pixel buffers before native conversion and decoding](https://github.com/Xpra-org/xpra/commit/a0450f8aef39b3a9eb514874ab2b1bbf10147ed3)
 * SSL:
+  * [refuse QUIC listeners that require client certificates because they cannot enforce that setting](https://github.com/Xpra-org/xpra/commit/5e70b0d79c)
   * [honour explicit QUIC trust-anchor data](https://github.com/Xpra-org/xpra/commit/6968c60ae4)
   * [honour QUIC trust-anchor files and directories and reject invalid paths](https://github.com/Xpra-org/xpra/commit/df704803c4)
   * [reject invalid TLS trust-anchor data instead of falling back to system certificates](https://github.com/Xpra-org/xpra/commit/263d7e3620)
