@@ -50,6 +50,10 @@ class TestNetworkUtil(unittest.TestCase):
         }
         # the attributes are not modified:
         assert attrs["cert"] == "/a.pem"
+        # these are not ssl attributes:
+        assert get_ssl_socket_options(attrs, {"ssl-mode": "tcp", "ssl-upgrade": "no"}) == get_ssl_socket_options(attrs, {})
+        # but typos must not be ignored:
+        assert get_ssl_socket_options(attrs, {"ssl-client-verify-mod": "required"})["client_verify_mod"] == "required"
 
     def test_socket_info(self):
         sockets = [

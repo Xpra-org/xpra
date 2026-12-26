@@ -324,6 +324,9 @@ def get_ssl_socket_options(ssl_attributes: dict, socket_options: dict) -> dict[s
     for k, v in socket_options.items():
         # options use '-' but attributes and parameters use '_':
         k = k.replace("-", "_")
+        if k in ("ssl_mode", "ssl_upgrade"):
+            # these are used by the server, they are not ssl attributes
+            continue
         if k.startswith("ssl_"):
             k = k[4:]
             kwargs[k] = v
