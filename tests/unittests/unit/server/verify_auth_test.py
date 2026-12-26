@@ -52,6 +52,31 @@ class VerifyAuthTest(unittest.TestCase):
             self.assertIs(server.handle_ssh_connection(original, {}), upgraded)
         self.assertEqual(upgraded.socktype_wrapped, "tcp")
 
+    def test_ssh_password_uses_authentication_caps(self):
+        server = server_core.ServerCore.__new__(server_core.ServerCore)
+        server.auth_classes = {"tcp": ("password",)}
+        server.display_name = ":100"
+        authenticator = Mock()
+        authenticator.get_challenge.return_value = (b"abcd", "xor")
+        authenticator.choose_salt_digest.return_value = "xor"
+        authenticator.authenticate.return_value = True
+        server.make_authenticators = Mock(return_value=(authenticator,))
+        conn = SimpleNamespace(socktype_wrapped="tcp", options={})
+
+        def ssh_connection(_conn, _options, **kwargs):
+            self.assertTrue(kwargs["password_auth"]("test", "secret"))
+            return SimpleNamespace(socktype_wrapped="ssh")
+
+        with patch("xpra.server.ssh.make_ssh_server_connection", side_effect=ssh_connection), \
+             patch.object(server_core, "getuid", return_value=0), \
+             patch.object(server_core, "get_salt", return_value=b"wxyz"), \
+             patch.object(server_core, "gendigest", side_effect=(b"combined", b"response")):
+            server.handle_ssh_connection(conn, {})
+        caps = authenticator.authenticate.call_args.args[0]
+        self.assertIsInstance(caps, typedict)
+        self.assertEqual(caps["challenge_client_salt"], b"wxyz")
+        self.assertEqual(caps["challenge_response"], b"response")
+
     def test_readonly_hello_control_commands(self):
         server = server_core.ServerCore.__new__(server_core.ServerCore)
         server.readonly = False
