@@ -220,6 +220,34 @@ class TestNewHttpHandler(unittest.TestCase):
                 authenticators = manager.make_authenticators(conn.socktype_wrapped, {}, conn)
                 assert [type(a).__module__ for a in authenticators] == ["xpra.auth.reject"]
 
+    def test_client_address(self):
+        # the authentication modules need the address of the client, ie: `ratelimit`
+        from xpra.auth.ratelimit import Authenticator
+        from xpra.auth.otpscreen import get_peer
+        from xpra.util.objects import typedict
+        self.addCleanup(Authenticator.reset)
+
+        def connect(address: tuple, protocol: str, extra: list):
+            p = self._make_protocol_with_http()
+            p.quic_connection.get_peer_address.return_value = address
+            return p.new_http_handler(self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra))
+
+        def ratelimit(conn) -> Authenticator:
+            return Authenticator(connection=conn, **{"max-failures": 2, "delay": 0, "verify-username": "no"})
+
+        for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):
+            with self.subTest(protocol=protocol):
+                Authenticator.reset()
+                for port in (5000, 5001):
+                    conn = connect(("10.0.0.2", port), protocol, extra)
+                    assert get_peer(conn) == f"10.0.0.2:{port}"
+                    limiter = ratelimit(conn)
+                    assert limiter.authenticate(typedict())
+                    limiter.auth_failed()
+                assert not ratelimit(connect(("10.0.0.2", 5002), protocol, extra)).authenticate(typedict())
+                # other clients are not affected:
+                assert ratelimit(connect(("10.0.0.3", 5000, 0, 0), protocol, extra)).authenticate(typedict())
+
     def test_too_many_connections(self):
         # websocket and WebTransport streams count towards the connection limit:
         for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):

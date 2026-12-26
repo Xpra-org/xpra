@@ -62,7 +62,7 @@ class TestConnectionDatagram(unittest.TestCase):
         assert conn.datagram is True
         assert conn.get_info()["datagram"] is True
         # webtransport connections ignore incoming datagrams:
-        assert ServerWebTransportConnection(MagicMock(), {}, 0, MagicMock(), {}).datagram is False
+        assert ServerWebTransportConnection(MagicMock(), {"client": ("127.0.0.1", 9999)}, 0, MagicMock(), {}).datagram is False
 
 
 def make_client(datagram: bool):
