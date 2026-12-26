@@ -33,6 +33,12 @@ class TestContentGuesser(unittest.TestCase):
         self.assertEqual(content_guesser.parse_content_parent(("bash: text", "invalid", "python:video")),
                          {"bash": "text", "python": "video"})
 
+    def test_trailing_comments(self):
+        defs = parse_content_types(("title:helloworld=text   #some comments here", "title:C#=audio+video # note"))
+        self.assertEqual(set(defs["title"].values()), {("helloworld", "text"), ("C#", "audio+video")})
+        self.assertEqual(parse_content_categories_file(("audio:audio   #some comments here", "video: video")),
+                         {"audio": "audio", "video": "video"})
+
     def test_command_and_parent_guessing(self):
         class FakeWindow:
             values = {"command": "/usr/bin/vlc --fullscreen", "ppid": 123}
