@@ -161,8 +161,8 @@ def load_content_type_defs() -> ConfDict:
 def do_load_content_type_defs() -> ConfDict:
     ctd = _load_dict_dirs("content-type", parse_content_types)
     if GUESS_CONTENT:
-        # add env defs:
-        ctd.update(parse_content_types(CONTENT_TYPE_DEFS.split(",")))
+        # add env defs, which are matched before the ones from the configuration files:
+        _merge_defs(ctd, parse_content_types(CONTENT_TYPE_DEFS.split(",")), source_first=True)
     return ctd
 
 
