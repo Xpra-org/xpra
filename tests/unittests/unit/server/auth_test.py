@@ -585,6 +585,25 @@ class TestAuth(unittest.TestCase):
         response = gendigest("xor", b"pass\0word", auth_salt)
         assert not self.capsauth(a, response, client_salt)
 
+    def test_exec_password_not_logged(self) -> None:
+        if not POSIX:
+            return
+        import shutil
+        true = shutil.which("true")
+        for command in ("/nonexistent/helper", true):
+            with self.subTest(command=command):
+                a = self._init_auth("exec", command=command + " ${username} ${password}", timeout=2,
+                                    **{"require-challenge": "yes", "verify-username": "no"})
+                salt, _ = a.get_challenge(("xor", ))
+                client_salt = strtobytes(uuid.uuid4().hex + uuid.uuid4().hex)
+                auth_salt = strtobytes(gendigest(a.choose_salt_digest(get_digests()), client_salt, salt))
+                response = gendigest("xor", b"secret", auth_salt)
+                with patch("xpra.auth.exec.log") as log:
+                    self.assertEqual(self.capsauth(a, response, client_salt), command == true)
+                    a.command_ended(a.proc)
+                self.assertNotIn("secret", str(log.mock_calls))
+                self.assertIn(command, str(log.mock_calls))
+
     def test_keycloak(self) -> None:
         try:
             self._init_auth("keycloak")
