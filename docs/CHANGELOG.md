@@ -33,6 +33,7 @@
   * [deny printing and printer updates in readonly mode](https://github.com/Xpra-org/xpra/commit/f438ba22317501f98556f6bdbd904ce4a7afa805)
   * [honour disabled file and URL opening when a peer replies to a data request](https://github.com/Xpra-org/xpra/commit/7d43d0e408a8740c46be8cc9b7840858f56c0585)
 * Windows:
+  * [stop waiting for PDF print jobs when Windows fails to start them](https://github.com/Xpra-org/xpra/commit/40d1d0f75c)
   * [release GDI bitmaps when screen capture fails](https://github.com/Xpra-org/xpra/commit/e0377cf6dd)
   * [exclude Xpra's own windows from Windows shadow sessions](https://github.com/Xpra-org/xpra/commit/38add26902)
   * [restore taskbar lookup for Show Desktop and shadow capture](https://github.com/Xpra-org/xpra/commit/3d8b61682b)
