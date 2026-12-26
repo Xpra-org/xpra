@@ -293,6 +293,31 @@ def memoryview_to_bytes(v) -> bytes:
         return strtobytes(v)
 
 
+def split_arguments(s: str) -> list[str]:
+    """
+    Split on the commas that are not within brackets or quotes,
+    ie: "size=(3, 3), p=1" -> ["size=(3, 3)", " p=1"]
+    """
+    parts = []
+    start = depth = 0
+    quote = ""
+    for i, c in enumerate(s):
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "\"'":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(s[start:i])
+            start = i + 1
+    parts.append(s[start:])
+    return parts
+
+
 def parse_function_call(s: str) -> tuple[str, dict]:
     """
     Parse a function call string into function name and arguments dictionary.
@@ -319,7 +344,7 @@ def parse_function_call(s: str) -> tuple[str, dict]:
     args_dict = {}
     if args_str:
         # Split by comma and parse each key=value pair
-        for part in args_str.split(','):
+        for part in split_arguments(args_str):
             part = part.strip()
             if '=' in part:
                 key, value = part.split('=', 1)
