@@ -322,8 +322,10 @@ def get_net_sys_config() -> dict[str, Any]:
     def parsenums(v: str) -> Sequence[int]:
         return tuple(int(x.strip()) for x in v.split("\t") if len(x.strip()) > 0)
 
-    for k in ("tcp_mem", "tcp_rmem", "tcp_wmem", "ip_local_port_range", "ip_local_reserved_ports",):
+    for k in ("tcp_mem", "tcp_rmem", "tcp_wmem", "ip_local_port_range"):
         addproc(f"/proc/sys/net/ipv4/{k}", "ipv4", k, parsenums)
+    # comma separated list of ports and port ranges, ie: `8080,9148-9150`
+    addproc("/proc/sys/net/ipv4/ip_local_reserved_ports", "ipv4", "ip_local_reserved_ports")
     for k in (
             "ip_default_ttl", "ip_no_pmtu_disc", "route/min_pmtu",
             "route/mtu_expires", "route/min_adv_mss",
