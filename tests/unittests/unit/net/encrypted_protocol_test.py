@@ -18,6 +18,7 @@ from xpra.net import compression, packet_encoding
 from xpra.net.bytestreams import SocketConnection
 from xpra.net.common import Packet, no_packet
 from xpra.net.compression import Compressed
+from xpra.net.constants import MAX_PACKET_SIZE
 from xpra.net.packet_type import CONNECTION_CLOSE, CONNECTION_LOST, GIBBERISH
 from xpra.net.protocol import socket_handler
 from xpra.net.protocol.header import pack_header, unpack_header, FLAGS_CIPHER, FLAGS_RENCODEPLUS, HEADER_SIZE
@@ -107,6 +108,8 @@ class EncryptedProtocolTest(unittest.TestCase):
         protocol.enable_encoder("rencodeplus")
         protocol.enable_compressor("lz4")
         protocol.hangup_delay = 0
+        # this limit is normally raised once the `hello` has been accepted:
+        protocol.max_packet_size = MAX_PACKET_SIZE
         protocol.packets = packets
         self.addCleanup(protocol.close)
         return protocol
