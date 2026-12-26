@@ -1068,6 +1068,7 @@ class SocketProtocol:
         except Exception as e:
             if self._closed:
                 return
+            self.error = ExitCode.INTERNAL_ERROR
             self._internal_error("error in network packet reading/parsing", e, exc_info=True)
 
     def channel_error(self, message: str) -> None:

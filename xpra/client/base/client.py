@@ -526,7 +526,8 @@ class XpraClientBase(PacketDispatcher):
     def _process_connection_lost(self, _packet: Packet) -> None:
         p = self._protocol
         transport_error = getattr(p, "error", ExitCode.OK)
-        if transport_error != ExitCode.OK:
+        # (we may still want to reconnect after an internal error)
+        if transport_error not in (ExitCode.OK, ExitCode.INTERNAL_ERROR):
             exit_code = transport_error
         elif p and p.input_raw_packetcount == 0:
             props = p.get_info()

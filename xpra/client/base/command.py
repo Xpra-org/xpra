@@ -101,7 +101,8 @@ class CommandConnectClient(GObjectClientAdapter, XpraClientBase):
             log.warn("Connection failed%s", details)
             self.quit(ExitCode.CONNECTION_FAILED)
         else:
-            self.quit(ExitCode.OK)
+            # the protocol's `error` is only set if something went wrong:
+            self.quit(getattr(p, "error", ExitCode.OK))
 
     def server_connection_established(self, caps: typedict) -> bool:
         # don't bother parsing the network caps:

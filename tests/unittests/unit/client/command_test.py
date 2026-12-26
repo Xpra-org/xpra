@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 
 from xpra.client.base.command import AbstractImageXpraClient, CommandConnectClient, InfoXpraClient, RunClient, StopXpraClient
 from xpra.client.base.command import WindowshotXpraClient
+from xpra.client.base.client import XpraClientBase
 from xpra.net.common import Packet
 from xpra.net.packet_type import SHUTDOWN_SERVER
 from xpra.exit_codes import ExitCode
@@ -147,6 +148,28 @@ class CommandClientTest(unittest.TestCase):
         client.timeout_add = Mock(return_value=123)
         client.schedule_verify_connected()
         client.timeout_add.assert_called_once_with(28000, client.verify_connected)
+
+    def test_connection_lost_exit_code(self):
+        for packets, error, expected in (
+            (0, ExitCode.OK, ExitCode.CONNECTION_FAILED),
+            (1, ExitCode.OK, ExitCode.OK),
+            (1, ExitCode.INTERNAL_ERROR, ExitCode.INTERNAL_ERROR),
+        ):
+            with self.subTest(packets=packets, error=error):
+                client = StopXpraClient(make_defaults_struct())
+                client.quit = Mock()
+                client._protocol = SimpleNamespace(input_packetcount=packets, error=error)
+                client._process_connection_lost(Packet("connection-lost", "error"))
+                client.quit.assert_called_once_with(expected)
+
+    def test_internal_error_can_reconnect(self):
+        # `attach` reconnects after `CONNECTION_LOST`, but not after `INTERNAL_ERROR`:
+        client = StopXpraClient(make_defaults_struct())
+        client.warn_and_quit = Mock()
+        client.completed_startup = True
+        client._protocol = SimpleNamespace(input_raw_packetcount=1, error=ExitCode.INTERNAL_ERROR)
+        XpraClientBase._process_connection_lost(client, Packet("connection-lost"))
+        self.assertEqual(client.warn_and_quit.call_args.args[0], ExitCode.CONNECTION_LOST)
 
     def test_stop_client_accepts_startup_complete(self):
         client = StopXpraClient(make_defaults_struct())

@@ -22,6 +22,7 @@ from xpra.net.bytestreams import Connection
 from xpra.net.compression import Compressed
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
 from xpra.net.constants import MAX_PACKET_SIZE
+from xpra.exit_codes import ExitCode
 from xpra.util.objects import typedict
 from xpra.log import Logger
 
@@ -131,6 +132,15 @@ class ProtocolTest(unittest.TestCase):
                         getattr(proto, retire)()
                     proto._read_parse_thread_loop()
                 self.assertEqual(events, [] if retire else ["tcp", "parse"])
+
+    def test_parse_thread_error(self) -> None:
+        for error, expected in ((None, ExitCode.OK), (PermissionError("blocked"), ExitCode.INTERNAL_ERROR)):
+            with self.subTest(error=error):
+                proto = self.make_memory_protocol()
+                with patch.object(proto, "idle_add"), silence_error(socket_handler), \
+                        patch.object(proto, "do_read_parse_thread_loop", side_effect=error):
+                    proto._read_parse_thread_loop()
+                self.assertEqual(proto.error, expected)
 
     def test_close_during_parse_startup(self) -> None:
         proto = self.make_memory_protocol()
