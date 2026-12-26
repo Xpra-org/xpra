@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from xpra.auth.common import get_auth_exec_env
 from xpra.util.objects import typedict
-from xpra.util.str_fn import std, bytestostr
+from xpra.util.str_fn import std, bytestostr, obsc
 from xpra.util.env import envint, shellsub, first_time
 from xpra.os_util import gi_import, WIN32
 from xpra.util.parsing import TRUE_OPTIONS
@@ -91,51 +91,55 @@ class Authenticator(SysAuthenticator):
             import json
             import base64
             subs["http_headers"] = base64.b64encode(json.dumps(self.http_headers).encode("utf8")).decode("latin1")
+        log_subs = subs.copy()
         if self.require_challenge:
-            subs["password"] = bytestostr(self.unxor_response(caps))
+            password = bytestostr(self.unxor_response(caps))
+            subs["password"] = password
+            log_subs["password"] = obsc(password)
         cmd = tuple(shellsub(v, subs) for v in self.command)
-        log("authenticate(..) shellsub(%s)=%r", self.command, cmd)
+        # the same command, without the password:
+        log_cmd = tuple(shellsub(v, log_subs) for v in self.command)
+        log("authenticate(..) shellsub(%s)=%r", self.command, log_cmd)
         env = get_auth_exec_env(self.display)
         log("authenticate(..) env=%s", env)
         # [self.command, info, str(self.timeout)]
         try:
             with Popen(cmd, env=env) as proc:
                 self.proc = proc
-                log(f"authenticate(..) Popen({cmd})={proc}")
+                log(f"authenticate(..) Popen({log_cmd}) pid={proc.pid}")
                 # if required, make sure we kill the command when it times out:
                 if self.timeout > 0:
                     self.timer = GLib.timeout_add(self.timeout * 1000, self.command_timedout)
-                    get_child_reaper().add_process(proc, "exec auth", cmd, True, True, self.command_ended)
+                    get_child_reaper().add_process(proc, "exec auth", log_cmd, True, True, self.command_ended)
         except OSError as e:
-            log(f"error running {cmd!r}", exc_info=True)
+            log(f"error running {log_cmd!r}", exc_info=True)
             log.error("Error: cannot run exec authentication module command")
-            log.error(f" {cmd!r}")
+            log.error(f" {log_cmd!r}")
             log.estr(e)
             return False
         except ValueError as e:
             # an argument that cannot be passed to a command,
-            # ie: a `${password}` decoded from the client's response which contains a NUL byte,
-            # don't log the command line here since it may contain that password:
-            log(f"error running {cmd!r}", exc_info=True)
+            # ie: a `${password}` decoded from the client's response which contains a NUL byte:
+            log(f"error running {log_cmd!r}", exc_info=True)
             log.error("Error: invalid exec authentication module command arguments")
             log.estr(e)
             return False
         v = proc.returncode
-        log(f"authenticate(..) returncode({cmd})={v}")
+        log(f"authenticate(..) returncode({log_cmd})={v}")
         if self.timeout_event:
             return False
         return v == 0
 
     def command_ended(self, *args) -> None:
         t = self.timer
-        log(f"exec auth.command_ended{args} timer={t}")
+        log(f"exec auth.command_ended(..) timer={t}")
         if t:
             self.timer = 0
             GLib.source_remove(t)
 
     def command_timedout(self) -> None:
         proc = self.proc
-        log(f"exec auth.command_timedout() proc={proc}")
+        log(f"exec auth.command_timedout() pid={proc.pid if proc else 0}")
         self.timeout_event = True
         self.timer = 0
         stop_proc(proc, "exec authentication command")
