@@ -11,6 +11,7 @@ import binascii
 from xpra.os_util import hexstr, memoryview_to_bytes
 from xpra.codecs import loader
 from xpra.codecs.codec_checks import make_test_image
+from xpra.codecs.image_wrapper import ImageWrapper
 
 
 def h2b(s):
@@ -28,6 +29,28 @@ def cmpp(p1, p2):
 
 
 class Test_CSC_Colorspace(unittest.TestCase):
+
+    def test_yuv420p_to_rgb_odd_dimensions(self):
+        csc_mod = loader.load_codec("csc_cython")
+        if not csc_mod:
+            self.skipTest("csc_cython is not available")
+        for width, height in ((2, 2), (3, 3), (5, 4)):
+            with self.subTest(size=(width, height)):
+                chroma_width = (width+1)//2
+                chroma_height = (height+1)//2
+                planes = (bytes([128])*(width*height),
+                          bytes([128])*(chroma_width*chroma_height),
+                          bytes([128])*(chroma_width*chroma_height))
+                image = ImageWrapper(0, 0, width, height, planes, "YUV420P", 24,
+                                     (width, chroma_width, chroma_width), 1, ImageWrapper.PLANAR_3)
+                converter = csc_mod.ColorspaceConverter()
+                converter.init_context(width, height, "YUV420P", width, height, "RGBX")
+                output = converter.convert_image(image)
+                try:
+                    self.assertGreaterEqual(len(output.get_pixels()), output.get_rowstride()*height)
+                finally:
+                    output.free()
+                    converter.clean()
 
     def test_r210_to_YUV420P(self):
         csc_mod = loader.load_codec("csc_cython")

@@ -8,6 +8,7 @@
   * [release connection capacity when an HTTP request takes over a socket](https://github.com/Xpra-org/xpra/commit/2a01dc9780a2fb153fab8bf0b26c82312ab97985)
   * [limit QUIC WebSocket and WebTransport streams when connection capacity is exhausted](https://github.com/Xpra-org/xpra/commit/e2cb65530a28c98c8e432c69f8c532fb745caaa4)
 * 🌈 Encodings:
+  * [avoid out-of-bounds chroma reads when converting small or odd-sized YUV420P images](https://github.com/Xpra-org/xpra/commit/6210f3d2e7)
   * [check the size of every V4L2 webcam colour plane before copying it](https://github.com/Xpra-org/xpra/commit/e033cafad1)
   * [reject unsafe image dimensions and short pixel buffers before native conversion and decoding](https://github.com/Xpra-org/xpra/commit/a0450f8aef39b3a9eb514874ab2b1bbf10147ed3)
 * SSL:

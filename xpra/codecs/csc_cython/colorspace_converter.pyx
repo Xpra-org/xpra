@@ -842,8 +842,8 @@ cdef class ColorspaceConverter:
         cdef unsigned char *Vbuf = <unsigned char *> py_buf[2].buf
 
         #we process 4 pixels at a time:
-        cdef unsigned int workw = roundup(dst_width//2, 2)
-        cdef unsigned int workh = roundup(dst_height//2, 2)
+        cdef unsigned int workw = roundup(dst_width, 2)//2
+        cdef unsigned int workh = roundup(dst_height, 2)//2
         #from now on, we can release the gil:
         with nogil:
             for y in range(workh):
