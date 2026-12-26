@@ -174,6 +174,44 @@ class TestShellsub(unittest.TestCase):
     def test_unknown_var_unchanged(self):
         self.assertEqual(shellsub("$UNKNOWN", {"OTHER": "x"}), "$UNKNOWN")
 
+    def test_longer_names_are_not_replaced(self):
+        subs = {"HOME": "/home/user", "USER": "user"}
+        for text, expected in (
+            ("$HOMEBREW_PREFIX/bin", "$HOMEBREW_PREFIX/bin"),
+            ("$USER_DATA:$USER2", "$USER_DATA:$USER2"),
+            ("${HOME}BREW", "/home/userBREW"),
+            ("$HOME.$USER-$HOME", "/home/user.user-/home/user"),
+            ("$USER$HOME", "user/home/user"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(shellsub(text, subs), expected)
+
+    def test_values_are_not_interpreted(self):
+        self.assertEqual(shellsub("$DIR/x", {"DIR": r"C:\1\g<0>"}), r"C:\1\g<0>/x")
+
+    def test_values_are_not_expanded(self):
+        subs = {"username": "${password}", "password": "x$password${username}"}
+        for text, expected in (
+            ("${username}", "${password}"),
+            ("$username", "${password}"),
+            ("${password}", "x$password${username}"),
+            ("$password", "x$password${username}"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(shellsub(text, subs), expected)
+
+    def test_adjacent_variables(self):
+        # the value of one variable must not hide the end of another variable's name:
+        for text in ("$USER$UID", "$USER${UID}", "${USER}$UID"):
+            for subs in ({"USER": "bob", "UID": 1000}, {"UID": 1000, "USER": "bob"}):
+                with self.subTest(text=text, subs=subs):
+                    self.assertEqual(shellsub(text, subs), "bob1000")
+
+    def test_osexpand_keeps_longer_names(self):
+        with OSEnvContext(HOMEBREW_PREFIX="/opt/homebrew", USER_DATA="/data"):
+            self.assertEqual(env.osexpand("$HOMEBREW_PREFIX/bin"), "/opt/homebrew/bin")
+            self.assertEqual(env.osexpand("$USER_DATA/$USER", actual_username="bob"), "/data/bob")
+
 
 class TestDecodeDict(unittest.TestCase):
 
