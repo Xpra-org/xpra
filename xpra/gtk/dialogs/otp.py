@@ -54,7 +54,7 @@ def load_otp_css() -> None:
 
 
 class OTPDialog(Gtk.Window):
-    def __init__(self, otp: str, lifetime: int = 30):
+    def __init__(self, otp: str, lifetime: int = 30, peer: str = ""):
         check_main_thread()
         super().__init__(title="One-Time Password")
         self.set_default_size(420, 200)
@@ -82,6 +82,12 @@ class OTPDialog(Gtk.Window):
         subtitle.set_halign(Gtk.Align.START)
         add_style_class(subtitle, "xpra-subtitle")
         main_box.pack_start(subtitle, False, False, 0)
+
+        if peer:
+            request = Gtk.Label(label=f"Requested by {peer}")
+            request.set_halign(Gtk.Align.START)
+            request.set_line_wrap(True)
+            main_box.pack_start(request, False, False, 0)
 
         # OTP display area
         otp_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -198,9 +204,10 @@ def main(args: list[str]) -> int:
         lifetime = int(args[1])
     except (ValueError, IndexError):
         lifetime = 30
+    peer = args[2] if len(args) > 2 else ""
 
     quit_on_signals("otp")
-    win = OTPDialog(otp=otp, lifetime=lifetime)
+    win = OTPDialog(otp=otp, lifetime=lifetime, peer=peer)
     win.set_position(Gtk.WindowPosition.CENTER)
     win.show_all()
     gtk_main()

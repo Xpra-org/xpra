@@ -179,6 +179,7 @@ to authorized users. If a client can reach the Xpra listener directly, it can su
 Beware when mixing environment variables and password files as the latter may contain a trailing newline character whereas the former often do not.
 
 The `otpscreen` module accepts the following options: `mode` (`digits`, `alpha` or `alphanumeric`, default `digits`), `count` (number of characters in the generated secret, default `6`), `timeout` (how long the code is valid, in seconds, default `120`), and `display` (which display to open the dialog on, default `auto` which reuses the server's saved `DISPLAY` / `WAYLAND_DISPLAY`).
+The dialog shows the address of the client that is connecting: do not give out the code if you don't recognize it.
 Every connection opens a new dialog with a new code, so the number of guesses is not limited: chain the `ratelimit` module **before** `otpscreen`, as in the example above, so that clients that keep sending the wrong code are rejected before another dialog is opened.
 Clients that disconnect without sending a code are not counted as failures and can still open dialogs, and local clients are never rate limited (see _rate limiting_ below).
 

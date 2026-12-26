@@ -10,7 +10,8 @@ import unittest
 from subprocess import PIPE, Popen
 from unittest.mock import MagicMock, patch
 
-from xpra.auth.otpscreen import Authenticator, gen_secret
+from xpra.auth.otpscreen import Authenticator, gen_secret, get_peer
+from xpra.net.bytestreams import SocketConnection
 from xpra.net.digest import gendigest, get_digests, get_salt, get_salt_digests
 from xpra.util.objects import typedict
 
@@ -101,6 +102,23 @@ class OTPScreenTest(unittest.TestCase):
         self.assertIsNone(proc.poll())
         self.assertTrue(self.respond(auth, auth.secret))
         self.assertNotEqual(proc.wait(10), 0)
+
+    def test_get_peer(self):
+        for local, remote, expected in (
+                (("10.0.0.1", 10000), ("10.0.0.2", 5000), "10.0.0.2:5000"),
+                (("::1", 10000, 0, 0), ("fe80::2", 5000, 0, 3), "[fe80::2]:5000"),
+                ("/run/xpra/socket", "", "socket socket:/run/xpra/socket"),
+        ):
+            conn = SocketConnection(None, local, remote, local, "socket")
+            self.assertEqual(get_peer(conn), expected)
+        self.assertEqual(get_peer(None), "")
+
+    def test_dialog_shows_peer(self):
+        conn = SocketConnection(None, ("10.0.0.1", 10000), ("10.0.0.2", 5000), "", "tcp")
+        # these values come from the client:
+        remote = {"hostname": "trusted", "username": "admin"}
+        self.begin(connection=conn, remote=remote, timeout=60)
+        self.assertEqual(self.commands[0][-4:], ["otp", "-", "60", "10.0.0.2:5000"])
 
     def test_secret_is_not_logged(self):
         with patch("xpra.auth.otpscreen.log") as log:

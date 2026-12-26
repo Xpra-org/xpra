@@ -12,6 +12,7 @@ from collections.abc import Sequence, Callable
 from xpra.util.system import stop_proc
 from xpra.auth.common import get_auth_exec_env
 from xpra.auth.sys_auth_base import SysAuthenticator, log
+from xpra.net.common import pretty_socket
 from xpra.platform.paths import get_nodock_command
 from xpra.util.objects import typedict
 
@@ -28,9 +29,19 @@ def gen_secret(mode: str, count: int) -> str:
     return "".join(secrets.choice(options) for _ in range(count))
 
 
+def get_peer(connection) -> str:
+    # only use the address of the socket:
+    # the hostname and username sent by the client cannot be trusted
+    remote = getattr(connection, "remote", None)
+    if remote and isinstance(remote, (tuple, list)):
+        # IPv6 addresses have 4 elements
+        return pretty_socket(remote[:2])
+    return str(connection or "")
+
+
 class Authenticator(SysAuthenticator):
 
-    __slots__ = ("count", "display", "gid", "mode", "otp_dialog", "secret", "timeout", "uid", "valid_until")
+    __slots__ = ("count", "display", "gid", "mode", "otp_dialog", "peer", "secret", "timeout", "uid", "valid_until")
 
     def __init__(self, **kwargs):
         log("otpscreen.Authenticator(%s)", kwargs)
@@ -38,6 +49,7 @@ class Authenticator(SysAuthenticator):
         self.count = int(kwargs.pop("count", 6))
         self.timeout = int(kwargs.pop("timeout", 120))
         self.display = kwargs.pop("display", "auto")
+        self.peer = get_peer(kwargs.get("connection"))
         super().__init__(**kwargs)
         self.uid = -1
         self.gid = -1
@@ -72,6 +84,8 @@ class Authenticator(SysAuthenticator):
         self.secret = gen_secret(self.mode, self.count)
         self.valid_until = monotonic() + self.timeout
         cmd = get_nodock_command() + ["otp", "-", str(self.timeout)]
+        if self.peer:
+            cmd.append(self.peer)
         env = get_auth_exec_env(self.display)
         log("otp dialog: Popen(%s, %s)", cmd, env)
         self.otp_dialog = Popen(cmd, stdin=PIPE, env=env, universal_newlines=True)
