@@ -116,6 +116,10 @@ class ScramAuthTest(unittest.TestCase):
         auth, _handler = self.scram_roundtrip("secret", data, mechanisms="SCRAM-SHA-256")
         assert auth.get_sessions()[2] == [":100"]
 
+    def test_duplicate_username_is_rejected(self):
+        auth = self.make_authenticator("foo|one|1000|1000|:10\nfoo|two|1001|1001|:11\n")
+        self.assertEqual(auth.get_auth_info()[:4], ("one", 1000, 1000, [":10"]))
+
     def test_wrong_password_fails(self):
         auth = self.make_authenticator("secret", mechanisms="SCRAM-SHA-256")
         handler = self.make_handler("wrong", mechanisms="SCRAM-SHA-256")

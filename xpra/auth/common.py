@@ -171,8 +171,7 @@ def parse_auth_line(line: str) -> AuthLine:
     return username, password, uid, gid, displays, env_options, session_options
 
 
-def parse_filedata(data: str, password_filename: str = "", allow_plain: bool = False,
-                   reject_duplicates: bool = False) -> str | dict[str, AuthLine]:
+def parse_filedata(data: str, password_filename: str = "", allow_plain: bool = False) -> str | dict[str, AuthLine]:
     if not data.strip():
         return "" if allow_plain else {}
     # keep the line numbers of the file, for the error messages:
@@ -191,7 +190,7 @@ def parse_filedata(data: str, password_filename: str = "", allow_plain: bool = F
             log.estr(e)
             continue
         username = entry[0]
-        if reject_duplicates and username in auth_data:
+        if username in auth_data:
             log.error(f"Error: duplicate entry for username {username!r} in {password_filename!r}")
             continue
         auth_data[username] = entry

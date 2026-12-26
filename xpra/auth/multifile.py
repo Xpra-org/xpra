@@ -22,7 +22,7 @@ class Authenticator(FileAuthenticatorBase):
         self.sessions: SessionData | None = None
 
     def parse_filedata(self, data: str) -> dict[str, AuthLine]:
-        return parse_filedata(data, self.password_filename, reject_duplicates=True)
+        return parse_filedata(data, self.password_filename)
 
     def get_auth_info(self) -> AuthLine | None:
         self.load_password_file()

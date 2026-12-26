@@ -85,6 +85,15 @@ class TestMultifileRegistry(unittest.TestCase):
         r = MultifileRegistry(filename=path)
         self.assertIsNotNone(r.lookup(FakeAuth(username="alice")))
 
+    def test_duplicate_matches_authentication(self):
+        # the registry must use the same entry as the authentication module:
+        from xpra.auth.multifile import Authenticator
+        path = self._make_file("alice|one|1000|1000|:10||\nalice|two|1001|1001|:11||\n")
+        entry = Authenticator(username="alice", filename=path).get_auth_info()
+        self.assertEqual(entry[:5], ("alice", "one", 1000, 1000, [":10"]))
+        s = MultifileRegistry(filename=path).lookup(FakeAuth(username="alice"))
+        self.assertEqual((s.uid, s.gid, s.displays), (1000, 1000, [":10"]))
+
 
 class TestSocketRegistry(unittest.TestCase):
 

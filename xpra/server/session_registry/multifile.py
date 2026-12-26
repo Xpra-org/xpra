@@ -17,7 +17,7 @@ mapping.
 
 import os
 
-from xpra.auth.common import parse_auth_line
+from xpra.auth.common import parse_filedata
 from xpra.server.session_registry import Session, SessionRegistry
 from xpra.log import Logger
 
@@ -41,25 +41,14 @@ class Registry(SessionRegistry):
         if not self.filename or not os.path.exists(self.filename):
             log.error(f"Error: multifile session registry: file {self.filename!r} not found")
             return {}
-        out: dict[str, tuple] = {}
         try:
             with open(self.filename, encoding="utf8") as f:
                 data = f.read()
         except OSError as e:
             log.error(f"Error reading {self.filename!r}: {e}")
             return {}
-        for i, line in enumerate(data.splitlines(), start=1):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            try:
-                entry = parse_auth_line(line)
-            except Exception as e:
-                log(f"parsing error at line {i}", exc_info=True)
-                log.error(f"Error: {self.filename!r} line {i}: {e}")
-                continue
-            out[entry[0]] = entry
-        return out
+        # same parser as the authentication modules, so that they always agree on the entry to use:
+        return parse_filedata(data, self.filename)
 
     def lookup(self, authenticator, client_caps=None) -> Session | None:
         username = getattr(authenticator, "username", "")
