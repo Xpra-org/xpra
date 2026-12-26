@@ -114,11 +114,12 @@ def redact_uri(uri: str) -> str:
 
 
 def convert(text: str) -> float | str:
-    return float(text) if text.isdigit() else text
+    # `isdigit()` also accepts characters that `float` cannot parse, ie: superscripts
+    return float(text) if text.isdecimal() else text
 
 
 def alphanum(key: str) -> list:
-    return [convert(c) for c in re.split(r'([-+]?\d+\.?\d*)', key)]
+    return [convert(c) for c in re.split(r"(\d+)", key)]
 
 
 def sort_human(lst: list[str]) -> list:
