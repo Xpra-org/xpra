@@ -442,6 +442,16 @@ class TestSortHuman(unittest.TestCase):
         self.assertIs(returned, lst)
         self.assertEqual(lst, ["a", "b"])
 
+    def test_dash_is_not_a_sign(self):
+        lst = ["wayland-10", "wayland-2", "wayland-1"]
+        self.assertEqual(sort_human(lst), ["wayland-1", "wayland-2", "wayland-10"])
+
+    def test_mixed_numbers(self):
+        self.assertEqual(sort_human([":10.0", ":2", ":1.5"]), [":1.5", ":2", ":10.0"])
+
+    def test_superscript(self):
+        self.assertEqual(sort_human(["m1\u00b2", "m1"]), ["m1", "m1\u00b2"])
+
 
 class TestSortedNicely(unittest.TestCase):
 
@@ -454,6 +464,9 @@ class TestSortedNicely(unittest.TestCase):
         items = [b"z", b"a", b"m"]
         result = list(sorted_nicely(items))
         self.assertEqual(result, [b"a", b"m", b"z"])
+
+    def test_superscript(self):
+        self.assertEqual(sorted_nicely(["m1\u00b2", "m1"]), ["m1", "m1\u00b2"])
 
     def test_does_not_modify_original(self):
         original = ["c", "a", "b"]
