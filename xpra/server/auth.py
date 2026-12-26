@@ -221,7 +221,7 @@ class AuthenticationManager(StubSubsystem):
                 return False
             except Exception as e:
                 log(f"instantiating authenticator for {socktype}", exc_info=True)
-                log.error(f"Error instantiating authenticators for {proto.socket_type} connection:")
+                log.error(f"Error instantiating authenticators for {socktype} connection:")
                 log.estr(e)
                 self.auth_failed(proto, str(e))
                 return False

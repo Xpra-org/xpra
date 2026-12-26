@@ -237,6 +237,12 @@ class TestSecureChannel(unittest.TestCase):
     def test_socket_type_authentication(self):
         self.manager.auth_classes["tcp"] = get_auth_modules("tcp", ["password(value=foo)"])
         self.assertTrue(self.handshake(self.make_channel(), SecureChannel(True, password=b"foo")))
+        # upgraded connections still use the modules of the listener:
+        self.manager.auth_classes["ssl"] = get_auth_modules("ssl", ["password(value=bar)"])
+        for password in (b"foo", b"bar"):
+            conn = SimpleNamespace(socktype="ssl", socktype_wrapped="tcp", remote=("192.168.1.1", 1000), options={})
+            channel = self.manager.make_secure_channel(EncryptionOptions(b"", 0), conn)
+            self.assertEqual(self.handshake(channel, SecureChannel(True, password=password)), password == b"foo")
 
     def test_no_password(self):
         self.manager.auth_classes["tcp"] = ()
@@ -259,6 +265,20 @@ class TestSecureChannel(unittest.TestCase):
 
 
 class TestVerifyAuth(unittest.TestCase):
+
+    def test_setup_error_shows_the_listener_type(self):
+        manager = make_server()
+        # ie: a websocket client connected to a tcp socket uses `tcp-auth`
+        conn = SimpleNamespace(socktype="wss", socktype_wrapped="tcp", options={})
+        proto = MagicMock(_conn=conn, socket_type="wss", authenticators=(), authentication_failed=False)
+        proto.is_closed.return_value = False
+        with patch.object(type(manager), "make_authenticators", side_effect=RuntimeError("test")) as make, \
+                patch.object(type(manager), "auth_failed") as auth_failed, \
+                patch("xpra.server.auth.log") as log:
+            self.assertFalse(manager.init_authenticators(proto, typedict()))
+        make.assert_called_once_with("tcp", {}, conn)
+        auth_failed.assert_called_once_with(proto, "test")
+        self.assertIn("for tcp connection", log.error.call_args.args[0])
 
     def test_keycloak_requires_encryption(self):
         manager = make_server()
