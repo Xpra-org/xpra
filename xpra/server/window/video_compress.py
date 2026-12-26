@@ -93,13 +93,15 @@ def parse_scaling_options_str(scaling_options_str: str) -> tuple:
         try:
             if option.find("%") > 0:
                 v = float(option[:option.find("%")])/100
-                vs_options.append(v.as_integer_ratio())
+                num, den = v.as_integer_ratio()
             elif option.find("/") < 0:
                 v = float(option)
-                vs_options.append(v.as_integer_ratio())
+                num, den = v.as_integer_ratio()
             else:
-                num, den = option.strip().split("/")
-                vs_options.append((int(num), int(den)))
+                num, den = (int(x) for x in option.strip().split("/"))
+            if num <= 0 or den <= 0:
+                raise ValueError("scaling values must be positive")
+            vs_options.append((num, den))
         except ValueError:
             scalinglog.warn("Warning: invalid scaling string '%s'", option.strip())
     if vs_options:

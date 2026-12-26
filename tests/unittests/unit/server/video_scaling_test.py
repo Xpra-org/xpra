@@ -110,6 +110,12 @@ class TestScalingOptions(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(video_compress.parse_scaling_options_str(value), expected)
 
+    def test_scaling_options_must_be_positive(self):
+        for value in ("0", "0%", "0/1", "1/0", "-1", "-50%", "-1/2", "-1/-2"):
+            with self.subTest(value=value), patch.object(video_compress, "scalinglog") as log:
+                self.assertEqual(video_compress.parse_scaling_options_str(f"{value},1/2"), ((1, 2), ))
+                log.warn.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
