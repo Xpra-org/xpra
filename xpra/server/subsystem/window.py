@@ -123,7 +123,8 @@ class WindowServer(StubSubsystem):
         ac("resize", "resize a window", min_args=3, max_args=3, validation=[int, int, int])
         ac("moveresize", "move and resize a window", min_args=5, max_args=5, validation=[int, int, int, int, int])
         ac("scaling-control", "set the scaling-control aggressiveness (from 0 to 100)", min_args=1, validation=[from0to100])
-        ac("scaling", "set a specific scaling value", min_args=1, validation=[parse_scaling_value])
+        ac("scaling", "set a specific scaling value, ie: '50%', '2/3' or '3/2' - a single number is a divisor: '2' is '1/2'",
+           min_args=1, validation=[parse_scaling_value])
         ac("auto-refresh", "set a specific auto-refresh value", min_args=1, validation=[float])
         ac("refresh", "refresh some or all windows", min_args=0)
         ac("encoding", "picture encoding", min_args=2)

@@ -43,7 +43,7 @@ class ControlCommandErrorsTest(unittest.TestCase):
         for command in ("focus", "map", "unmap"):
             self.check_error("not enough arguments", command)
         self.check_error("not enough arguments", "encoding", "add")
-        for value, expected in (("3:2", "cannot upscale"), ("0", "must be positive"), ("foo", "foo")):
+        for value, expected in (("0", "must be positive"), ("0%", "must be positive"), ("foo", "foo")):
             self.check_error(expected, "scaling", value)
         self.check_error("invalid property type 'bool', must be one of: int, float",
                          "client-property", "1", "uuid", "name", "value", "bool")

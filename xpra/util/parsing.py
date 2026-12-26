@@ -283,8 +283,6 @@ def parse_scaling_value(v) -> tuple[int, int] | None:
     if len(values) == 1:
         ret = 1, values[0]
     else:
-        if values[0] > values[1]:
-            raise ValueError(f"invalid scaling value {v!r}: cannot upscale")
         ret = values[0], values[1]
     return ret
 
