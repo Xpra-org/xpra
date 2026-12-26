@@ -38,6 +38,8 @@ class TestContentGuesser(unittest.TestCase):
         self.assertEqual(set(defs["title"].values()), {("helloworld", "text"), ("C#", "audio+video")})
         self.assertEqual(parse_content_categories_file(("audio:audio   #some comments here", "video: video")),
                          {"audio": "audio", "video": "video"})
+        self.assertEqual(content_guesser.parse_content_parent(("bash: text   #some comments: here", "python:video")),
+                         {"bash": "text", "python": "video"})
 
     def test_command_and_parent_guessing(self):
         class FakeWindow:

@@ -352,7 +352,8 @@ def parse_content_parent(lines) -> dict[str, str]:
     for line in lines:
         parts = line.split(":", 1)
         if len(parts) == 2:
-            v[parts[0].strip()] = parts[1].strip()
+            # ie: "bash: text   #some comments here" -> "bash", "text"
+            v[parts[0].strip()] = parts[1].split("#", 1)[0].strip()
     return v
 
 
