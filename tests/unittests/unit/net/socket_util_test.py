@@ -272,6 +272,9 @@ class TestParseBindIp(unittest.TestCase):
             pass
         else:
             raise AssertionError("expected InitException for missing port")
+        # the options can also contain a ":"
+        with self.assertRaises(InitException):
+            parse_bind_ip(["127.0.0.1,auth=file:filename=password.txt"])
 
     def test_invalid_port_raises(self):
         try:
@@ -500,8 +503,8 @@ class TestParseBindVsock(unittest.TestCase):
     def test_invalid_port(self):
         try:
             parse_bind_vsock(["2:notaport"])
-        except ValueError:
-            pass
+        except ValueError as e:
+            assert "'notaport'" in str(e), f"unexpected message: {e}"
         else:
             raise AssertionError("expected ValueError for non-integer port")
 
