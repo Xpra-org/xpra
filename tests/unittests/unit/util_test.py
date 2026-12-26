@@ -579,6 +579,17 @@ class TestParseFunctionCall(unittest.TestCase):
         name, args = parse_function_call('fn(mode="fast")')
         self.assertEqual(args["mode"], "fast")
 
+    def test_commas_within_values(self):
+        for text, expected in (
+            ("fn(size=(3, 3), p=1)", {"size": (3, 3), "p": 1}),
+            ("fn(size=[5, 9],sigma=(0.1, 2.0))", {"size": [5, 9], "sigma": (0.1, 2.0)}),
+            ("fn(d={'a': (1, 2)}, p=1)", {"d": {"a": (1, 2)}, "p": 1}),
+            ("fn(text='a,(b', p=1)", {"text": "a,(b", "p": 1}),
+            ("fn(mode=fast, p=1)", {"mode": "fast", "p": 1}),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(parse_function_call(text), ("fn", expected))
+
     def test_whitespace_around_name(self):
         name, args = parse_function_call("  fn  (x=1)")
         self.assertEqual(name, "fn")
