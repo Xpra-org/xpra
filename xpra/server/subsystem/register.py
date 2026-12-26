@@ -121,14 +121,15 @@ class RegisterSubsystem(StubSubsystem):
             try:
                 desc = parse_display_name(opts, uri)
             except Exception as e:
-                log("parse_display_name(%r) failed", uri, exc_info=True)
-                log.warn("Warning: ignoring invalid --register %s: %s", uri, e)
+                safe_uri = redact_uri(uri)
+                log("parse_display_name(%r) failed", safe_uri, exc_info=True)
+                log.warn("Warning: ignoring invalid --register %s: %s", safe_uri, e)
                 continue
             self._descs[uri] = desc
 
     def setup(self) -> None:
         for uri, desc in self._descs.items():
-            t = start_thread(self._registration_loop, f"register({uri})", daemon=True, args=(uri, desc))
+            t = start_thread(self._registration_loop, f"register({redact_uri(uri)})", daemon=True, args=(uri, desc))
             self._threads.append(t)
 
     def cleanup(self) -> None:
@@ -152,6 +153,7 @@ class RegisterSubsystem(StubSubsystem):
             }
 
     def _registration_loop(self, uri: str, desc: dict) -> None:
+        safe_uri = redact_uri(uri)
         backoff = INITIAL_BACKOFF
         while not self._shutdown.is_set():
             handed_off = False
@@ -160,10 +162,10 @@ class RegisterSubsystem(StubSubsystem):
                 if ok:
                     backoff = INITIAL_BACKOFF
                 else:
-                    log("registration with %r ended without ack", uri)
+                    log("registration with %r ended without ack", safe_uri)
             except Exception as e:
-                log("registration with %r failed", uri, exc_info=True)
-                log.warn("Warning: --register %s failed: %s", uri, e)
+                log("registration with %r failed", safe_uri, exc_info=True)
+                log.warn("Warning: --register %s failed: %s", safe_uri, e)
             if handed_off:
                 # the registration was consumed by a client — re-dial
                 # immediately so the slot stays warm
@@ -173,10 +175,10 @@ class RegisterSubsystem(StubSubsystem):
             backoff = min(backoff * 2, MAX_BACKOFF)
 
     def _attempt_registration(self, uri: str, desc: dict) -> tuple[bool, bool]:
-        log("register: dialling %r (%s)", uri, desc)
+        log("register: dialling %r", redact_uri(uri))
         conn = connect_to(desc)
         if conn is None:
-            log.warn("Warning: register failed: cannot connect to %r", uri)
+            log.warn("Warning: register failed: cannot connect to %r", redact_uri(uri))
             return False, False
         conn.timeout = CONNECT_TIMEOUT
         password = desc.get("password", "")
