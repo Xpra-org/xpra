@@ -218,12 +218,23 @@ class TestNewHttpHandler(unittest.TestCase):
                 for port in (5000, 5001):
                     conn = connect(("10.0.0.2", port), protocol, extra)
                     assert conn.remote == ("10.0.0.2", port)
+                    # The server uses this endpoint when logging disconnections.
+                    assert conn.get_info()["endpoint"] == ("10.0.0.2", port)
                     limiter = ratelimit(conn)
                     assert limiter.authenticate(typedict())
                     limiter.auth_failed()
                 assert not ratelimit(connect(("10.0.0.2", 5002), protocol, extra)).authenticate(typedict())
                 # other clients are not affected:
                 assert ratelimit(connect(("10.0.0.3", 5000), protocol, extra)).authenticate(typedict())
+
+    def test_ipv6_client_address(self):
+        for protocol, extra in (("websocket", [XPRA_SUBPROTOCOL]), ("webtransport", [])):
+            with self.subTest(protocol=protocol):
+                p = self._make_protocol_with_http()
+                p.client_address = ("::1", 5000, 0, 0)
+                conn = p.new_http_handler(self._make_headers_event("CONNECT", "/", protocol=protocol, extra=extra))
+                assert conn.remote == p.client_address
+                assert conn.get_info()["endpoint"] == ("::1", 5000)
 
     def test_too_many_connections(self):
         # websocket and WebTransport streams count towards the connection limit:
@@ -336,7 +347,7 @@ class TestClientAddress(unittest.TestCase):
         client = QuicConnection(configuration=QuicConfiguration(alpn_protocols=H3_ALPN, is_client=True, verify_mode=0))
         config = QuicConfiguration(alpn_protocols=H3_ALPN, is_client=False)
         config.certificate, config.private_key = make_certificate()
-        xpra_server = MagicMock(http_origin="auto", http_hosts=DEFAULT_HTTP_HOSTS)
+        xpra_server = MagicMock(http_origin="auto")
         xpra_server.too_many_connections.return_value = False
         server = HttpServerProtocol(QuicConnection(
             configuration=config,
