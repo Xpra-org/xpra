@@ -1314,7 +1314,7 @@ class ApplicationWindow:
             if host.find("@") > 0:
                 username, host = host.rsplit("@", 1)
                 if username.find(":") > 0:
-                    username, password = username.rsplit(":", 1)
+                    username, password = username.split(":", 1)
                     props["password"] = password
                 props["username"] = username
             if host.find(":") > 0:

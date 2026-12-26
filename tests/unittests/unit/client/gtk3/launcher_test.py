@@ -38,6 +38,7 @@ class LauncherTest(unittest.TestCase):
                 "mode": "tcp", "host": "host", "port": 10000, "path": "10",
                 "username": "user", "password": "pass", "quality": 20,
             }),
+            ("tcp://user:a:b@host:10000/", {"host": "host", "port": 10000, "username": "user", "password": "a:b"}),
         ):
             with self.subTest(url=url):
                 app = launcher.ApplicationWindow()
