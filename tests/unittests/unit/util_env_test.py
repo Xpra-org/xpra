@@ -174,6 +174,25 @@ class TestShellsub(unittest.TestCase):
     def test_unknown_var_unchanged(self):
         self.assertEqual(shellsub("$UNKNOWN", {"OTHER": "x"}), "$UNKNOWN")
 
+    def test_longer_names_are_not_replaced(self):
+        subs = {"HOME": "/home/user", "USER": "user"}
+        for text, expected in (
+            ("$HOMEBREW_PREFIX/bin", "$HOMEBREW_PREFIX/bin"),
+            ("$USER_DATA:$USER2", "$USER_DATA:$USER2"),
+            ("${HOME}BREW", "/home/userBREW"),
+            ("$HOME.$USER-$HOME", "/home/user.user-/home/user"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(shellsub(text, subs), expected)
+
+    def test_values_are_not_interpreted(self):
+        self.assertEqual(shellsub("$DIR/x", {"DIR": r"C:\1\g<0>"}), r"C:\1\g<0>/x")
+
+    def test_osexpand_keeps_longer_names(self):
+        with OSEnvContext(HOMEBREW_PREFIX="/opt/homebrew", USER_DATA="/data"):
+            self.assertEqual(env.osexpand("$HOMEBREW_PREFIX/bin"), "/opt/homebrew/bin")
+            self.assertEqual(env.osexpand("$USER_DATA/$USER", actual_username="bob"), "/data/bob")
+
 
 class TestDecodeDict(unittest.TestCase):
 

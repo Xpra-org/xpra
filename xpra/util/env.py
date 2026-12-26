@@ -112,8 +112,9 @@ def shellsub(s: str, subs: dict) -> str:
     for var, value in subs.items():
         try:
             vstr = str(value)
-            s = s.replace(f"${var}", vstr)
             s = s.replace("${%s}" % var, vstr)
+            # don't match the start of a longer name, ie: `$HOME` in `$HOMEBREW_PREFIX`
+            s = re.sub(rf"\${re.escape(var)}(?![A-Za-z0-9_])", lambda _match, vstr=vstr: vstr, s)
         except (TypeError, ValueError):
             msg = f"failed to substitute {var!r} with value {value!r} ({type(value)}) in {s!r}"
             raise ValueError(msg) from None
