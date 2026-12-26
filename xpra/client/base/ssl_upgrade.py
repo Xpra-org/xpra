@@ -11,6 +11,7 @@ from xpra.exit_codes import ExitCode
 from xpra.config import InitExit
 from xpra.net.packet_type import SSL_UPGRADE
 from xpra.util.env import envint
+from xpra.util.parsing import FALSE_OPTIONS
 from xpra.log import Logger
 
 log = Logger("ssl")
@@ -126,21 +127,26 @@ class SSLUpgrade(StubClientSubsystem):
     """
     Adds ability to upgrade connections to ssl
     """
-    __slots__ = ("server_cert_data", "server_pin_data", "upgrade_pending")
+    __slots__ = ("enabled", "server_cert_data", "server_pin_data", "upgrade_pending")
     PREFIX = "ssl-upgrade"
 
     def __init__(self, client=None) -> None:
         super().__init__(client)
+        self.enabled = True
         self.server_cert_data = b""
         self.server_pin_data = b""
         self.upgrade_pending = False
+
+    def init(self, opts) -> None:
+        # most subcommands load this subsystem without calling `set_client_features`:
+        self.enabled = not any(str(v).lower() in FALSE_OPTIONS for v in (opts.ssl, opts.ssl_upgrade))
 
     def is_encrypted(self) -> bool:
         # a new connection would not have the encrypted channel:
         return bool(getattr(self.client._protocol, "secure_channel", None))
 
     def get_caps(self) -> dict[str, bool]:
-        return {} if self.is_encrypted() else {"ssl-upgrade": True}
+        return {"ssl-upgrade": True} if self.enabled and not self.is_encrypted() else {}
 
     def parse_server_capabilities(self, c: typedict) -> bool:  # pylint: disable=unused-argument
         self.remove_packet_handlers(SSL_UPGRADE)
@@ -148,7 +154,7 @@ class SSLUpgrade(StubClientSubsystem):
 
     @packet_handler(SSL_UPGRADE, early=True)
     def _process_ssl_upgrade(self, packet: Packet) -> None:
-        if self.is_encrypted():
+        if not self.enabled or self.is_encrypted():
             self.client.warn_and_quit(ExitCode.SSL_FAILURE, "unexpected SSL upgrade offer")
             return
         if self.upgrade_pending:

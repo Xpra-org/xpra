@@ -88,6 +88,9 @@ enabled. Omitting it or setting it to false prevents the server from offering
 this upgrade. `--ssl-upgrade=yes` permits an upgrade; the connection stays plain
 TCP if the server does not offer one.
 
+`xpra attach` needs `--ssl-upgrade=yes`, but most other subcommands (ie: `xpra info`, `xpra stop`)
+accept upgrades by default. Use `--ssl-upgrade=no` or `--ssl=no` to prevent it.
+
 Upgrade certificate data is limited to 256 KiB and 16 certificates by default.
 These limits can be adjusted with `XPRA_SSL_UPGRADE_MAX_CERT_DATA_SIZE` and
 `XPRA_SSL_UPGRADE_MAX_CERTIFICATES`.

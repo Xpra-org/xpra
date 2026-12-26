@@ -12,7 +12,9 @@ from xpra.client.base.ssl_upgrade import (
     SSLUpgrade, MAX_CERT_DATA_SIZE, MAX_CERTIFICATES,
     confirm_ssl_upgrade_pin, get_ssl_upgrade_options, get_ssl_upgrade_pin, verify_ssl_upgrade_socket,
 )
+from xpra.client.base.command import DetachXpraClient, InfoXpraClient, StopXpraClient
 from xpra.config import InitExit
+from xpra.config.defaults import make_defaults_struct
 from xpra.exit_codes import ExitCode
 from xpra.net.common import Packet
 from xpra.net.packet_type import SSL_UPGRADE
@@ -33,6 +35,33 @@ def client(options: dict | None = None) -> SSLUpgrade:
 
 
 class SSLUpgradeTest(unittest.TestCase):
+
+    def test_disabled(self) -> None:
+        for ssl, ssl_upgrade, enabled in (
+            ("auto", None, True), ("auto", True, True), ("yes", "yes", True),
+            ("auto", False, False), ("auto", "no", False), ("no", None, False), ("no", True, False),
+        ):
+            with self.subTest(ssl=ssl, ssl_upgrade=ssl_upgrade):
+                value = client()
+                value.client._protocol.secure_channel = None
+                value.init(SimpleNamespace(ssl=ssl, ssl_upgrade=ssl_upgrade))
+                self.assertEqual(value.get_caps(), {"ssl-upgrade": True} if enabled else {})
+                with patch("xpra.net.tls.file.validate_certificates", return_value=b"canonical") as validate:
+                    value._process_ssl_upgrade(Packet(SSL_UPGRADE, {"cert-data": b"certificate"}))
+                self.assertEqual(validate.called, enabled)
+                self.assertEqual(value.client.idle_add.called, enabled)
+                self.assertEqual(value.client.warn_and_quit.called, not enabled)
+
+    def test_subcommands(self) -> None:
+        # these don't use `set_client_features`
+        for cls in (InfoXpraClient, StopXpraClient, DetachXpraClient):
+            for ssl_upgrade in (None, False):
+                with self.subTest(client=cls, ssl_upgrade=ssl_upgrade):
+                    opts = make_defaults_struct()
+                    opts.ssl_upgrade = ssl_upgrade
+                    command = cls(opts)
+                    command._protocol = SimpleNamespace(secure_channel=None)
+                    self.assertEqual(command.get_subsystem("ssl-upgrade").get_caps(), {} if ssl_upgrade is False else {"ssl-upgrade": True})
 
     def test_validated_certificate_schedules_upgrade_from_main_thread(self) -> None:
         value = client()
