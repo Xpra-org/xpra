@@ -252,7 +252,7 @@ class typedict(dict):
             self._warn("expected a list or tuple value for %s but got %s: %s", k, type(v), v)
             return default_value
         if min_items is not None and len(v) < min_items:
-            self._warn("too few items in %s %s: minimum %s allowed, but got %s", type(v), k, max_items, len(v))
+            self._warn("too few items in %s %s: minimum %s allowed, but got %s", type(v), k, min_items, len(v))
             return default_value
         if max_items is not None and len(v) > max_items:
             self._warn("too many items in %s %s: maximum %s allowed, but got %s", type(v), k, max_items, len(v))
