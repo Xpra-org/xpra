@@ -274,9 +274,16 @@ draw packet to the next, so packets MUST be decoded in order.
   the packet's picture size (`scaled_size` when present).
 * `window-eos` ends all the streams of a window: the client discards its video
   decoders. The next video packet starts a new stream.
-* The server only uses B-frames for the encodings listed in `video_b_frames`. With
-  B-frames, a decoder may return no picture for some packets (`delayed`): this is not
-  an error. A packet with `paint=False` is decoded but not painted.
+* The server only uses B-frames for `video` content, and only for the encodings listed
+  in `video_b_frames`. With B-frames, a decoder may return no picture for some packets
+  (`delayed`): this is not an error. A packet with `paint=False` is decoded but not painted.
+* Frames can be `delayed` without using B-frames. If the first packet has `b-frames=False`,
+  every packet contains the next picture to show: the client SHOULD NOT let the decoder
+  queue pictures for re-ordering, this adds latency and the last ones may never be shown.
+* When a window stops updating, the server flushes the frames held back by the encoder, one
+  packet at a time. Once `delayed` is absent or zero, there are none left: the client SHOULD
+  show the last picture, even if the decoder would rather wait for another packet.
+  The next update may start a new stream.
 * There is no keyframe request packet. A client that lost its decoder state sends a
   `window-ack` with `-1` (decode error), or a `window-refresh`: the server then
   starts a new stream.

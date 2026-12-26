@@ -164,6 +164,10 @@ driver and the GPU support.
 Choose which modules are loaded at runtime with `video-decoders`.
 Use `xpra video` to see what is available on your system.
 
+The `libva`, `nvdec` and `vpl` decoders are disabled by default on Linux: they need
+to load their libraries on a thread which is [sandboxed](Seccomp.md).
+Start the client with `--seccomp=no` to use them.
+
 </section>
 
 <section class="docs-card docs-card-wide" markdown="1">
@@ -324,6 +328,38 @@ possibly lowering the framerate.
 
 Use [NVENC](NVENC.md) or another hardware encoder supported by `libva` when
 available. Hardware encoders compress very well and do so extremely quickly.
+
+</section>
+
+<section class="docs-card docs-card-wide" markdown="1">
+
+### Video latency
+
+`x264` can hold back up to 2 frames to improve compression and use more CPU cores,
+but only for windows showing `video` content. Everything else is encoded without
+any delay. B-frames are only used for `video` content, and only if all the client's
+`h264` decoders support them (`openh264` does).
+
+| Encoder | Decoder | Frames held back | Latency |
+|-|-|-|-|
+| `x264` with B-frames | `openh264` | 2 by the encoder, 2 by the decoder | 230ms |
+| `x264` | `openh264` or `libva` | 1 by the encoder | 100ms |
+| `x264` without delay | `openh264` | none | 70ms |
+| `vpl` | `libva` | none | 50ms |
+
+This is the median time from an application drawing a frame to the client showing it,
+at 640x480 and 25 fps with `speed=30`, with the client and server on the same dual
+core Intel i5-6200U. Compare the rows with each other, other systems will differ:
+each frame held back costs one frame interval (40ms at 25 fps).
+
+When the video pauses, the server waits between 150 and 500 milliseconds before
+flushing each frame that was held back, so the last picture can be late.
+The next frame then starts a new stream, which uses more bandwidth.
+
+To reduce the latency at the expense of bandwidth or framerate, set:
+
+- `XPRA_B_FRAMES=0` for the client or the server, to never use B-frames
+- `XPRA_X264_MAX_DELAYED_FRAMES=0` for the server, to never hold back any frames
 
 </section>
 
