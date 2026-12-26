@@ -92,7 +92,7 @@ def parse_scaling_options_str(scaling_options_str: str) -> tuple:
     for option in scaling_options_str.split(","):
         try:
             if option.find("%") > 0:
-                v = float(option[:option.find("%")])*100
+                v = float(option[:option.find("%")])/100
                 vs_options.append(v.as_integer_ratio())
             elif option.find("/") < 0:
                 v = float(option)
