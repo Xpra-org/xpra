@@ -30,6 +30,8 @@ from xpra.scripts.config import InitExit
 from xpra.server import ServerExitMode, core
 from xpra.server.auth import AuthenticationManager, get_auth_modules
 from xpra.server.core import ServerCore
+from xpra.server.subsystem.client_session import ClientSessionServer
+from xpra.server.subsystem.stub import StubSubsystem
 from xpra.util.objects import typedict
 from unit.test_util import silence_error
 
@@ -92,6 +94,37 @@ class TestServerCore(unittest.TestCase):
         )
         netlog.error.assert_not_called()
         proto.close.assert_not_called()
+
+    def test_queued_write_checks_readonly_after_cleanup(self):
+        for readonly in (True, False):
+            for disconnect in (True, False):
+                with self.subTest(readonly=readonly, disconnect=disconnect):
+                    server = ServerCore()
+                    queue = []
+                    server.idle_add = queue.append
+                    server.cleanup_source = Mock()
+                    client_session = server.add_subsystem(ClientSessionServer)
+                    subsystem = StubSubsystem(server)
+                    proto = Mock(_conn=None, disconnecting=False)
+                    proto.is_closed.return_value = False
+                    client_session.sources[proto] = Mock(**{"effective_readonly.return_value": readonly})
+                    apply_update = Mock()
+
+                    def update(protocol, _packet):
+                        if not subsystem.is_readonly(protocol):
+                            apply_update()
+
+                    server.add_packet_handler("test-update", update, main_thread=True)
+                    server.process_packet(proto, Packet("test-update"))
+                    self.assertEqual(len(queue), 1)
+                    if disconnect:
+                        with patch("xpra.server.core.netlog"):
+                            server.disconnect_protocol(proto, ConnectionMessage.CLIENT_REQUEST)
+                        self.assertIsNone(server.get_server_source(proto))
+                        self.assertFalse(proto.is_closed())
+                    apply_update.assert_not_called()
+                    queue.pop()()
+                    self.assertEqual(apply_update.called, not readonly and not disconnect)
 
     def test_signal_quit_does_not_log(self):
         # logging from the signal handler fails if the signal has interrupted a log write, and aborts the handler:

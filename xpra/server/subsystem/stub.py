@@ -7,6 +7,7 @@ import shlex
 from typing import Any
 from collections.abc import Callable, Sequence
 
+from xpra.net.common import is_connection_closing
 from xpra.net.constants import ConnectionMessage
 from xpra.net.dispatch import SubsystemPacketHandlers
 from xpra.util.signal_emitter import SignalEmitter
@@ -71,10 +72,9 @@ class StubSubsystem(SubsystemPacketHandlers, SignalEmitter):
             return True
         if proto is None:
             return False
-        ss = self.get_server_source(proto)
-        if ss and hasattr(ss, "effective_readonly"):
-            return ss.effective_readonly()
-        return False
+        if ss := self.get_server_source(proto):
+            return bool(getattr(ss, "effective_readonly", lambda: False)())
+        return is_connection_closing(proto)
 
     def get_packet_owner(self):
         """ packet registration goes through the owning server (see `SubsystemPacketHandlers`) """

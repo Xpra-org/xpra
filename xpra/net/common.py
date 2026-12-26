@@ -471,6 +471,11 @@ def is_connection_readonly(proto) -> bool:
     return str_to_bool(options.get("readonly", False))
 
 
+def is_connection_closing(proto) -> bool:
+    """Check whether a connection is closing or has already closed."""
+    return bool(getattr(proto, "disconnecting", False) or getattr(proto, "is_closed", noop)())
+
+
 def parse_thread_getloadavg() -> bool:
     """
     Whether the ping handlers can call `getloadavg()`, they run on the network parse thread.

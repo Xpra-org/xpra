@@ -146,6 +146,21 @@ class ChildCommandReadonlyTest(unittest.TestCase):
         server.readonly = True
         self.assertTrue(ServerCore.is_readonly(server, "proto"))
 
+    def test_is_readonly_without_a_source(self):
+        from xpra.server.core import ServerCore
+        from xpra.server.subsystem.stub import StubSubsystem
+        server = AdHocStruct()
+        server.readonly = False
+        server.get_server_source = lambda _proto: None
+        subsystem = StubSubsystem(server)
+        for disconnecting, closed in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(disconnecting=disconnecting, closed=closed):
+                proto = Mock(disconnecting=disconnecting)
+                proto.is_closed.return_value = closed
+                expected = disconnecting or closed
+                self.assertEqual(ServerCore.is_readonly(server, proto), expected)
+                self.assertEqual(subsystem.is_readonly(proto), expected)
+
 
 def main():
     unittest.main()

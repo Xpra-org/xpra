@@ -398,7 +398,8 @@ class DisabledFeaturesTest(unittest.TestCase):
         def allowed(request: str, socktype: str, readonly: bool, conn_readonly: str, *command) -> bool:
             server.readonly = readonly
             options = {"readonly": conn_readonly} if conn_readonly else {}
-            proto = Mock(_conn=SimpleNamespace(socktype=socktype, options=options))
+            proto = Mock(_conn=SimpleNamespace(socktype=socktype, options=options), disconnecting=False)
+            proto.is_closed.return_value = False
             called = []
             if request != "command":
                 server.hello_request_handlers[request] = lambda *_args: called.append(request) or True

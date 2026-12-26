@@ -24,7 +24,8 @@ from xpra.server import ServerExitMode
 from xpra.server.glib_server import GLibServer
 from xpra.util.parsing import TRUE_OPTIONS, FALSE_OPTIONS, parse_bool_or
 from xpra.net.common import (
-    is_connection_readonly, is_request_allowed, pretty_socket, has_websocket_handler, connection_close_info, HttpResponse, Packet,
+    is_connection_closing, is_connection_readonly, is_request_allowed, pretty_socket, has_websocket_handler,
+    connection_close_info, HttpResponse, Packet,
     FULL_INFO, LOG_HELLO, BACKWARDS_COMPATIBLE, MIN_PROTOCOL_VERSION,
 )
 from xpra.net.constants import MAX_PACKET_SIZE, HTTP_UNSUPORTED, IP_SOCKTYPES, ConnectionMessage
@@ -424,8 +425,12 @@ class ServerCore(GLibServer):
     def is_readonly(self, proto=None) -> bool:
         if self.readonly:
             return True
-        ss = self.get_server_source(proto) if proto else None
-        return bool(ss and getattr(ss, "effective_readonly", lambda: False)())
+        if not proto:
+            return False
+        if ss := self.get_server_source(proto):
+            return bool(getattr(ss, "effective_readonly", lambda: False)())
+        # `hello` requests don't have a source either, but their connection is still open:
+        return is_connection_closing(proto)
 
     def get_sources_by_type(self, atype=object, exclude=None) -> Sequence:
         if client_session := self.get_subsystem("client-session"):
@@ -1653,6 +1658,8 @@ class ServerCore(GLibServer):
         self.cleanup_protocol(protocol)
 
     def cleanup_protocol(self, protocol: SocketProtocol):
+        # Queued handlers may run once the source is gone, while the connection is still open.
+        protocol.disconnecting = True
         try:
             self._potential_protocols.remove(protocol)
         except ValueError:
