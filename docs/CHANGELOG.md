@@ -2,6 +2,7 @@
 
 ## [5.1.x] Unreleased
 * 🖧 Network:
+  * [redirect HTTP directory requests to their URL path without exposing server filesystem paths](https://github.com/Xpra-org/xpra/commit/8433d721cd)
   * [avoid out-of-bounds WebSocket masking on short frames and correct masking across frame fragments](https://github.com/Xpra-org/xpra/commit/92822c60b504cb39e4a79db00b9699bbbbc66e47c)
   * [release connection capacity when an HTTP request takes over a socket](https://github.com/Xpra-org/xpra/commit/2a01dc9780a2fb153fab8bf0b26c82312ab97985)
   * [limit QUIC WebSocket and WebTransport streams when connection capacity is exhausted](https://github.com/Xpra-org/xpra/commit/e2cb65530a28c98c8e432c69f8c532fb745caaa4)

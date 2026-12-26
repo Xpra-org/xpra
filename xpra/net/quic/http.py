@@ -15,7 +15,7 @@ from xpra.net.quic.common import SERVER_NAME, http_date
 from xpra.net.http.directory_listing import list_directory
 from xpra.net.http.http_handler import (
     DIRECTORY_LISTING,
-    translate_path, load_path, may_reload_headers,
+    translate_path, directory_location, load_path, may_reload_headers,
     )
 from xpra.util import ellipsizer
 from xpra.os_util import strtobytes
@@ -96,7 +96,7 @@ class HttpRequestHandler:
         if os.path.isdir(path):
             if not path.endswith('/'):
                 # redirect browser - doing basically what apache does
-                headers["Location"] = path + "/"
+                headers["Location"] = directory_location(req_path)
                 self.send_http3_response(301, headers)
                 return
             for index in "index.html", "index.htm":

@@ -145,6 +145,12 @@ def translate_path(path:str, web_root:str="/usr/share/xpra/www") -> str:
     log("translate_path(%s)=%s", s, path)
     return path
 
+def directory_location(url:str) -> str:
+    # Keep the query string, but never turn a path beginning with // into
+    # a redirect to another host.
+    path, sep, query = url.split("#", 1)[0].partition("?")
+    return "/" + path.lstrip("/") + "/" + sep + query
+
 def load_path(headers:Dict[str,Any], path:str) -> Tuple[int,Dict[str,Any],bytes]:
     ext = os.path.splitext(path)[1]
     extra_headers : Dict[str,Any] = {}
@@ -474,7 +480,7 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
             if not path.endswith('/'):
                 # redirect browser - doing basically what apache does
                 self.send_response(301)
-                self.send_header("Location", path + "/")
+                self.send_header("Location", directory_location(self.path))
                 self.end_headers()
                 return None
             for index in "index.html", "index.htm":
