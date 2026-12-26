@@ -19,11 +19,11 @@ NM_API = envbool("XPRA_NM_API", True)
 
 ETHERNET_JITTER: int = envint("XPRA_LOCAL_JITTER", 0)
 WAN_JITTER: int = envint("XPRA_WAN_JITTER", 20)
-ADSL_JITTER: int = envint("XPRA_WAN_JITTER", 20)
+ADSL_JITTER: int = envint("XPRA_ADSL_JITTER", 20)
 WIRELESS_JITTER: int = envint("XPRA_WIRELESS_JITTER", 1000)
 
 WIFI_LIMIT: int = envint("XPRA_WIFI_LIMIT", 10 * 1000 * 1000)
-ADSL_LIMIT: int = envint("XPRA_WIFI_LIMIT", 1000 * 1000)
+ADSL_LIMIT: int = envint("XPRA_ADSL_LIMIT", 1000 * 1000)
 
 # how much of the socket speed we use when the bandwidth limit is detected automatically:
 AUTO_BANDWIDTH_PCT: int = envint("XPRA_AUTO_BANDWIDTH_PCT", 80)
