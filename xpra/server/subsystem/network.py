@@ -750,12 +750,6 @@ class NetworkServer(StubSubsystem):
             return
         netlog("invalid header: %s, input_packetcount=%s, websocket_upgrade=%s, ssl=%s",
                Ellipsizer(data), proto.input_packetcount, self.websocket_upgrade, bool(self._ssl_attributes))
-        rfb = self.get_subsystem("rfb")
-        if data == b"RFB " and getattr(rfb, "_rfb_upgrade", 0) > 0 and not proto.secure_channel:
-            netlog("RFB header, trying to upgrade protocol")
-            rfb.cancel_upgrade_to_rfb_timer(proto)
-            rfb.upgrade_protocol_to_rfb(proto, data)
-            return
         packet_type = log_guess_packet_type(data)
         # RFBServerProtocol doesn't support `steal_connection`:
         if packet_type == "http" and hasattr(proto, "steal_connection"):
