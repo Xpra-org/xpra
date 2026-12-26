@@ -378,6 +378,16 @@ class TestAuth(unittest.TestCase):
         else:
             raise Exception("authentication with no data should have failed")
 
+    def test_multifile_passwords_not_logged(self):
+        from xpra.auth.common import parse_filedata
+        data = "\n#comment\n\nalice|secret1\nbob:secret2\n"
+        with patch("xpra.auth.common.log") as log:
+            entries = parse_filedata(data, "passwords")
+        self.assertEqual(list(entries), ["alice"])
+        self.assertNotIn("secret", str(log.mock_calls))
+        # the line number is the one from the file:
+        log.error.assert_any_call("Error parsing password file 'passwords' at line 5:")
+
     def test_sqlite(self):
         from xpra.auth.sqlite import main as sqlite_main
         filename = temp_filename("sqlite")

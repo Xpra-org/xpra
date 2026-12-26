@@ -32,7 +32,7 @@ class Authenticator(FileAuthenticatorBase):
 
     def get_password(self) -> str:
         entry = self.get_auth_info()
-        log(f"get_password() found entry={entry}")
+        log(f"get_password() found entry={entry is not None}")
         if entry is None:
             return ""
         return entry[1]

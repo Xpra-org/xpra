@@ -12,6 +12,7 @@ from xpra.util.env import get_saved_env
 from xpra.auth.sys_auth_base import log, DEFAULT_UID, DEFAULT_GID
 from xpra.os_util import POSIX
 from xpra.util.parsing import parse_str_dict
+from xpra.util.str_fn import obsc
 
 SessionData: TypeAlias = tuple[int, int, list[str], dict[str, str], dict[str, str]]
 AuthLine: TypeAlias = tuple[str, str, int, int, list[str], dict[str, str], dict[str, str]]
@@ -172,21 +173,21 @@ def parse_auth_line(line: str) -> AuthLine:
 
 def parse_filedata(data: str, password_filename: str = "", allow_plain: bool = False,
                    reject_duplicates: bool = False) -> str | dict[str, AuthLine]:
-    data = data.strip()
-    if not data:
+    if not data.strip():
         return "" if allow_plain else {}
-    lines = [x.strip() for x in data.splitlines() if x.strip() and not x.strip().startswith("#")]
-    if allow_plain and not any("|" in x for x in lines):
-        return "\n".join(lines)
+    # keep the line numbers of the file, for the error messages:
+    lines = {i: x.strip() for i, x in enumerate(data.splitlines(), start=1) if x.strip() and not x.strip().startswith("#")}
+    if allow_plain and not any("|" in x for x in lines.values()):
+        return "\n".join(lines.values())
     auth_data: dict[str, AuthLine] = {}
-    for i, line in enumerate(lines, start=1):
-        log(f"line {i}: {line!r}")
+    for i, line in lines.items():
+        log(f"line {i}: {obsc(line)!r}")
         try:
             entry = parse_auth_line(line)
         except Exception as e:
             log("parsing error", exc_info=True)
             log.error(f"Error parsing password file {password_filename!r} at line {i}:")
-            log.error(f" {line!r}")
+            log.error(f" {obsc(line)!r}")
             log.estr(e)
             continue
         username = entry[0]
@@ -194,5 +195,5 @@ def parse_filedata(data: str, password_filename: str = "", allow_plain: bool = F
             log.error(f"Error: duplicate entry for username {username!r} in {password_filename!r}")
             continue
         auth_data[username] = entry
-    log(f"parsed auth data from file {password_filename!r}: {auth_data}")
+    log(f"parsed auth data from file {password_filename!r}: {len(auth_data)} entries")
     return auth_data
