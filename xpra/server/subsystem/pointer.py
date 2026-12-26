@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from xpra.server.drag_scroll import DragScrollTracker
 from xpra.server.source.pointer import PointerConnection
-from xpra.util.env import envbool
+from xpra.util.env import envint, envbool
 from xpra.util.objects import typedict
 from xpra.net.common import Packet, PacketElement, packet_handler
 from xpra.server.subsystem.stub import StubSubsystem
@@ -21,6 +21,17 @@ log = Logger("pointer")
 
 INPUT_SEQ_NO = envbool("XPRA_INPUT_SEQ_NO", False)
 ALWAYS_NOTIFY_MOTION = envbool("XPRA_ALWAYS_NOTIFY_MOTION", False)
+# the most wheel clicks a single packet can ask for:
+MAX_WHEEL_CLICKS = max(1, envint("XPRA_MAX_WHEEL_CLICKS", 100))
+
+
+def clamp_wheel_distance(distance: int) -> int:
+    """
+    `distance` is in thousandths of a wheel click,
+    the devices without precise wheel motion loop over the clicks on the main thread.
+    """
+    limit = MAX_WHEEL_CLICKS * 1000
+    return max(-limit, min(limit, distance))
 
 
 class PointerManager(StubSubsystem):
@@ -443,7 +454,7 @@ class PointerManager(StubSubsystem):
             return
         wid = packet.get_wid()
         button = packet.get_u8(2)
-        distance = packet.get_i64(3)
+        distance = clamp_wheel_distance(packet.get_i64(3))
         pointer = packet.get_coordinates(4)
         modifiers = packet.get_strs(5)
         # buttons = packet.get_ints(6)
@@ -470,7 +481,7 @@ class PointerManager(StubSubsystem):
         # clients scale the distance to wheel clicks using their own scroll speed
         # settings and send us the result, older ones leave us to use the distance:
         scaled = props.get("scaled-distance")
-        clicks = scaled / 1000.0 if isinstance(scaled, int) else distance
+        clicks = clamp_wheel_distance(scaled) / 1000.0 if isinstance(scaled, int) else distance
         steps = ss.wheel_steps(button, clicks)
         log("wheel_motion%s emulated with %i clicks of button %i",
             (ss, device_id, wid, button, distance, props), steps, button)
