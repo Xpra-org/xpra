@@ -16,7 +16,7 @@ from aioquic.h3.events import (
     ResetReceived,
     WebTransportStreamDataReceived,
 )
-from aioquic.quic.events import ProtocolNegotiated, QuicEvent
+from aioquic.quic.events import HandshakeCompleted, ProtocolNegotiated, QuicEvent
 
 from xpra.net.http.common import check_origin
 from xpra.net.quic.common import MAX_DATAGRAM_FRAME_SIZE
@@ -56,14 +56,31 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         self._handlers: dict[int, Handler] = {}
         self._http: H3Connection | None = None
         self.transport: asyncio.BaseTransport | None = None
+        # the address used for the handshake, even if the client moves to a different one later:
+        self.client_address: tuple[str, int] = ("", 0)
+        self.handshake_completed = False
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         super().connection_made(transport)
         self.transport = transport
 
+    def datagram_received(self, data: bytes, addr: tuple) -> None:
+        # aioquic uses the address of the latest packet before validating it, so it could be spoofed.
+        # Clients must not change address during the handshake (RFC 9000 section 9),
+        # and they can only complete it if they receive the packets we send to this address:
+        address = (addr[0], addr[1])
+        if not self.client_address[0]:
+            self.client_address = address
+        elif address != self.client_address and not self.handshake_completed:
+            log("ignoring datagram from %s during the handshake with %s", address, self.client_address)
+            return
+        super().datagram_received(data, addr)
+
     def quic_event_received(self, event: QuicEvent) -> None:
         log("hsp:quic_event_received(%s)", Ellipsizer(event))
         super().quic_event_received(event)
+        if isinstance(event, HandshakeCompleted):
+            self.handshake_completed = True
         if isinstance(event, ProtocolNegotiated) and event.alpn_protocol in H3_ALPN:
             # WebTransport needs datagrams, which QUIC only accepts with a `MAX_DATAGRAM_FRAME_SIZE`:
             enable_webtransport = bool(self.quic_connection.configuration.max_datagram_frame_size)
@@ -146,16 +163,13 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         log(f"new_http_handler({event}) {path=}, {query_string=}")
         log(f" {protocol=}, {method=}, {authority=}, {headers=}")
 
-        client_addr = self.quic_connection.get_peer_address() or ("", 0)
-        client = (client_addr[0], client_addr[1])
-
         einfo = {}
         for k in ("peername", "sockname", "compression", "cipher", "peercert", "sslcontext"):
             if v := self.transport.get_extra_info(k):
                 einfo[k] = v
 
         scope = {
-            "client": client,
+            "client": self.client_address,
             "headers": headers,
             "http_version": "3",
             "method": method,
