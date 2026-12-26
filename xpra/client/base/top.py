@@ -430,7 +430,8 @@ class TopSessionClient(InfoTimerClient):
     def server_connection_established(self, caps: typedict) -> bool:
         self.log(f"server_connection_established({caps!r})")
         self.log("traceback: " + str(traceback.extract_stack()))
-        self.setup()
+        # curses loads the terminal description, which the parse thread's seccomp filter does not allow:
+        self.idle_add(self.setup)
         self.update_screen()
         return super().server_connection_established(caps)
 
@@ -443,7 +444,11 @@ class TopSessionClient(InfoTimerClient):
 
     def setup(self) -> None:
         if self.stdscr is None:
-            self.stdscr = curses_init()
+            try:
+                self.stdscr = curses_init()
+            except curses.error as e:
+                self.warn_and_quit(ExitCode.FAILURE, f"failed to initialize the terminal: {e}")
+                return
         try:
             curses.cbreak()
             curses.halfdelay(10)
