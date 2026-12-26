@@ -130,7 +130,7 @@ class ShadowServerTest(ServerTestUtil):
                 return self.get_image(0, 0, W, H)
 
             def get_image(self, x, y, w, h):
-                pixels = "0"*w*4*h
+                pixels = b"0"*w*4*h
                 return ImageWrapper(x, y, w, h, (pixels,), "BGRA", 32, w*4, 4, ImageWrapper.PACKED, True, None)
 
             def get_info(self):
