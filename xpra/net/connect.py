@@ -293,7 +293,8 @@ def connect_to_socket(display_desc: dict[str, Any]):
                 raise InitExit(ExitCode.CONNECTION_FAILED, f"failed to connect to {sockpath!r}:\n {e}") from None
     try:
         sock.settimeout(None)
-        conn = SocketConnection(sock, sock.getsockname(), sock.getpeername(), display_name, "socket")
+        # same as `connect_to_tcp`: the endpoint must not contain the password from the connection string
+        conn = SocketConnection(sock, sock.getsockname(), sock.getpeername(), redact_uri(display_name), "socket")
         # the peer's address is the path the server bound to, which may not exist in our mount namespace,
         # ie: a socket bind mounted in a container:
         conn.filename = sockpath
