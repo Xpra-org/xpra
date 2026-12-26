@@ -343,6 +343,9 @@ class TestIsValidHostname(unittest.TestCase):
     def test_valid_trailing_dot(self):
         self.assertTrue(is_valid_hostname("example.com."))
 
+    def test_empty(self):
+        self.assertFalse(is_valid_hostname(""))
+
     def test_too_long(self):
         self.assertFalse(is_valid_hostname("a" * 256))
 

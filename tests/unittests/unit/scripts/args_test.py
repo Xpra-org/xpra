@@ -143,6 +143,11 @@ class TestIsConnectionArg(unittest.TestCase):
         with patch("xpra.scripts.args.POSIX", True):
             self.assertTrue(is_connection_arg(":0"))
 
+    def test_colon_prefix_not_posix(self):
+        with patch("xpra.scripts.args.POSIX", False):
+            self.assertFalse(is_connection_arg(":0"))
+            self.assertFalse(is_connection_arg(":10"))
+
     def test_wayland_posix(self):
         with patch("xpra.scripts.args.POSIX", True):
             self.assertTrue(is_connection_arg("wayland-0"))
