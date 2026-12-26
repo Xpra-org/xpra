@@ -33,6 +33,8 @@ class ServerWebTransportConnection(XpraQuicConnection):
         # incoming datagrams are ignored (see `http_event_received`):
         self.datagram = False
         self.scope = scope
+        # the client's address, ie: for the `ratelimit` authentication module
+        self.remote = scope["client"]
 
     def __repr__(self):
         try:

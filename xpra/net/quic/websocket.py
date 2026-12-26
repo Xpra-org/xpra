@@ -24,6 +24,8 @@ class ServerWebSocketConnection(XpraQuicConnection):
                  stream_id: int, transmit: Callable[[], None], options: dict):
         super().__init__(connection, stream_id, transmit, "", 0, "wss", info=None, options=options)
         self.scope: dict = scope
+        # the client's address, ie: for the `ratelimit` authentication module
+        self.remote = scope["client"]
 
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
