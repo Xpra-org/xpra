@@ -23,6 +23,17 @@ MAX_DESKTOP_NAMES = 64
 MAX_DESKTOP_NAME = 64
 
 
+def get_desktop_size(c: typedict, key: str) -> tuple[int, int]:
+    """ the client's desktop size, or `(0, 0)` if it is missing or invalid """
+    w, h = c.intpair(key)
+    if (w, h) == (0, 0):
+        return 0, 0
+    if w <= 0 or h <= 0 or w >= 32768 or h >= 32768:
+        log.warn("ignoring invalid desktop dimensions: %sx%s", w, h)
+        return 0, 0
+    return w, h
+
+
 class DisplayConnection(StubClientConnection):
     """
     Store information and manage events related to the client's display
@@ -90,12 +101,7 @@ class DisplayConnection(StubClientConnection):
         c = typedict(display_caps)
         self.resize_events = c.boolget("resize-events", True)
         self.vrefresh = c.intget("refresh-rate", -1)
-        self.desktop_size = c.intpair("desktop_size")
-        if self.desktop_size != (0, 0):
-            w, h = self.desktop_size
-            if w <= 0 or h <= 0 or w >= 32768 or h >= 32768:
-                log.warn("ignoring invalid desktop dimensions: %sx%s", w, h)
-                self.desktop_size = (0, 0)
+        self.desktop_size = get_desktop_size(c, "desktop_size")
         self.desktop_mode_size = c.intpair("desktop_mode_size")
         self.desktop_size_unscaled = c.intpair("desktop_size.unscaled")
         self.desktop_fullscreen = c.boolget("desktop-fullscreen")
