@@ -80,7 +80,7 @@ class ServerAuthTest(ServerTestUtil):
                                f" and client command: {shlex.join(cmd)}")
 
     def test_fail(self):
-        self._test_auth("fail", "", ExitCode.CONNECTION_FAILED)
+        self._test_auth("fail", "", ExitCode.AUTHENTICATION_FAILED)
 
     def test_reject(self):
         self._test_auth("reject", "", ExitCode.PASSWORD_REQUIRED)
