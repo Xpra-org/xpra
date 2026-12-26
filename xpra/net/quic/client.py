@@ -30,7 +30,7 @@ from xpra.os_util import POSIX
 from xpra.scripts.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net.bytestreams import pretty_socket
-from xpra.net.socket_util import get_ssl_verify_mode, get_ssl_ca_certs_paths, create_udp_socket
+from xpra.net.socket_util import get_ssl_verify_mode, get_ssl_ca_certs_paths, parse_ssl_ca_data, create_udp_socket
 from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.asyncio_thread import get_threaded_loop
 from xpra.net.quic.common import USER_AGENT, MAX_DATAGRAM_FRAME_SIZE, binary_headers
@@ -212,16 +212,37 @@ def find_ca_bundle() -> str:
     return ""
 
 
-def load_trust_anchors(configuration:QuicConfiguration, ca_certs:str) -> None:
+def load_trust_anchors(configuration:QuicConfiguration, ca_certs:str, ca_data:str="") -> None:
     cafile, capath = get_ssl_ca_certs_paths(ca_certs)
-    if not cafile and not capath:
+    data = parse_ssl_ca_data(ca_data)
+    if not cafile and not capath and not data:
         cafile = find_ca_bundle()
-    configuration.load_verify_locations(cafile or None, capath or None)
+    if data:
+        from cryptography import x509
+        if b"-----BEGIN CERTIFICATE-----" in data:
+            pem = data
+        else:
+            pem = ssl.DER_cert_to_PEM_cert(data).encode("ascii")
+        try:
+            load_many = getattr(x509, "load_pem_x509_certificates", None)
+            if load_many:
+                if not load_many(pem):
+                    raise ValueError("no certificates found")
+            else:
+                x509.load_pem_x509_certificate(pem)
+        except ValueError as e:
+            raise InitExit(ExitCode.SSL_FAILURE, f"invalid ssl-ca-data: {e}") from None
+        try:
+            configuration.load_verify_locations(cafile or None, capath or None, pem)
+        except TypeError:
+            raise InitExit(ExitCode.SSL_FAILURE, "this aioquic version does not support ssl-ca-data") from None
+    else:
+        configuration.load_verify_locations(cafile or None, capath or None)
 
 
 def quic_connect(host : str, port : int, path : str,
                  ssl_cert : str, ssl_key : str, ssl_key_password : str,
-                 ssl_ca_certs, ssl_server_verify_mode : str, ssl_server_name : str):
+                 ssl_ca_certs, ssl_ca_data, ssl_server_verify_mode : str, ssl_server_name : str):
     configuration = QuicConfiguration(
         alpn_protocols=H3_ALPN,
         is_client=True,
@@ -229,7 +250,7 @@ def quic_connect(host : str, port : int, path : str,
         )
     configuration.verify_mode = get_ssl_verify_mode(ssl_server_verify_mode)
     if configuration.verify_mode!=ssl.CERT_NONE:
-        load_trust_anchors(configuration, ssl_ca_certs)
+        load_trust_anchors(configuration, ssl_ca_certs, ssl_ca_data)
     if ssl_cert:
         configuration.load_cert_chain(ssl_cert, ssl_key or None, ssl_key_password or None)
     if ssl_server_name:

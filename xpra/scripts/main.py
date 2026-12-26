@@ -1070,6 +1070,7 @@ def connect_to(display_desc, opts=None, debug_cb=None, ssh_fail_cb=None):
         ssl_options = display_desc.get("ssl-options", {})
         ssl_server_verify_mode = ssl_options.get("server-verify-mode", opts.ssl_server_verify_mode)
         ssl_ca_certs = ssl_options.get("ca-certs", opts.ssl_ca_certs)
+        ssl_ca_data = ssl_options.get("ca-data", opts.ssl_ca_data)
         ssl_cert = ssl_options.get("cert", opts.ssl_cert)
         ssl_key = ssl_options.get("key", opts.ssl_key)
         ssl_key_password = ssl_options.get("key-password", opts.ssl_key_password)
@@ -1083,7 +1084,7 @@ def connect_to(display_desc, opts=None, debug_cb=None, ssh_fail_cb=None):
                        f"cannot use quic sockets: {e}") from None
         conn = quic_connect(host, port, path,
                      ssl_cert, ssl_key, ssl_key_password,
-                     ssl_ca_certs, ssl_server_verify_mode, ssl_server_name)
+                     ssl_ca_certs, ssl_ca_data, ssl_server_verify_mode, ssl_server_name)
         return conn
 
     if dtype in ("tcp", "ssl", "ws", "wss", "vnc"):

@@ -1186,6 +1186,17 @@ def get_ssl_ca_certs_paths(ca_certs:str) -> tuple[str, str]:
     return ca_certs, ""
 
 
+def parse_ssl_ca_data(ca_data:str) -> bytes:
+    """Decode an explicit hex or base64 trust anchor, failing closed."""
+    try:
+        data = parse_encoded_bin_data(ca_data)
+    except (ValueError, binascii.Error) as e:
+        raise InitException(f"invalid ssl-ca-data: {e}") from None
+    if ca_data and not data:
+        raise InitException("invalid ssl-ca-data: not hex or base64 encoded")
+    return data
+
+
 def get_ssl_wrap_socket_context(cert=None, key=None, key_password=None, ca_certs=None, ca_data=None,
                         protocol:str="TLSv1_2",
                         client_verify_mode:str="none", server_verify_mode:str="required", verify_flags:str="X509_STRICT",
@@ -1227,13 +1238,7 @@ def get_ssl_wrap_socket_context(cert=None, key=None, key_password=None, ca_certs
     ssllog(" protocol=%#x", proto)
     #ca_data may be hex or base64 encoded. An explicit but invalid value must
     # not fall through to the system trust store.
-    encoded_ca_data = ca_data
-    try:
-        ca_data = parse_encoded_bin_data(ca_data)
-    except (ValueError, binascii.Error) as e:
-        raise InitException(f"invalid ssl-ca-data: {e}") from None
-    if encoded_ca_data and not ca_data:
-        raise InitException("invalid ssl-ca-data: not hex or base64 encoded")
+    ca_data = parse_ssl_ca_data(ca_data)
     ssllog(" cadata=%s", ellipsizer(ca_data))
 
     kwargs = {
