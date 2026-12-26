@@ -5,6 +5,8 @@
 # later version. See the file COPYING for details.
 
 import os
+import subprocess
+import sys
 import unittest
 
 from xpra.net.device_info import (
@@ -93,6 +95,20 @@ class TestGuessBandwidthLimit(unittest.TestCase):
     def test_ppp_returns_adsl_limit(self):
         from xpra.net.device_info import ADSL_LIMIT
         self.assertEqual(guess_bandwidth_limit("ppp0"), ADSL_LIMIT)
+
+    def get_limits(self, **kwargs) -> list[int]:
+        # the environment is only read when the module is loaded, so use a new process:
+        env = {k: v for k, v in os.environ.items() if k not in ("XPRA_WIFI_LIMIT", "XPRA_ADSL_LIMIT")}
+        env["PYTHONPATH"] = os.pathsep.join(path or os.getcwd() for path in sys.path)
+        env |= kwargs
+        cmd = "from xpra.net.device_info import WIFI_LIMIT, ADSL_LIMIT; print(WIFI_LIMIT, ADSL_LIMIT)"
+        out = subprocess.check_output([sys.executable, "-c", cmd], env=env, text=True)
+        return [int(v) for v in out.splitlines()[-1].split()]
+
+    def test_limits_from_env(self):
+        wifi, adsl = self.get_limits()
+        self.assertEqual(self.get_limits(XPRA_WIFI_LIMIT="5000000"), [5000000, adsl])
+        self.assertEqual(self.get_limits(XPRA_ADSL_LIMIT="2000000"), [wifi, 2000000])
 
     def test_ethernet_returns_zero(self):
         self.assertEqual(guess_bandwidth_limit("ethernet"), 0)
