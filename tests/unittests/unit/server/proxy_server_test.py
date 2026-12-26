@@ -383,8 +383,7 @@ class ProxyControlTest(unittest.TestCase):
             server = ProxyServer.__new__(ProxyServer)
             server.subsystems = {"network": network}
             server.proxy_auth = Mock(side_effect=lambda proto, *_args: timeouts.append(proto._conn._socket.gettimeout()))
-            with patch.object(ServerCore, "hello_oked", return_value=False), \
-                    patch.object(NetworkServer, "cancel_upgrade_to_rfb_timer"):
+            with patch.object(ServerCore, "hello_oked", return_value=False):
                 server.hello_oked(proto, typedict())
             server.proxy_auth.assert_called_once()
             self.assertTrue(timeouts)

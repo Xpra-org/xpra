@@ -633,10 +633,6 @@ class NetworkServer(StubSubsystem):
             ssh_conn.socktype_wrapped = socktype
         return ssh_conn
 
-    def cancel_upgrade_to_rfb_timer(self, protocol) -> None:
-        if rfb := self.get_subsystem("rfb"):
-            rfb.cancel_upgrade_to_rfb_timer(protocol)
-
     def make_protocol(self, socktype: str, conn, socket_options, protocol_class=SocketProtocol, timeout: int = 0):
         """ create a new xpra Protocol instance and start it """
         log("make_protocol%s", (socktype, conn, socket_options, protocol_class, timeout))
@@ -877,14 +873,12 @@ class NetworkServer(StubSubsystem):
 
     def finish_hello_probe(self, proto: SocketProtocol, packet: Packet) -> None:
         self.cancel_verify_connection_accepted(proto)
-        self.cancel_upgrade_to_rfb_timer(proto)
         if not proto.is_closed():
             proto.send_final_packet(packet)
 
     def send_disconnect(self, proto: SocketProtocol, *reasons) -> None:
         netlog("send_disconnect(%s, %s)", proto, reasons)
         self.cancel_verify_connection_accepted(proto)
-        self.cancel_upgrade_to_rfb_timer(proto)
         if proto.is_closed():
             return
         proto.send_disconnect(reasons)
@@ -895,7 +889,6 @@ class NetworkServer(StubSubsystem):
         proto.disconnecting = True
         self.server.cleanup_protocol(proto)
         self.cancel_verify_connection_accepted(proto)
-        self.cancel_upgrade_to_rfb_timer(proto)
         proto.close()
 
     def disconnect_client(self, protocol: SocketProtocol, reason: str | ConnectionMessage, *extra) -> None:
@@ -913,7 +906,6 @@ class NetworkServer(StubSubsystem):
         proto_info = get_protocol_info(protocol)
         protocol.disconnecting = True
         self.cancel_verify_connection_accepted(protocol)
-        self.cancel_upgrade_to_rfb_timer(protocol)
         if not protocol.is_closed():
             self._log_disconnect(protocol, "Disconnecting %s client%s:", get_protocol_type(protocol), proto_info)
             self._log_disconnect(protocol, " %s", i)
@@ -945,7 +937,6 @@ class NetworkServer(StubSubsystem):
     def _process_connection_lost(self, proto: SocketProtocol, packet: Packet) -> None:
         netlog("process_connection_lost(%s, %s)", proto, packet)
         self.cancel_verify_connection_accepted(proto)
-        self.cancel_upgrade_to_rfb_timer(proto)
         # Keep the admission slot until the transport has finished closing.
         try:
             self._potential_protocols.remove(proto)
@@ -1003,7 +994,6 @@ class NetworkServer(StubSubsystem):
             except ValueError:
                 pass
         self.cancel_verify_connection_accepted(proto)
-        self.cancel_upgrade_to_rfb_timer(proto)
         ssllog("ssl-upgrade: %s", packet[1:])
         # Start the worker from GLib so it does not inherit the parse thread's seccomp filter.
         GLib.idle_add(self.start_ssl_upgrade, proto, "ssl")
@@ -1088,7 +1078,6 @@ class NetworkServer(StubSubsystem):
         if proto in self._potential_protocols:
             self._potential_protocols.remove(proto)
         self.cancel_verify_connection_accepted(proto)
-        self.cancel_upgrade_to_rfb_timer(proto)
         # note: when uploading files, we send them in chunks smaller than this size
         proto.max_packet_size = MAX_PACKET_SIZE
         # use long timeouts from now on, unless the protocol requires otherwise (ie: proxy server):

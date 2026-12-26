@@ -5,13 +5,11 @@
 # pylint: disable-msg=E1101
 
 from collections.abc import Sequence
-from weakref import WeakKeyDictionary
 
 from xpra.os_util import gi_import
 from xpra.util.objects import typedict
 from xpra.util.str_fn import repr_ellipsized, bytestostr, csv
 from xpra.util.system import is_X11
-from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.rfb.const import RFBEncoding, RFB_KEYNAMES
 from xpra.server.rfb.protocol import RFBServerProtocol
 from xpra.server.rfb.source import RFBSource
@@ -30,9 +28,9 @@ keylog = Logger("rfb", "keyboard")
 
 class RFBServer(StubSubsystem):
     """
-        Adds RFB packet handling and the RFB upgrade timer to a server.
+        Adds RFB packet handling to a server.
     """
-    __slots__ = ("X11Keyboard", "_rfb_upgrade", "rfb_buttons", "socket_rfb_upgrade_timer")
+    __slots__ = ("X11Keyboard", "_rfb_upgrade", "rfb_buttons")
     PREFIX = "rfb"
 
     def __init__(self, server=None) -> None:
@@ -40,7 +38,6 @@ class RFBServer(StubSubsystem):
         self._rfb_upgrade = 0
         self.rfb_buttons = 0
         self.X11Keyboard = None
-        self.socket_rfb_upgrade_timer: WeakKeyDictionary[SocketProtocol, int] = WeakKeyDictionary()
 
     def init(self, opts) -> None:
         if not str_to_bool(opts.rfb_upgrade):
@@ -89,9 +86,6 @@ class RFBServer(StubSubsystem):
         for source in self.server._server_sources.values():
             if isinstance(source, RFBSource):
                 source.updated_desktop_size(w, h)
-
-    def cleanup_protocol(self, protocol) -> None:
-        self.cancel_upgrade_to_rfb_timer(protocol)
 
     def _get_window_models(self) -> dict:
         window = self.server.get_subsystem("window")
@@ -145,29 +139,6 @@ class RFBServer(StubSubsystem):
         p = self.network.do_make_protocol("rfb", conn, {}, rfb_protocol_class)
         log("handle_rfb_connection(%s) protocol=%s", conn, p)
         p.send_protocol_handshake()
-
-    def try_upgrade_to_rfb(self, proto) -> bool:
-        self.cancel_upgrade_to_rfb_timer(proto)
-        if proto.is_closed() or proto.disconnecting:
-            log("try_upgrade_to_rfb() protocol is closing or already closed")
-            return False
-        conn = proto._conn
-        log("try_upgrade_to_rfb() input_bytecount=%i", conn.input_bytecount)
-        if conn.input_bytecount == 0:
-            self.upgrade_protocol_to_rfb(proto)
-        return False
-
-    def upgrade_protocol_to_rfb(self, proto: SocketProtocol, data: bytes = b"") -> None:
-        conn = proto.steal_connection()
-        log("upgrade_protocol_to_rfb(%s) connection=%s", proto, conn)
-        self.network._potential_protocols.remove(proto)
-        proto.wait_for_io_threads_exit(1)
-        conn.set_active(True)
-        self.handle_rfb_connection(conn, data)
-
-    def cancel_upgrade_to_rfb_timer(self, protocol) -> None:
-        if t := self.socket_rfb_upgrade_timer.pop(protocol, None):
-            GLib.source_remove(t)
 
     def process_rfb_packet(self, proto, packet: Sequence) -> None:
         # log("RFB packet: '%s'", packet)
