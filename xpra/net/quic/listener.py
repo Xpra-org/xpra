@@ -45,6 +45,7 @@ Handler = Union[HttpRequestHandler, ServerWebSocketConnection, WebTransportHandl
 class HttpServerProtocol(QuicConnectionProtocol):
     def __init__(self, *args, **kwargs) -> None:
         self._xpra_server = kwargs.pop("xpra_server", None)
+        self.socket_options = dict(kwargs.pop("socket_options", {}))
         log(f"HttpServerProtocol({args}, {kwargs}) xpra-server={self._xpra_server}")
         super().__init__(*args, **kwargs)
         self._handlers: Dict[int, Handler] = {}
@@ -171,9 +172,9 @@ class HttpServerProtocol(QuicConnectionProtocol):
                 })
             wsc = ServerWebSocketConnection(connection=self._http, scope=scope,
                                     stream_id=event.stream_id,
-                                    transmit=self.transmit)
-            socket_options = {}
-            self._xpra_server.make_protocol("quic", wsc, socket_options, protocol_class=WebSocketProtocol)
+                                    transmit=self.transmit,
+                                    options=dict(self.socket_options))
+            self._xpra_server.make_protocol("quic", wsc, wsc.options, protocol_class=WebSocketProtocol)
             return wsc
 
         if method == "CONNECT" and protocol == "webtransport":
@@ -187,7 +188,8 @@ class HttpServerProtocol(QuicConnectionProtocol):
             log.info("WebTransport request at %s", path)
             handler = WebTransportHandler(connection=self._http, scope=scope,
                                           stream_id=event.stream_id,
-                                          transmit=self.transmit)
+                                          transmit=self.transmit,
+                                          options=dict(self.socket_options))
             self._xpra_server.register_untracked_quic_session(handler)
             return handler
         #extensions: Dict[str, Dict] = {}
@@ -205,10 +207,10 @@ class HttpServerProtocol(QuicConnectionProtocol):
                                   transmit=self.transmit)
 
 
-async def do_listen(sock, xpra_server, cert, key, retry):
-    log(f"do_listen({sock}, {xpra_server}, {cert}, {key}, {retry})")
+async def do_listen(sock, xpra_server, cert, key, retry, socket_options):
+    log(f"do_listen({sock}, {xpra_server}, {cert}, {key}, {retry}, {socket_options})")
     def create_protocol(*args, **kwargs):
-        return HttpServerProtocol(*args, xpra_server=xpra_server, **kwargs)
+        return HttpServerProtocol(*args, xpra_server=xpra_server, socket_options=socket_options, **kwargs)
     configuration = QuicConfiguration(
         alpn_protocols=H3_ALPN + H0_ALPN + ["siduck"],
         is_client=False,
@@ -254,4 +256,4 @@ def listen_quic(sock, xpra_server, socket_options : Dict):
         raise InitExit(ExitCode.SSL_FAILURE, "missing ssl key")
     retry = socket_options.get("retry", False)
     t = get_threaded_loop()
-    t.call(do_listen(sock, xpra_server, cert, key, retry))
+    t.call(do_listen(sock, xpra_server, cert, key, retry, socket_options))

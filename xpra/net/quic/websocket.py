@@ -23,8 +23,8 @@ SUBSTREAM_PACKET_TYPES = tuple(x.strip() for x in os.environ.get("XPRA_QUIC_SUBS
 
 class ServerWebSocketConnection(XpraQuicConnection):
     def __init__(self, connection, scope: Dict,
-                 stream_id: int, transmit: Callable[[], None]) -> None:
-        super().__init__(connection, stream_id, transmit, "", 0, info=None, options=None)
+                 stream_id: int, transmit: Callable[[], None], options: Dict) -> None:
+        super().__init__(connection, stream_id, transmit, "", 0, info=None, options=options)
         self.scope: Dict = scope
         self._packet_type_streams : Dict[str,int] = {}
         self._use_substreams = bool(SUBSTREAM_PACKET_TYPES)

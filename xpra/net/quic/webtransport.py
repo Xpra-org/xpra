@@ -19,8 +19,8 @@ log = Logger("quic")
 
 
 class WebTransportHandler(XpraQuicConnection):
-    def __init__(self, connection: HttpConnection, scope: Dict, stream_id: int, transmit: Callable[[], None]) -> None:
-        super().__init__(connection, stream_id, transmit, "", 0, info=None, options=None)
+    def __init__(self, connection: HttpConnection, scope: Dict, stream_id: int, transmit: Callable[[], None], options: Dict) -> None:
+        super().__init__(connection, stream_id, transmit, "", 0, info=None, options=options)
         self.http_event_queue: Queue[DataReceived] = Queue()
         self.read_datagram_queue = Queue()
         self.scope = scope

@@ -20,6 +20,7 @@ class QuicListenerTest(unittest.TestCase):
     def make_protocol(self):
         protocol = HttpServerProtocol.__new__(HttpServerProtocol)
         protocol._xpra_server = MagicMock()
+        protocol.socket_options = {}
         protocol._xpra_server.too_many_connections.return_value = False
         protocol._handlers = {}
         protocol._http = MagicMock()
@@ -77,6 +78,20 @@ class QuicListenerTest(unittest.TestCase):
         handler = protocol.new_http_handler(self.connect_event("websocket"))
         self.assertIsNotNone(handler)
         protocol._xpra_server.make_protocol.assert_called_once()
+
+    def test_listener_options_follow_each_stream(self):
+        protocol = self.make_protocol()
+        protocol.socket_options = {"auth": "file:filename=users.txt"}
+        websocket = protocol.new_http_handler(self.connect_event("websocket"))
+        self.assertEqual(websocket.options, protocol.socket_options)
+        self.assertIsNot(websocket.options, protocol.socket_options)
+        self.assertIs(protocol._xpra_server.make_protocol.call_args.args[2], websocket.options)
+        websocket.options["auth"] = "none"
+        self.assertEqual(protocol.socket_options["auth"], "file:filename=users.txt")
+
+        webtransport = protocol.new_http_handler(self.connect_event("webtransport"))
+        self.assertEqual(webtransport.options, protocol.socket_options)
+        self.assertIsNot(webtransport.options, protocol.socket_options)
 
     def test_webtransport_is_registered_and_released_on_disconnect(self):
         from unittest.mock import patch
