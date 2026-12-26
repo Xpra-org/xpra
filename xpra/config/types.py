@@ -11,6 +11,8 @@ import os
 from typing import Any, Self
 from collections.abc import Callable, Iterable
 
+from xpra.util.str_fn import obsc, redact_uri
+
 
 DEFAULT_BORDER: str = "auto,5:off"
 
@@ -429,7 +431,14 @@ URL_SAFE_OPTIONS: tuple[str, ...] = (
 
 class XpraConfig:
     def __repr__(self):
-        return f"XpraConfig({self.__dict__})"
+        # used for debug logging, so don't show the passwords:
+        values = dict(self.__dict__)
+        for field in ("password", "ssl_key_password"):
+            if value := values.get(field):
+                values[field] = obsc(value)
+        if uris := values.get("register"):
+            values["register"] = [redact_uri(uri) for uri in uris]
+        return f"XpraConfig({values})"
 
     def clone(self) -> Self:
         c = XpraConfig()

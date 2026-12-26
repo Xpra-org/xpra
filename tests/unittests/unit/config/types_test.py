@@ -29,6 +29,22 @@ class ConfigTypesTest(unittest.TestCase):
         self.assertEqual(name_to_field("compression_level"), "compression_level")
         self.assertIn("session_name", repr(options))
 
+    def test_repr_hides_the_passwords(self):
+        values = {
+            "password": "S3cret",
+            "ssl-key-password": "S3cret",
+            "register": ["tcp://bob:S3cret@host/", "tcp://host/"],
+        }
+        options = dict_to_config(values)
+        text = repr(options)
+        self.assertNotIn("S3cret", text)
+        self.assertIn("'password': '******'", text)
+        self.assertIn("['tcp://bob:***@host/', 'tcp://host/']", text)
+        # the values are unchanged:
+        self.assertEqual((options.password, options.ssl_key_password, options.register), tuple(values.values()))
+        # unset values are shown as they are:
+        self.assertEqual(repr(dict_to_config({"password": "", "register": []})), "XpraConfig({'password': '', 'register': []})")
+
     def test_duplicate_order(self):
         self.assertEqual(remove_dupes(x for x in ("b", "a", "b", "c", "a")), ["b", "a", "c"])
 
