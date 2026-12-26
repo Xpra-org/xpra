@@ -176,6 +176,7 @@ cdef class Decoder:
     cdef object colorspace
     cdef bint full_range
     cdef bint delayed
+    cdef bint in_order
     # set once we have received frames re-assembled from datagram fragments,
     # from then on any frame can reference a damaged one:
     cdef bint lossy
@@ -194,6 +195,9 @@ cdef class Decoder:
         self.colorspace = colorspace
         self.full_range = True
         self.delayed = False
+        # the frames can also be delayed by the encoder's threads, which preserves their order,
+        # in which case the encoder tells us that there are no b-frames:
+        self.in_order = not options.boolget("b-frames", True)
         self.lossy = False
         self.frames = 0
         cdef long r = WelsCreateDecoder(&self.context)
@@ -259,9 +263,14 @@ cdef class Decoder:
         cdef unsigned char* src
         cdef int src_len = 0
         cdef uint8_t *yuv[3]
-        if options.intget("delayed", 0) > 0:
+        cdef uint8_t *flush_yuv[3]
+        cdef SBufferInfo flush_info
+        cdef int still_delayed = options.intget("delayed", 0)
+        if still_delayed > 0 and not self.in_order:
             self.delayed = True
         cdef bint delayed = self.delayed
+        # the encoder has been flushed, there are no other frames to wait for:
+        cdef bint drain = delayed and still_delayed <= 0
         # frames re-assembled from datagram fragments may be damaged:
         cdef bint fragmented = options.intget("fragments", 0) > 0
         if fragmented:
@@ -286,6 +295,16 @@ cdef class Decoder:
                     # (a frame missing some slices also needs this to be completed)
                     memset(&buf_info, 0, sizeof(SBufferInfo))
                     r |= self.context.FlushFrame(yuv, &buf_info)
+                while drain:
+                    # we can only return one picture, so use the last one:
+                    memset(&flush_info, 0, sizeof(SBufferInfo))
+                    r |= self.context.FlushFrame(flush_yuv, &flush_info)
+                    if r or flush_info.iBufferStatus != 1:
+                        break
+                    buf_info = flush_info
+                    yuv[0] = flush_yuv[0]
+                    yuv[1] = flush_yuv[1]
+                    yuv[2] = flush_yuv[2]
         if r:
             # frames re-assembled from datagram fragments may be missing some slices,
             # or reference a frame that was lost: show what the decoder could conceal
