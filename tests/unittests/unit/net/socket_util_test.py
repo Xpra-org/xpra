@@ -820,65 +820,36 @@ class TestPeekConnection(unittest.TestCase):
             server.close()
 
 
-class TestSocketFastRead(unittest.TestCase):
+class TestWaitForInput(unittest.TestCase):
 
-    def test_reads_available_data(self):
-        from xpra.net.socket_util import socket_fast_read
+    def setUp(self):
         from xpra.net.bytestreams import SocketConnection
-        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        server.bind(("127.0.0.1", 0))
-        server.listen(1)
-        port = server.getsockname()[1]
-        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        client.connect(("127.0.0.1", port))
-        accepted, _ = server.accept()
-        accepted.sendall(b"Q")
-        accepted.close()
-        server.close()
-        conn = SocketConnection(client, client.getsockname(), ("127.0.0.1", port), ("127.0.0.1", port), "tcp")
-        try:
-            data = socket_fast_read(conn, timeout=1)
-            assert data == b"Q"
-        finally:
-            client.close()
+        self.peer, self.sock = socket.socketpair()
+        self.addCleanup(self.peer.close)
+        self.addCleanup(self.sock.close)
+        self.sock.settimeout(3)
+        self.conn = SocketConnection(self.sock, "local", "remote", "target", "socket")
 
-    def test_returns_none_when_no_data(self):
-        # the peer is connected but silent: this must be distinguishable from
-        # a closed connection, or slow clients get dropped (see `do_handle_new_connection`)
-        from xpra.net.socket_util import socket_fast_read
-        from xpra.net.bytestreams import SocketConnection
-        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        server.bind(("127.0.0.1", 0))
-        server.listen(1)
-        port = server.getsockname()[1]
-        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        client.connect(("127.0.0.1", port))
-        accepted, _ = server.accept()
-        conn = SocketConnection(client, client.getsockname(), ("127.0.0.1", port), ("127.0.0.1", port), "tcp")
-        try:
-            assert socket_fast_read(conn, timeout=0.02) is None
-        finally:
-            accepted.close()
-            client.close()
-            server.close()
+    def test_data(self):
+        from xpra.net.socket_util import wait_for_input
+        self.peer.sendall(b"Q")
+        # this can be used with or without the peek wrapper:
+        for enable_peek in (False, True):
+            if enable_peek:
+                self.conn.enable_peek()
+            assert wait_for_input(self.conn, 1)
+        # the socket is left unchanged:
+        assert self.sock.gettimeout() == 3
+        assert self.sock.recv(10) == b"Q"
 
-    def test_returns_empty_when_closed(self):
-        from xpra.net.socket_util import socket_fast_read
-        from xpra.net.bytestreams import SocketConnection
-        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        server.bind(("127.0.0.1", 0))
-        server.listen(1)
-        port = server.getsockname()[1]
-        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        client.connect(("127.0.0.1", port))
-        accepted, _ = server.accept()
-        accepted.close()
-        server.close()
-        conn = SocketConnection(client, client.getsockname(), ("127.0.0.1", port), ("127.0.0.1", port), "tcp")
-        try:
-            assert socket_fast_read(conn, timeout=1) == b""
-        finally:
-            client.close()
+    def test_no_data(self):
+        from xpra.net.socket_util import wait_for_input
+        assert not wait_for_input(self.conn, 0.02)
+
+    def test_closed(self):
+        from xpra.net.socket_util import wait_for_input
+        self.peer.close()
+        assert wait_for_input(self.conn, 1)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "TCP_INFO only on Linux")

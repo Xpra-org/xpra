@@ -17,9 +17,10 @@ import socket
 import tempfile
 import subprocess
 import unittest
+from time import sleep
 from threading import Thread
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from xpra.net.socket_util import SocketListener, accept_connection
 from xpra.net.tls import socket as tls_socket
@@ -136,7 +137,7 @@ class ServerSSLConnectionTest(unittest.TestCase):
         self.assertIsNotNone(conn)
         self.server.handle_new_connection(listener, conn)
 
-    def check_connection(self, socktype: str) -> None:
+    def check_connection(self, socktype: str, delay=0.0) -> None:
         listener = self.listen(socktype)
         client = self.connect(listener)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -144,8 +145,15 @@ class ServerSSLConnectionTest(unittest.TestCase):
         context.verify_mode = ssl.CERT_NONE
         ssl_client = context.wrap_socket(client, do_handshake_on_connect=False)
         self.clients.append(ssl_client)
+
+        def client_connect() -> None:
+            sleep(delay)
+            ssl_client.do_handshake()
+            # clients always speak first:
+            sleep(delay)
+            ssl_client.sendall(b"hello")
         # the client handshake must run concurrently with the server's:
-        client_thread = Thread(target=ssl_client.do_handshake, daemon=True)
+        client_thread = Thread(target=client_connect, daemon=True)
         client_thread.start()
         self.handle(listener)
         client_thread.join(10)
@@ -160,7 +168,6 @@ class ServerSSLConnectionTest(unittest.TestCase):
         self.assertIsInstance(conn, SSLSocketConnection)
         self.assertIs(conn._socket, self.ssl_sockets[0])
         # and data can flow both ways over the encrypted connection:
-        ssl_client.sendall(b"hello")
         self.assertEqual(conn.read(1024), b"hello")
         conn.write(b"world")
         self.assertEqual(ssl_client.recv(1024), b"world")
@@ -170,6 +177,39 @@ class ServerSSLConnectionTest(unittest.TestCase):
 
     def test_tcp_upgraded_to_ssl(self) -> None:
         self.check_connection("tcp")
+
+    def test_late_tcp_upgraded_to_ssl(self) -> None:
+        # the client can take longer than the peek timeout to start the handshake, and then to use the connection:
+        with patch("xpra.server.network_util.PEEK_TIMEOUT_MS", 50):
+            self.check_connection("tcp", 0.3)
+
+    def test_vnc_over_ssl(self) -> None:
+        # ie: a VNC client using a TLS tunnel does not send anything after the handshake
+        for ssl_mode in ("auto", "tcp"):
+            with self.subTest(ssl_mode=ssl_mode):
+                self.server.ssl_mode = ssl_mode
+                rfb = SimpleNamespace(_rfb_upgrade=1, handle_rfb_connection=Mock())
+                self.server.server.subsystems["rfb"] = rfb
+                listener = self.listen("tcp")
+                client = self.connect(listener)
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                ssl_client = context.wrap_socket(client, do_handshake_on_connect=False)
+                self.clients.append(ssl_client)
+                client_thread = Thread(target=ssl_client.do_handshake, daemon=True)
+                client_thread.start()
+                self.handle(listener)
+                client_thread.join(10)
+                self.assertEqual(self.protocols, [])
+                rfb.handle_rfb_connection.assert_called_once()
+                conn = rfb.handle_rfb_connection.call_args.args[0]
+                self.conns.append(conn)
+                self.assertIsInstance(conn, SSLSocketConnection)
+                # this selects the authentication modules:
+                self.assertEqual(conn.socktype_wrapped, "tcp")
+                conn.write(b"RFB 003.008\n")
+                self.assertEqual(ssl_client.recv(1024), b"RFB 003.008\n")
 
     def check_pinned_client(self, ssl_mode: str) -> None:
         # a client connecting to `tcp://` with `--ssl-upgrade=yes`, which has accepted the server's certificate before,

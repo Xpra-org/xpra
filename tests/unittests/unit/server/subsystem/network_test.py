@@ -9,7 +9,7 @@ import unittest
 from collections import deque
 from queue import Queue
 from time import monotonic, sleep
-from threading import Event, current_thread, main_thread
+from threading import Event, Timer, current_thread, main_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -21,6 +21,7 @@ from xpra.net.bytestreams import SocketConnection
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
 from xpra.net.crypto import EncryptionOptions
+from xpra.net.packet_encoding import pack_one_packet
 from xpra.net.packet_type import CONNECTION_CLOSE, GIBBERISH, HELLO, INVALID, SSL_UPGRADE
 from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
 from xpra.server.auth import AuthenticationManager
@@ -44,92 +45,94 @@ class FakeNetworkServer:
 
 class NetworkServerTest(unittest.TestCase):
 
-    def test_http_handoff_releases_old_protocol_slot(self):
-        packet_encoding.init_encoders("none")
-        compression.init_compressors("none")
-        server = SimpleNamespace(subsystems={}, cleanup_protocol=Mock())
-        net = NetworkServer(server)
-        net._max_connections = 1
-        conn = Mock(spec=SocketConnection, secure_channel=None)
-        conn.socktype = conn.socktype_wrapped = "tcp"
-        conn.remote = ("127.0.0.1", 12345)
-        conn.info = conn.options = {}
-        proto = SocketProtocol(conn, Mock())
-        init_connection_state(proto)
-        net._potential_protocols.append(proto)
-        self.assertTrue(net.too_many_connections("tcp"))
-
-        with patch("xpra.server.subsystem.network.GLib.idle_add") as idle_add:
-            net.invalid_header(proto, b"GET / HT")
-        self.assertTrue(proto.is_closed())
-        self.assertNotIn(proto, net._potential_protocols)
-        # still counted until the http handler takes over:
-        self.assertTrue(net.too_many_connections("tcp"))
-        callback, *args = idle_add.call_args.args
-        with patch("xpra.server.subsystem.network.start_thread", side_effect=RuntimeError("no threads")):
-            self.assertRaises(RuntimeError, callback, *args)
-        conn.close.assert_called_once()
-        self.assertFalse(net.too_many_connections("tcp"))
-
-    def late_http(self, request: bytes, more: bytes = b""):
-        """ sends the request to a protocol which is already running, returns what the http handler is given """
-        packet_encoding.init_encoders("none")
-        compression.init_compressors("none")
-        net = NetworkServer(SimpleNamespace(subsystems={}, cleanup_protocol=Mock()))
+    def handle_connection(self, socktype: str, data: bytes | None = None, delay=0.0, rfb_upgrade=0.0, options=None):
+        """
+        Run the connection handler with a client which sends `data` after a delay longer than the peek timeout,
+        `None` does not send anything and an empty value closes the connection.
+        """
+        rfb = SimpleNamespace(_rfb_upgrade=rfb_upgrade, handle_rfb_connection=Mock())
+        net = NetworkServer(SimpleNamespace(subsystems={"rfb": rfb}))
+        net._accept_timeout = 5 if data is not None else 0.2
         client, sock = socket.socketpair()
         self.addCleanup(client.close)
         self.addCleanup(sock.close)
-        conn = SocketConnection(sock, "local", ("127.0.0.1", 12345), "target", "tcp")
-        proto = SocketProtocol(conn, Mock())
-        init_connection_state(proto)
-        proto.invalid_header = net.invalid_header
-        net._potential_protocols.append(proto)
-        client.sendall(request)
-        calls = []
-        threads = []
+        address = ("127.0.0.1", 12345)
+        conn = SocketConnection(sock, "local", address, address, socktype, socket_options=options)
+        timer = Timer(delay, client.sendall if data else client.close, (data, ) if data else ())
+        if data is not None:
+            timer.start()
+            self.addCleanup(timer.join)
+        with patch("xpra.server.network_util.PEEK_TIMEOUT_MS", 20), \
+                patch("xpra.server.network_util.SOCKET_PEEK_TIMEOUT_MS", 20), \
+                patch.object(NetworkServer, "make_protocol") as make_protocol, \
+                patch.object(NetworkServer, "handle_ws_socket") as handle_ws, \
+                patch.object(NetworkServer, "may_wrap_socket", return_value=(False, None, b"")) as may_wrap:
+            net.do_handle_new_connection(Mock(), conn)
+        make_protocol.assert_not_called()
+        # the data the connection was identified with:
+        identified = [call.args[-1] for call in (handle_ws if socktype == "ws" else may_wrap).call_args_list]
+        return conn, identified, rfb.handle_rfb_connection
 
-        def start_http(*args) -> None:
-            threads.append(current_thread())
-            calls.append(args)
-        with patch.object(NetworkServer, "can_upgrade", return_value=True), \
-                patch.object(NetworkServer, "start_http_socket", side_effect=start_http), \
-                patch("xpra.server.subsystem.network.has_websocket_handler", return_value=True), \
-                patch("xpra.server.network_util.GLib.timeout_add") as timeout_add, \
-                patch("xpra.server.subsystem.network.GLib.idle_add") as idle_add:
-            proto.do_read_parse_thread_loop()
-            # the parse thread has a seccomp filter, new threads must be started from the main thread:
-            idle_add.assert_called_once()
-            self.assertEqual(calls, [])
-            callback, *args = idle_add.call_args.args
-            self.assertFalse(callback(*args))
-            if more:
-                client.sendall(more)
-            deadline = monotonic() + 5
-            while net._connecting and monotonic() < deadline:
-                sleep(0.01)
-        self.assertEqual(net._connecting, 0)
-        self.assertEqual(len(net._potential_protocols), 0)
-        self.assertNotIn(current_thread(), threads)
-        return conn, client, calls, timeout_add
+    def test_late_clients_are_identified(self):
+        for socktype in ("tcp", "socket", "ws"):
+            for data in (b"\x16\x03\x01\x02\0", b"GET / HTTP/1.1\r\n\r\n", b"SSH-2.0-test\r\n"):
+                with self.subTest(socktype=socktype, data=data):
+                    conn, identified, _ = self.handle_connection(socktype, data, 0.1)
+                    self.assertEqual(identified, [data])
+                    # nothing was consumed, tls reads from the socket directly:
+                    self.assertEqual(conn._socket.recv(1024), data)
 
-    def test_late_http(self):
-        request = b"GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n"
-        for size in (len(request), 8):
-            with self.subTest(size=size):
-                conn, _, calls, timeout_add = self.late_http(request[:size], request[size:])
-                self.assertEqual(calls, [("tcp", conn, conn.options, False, request)])
-                timeout_add.assert_not_called()
-                # the http handler must see the whole request:
-                self.assertEqual(conn._socket.makefile("rb").readline(), request.split(b"\n")[0] + b"\n")
-                self.assertEqual(conn.socktype_wrapped, "tcp")
+    def test_silent_clients(self):
+        encryption = {"encryption": EncryptionOptions(b"0" * 32, 0)}
+        for socktype, options, rfb_upgrade, is_vnc in (
+                ("tcp", {}, 0.1, True),
+                # does not wait for longer than the login timeout:
+                ("tcp", {}, 30, True),
+                ("tcp", {}, 0, False),
+                # rfb would bypass the encryption:
+                ("tcp", encryption, 0.1, False),
+                # only `tcp` sockets can be upgraded to rfb:
+                ("socket", {}, 0.1, False),
+                ("ws", {}, 0.1, False),
+        ):
+            with self.subTest(socktype=socktype, options=options, rfb_upgrade=rfb_upgrade), \
+                    patch("xpra.server.subsystem.network.netlog") as log:
+                start = monotonic()
+                conn, identified, handle_rfb = self.handle_connection(socktype, rfb_upgrade=rfb_upgrade, options=options)
+                self.assertLess(monotonic() - start, 10)
+                self.assertEqual(identified, [])
+                if is_vnc:
+                    handle_rfb.assert_called_once_with(conn, b"")
+                else:
+                    handle_rfb.assert_not_called()
+                    log.info.assert_any_call("Disconnecting %s client %s:", socktype, "127.0.0.1:12345")
+                self.assertEqual(conn.is_active(), is_vnc)
 
-    def test_late_http_incomplete(self):
-        for request, more in ((b"GET /ind", b""), (b"GET /ind", b"ex.html\r\n")):
-            with self.subTest(request=request, more=more):
-                _, client, calls, timeout_add = self.late_http(request, more)
-                self.assertEqual(calls, [])
-                self.assertIn(b"400", client.recv(1024).splitlines()[0])
-                timeout_add.assert_called_once()
+    def test_closed_connections(self):
+        for socktype in ("tcp", "socket"):
+            with self.subTest(socktype=socktype):
+                conn, identified, handle_rfb = self.handle_connection(socktype, b"", rfb_upgrade=5)
+                self.assertEqual(identified, [])
+                handle_rfb.assert_not_called()
+                self.assertFalse(conn.is_active())
+
+    def test_login_timeout_includes_the_wait(self):
+        packet_encoding.init_all()
+        compression.init_all()
+        net = NetworkServer(SimpleNamespace(subsystems={}, process_packet=Mock()))
+        net._accept_timeout = 20
+        for elapsed, expected in ((0, 20), (12.5, 8), (19.9, 1), (30, 1)):
+            with self.subTest(elapsed=elapsed):
+                client, sock = socket.socketpair()
+                self.addCleanup(client.close)
+                self.addCleanup(sock.close)
+                conn = SocketConnection(sock, "local", ("127.0.0.1", 12345), "target", "tcp")
+                client.sendall(pack_one_packet(("hello", {})))
+                with patch("xpra.server.subsystem.network.monotonic", side_effect=(100, 100 + elapsed)), \
+                        patch.object(SocketProtocol, "start"), \
+                        patch.object(NetworkServer, "schedule_verify_connection_accepted") as schedule:
+                    net.do_handle_new_connection(Mock(), conn)
+                schedule.assert_called_once_with(net._potential_protocols[-1], expected)
 
     def make_encryption_server(self, **options):
         auth = AuthenticationManager()
@@ -418,7 +421,7 @@ class NetworkServerTest(unittest.TestCase):
 
         server = SimpleNamespace(
             server=SimpleNamespace(process_packet=noop),
-            do_make_protocol=lambda _socktype, conn, _options, protocol_class, _pre_read: protocol_class(conn),
+            do_make_protocol=lambda _socktype, conn, _options, protocol_class, _timeout: protocol_class(conn),
         )
         proto = NetworkServer.make_protocol(server, "tcp", "conn", {}, protocol_class=FakeProtocol)
         self.assertIsInstance(proto, FakeProtocol)

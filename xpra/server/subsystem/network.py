@@ -8,10 +8,11 @@
 import os
 import errno
 import socket
+from time import monotonic
 from threading import Lock
 from weakref import WeakKeyDictionary
 from typing import Any, TYPE_CHECKING
-from collections.abc import Callable, Sequence, Iterable
+from collections.abc import Callable, Sequence
 
 from xpra.common import noop
 from xpra.net.packet_type import INFO_RESPONSE, CONNECTION_LOST, GIBBERISH, INVALID, CONNECTION_CLOSE, SSL_UPGRADE
@@ -23,7 +24,7 @@ from xpra.net.common import (
 from xpra.net.constants import MAX_PACKET_SIZE, IP_SOCKTYPES, ConnectionMessage
 from xpra.net.socket_util import (
     setup_local_sockets, add_listen_socket, accept_connection, guess_packet_type,
-    peek_connection, close_sockets, SocketListener, socket_fast_read,
+    peek_connection, wait_for_input, close_sockets, SocketListener,
     parse_bind_options, create_sockets, check_ssh_upgrades,
 )
 from xpra.net.bytestreams import (
@@ -438,6 +439,11 @@ class NetworkServer(StubSubsystem):
         sock.settimeout(self._socket_timeout)
 
         netlog("handle_new_connection%s sockname=%s, target=%s", (listener, conn), sockname, target)
+        login_timeout = self._accept_timeout
+        if socktype in ("tcp", "socket", "ws"):
+            login_timeout = self.wait_for_client(conn, login_timeout)
+            if not login_timeout:
+                return
         # peek so we can detect invalid clients early,
         # or handle non-xpra / wrapped traffic:
         peek_data = peek_new_connection(conn)
@@ -508,6 +514,12 @@ class NetworkServer(StubSubsystem):
                 return
             peek_data, packet_type = b"", ""
 
+        if socktype in ("tcp", "socket") and not peek_data:
+            # the client has closed the connection already, ie: short-lived probes
+            netlog("closing %s connection: no data", socktype)
+            force_close_connection(conn)
+            return
+
         if socktype in ("tcp", "socket", "named-pipe") and peek_data:
             # see if the packet data is actually xpra or something else
             # that we need to handle via a SSL wrapper or the websocket adapter:
@@ -516,24 +528,11 @@ class NetworkServer(StubSubsystem):
             if not cont:
                 return
             packet_type = guess_packet_type(peek_data)
-
-        pre_read = []
-        if socktype == "socket" and not peek_data:
-            # try to read from this socket,
-            # so short-lived probes don't go through the whole protocol instantiation
-            pre = socket_fast_read(conn)
-            if pre is None:
-                # still connected, just nothing to read yet:
-                # clients can take a while to send their `hello` packet
-                # (see `socket_fast_read`), so carry on without a pre-read
-                netlog("%s connection has not sent anything yet", socktype)
-            elif not pre:
-                netlog("closing %s connection: no data", socktype)
-                force_close_connection(conn)
-                return
-            else:
-                pre_read.append(pre)
-                packet_type = guess_packet_type(pre)
+            if conn.socktype == "ssl" and not peek_data:
+                # the client has not sent anything through the TLS connection yet:
+                login_timeout = self.wait_for_client(conn, login_timeout)
+                if not login_timeout:
+                    return
 
         if packet_type not in ("xpra", ""):
             conn_err("packet type is not xpra")
@@ -544,12 +543,32 @@ class NetworkServer(StubSubsystem):
         sock.settimeout(self._socket_timeout)
         log_new_connection(conn, address)
         # the connection may have been upgraded, ie: to "ssl" or "ssh"
-        proto = self.make_protocol(conn.socktype, conn, socket_options, pre_read=pre_read)
-        rfb = self.get_subsystem("rfb")
-        rfb_upgrade = getattr(rfb, "_rfb_upgrade", 0)
-        if socktype == "tcp" and not peek_data and rfb_upgrade > 0 and not proto.secure_channel:
-            t = GLib.timeout_add(rfb_upgrade * 1000, rfb.try_upgrade_to_rfb, proto)
-            rfb.socket_rfb_upgrade_timer[proto] = t
+        self.make_protocol(conn.socktype, conn, socket_options, timeout=login_timeout)
+
+    def wait_for_client(self, conn, timeout: int) -> int:
+        """
+        Wait for the client to send something, which we need to find out what protocol it uses:
+        only VNC clients wait for the server to speak first.
+        Returns what is left of the login `timeout`,
+        or 0 if this connection has been closed or handed over to the RFB server.
+        """
+        start = monotonic()
+        rfb = None
+        delay = timeout
+        if conn.socktype_wrapped == "tcp" and self.can_upgrade("tcp", "rfb", conn.options):
+            rfb = self.get_subsystem("rfb")
+            delay = min(delay, rfb._rfb_upgrade)
+        if wait_for_input(conn, delay):
+            return max(1, timeout - int(monotonic() - start))
+        netlog("no data received from %s after %i seconds", conn, delay)
+        if rfb:
+            log_new_connection(conn, conn.remote)
+            self.handle_rfb_connection(conn)
+            return 0
+        netlog.info("Disconnecting %s client %s:", conn.socktype, pretty_socket(conn.endpoint or conn.local))
+        netlog.info(" %s", ConnectionMessage.LOGIN_TIMEOUT)
+        force_close_connection(conn)
+        return 0
 
     def ssl_wrap(self, conn, socket_options: dict[str, Any]) -> "SSLSocketConnection | None":
         from xpra.net.tls.connection import SSLSocketConnection
@@ -618,9 +637,9 @@ class NetworkServer(StubSubsystem):
         if rfb := self.get_subsystem("rfb"):
             rfb.cancel_upgrade_to_rfb_timer(protocol)
 
-    def make_protocol(self, socktype: str, conn, socket_options, protocol_class=SocketProtocol, pre_read=()):
+    def make_protocol(self, socktype: str, conn, socket_options, protocol_class=SocketProtocol, timeout: int = 0):
         """ create a new xpra Protocol instance and start it """
-        log("make_protocol%s", (socktype, conn, socket_options, protocol_class, pre_read))
+        log("make_protocol%s", (socktype, conn, socket_options, protocol_class, timeout))
 
         def xpra_protocol_class(conn):
             """ adds xpra protocol tweaks after creating the instance """
@@ -633,19 +652,18 @@ class NetworkServer(StubSubsystem):
             protocol.allow_raw_chunks = False
             return protocol
 
-        return self.do_make_protocol(socktype, conn, socket_options, xpra_protocol_class, pre_read)
+        return self.do_make_protocol(socktype, conn, socket_options, xpra_protocol_class, timeout)
 
     def do_make_protocol(self, socktype: str, conn, socket_options: dict[str, Any], protocol_class,
-                         pre_read: Iterable[bytes] = ()) -> SocketProtocol:
-        """ create a new Protocol instance and start it """
-        netlog("make_protocol%s", (socktype, conn, socket_options, protocol_class, pre_read))
+                         timeout: int = 0) -> SocketProtocol:
+        """ create a new Protocol instance and start it, the client must login before the timeout """
+        netlog("make_protocol%s", (socktype, conn, socket_options, protocol_class, timeout))
         socktype = socktype.lower()
         encryption = socket_options.get("encryption") or conn.options.get("encryption")
         conn.secure_channel = self.get_subsystem("auth").make_secure_channel(encryption, conn) if encryption else None
         protocol = protocol_class(conn)
         if encryption and getattr(protocol, "secure_channel", None) is not conn.secure_channel:
             raise ValueError(f"{socktype} connections cannot be used with encryption")
-        protocol._pre_read = list(pre_read)
         # only used for logging: `socktype_wrapped` is the one that selects the authentication modules
         protocol.socket_type = socktype
         self._potential_protocols.append(protocol)
@@ -653,7 +671,7 @@ class NetworkServer(StubSubsystem):
         protocol.invalid_header = self.invalid_header
         netlog(f"starting {socktype} protocol")
         protocol.start()
-        self.schedule_verify_connection_accepted(protocol, self._accept_timeout)
+        self.schedule_verify_connection_accepted(protocol, timeout or self._accept_timeout)
         return protocol
 
     def may_wrap_socket(self, conn, socktype: str, address, socket_options: dict, peek_data=b"") \
@@ -750,55 +768,7 @@ class NetworkServer(StubSubsystem):
             return
         netlog("invalid header: %s, input_packetcount=%s, websocket_upgrade=%s, ssl=%s",
                Ellipsizer(data), proto.input_packetcount, self.websocket_upgrade, bool(self._ssl_attributes))
-        packet_type = log_guess_packet_type(data)
-        # RFBServerProtocol doesn't support `steal_connection`:
-        if packet_type == "http" and hasattr(proto, "steal_connection"):
-            # try again to wrap this socket:
-            bufs = [data]
-            conn = proto.steal_connection(bufs.append)
-            # The stolen protocol will not emit CONNECTION_LOST, so release its admission slot here.
-            try:
-                self._potential_protocols.remove(proto)
-            except ValueError:
-                pass
-            self.cancel_verify_connection_accepted(proto)
-            self.cancel_upgrade_to_rfb_timer(proto)
-            netlog(f"stole connection: {type(conn)}")
-            # verify that it is not wrapped yet:
-            if isinstance(conn, SocketConnection) and conn.socktype_wrapped == conn.socktype:
-                with self._connecting_lock:
-                    self._connecting += 1
-                # we are running in the parse thread: start the new thread from the main thread
-                # so that the http handler does not inherit the seccomp filter
-                GLib.idle_add(self.start_late_http, conn, b"".join(bufs))
-                return
-            if conn:
-                # the connection object is now removed from the protocol object,
-                # so we have to close it explicitly if we have not wrapped it successfully:
-                force_close_connection(conn)
         proto._invalid_header(proto, data, msg)
-
-    def start_late_http(self, conn, header: bytes) -> bool:
-        try:
-            start_thread(self.handle_late_http, "late-http-connection", True, args=(conn, header))
-        except Exception:
-            self.connection_handled()
-            force_close_connection(conn)
-            raise
-        return False
-
-    def handle_late_http(self, conn, header: bytes) -> None:
-        try:
-            conn.enable_peek(header)
-            conn.set_active(True)
-            # the parser only reads the packet header, the rest of the request is still in the socket:
-            peek_data = peek_connection(conn)
-            cont = self.may_wrap_socket(conn, conn.socktype, conn.remote, conn.options, peek_data)[0]
-            netlog("handle_late_http(%s, %r) peek_data=%r, cont=%s", conn, header, Ellipsizer(peek_data), cont)
-            if cont:
-                new_conn_err(conn, conn._socket, conn.socktype, conn.remote, "http", "invalid http request")
-        finally:
-            self.connection_handled()
 
     def start_http_socket(self, socktype: str, conn, socket_options: dict[str, Any], is_ssl: bool = False,
                           peek_data: bytes = b""):

@@ -17,8 +17,8 @@ before it has received that `hello`, except for the transport's own handshake.
 
 The default port is `14500`. The record stream is sent as-is over the socket.
 
-A single TCP port can serve several protocols: the server peeks at the first bytes
-the client sends (up to one second, 8 KiB) and recognizes:
+A single TCP port can serve several protocols: the server waits for the first bytes
+the client sends, peeks at them (up to 8 KiB) and recognizes:
 
 | First bytes | Protocol |
 |---|---|
@@ -30,7 +30,8 @@ the client sends (up to one second, 8 KiB) and recognizes:
 | `0x03 0x00` | RDP |
 
 A client that sends nothing is treated as a VNC client after `rfb-upgrade` seconds
-(`5` by default). Each of these upgrades can be disabled on the server, so a client
+(`5` by default) if the server accepts them, or disconnected when the login timeout expires.
+Each of these upgrades can be disabled on the server, so a client
 should use the transport the user asked for rather than rely on them.
 
 <div class="docs-section-heading" markdown="1">

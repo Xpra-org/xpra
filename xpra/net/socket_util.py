@@ -6,6 +6,7 @@
 import os.path
 import socket
 from time import sleep, monotonic
+from selectors import DefaultSelector, EVENT_READ
 from ctypes import Structure, c_uint8, sizeof
 from typing import Any, Final
 from collections.abc import Iterable, Callable, Sequence
@@ -269,6 +270,16 @@ def accept_connection(listener: SocketListener, timeout: float | int | None = No
     return conn
 
 
+def wait_for_input(conn: SocketConnection, timeout: float) -> bool:
+    """
+    Wait for the peer to send something, or to close the connection.
+    This does not read anything, or change the timeout of the socket.
+    """
+    with DefaultSelector() as selector:
+        selector.register(conn.get_raw_socket(), EVENT_READ)
+        return bool(selector.select(timeout))
+
+
 def peek_connection(conn, timeout: int = PEEK_TIMEOUT_MS, size: int = PEEK_SIZE) -> bytes:
     log = get_network_logger()
     log("peek_connection(%s, %i, %i)", conn, timeout, size)
@@ -290,39 +301,6 @@ def peek_connection(conn, timeout: int = PEEK_TIMEOUT_MS, size: int = PEEK_SIZE)
         log("peek: elapsed=%s, timeout=%s", elapsed, timeout)
     log("socket %s peek: got %i bytes", conn, len(peek_data))
     return peek_data
-
-
-def socket_fast_read(conn, timeout=1) -> bytes | None:
-    """
-    Try to read a single byte from this connection without instantiating a protocol,
-    so that short-lived probes can be identified and dropped cheaply.
-    Returns the data read, `b""` if the peer closed the connection (or the read failed),
-    and `None` if nothing arrived before the timeout expired:
-    in that case the connection is still open, the peer just hasn't sent anything yet
-    (it may simply be slow to start up), so it must not be mistaken for a dead probe.
-    """
-    def noretry(_err) -> bool:
-        return False
-    can_retry = conn.can_retry
-    conn.can_retry = noretry
-    start = monotonic()
-    try:
-        while monotonic() - start < timeout:
-            try:
-                conn._socket.settimeout(0.01)
-                data = conn.read(1)
-                return data or b""
-            except TimeoutError:
-                log = get_network_logger()
-                log("socket_fast_read(%s) timeout", conn)
-                continue
-    except OSError:
-        log = get_network_logger()
-        log.error("Error reading from %s", conn, exc_info=True)
-        return b""
-    finally:
-        conn.can_retry = can_retry
-    return None
 
 
 POSIX_TCP_INFO = (

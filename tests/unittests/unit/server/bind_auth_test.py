@@ -47,7 +47,7 @@ VMADDR_CID_LOCAL = 1
 # the first one is the native protocol of the socket, the others are upgrades:
 CLIENTS: dict[str, tuple[str, ...]] = {
     "socket": ("xpra", "ssl", "ws", "wss", "ssh"),
-    "tcp": ("xpra", "ssl", "ws", "wss", "ssh", "rfb"),
+    "tcp": ("xpra", "ssl", "ws", "wss", "ssh", "rfb", "rfb-ssl"),
     "ssl": ("ssl", "wss"),
     "ws": ("ws", "wss"),
     "wss": ("wss", ),
@@ -177,6 +177,11 @@ class BindAuthTest(unittest.TestCase):
             self.addCleanup(lambda: listener.close())
             self.connect_quic(listener.address, client)
             return
+        if client == "rfb":
+            # VNC clients wait for the server to talk first:
+            network.get_subsystem("rfb")._rfb_upgrade = 0.1
+        elif client == "rfb-ssl":
+            network.get_subsystem("rfb")._rfb_upgrade = 1
         listener.socket.listen(1)
         family = listener.socket.family
         sock = socket.socket(family, socket.SOCK_STREAM)
@@ -184,7 +189,7 @@ class BindAuthTest(unittest.TestCase):
         sock.settimeout(TIMEOUT)
         sock.connect(listener.address)
         network._new_connection(listener)
-        if client in ("ssl", "wss"):
+        if client in ("ssl", "wss", "rfb-ssl"):
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
@@ -197,12 +202,8 @@ class BindAuthTest(unittest.TestCase):
             self.assertIn(b" 101 ", sock.recv(4096))
         elif client == "ssh":
             self.connect_ssh(sock, password)
-        elif client == "rfb":
-            if listener.socktype != "rfb":
-                # VNC clients wait for the server to talk first,
-                # the connection is upgraded by a timer, which needs a main loop:
-                proto = wait_for(lambda: next(iter(network._potential_protocols), None), "no protocol")
-                network.get_subsystem("rfb").try_upgrade_to_rfb(proto)
+        elif client in ("rfb", "rfb-ssl"):
+            self.assertEqual(sock.recv(12), b"RFB 003.008\n")
         else:
             raise ValueError(f"unknown client type {client!r}")
 
@@ -233,7 +234,7 @@ class BindAuthTest(unittest.TestCase):
         # the type of the listener selects the authentication modules:
         self.assertEqual(proto._conn.socktype_wrapped, bind_type)
         # what the client is really using, which is shown in the log:
-        self.assertEqual(get_protocol_type(proto), bind_type if client == "xpra" else client)
+        self.assertEqual(get_protocol_type(proto), {"xpra": bind_type, "rfb-ssl": "rfb"}.get(client, client))
 
     def get_auth(self, bind_type: str, client: str, socket_auth: str, type_auth: str) -> list[str]:
         """ returns the passwords of the authentication modules used for this client """
@@ -243,7 +244,7 @@ class BindAuthTest(unittest.TestCase):
         try:
             with patch.object(RFBServer, "_get_rfb_desktop_model", object):
                 self.connect(network, client, socket_auth or type_auth)
-                if client == "rfb":
+                if client in ("rfb", "rfb-ssl"):
                     from xpra.server.rfb.protocol import RFBServerProtocol
                     proto = wait_for(lambda: next((p for p in tuple(network._potential_protocols)
                                                    if isinstance(p, RFBServerProtocol)), None), "no RFB protocol")
