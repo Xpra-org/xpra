@@ -190,6 +190,10 @@ def main(args: list[str]) -> int:
     if not args:
         return ExitCode.NO_DATA
     otp = args[0]
+    if otp == "-":
+        otp = sys.stdin.readline().rstrip("\r\n")
+        if not otp:
+            return ExitCode.NO_DATA
     try:
         lifetime = int(args[1])
     except (ValueError, IndexError):
