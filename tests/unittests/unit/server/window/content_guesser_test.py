@@ -33,6 +33,18 @@ class TestContentGuesser(unittest.TestCase):
         self.assertEqual(content_guesser.parse_content_parent(("bash: text", "invalid", "python:video")),
                          {"bash": "text", "python": "video"})
 
+    def test_env_defs_are_merged(self):
+        file_defs = parse_content_types(("title:- YouTube -=audio+video", "title:- Gmail -=text", "role:gimp=text"))
+        with patch.object(content_guesser, "GUESS_CONTENT", True), \
+                patch.object(content_guesser, "_load_dict_dirs", return_value=file_defs), \
+                patch.object(content_guesser, "CONTENT_TYPE_DEFS", "title:Gmail=picture,title:foo=browser"):
+            defs = content_guesser.do_load_content_type_defs()
+        # the definitions from the environment come first:
+        self.assertEqual(list(defs["title"].values()), [
+            ("Gmail", "picture"), ("foo", "browser"), ("- YouTube -", "audio+video"), ("- Gmail -", "text"),
+        ])
+        self.assertEqual(list(defs["role"].values()), [("gimp", "text")])
+
     def test_command_and_parent_guessing(self):
         class FakeWindow:
             values = {"command": "/usr/bin/vlc --fullscreen", "ppid": 123}
