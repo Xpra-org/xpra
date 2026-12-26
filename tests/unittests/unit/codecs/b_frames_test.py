@@ -58,6 +58,43 @@ class BFramesTest(unittest.TestCase):
             for client_options in packets[1:]:
                 self.assertNotIn("b-frames", client_options)
 
+    def test_x264_flush(self):
+        # the server flushes the encoder using the number of the last packet it received,
+        # and it can continue using the same encoder afterwards:
+        encoder_class = self.load("x264.encoder").Encoder
+        decoder_class = self.load("openh264.decoder").Decoder
+        image = make_test_image("YUV420P", WIDTH, HEIGHT)
+        for b_frames in (False, True):
+            encoder = encoder_class()
+            self.addCleanup(encoder.clean)
+            options = typedict({"b-frames": b_frames, "content-types": ("video", ), "speed": 30, "quality": 50})
+            encoder.init_context("h264", WIDTH, HEIGHT, "YUV420P", options)
+            for burst in (12, 7, 12):
+                with self.subTest(b_frames=b_frames, burst=burst):
+                    packets = []
+                    for _ in range(burst):
+                        data, client_options = encoder.compress_image(image, options)
+                        if data:
+                            packets.append((data, client_options))
+                    self.assertGreater(client_options.get("delayed", 0), 0)
+                    frame = client_options["frame"]
+                    while client_options.get("delayed", 0) > 0:
+                        data, client_options = encoder.flush(frame)
+                        self.assertTrue(data)
+                        packets.append((data, client_options))
+                    self.assertEqual(len(packets), burst)
+                    # the client uses a new decoder for each new stream:
+                    self.assertEqual(packets[0][1]["frame"], 0)
+                    decoder = decoder_class()
+                    self.addCleanup(decoder.clean)
+                    decoder.init_context("h264", WIDTH, HEIGHT, "YUV420P", typedict(packets[0][1]))
+                    pictures = [decoder.decompress_image(data, typedict(options)) for data, options in packets]
+                    if not b_frames:
+                        # the frames are late but in order, so the decoder must not hold on to them:
+                        self.assertNotIn(None, pictures)
+                    # nothing is left behind:
+                    self.assertIsNotNone(pictures[-1])
+
     def test_client_b_frames_encodings(self):
         from xpra.client.subsystem import encoding
 

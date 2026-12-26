@@ -551,6 +551,7 @@ cdef class Encoder:
     cdef int b_frames
     cdef int max_delayed
     cdef int delayed_frames
+    cdef int flushed
     cdef int export_nals
     cdef int datagram
     cdef object pending_recovery
@@ -609,6 +610,7 @@ cdef class Encoder:
         self.last_frame_times = deque(maxlen=200)
         self.time = 0
         self.need_reconfig = 0
+        self.flushed = 0
         self.scrolling = 0
         self.first_frame_timestamp = 0
         self.bandwidth_limit = options.intget("bandwidth-limit", 0)
@@ -711,6 +713,7 @@ cdef class Encoder:
             self.context = NULL
             x264_encoder_close(context)
         self.need_reconfig = 0
+        self.flushed = 0
         self.init_encoder(typedict())
 
     cdef void tune_param(self, x264_param_t *param, options: typedict) noexcept:
@@ -1010,6 +1013,11 @@ cdef class Encoder:
         cdef int range_changed = full_range != self.full_range
         if range_changed:
             self.full_range = full_range
+        if self.flushed:
+            # x264 does not accept any more frames once it has been flushed,
+            # so this starts a new stream:
+            self.frames = 0
+        if range_changed or self.flushed:
             self.reinit_encoder()
 
         options = typedict(options or {})
@@ -1247,7 +1255,7 @@ cdef class Encoder:
         return cdata, client_options
 
     def flush(self, unsigned long frame_no) -> None:
-        if self.frames>frame_no or self.context==NULL:
+        if self.context==NULL:
             return None, {}
         self.delayed_frames = x264_encoder_delayed_frames(self.context)
         log("x264 flush(%i) %i delayed frames", frame_no, self.delayed_frames)
@@ -1255,6 +1263,7 @@ cdef class Encoder:
             return None, {}
         cdef x264_picture_t pic_out
         x264_picture_init(&pic_out)
+        self.flushed = 1
         return self.do_compress_image(NULL)
 
     def set_encoding_speed(self, int pct) -> None:
