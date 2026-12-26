@@ -15,6 +15,7 @@ from xpra.server.source.window import WindowsConnection
 from xpra.platform.events import add_handler, remove_handler
 from xpra.net.common import Packet, packet_handler
 from xpra.net.constants import ConnectionMessage
+from xpra.net.packet_values import get_int_tuples
 from xpra.net.packet_type import (
     WINDOW_CREATE, WINDOW_CLOSE, WINDOW_STACKING, WINDOW_FOCUS, WINDOW_UNMAP, WINDOW_CONFIGURE, WINDOW_REFRESH, WINDOW_MAP, WINDOW_ACK, WINDOW_ACTION,
 )
@@ -28,6 +29,13 @@ eventslog = Logger("events")
 sharinglog = Logger("sharing")
 
 RENDER_SIZE = "encoding.render-size"
+# the clients can send large values when they are downscaling,
+# but these must still fit in a C integer once added up (ie: `rectangle`):
+MAX_GEOMETRY = 2**20
+
+
+def check_geometry(geometry: Sequence[int]) -> tuple[int, ...]:
+    return get_int_tuples((geometry, ), "geometry", 4, 1, MAX_GEOMETRY, "window")[0]
 
 
 def control_error(*args, **kwargs) -> NoReturn:
@@ -599,9 +607,9 @@ class WindowServer(StubSubsystem):
         wid = packet.get_wid()
         config = typedict(packet.get_dict(2))
         geometry = config.inttupleget("geometry")
-        if geometry and len(geometry) == 4:
+        if geometry:
             monitor = typedict(config.dictget("monitor"))
-            config["geometry"] = self.resolve_monitor_geometry(proto, geometry, monitor)
+            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, geometry, monitor))
         self.do_process_window_configure(proto, wid, config)
 
     def resolve_monitor_geometry(self, proto, geometry: Sequence[int], monitor: typedict) -> tuple[int, ...]:
