@@ -4,8 +4,12 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
+import xpra
 from xpra.os_util import POSIX
 from xpra.net.common import FULL_INFO
 from xpra.util.version import (
@@ -76,6 +80,16 @@ class TestVersionUtilModule(unittest.TestCase):
     def test_get_version_info(self):
         for x in ("version", "revision"):
             self.assertTrue(x in get_version_info(), "%s not found in version info" % x)
+
+    def test_build_library_versions(self):
+        from xpra.util.version import get_build_info
+
+        build_info = SimpleNamespace(build={"date": "2026-10-21"},
+                                     libs={"libc": "2.42", "x264": "0.165.x", "gtk+-3.0": "3.24.51"})
+        with patch.dict(sys.modules, {"xpra.build_info": build_info}), patch.object(xpra, "build_info", build_info, create=True):
+            self.assertEqual(get_build_info(2)["lib"],
+                             {"libc": (2, 42), "x264": (0, 165, "x"), "gtk+-3.0": (3, 24, 51)})
+            self.assertNotIn("lib", get_build_info(1))
 
     def test_get_platform_info(self):
         for x in ("release", "name"):

@@ -295,8 +295,7 @@ def get_build_info(full: int = 1) -> dict[str, Any]:
             })
         if full > 1:
             # record library versions:
-            info["lib"] = {k.lstrip("lib_"): parse_version(getattr(build_info, k))
-                           for k in dir(build_info) if k.startswith("lib_")}
+            info["lib"] = {k: parse_version(v) for k, v in getattr(build_info, "libs", {}).items()}
     except Exception as e:
         warn("missing some build information: %s", e)
     log(f"get_build_info({full})={info}")
