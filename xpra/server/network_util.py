@@ -435,6 +435,15 @@ def log_connection_timeout(protocol) -> None:
         netlog.error(msg)
 
 
+def get_protocol_type(protocol) -> str:
+    # ie: "ws", "ssl" or "quic"
+    socktype = getattr(protocol, "socket_type", "")
+    if socktype in ("", "tcp"):
+        # the connection may have been upgraded, ie: to "ssl"
+        return getattr(protocol._conn, "socktype", "") or "tcp"
+    return socktype
+
+
 def get_protocol_info(protocol) -> str:
     proto_info = f" {protocol}"
     try:

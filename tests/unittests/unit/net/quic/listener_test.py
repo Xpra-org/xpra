@@ -243,7 +243,7 @@ class TestNewHttpHandler(unittest.TestCase):
                 for port in (5000, 5001):
                     conn = connect(("10.0.0.2", port), protocol, extra)
                     assert get_peer(conn) == f"10.0.0.2:{port}"
-                    # used for logging, ie: "Disconnecting client 10.0.0.2:5000:"
+                    # used for logging, ie: "Disconnecting quic client 10.0.0.2:5000:"
                     assert get_protocol_info(MagicMock(_conn=conn)) == f" 10.0.0.2:{port}"
                     limiter = ratelimit(conn)
                     assert limiter.authenticate(typedict())

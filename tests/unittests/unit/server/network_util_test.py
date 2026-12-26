@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 from xpra.net.socket_util import SocketListener
 from xpra.server import network_util
-from xpra.server.network_util import can_upgrade, get_ssl_socket_options, get_socket_info, find_www_dir
+from xpra.server.network_util import (
+    can_upgrade, get_protocol_type, get_ssl_socket_options, get_socket_info, find_www_dir,
+)
 
 
 class TestNetworkUtil(unittest.TestCase):
@@ -62,6 +64,24 @@ class TestNetworkUtil(unittest.TestCase):
         assert si["ssl"]["addresses"] == [("127.0.0.1", 10000)]
         assert "ssh" not in si
         assert si["socket"] == {"listeners": ["/run/xpra/test"]}
+
+    def test_protocol_type(self):
+        for protocol_type, conn_type, expected in (
+                ("tcp", "tcp", "tcp"),
+                # ssl on a tcp socket:
+                ("tcp", "ssl", "ssl"),
+                ("wss", "wss", "wss"),
+                # quic connections use websockets:
+                ("quic", "wss", "quic"),
+                ("webtransport", "webtransport", "webtransport"),
+                ("socket", "socket", "socket"),
+        ):
+            with self.subTest(expected=expected):
+                conn = SimpleNamespace(socktype=conn_type)
+                self.assertEqual(get_protocol_type(SimpleNamespace(socket_type=protocol_type, _conn=conn)), expected)
+        # must never fail:
+        self.assertEqual(get_protocol_type(SimpleNamespace(_conn=SimpleNamespace(socktype="ws"))), "ws")
+        self.assertEqual(get_protocol_type(SimpleNamespace(_conn=None)), "tcp")
 
     def test_find_www_dir_disabled(self):
         assert find_www_dir(False, "/somewhere") == (False, "", [])

@@ -41,7 +41,7 @@ from xpra.server import network_util
 from xpra.server.network_util import (
     force_close_connection, parse_html_option, find_www_dir, get_vsock_endpoint, new_conn_err,
     peek_new_connection, log_guess_packet_type, ssl_conn_handshake, wrap_ssl_socket,
-    ssh_password_authenticate, log_connection_timeout, get_protocol_info, init_connection_state,
+    ssh_password_authenticate, log_connection_timeout, get_protocol_info, get_protocol_type, init_connection_state,
 )
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.platform.dotxpra import DotXpra
@@ -932,7 +932,7 @@ class NetworkServer(StubSubsystem):
         self.cancel_verify_connection_accepted(protocol)
         self.cancel_upgrade_to_rfb_timer(protocol)
         if not protocol.is_closed():
-            self._log_disconnect(protocol, "Disconnecting client%s:", proto_info)
+            self._log_disconnect(protocol, "Disconnecting %s client%s:", get_protocol_type(protocol), proto_info)
             self._log_disconnect(protocol, " %s", i)
             protocol.send_disconnect(reasons)
         self.server.cleanup_protocol(protocol)
