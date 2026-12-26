@@ -32,6 +32,8 @@
   * [deny control commands and remote stop, exit, or detach requests in readonly mode](https://github.com/Xpra-org/xpra/commit/f5c68e5cf949a73031b2950b5a6d68286f41f125)
   * [deny printing and printer updates in readonly mode](https://github.com/Xpra-org/xpra/commit/f438ba22317501f98556f6bdbd904ce4a7afa805)
   * [honour disabled file and URL opening when a peer replies to a data request](https://github.com/Xpra-org/xpra/commit/7d43d0e408a8740c46be8cc9b7840858f56c0585)
+* Windows:
+  * [restore taskbar lookup for Show Desktop and shadow capture](https://github.com/Xpra-org/xpra/commit/3d8b61682b)
 
 ## [5.1.8] 2026-11-24
 * Client and display:

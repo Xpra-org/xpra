@@ -159,8 +159,8 @@ class SeamlessRootWindowModel(RootWindowModel):
         l = log
         if logit or envbool("XPRA_SHAPE_DEBUG", False):
             l = shapelog
-        taskbar = FindWindowA("Shell_TrayWnd", None)
-        l("taskbar window=%#x", taskbar)
+        taskbar = FindWindowA(b"Shell_TrayWnd", None)
+        l("taskbar window=%#x", taskbar or 0)
         ourpid = os.getpid()
         l("our pid=%i", ourpid)
         rectangles = []
@@ -341,7 +341,7 @@ class ShadowServer(GTKShadowServerBase):
     def makeDynamicWindowModels(self):
         assert self.window_matches
         ourpid = os.getpid()
-        taskbar = FindWindowA("Shell_TrayWnd", None)
+        taskbar = FindWindowA(b"Shell_TrayWnd", None)
         windows = {}
         def enum_windows_cb(hwnd, lparam):
             if not IsWindowVisible(hwnd):
