@@ -336,8 +336,11 @@ class SubprocessCaller(SignalEmitter):
     def start(self) -> None:
         assert self.process is None, "already started"
         self.process = self.exec_subprocess()
-        self.protocol = self.make_protocol()
-        self.protocol.start()
+        protocol = self.protocol = self.make_protocol()
+        protocol.start()
+        # A caller may have queued packets before the subprocess was started.
+        if not self.send_queue.empty():
+            protocol.source_has_more()
 
     def abort_test(self, action) -> None:
         p = self.process

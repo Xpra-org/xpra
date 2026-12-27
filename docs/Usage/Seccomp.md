@@ -508,6 +508,7 @@ filter:
 | `shell-exec` (server) | runs arbitrary Python (`exec`) - gated by `--shell` | Off by default; grants RCE when enabled (see below) |
 | `challenge` | starts the auth worker (may fork/exec, read files) | Kept off-thread (`main_thread=True`) |
 | `audio-data` / keepalive | sequencing + delegation to the audio subprocess | Safe on the parse thread |
+| `audio-stream` (client) | starts the speaker subprocess when the server requests playback | The parse thread preserves packet order and the main thread starts the subprocess |
 | `encoding-set`, `server-event`, `logging-event` | update client state / log | Safe on the parse thread |
 | `ping` | immediate `ping_echo` response | Kept on the parse thread deliberately |
 

@@ -11,6 +11,7 @@ Exercises the state-machine, packet-handling, and capability helpers directly.
 
 import unittest
 from unittest.mock import MagicMock, patch
+from xpra.audio.common import AUDIO_DATA_PACKET, AUDIO_STREAM_PACKET
 from xpra.net.common import Packet
 from xpra.util.objects import typedict, AdHocStruct
 
@@ -382,6 +383,63 @@ class TestStartSink(unittest.TestCase):
         assert x.start_sink("opus") is True
         start_receiving_audio.assert_called_once_with("opus", "pulsesink:device-name")
         sink.start.assert_called_once()
+
+    def test_process_started_from_main_thread(self):
+        from xpra.audio.wrapper import SinkSubprocessWrapper
+
+        x = _make_client()
+        x.speaker_allowed = True
+        scheduled = []
+        x.idle_add = lambda *args: scheduled.append(args)
+        sink = SinkSubprocessWrapper("auto", "opus", 1.0, {})
+        with (
+            patch("xpra.audio.wrapper.start_receiving_audio", return_value=sink),
+            patch("xpra.audio.wrapper.GLib.timeout_add"),
+            patch.object(sink, "exec_subprocess") as exec_subprocess,
+            patch.object(sink, "make_protocol") as make_protocol,
+        ):
+            x._process_stream(Packet(AUDIO_STREAM_PACKET, "start", "opus", 0))
+            assert x.sink is sink
+            exec_subprocess.assert_not_called()
+            x._process_data(Packet(AUDIO_DATA_PACKET, "opus", b"first", {}))
+            x._process_data(Packet(AUDIO_DATA_PACKET, "opus", b"second", {}))
+            assert x.sink is sink
+            for fn, *args in scheduled:
+                fn(*args)
+
+        exec_subprocess.assert_called_once_with()
+        make_protocol.return_value.source_has_more.assert_called_once_with()
+        first, _, more = sink.get_packet()
+        assert more
+        second, _, more = sink.get_packet()
+        assert not more
+        assert tuple(first) == ("add_data", b"first", {}, ())
+        assert tuple(second) == ("add_data", b"second", {}, ())
+
+    @patch("xpra.audio.wrapper.start_receiving_audio")
+    def test_process_not_started_after_stream_ends(self, start_receiving_audio):
+        x = _make_client()
+        x.speaker_allowed = True
+        scheduled = []
+        x.idle_add = lambda *args: scheduled.append(args)
+        sink = start_receiving_audio.return_value
+        sink.codec = "opus"
+        x._process_stream(Packet(AUDIO_STREAM_PACKET, "start", "opus", 0))
+        assert x.sink is sink
+        x._process_stream(Packet(AUDIO_STREAM_PACKET, "end", "opus", 0))
+        assert x.sink is None
+        for fn, *args in scheduled:
+            fn(*args)
+        sink.start.assert_not_called()
+
+    @patch("xpra.audio.wrapper.start_receiving_audio")
+    def test_process_fails_to_start(self, start_receiving_audio):
+        x = _make_client(speaker_enabled=True)
+        start_receiving_audio.return_value.start.side_effect = OSError("failed")
+        with patch("xpra.client.subsystem.audio.log"), patch.object(x, "may_notify", create=True):
+            x.start_sink("opus")
+        assert x.sink is None
+        assert x.speaker_enabled is False
 
 
 # ---------------------------------------------------------------------------
