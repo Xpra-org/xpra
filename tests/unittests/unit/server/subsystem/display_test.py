@@ -238,6 +238,40 @@ class ConfigureDisplayTest(unittest.TestCase):
                 self.assertEqual(ss.vrefresh, 50)
                 dm._apply_desktop_size.assert_not_called()
 
+    def test_resize_uses_the_largest_size(self):
+        # a client must not shrink the display of the others:
+        from unittest.mock import Mock
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        from xpra.server.subsystem.display import DisplayManager
+        sources = []
+        for size in ((3840, 1080), (1920, 1080)):
+            ss = DisplayConnection()
+            ss.init_state()
+            ss.desktop_size = size
+            sources.append(ss)
+        server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
+        server.get_server_source = lambda _proto: sources[1]
+        dm = stubbable(DisplayManager)(server)
+        dm.apply_refresh_rate = Mock()
+        dm.get_sources_by_type = lambda *_args: sources
+        for size, expected in (
+                ((1280, 1024), (3840, 1080)),
+                ((1920, 1200), (3840, 1200)),
+                ((4096, 2160), (4096, 2160)),
+        ):
+            with self.subTest(size=size):
+                server.set_screen_size.reset_mock()
+                dm._process_configure("proto", Packet("display-configure", {"desktop-size": size}))
+                server.set_screen_size.assert_called_once_with(*expected)
+                server.set_desktop_geometry.assert_called_with(*expected)
+        # the size of the clients that have left is not used:
+        sources.pop(0)
+        server.get_server_source = lambda _proto: sources[0]
+        server.set_screen_size.reset_mock()
+        dm._process_configure("proto", Packet("display-configure", {"desktop-size": (1280, 1024)}))
+        server.set_screen_size.assert_called_once_with(1280, 1024)
+
     def test_invalid_icc_is_rejected_before_display_changes(self):
         from unittest.mock import Mock
         from xpra.net.common import Packet
