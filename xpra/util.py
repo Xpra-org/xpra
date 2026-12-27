@@ -1019,6 +1019,26 @@ def obsc(v) -> str:
     return v
 
 
+def redact_uri(uri: str) -> str:
+    """Hide URI userinfo passwords and query parameters in log output."""
+    if not uri:
+        return uri
+    from urllib.parse import urlsplit, urlunsplit
+    try:
+        parts = urlsplit(uri)
+    except ValueError:
+        return "<redacted>"
+    netloc = parts.netloc
+    if "@" in netloc:
+        userinfo, _, hostpart = netloc.rpartition("@")
+        if ":" in userinfo:
+            user, _, _ = userinfo.partition(":")
+            userinfo = f"{user}:***"
+        netloc = f"{userinfo}@{hostpart}"
+    query = "<redacted>" if parts.query else ""
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
 def csv(v) -> str:
     try:
         return ", ".join(str(x) for x in v)

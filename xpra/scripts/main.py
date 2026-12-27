@@ -24,7 +24,7 @@ from xpra import __version__ as XPRA_VERSION
 from xpra.platform.dotxpra import DotXpra
 from xpra.util import (
     csv, envbool, envint, nonl, pver, engs,
-    noerr, sorted_nicely, typedict, stderr_print,
+    noerr, sorted_nicely, typedict, stderr_print, redact_uri,
     )
 from xpra.exit_codes import ExitCode, RETRY_EXIT_CODES, exit_str
 from xpra.os_util import (
@@ -1011,7 +1011,7 @@ def connect_to(display_desc, opts=None, debug_cb=None, ssh_fail_cb=None):
             noerr(sock.close)
             raise InitExit(ExitCode.CONNECTION_FAILED, f"failed to connect to {sockpath!r}:\n {e}") from None
         sock.settimeout(None)
-        conn = SocketConnection(sock, sock.getsockname(), sock.getpeername(), display_name, dtype)
+        conn = SocketConnection(sock, sock.getsockname(), sock.getpeername(), redact_uri(display_name), dtype)
         conn.timeout = SOCKET_TIMEOUT
         target = "socket://"
         username = display_desc.get("username")
