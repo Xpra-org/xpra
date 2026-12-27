@@ -116,8 +116,9 @@ On POSIX, servers listen on Unix domain sockets in the user's socket directories
 usually `$XDG_RUNTIME_DIR/xpra/` and `~/.xpra/`. The socket of display `:10` is
 `socket` in the session directory, ie: `$XDG_RUNTIME_DIR/xpra/10/socket`, and older
 servers also create one directly in the socket directory, named after the hostname
-and the display: `HOSTNAME-10`. On MS Windows, the equivalent is
-a named pipe. The record stream is sent as-is.
+and the display: `HOSTNAME-10`. Since v8, hostnames longer than 48 characters are shortened to
+39 characters followed by `-` and the first 8 hexadecimal digits of the SHA-256 of the
+full hostname. On MS Windows, the equivalent is a named pipe. The record stream is sent as-is.
 
 Local connections can also use [shared memory](../Subsystems/MMAP.md) to transfer pixels.
 
