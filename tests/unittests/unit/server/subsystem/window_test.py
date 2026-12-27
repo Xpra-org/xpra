@@ -97,6 +97,27 @@ class WebcamMixinTest(ServerMixinTest):
         recorder.set_window_stacking.assert_not_called()
         regular.send_window_stacking.assert_not_called()
 
+    def test_x11_refresh_workspace(self):
+        from xpra.x11.subsystem.window import SeamlessWindowServer
+        for readonly in (False, True):
+            with self.subTest(readonly=readonly):
+                source = Mock(uuid="client")
+                source.effective_readonly.return_value = readonly
+                server = AdHocStruct()
+                server.readonly = False
+                server.get_server_source = lambda _proto, *_args: source
+                manager = SeamlessWindowServer(server)
+                window = Mock()
+                manager._id_to_window[1] = window
+                manager._process_refresh("proto", Packet("window-refresh", 1, 0, 100, {}, {"workspace": 3, "other": 1}))
+                if readonly:
+                    window.move_to_workspace.assert_not_called()
+                else:
+                    window.move_to_workspace.assert_called_once_with(3)
+                # the client's own properties are still updated:
+                source.set_client_properties.assert_called_once_with(1, window, {"other": 1})
+                source.refresh.assert_called_once()
+
     def test_x11_window_stacking_filter(self):
         from xpra.x11.subsystem.window import SeamlessWindowServer
 
