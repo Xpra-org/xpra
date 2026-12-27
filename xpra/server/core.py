@@ -30,7 +30,7 @@ from xpra.net.common import (
 from xpra.net.constants import MAX_PACKET_SIZE, HTTP_UNSUPORTED, IP_SOCKTYPES, ConnectionMessage
 from xpra.net.digest import get_caps as get_digest_caps
 from xpra.net.socket_util import (
-    PEEK_TIMEOUT_MS, SOCKET_PEEK_TIMEOUT_MS,
+    PEEK_SIZE, PEEK_TIMEOUT_MS, SOCKET_PEEK_TIMEOUT_MS,
     setup_local_sockets, add_listen_socket, accept_connection, guess_packet_type,
     peek_connection, close_sockets, SocketListener, socket_fast_read,
     parse_bind_options, create_sockets, check_ssh_upgrades,
@@ -1400,38 +1400,76 @@ class ServerCore(GLibServer):
             rfb.cancel_upgrade_to_rfb_timer(proto)
             rfb.upgrade_protocol_to_rfb(proto, data)
             return
-        packet_type = self.guess_packet_type(data)
-        # RFBServerProtocol doesn't support `steal_connection`:
-        if packet_type == "http" and hasattr(proto, "steal_connection"):
-            # try again to wrap this socket:
-            bufs = [data]
+        conn = proto._conn
+        if (not hasattr(proto, "steal_connection") or not isinstance(conn, SocketConnection) or conn.socktype_wrapped != conn.socktype
+                or conn.socktype not in ("tcp", "socket", "vsock")
+                or not (self.guess_packet_type(data) == "http" or data.startswith(b"HEAD "))):
+            proto._invalid_header(proto, data, msg)
+            return
 
-            def addbuf(buf) -> None:
-                bufs.append(buf)
-
-            conn = proto.steal_connection(addbuf)
-            # The stolen protocol will not emit CONNECTION_LOST, so release its admission slot here.
+        bufs = [data]
+        with self._connecting_lock:
+            conn = proto.steal_connection(bufs.append)
+            # Keep the admission slot through the handoff. The stolen protocol won't emit CONNECTION_LOST.
             try:
                 self._potential_protocols.remove(proto)
             except ValueError:
                 pass
+            self._connecting += 1
+        try:
             self.cancel_verify_connection_accepted(proto)
             self.cancel_upgrade_to_rfb_timer(proto)
-            netlog(f"stole connection: {type(conn)}")
-            # verify that it is not wrapped yet:
-            if isinstance(conn, SocketConnection) and conn.socktype_wrapped == conn.socktype:
-                conn.enable_peek(b"".join(bufs))
-                conn.set_active(True)
-                cont, conn, peek_data = self.may_wrap_socket(conn, conn.socktype, conn.info, conn.options,
-                                                             b"".join(bufs))
-                netlog("wrap : may_wrap_socket(..)=(%s, %s, %r)", cont, conn, Ellipsizer(peek_data))
+            # Start the worker from the main thread so it doesn't inherit the parse thread's seccomp filter.
+            GLib.idle_add(self.start_late_http, proto, conn, b"".join(bufs))
+        except Exception:
+            force_close_connection(conn)
+            self.connection_handled()
+            netlog("failed to schedule late HTTP handoff", exc_info=True)
+            raise
+
+    def start_late_http(self, proto: SocketProtocol, conn: SocketConnection, header: bytes) -> bool:
+        try:
+            start_thread(self.handle_late_http, "late-http-connection", True, args=(proto, conn, header))
+        except Exception:
+            force_close_connection(conn)
+            self.connection_handled()
+            raise
+        return False
+
+    def handle_late_http(self, proto: SocketProtocol, conn: SocketConnection, header: bytes) -> None:
+        try:
+            if self._closing or not proto.wait_for_io_threads_exit(1):
+                force_close_connection(conn)
+                return
+            conn.enable_peek(header)
+            conn.set_active(True)
+            socktype = conn.socktype
+            timeout = SOCKET_PEEK_TIMEOUT_MS if socktype == "socket" else PEEK_TIMEOUT_MS
+            deadline = monotonic() + timeout / 1000
+            # The wrapper buffers bytes consumed by each peek for the eventual HTTP reader.
+            request = header
+            while b"\n" not in request and len(request) < PEEK_SIZE:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    break
+                conn.set_timeout(remaining)
+                try:
+                    peeked = conn.peek(PEEK_SIZE)
+                except TimeoutError:
+                    break
+                if len(peeked) <= len(request):
+                    break
+                request = peeked
+            if b"\n" in request:
+                cont, _, _ = self.may_wrap_socket(conn, socktype, conn.remote, conn.options, request)
                 if not cont:
                     return
-            if conn:
-                # the connection object is now removed from the protocol object,
-                # so we have to close it explicitly if we have not wrapped it successfully:
-                force_close_connection(conn)
-        proto._invalid_header(proto, data, msg)
+            self.new_conn_err(conn, conn._socket, socktype, conn.remote, "http", "invalid http request")
+        except Exception:
+            netlog("late HTTP handoff failed for %s", conn, exc_info=True)
+            force_close_connection(conn)
+        finally:
+            self.connection_handled()
 
     # #####################################################################
     # http / websockets:

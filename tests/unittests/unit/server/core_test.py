@@ -6,9 +6,12 @@
 
 import unittest
 import signal
+import socket
 import sys
 import tempfile
 from base64 import b64encode
+from http.client import HTTPResponse
+from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
 from types import SimpleNamespace
@@ -16,13 +19,15 @@ from unittest.mock import Mock, patch
 
 from xpra.auth.password import Authenticator as PasswordAuthenticator
 from xpra.common import noop
+from xpra.net import compression, packet_encoding
+from xpra.net.bytestreams import SocketConnection
 from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.net.constants import MAX_PACKET_SIZE, ConnectionMessage
-from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE
+from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE, SocketProtocol
 from xpra.net.common import Packet
 from xpra.net.socket_util import SocketListener
 from xpra.scripts.config import InitExit
-from xpra.server import ServerExitMode
+from xpra.server import ServerExitMode, core
 from xpra.server.auth import AuthenticationManager, get_auth_modules
 from xpra.server.core import ServerCore
 from xpra.util.objects import typedict
@@ -415,7 +420,6 @@ class TestServerCore(unittest.TestCase):
 
     def test_http_headers_are_not_shared(self):
         # the headers of a websocket client must only be used to authenticate that client
-        import socket
         from xpra.net.socket_util import accept_connection
         make_protocol = Mock()
         for options in ({}, {"auth": "http-header(property=X-User,value=bob)"}):
@@ -459,32 +463,129 @@ class TestServerCore(unittest.TestCase):
                 self.assertIs(make_protocol.call_args_list[1].args[2], other.options)
                 self.assertEqual(listener.options, options)
 
-    def test_http_handoff_releases_old_protocol_slot(self):
-        from xpra.net import compression, packet_encoding
-        from xpra.net.bytestreams import SocketConnection
-        from xpra.net.protocol.socket_handler import SocketProtocol
+    def test_http_handoff_releases_slot_on_thread_failure(self):
         packet_encoding.init_encoders("none")
         compression.init_compressors("none")
         server = ServerCore()
         server._max_connections = 1
+        rfb = server.subsystems["rfb"] = Mock()
         conn = Mock(spec=SocketConnection)
         conn.socktype = conn.socktype_wrapped = "tcp"
-        conn.remote = ("127.0.0.1", 12345)
-        conn.info = conn.options = {}
         proto = SocketProtocol(conn, Mock())
         server._potential_protocols.append(proto)
+        server.socket_verify_timer[proto] = 123
         self.assertTrue(server.too_many_connections("tcp"))
 
-        with patch.object(server, "can_upgrade", return_value=True), \
-                patch.object(server, "start_http_socket") as start_http, \
-                patch("xpra.server.core.has_websocket_handler", return_value=True):
-            start_http.side_effect = lambda *_args: self.assertNotIn(proto, server._potential_protocols)
-            server.invalid_header(proto, b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        with patch.object(core.GLib, "idle_add") as idle_add, patch.object(core.GLib, "source_remove") as source_remove:
+            server.invalid_header(proto, b"GET / HT")
 
-        start_http.assert_called_once()
         self.assertTrue(proto.is_closed())
         self.assertNotIn(proto, server._potential_protocols)
+        self.assertNotIn(proto, server.socket_verify_timer)
+        source_remove.assert_called_once_with(123)
+        rfb.cancel_upgrade_to_rfb_timer.assert_called_once_with(proto)
+        self.assertTrue(server.too_many_connections("tcp"))
+
+        idle_add.assert_called_once()
+        callback, *args = idle_add.call_args.args
+        with patch.object(core, "start_thread", side_effect=RuntimeError("no threads")):
+            with self.assertRaisesRegex(RuntimeError, "no threads"):
+                callback(*args)
+        conn.close.assert_called_once()
         self.assertFalse(server.too_many_connections("tcp"))
+
+    def test_late_http_requests(self):
+        packet_encoding.init_encoders("none")
+        compression.init_compressors("none")
+        context = core.GLib.MainContext.default()
+
+        def wait_for(condition) -> None:
+            until = monotonic() + 5
+            while not condition() and monotonic() < until:
+                context.iteration(False)
+                sleep(0.001)
+            self.assertTrue(condition())
+
+        headers = b"HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        request = b"/index.html " + headers
+        cases = (
+            ("fragmented GET", "GET", b"GET /index.html ", headers, {}, 200),
+            ("HEAD", "HEAD", b"", b"HEAD " + request, {}, 200),
+            ("upgrade disabled", "GET", b"", b"GET " + request, {"ws": "no"}, 400),
+            ("incomplete", "GET", b"GET /index.html ", b"", {}, 400),
+            ("oversized", "GET", b"GET /" + b"a" * core.PEEK_SIZE, b"", {}, 400),
+        )
+        with tempfile.TemporaryDirectory() as www_dir:
+            body = b"late HTTP request"
+            Path(www_dir, "index.html").write_bytes(body)
+            for name, method, prefix, rest, options, status in cases:
+                with self.subTest(name=name):
+                    server = ServerCore()
+                    server._www_dir = www_dir
+                    client, sock = socket.socketpair()
+                    with client, sock:
+                        client.settimeout(5)
+                        address = ("127.0.0.1", 12345)
+                        conn = SocketConnection(sock, address, address, "test", "tcp", socket_options=options)
+                        listener = SocketListener("tcp", sock, address, options, noop, noop)
+                        # Send nothing until the initial probe times out and the Xpra parser is queued.
+                        with patch.object(core, "PEEK_TIMEOUT_MS", 20):
+                            server.do_handle_new_connection(listener, conn)
+                        proto, = server._potential_protocols
+                        peeked = Event()
+                        peek = conn.peek
+
+                        def record_peek(size: int) -> bytes:
+                            data = peek(size)
+                            peeked.set()
+                            return data
+
+                        def handoff_finished() -> bool:
+                            with server._connecting_lock:
+                                return proto not in server._potential_protocols and not server._connecting
+
+                        with patch.object(conn, "peek", side_effect=record_peek):
+                            if prefix:
+                                client.sendall(prefix)
+                                wait_for(peeked.is_set)
+                            if rest:
+                                client.sendall(rest)
+                            wait_for(handoff_finished)
+                        with HTTPResponse(client, method=method) as response:
+                            response.begin()
+                            self.assertEqual(response.status, status)
+                            if status == 200:
+                                self.assertEqual(response.read(), body if method == "GET" else b"")
+                        self.assertTrue(proto.is_closed())
+                        self.assertNotIn(proto, server.socket_verify_timer)
+
+    def test_late_http_failure_cleanup(self):
+        for failure in ("scheduling", "shutdown", "threads", "peek", "handler"):
+            with self.subTest(failure=failure):
+                server = ServerCore()
+                conn = Mock(spec=SocketConnection)
+                conn.socktype = conn.socktype_wrapped = "tcp"
+                conn.remote = ("127.0.0.1", 12345)
+                conn.options = {}
+                proto = Mock(_conn=conn)
+                proto.wait_for_io_threads_exit.return_value = failure != "threads"
+                proto.steal_connection.return_value = conn
+                server._potential_protocols.append(proto)
+                with patch.object(core.GLib, "idle_add", side_effect=RuntimeError("no main loop") if failure == "scheduling" else None):
+                    if failure == "scheduling":
+                        with self.assertRaisesRegex(RuntimeError, "no main loop"):
+                            server.invalid_header(proto, b"GET / HT")
+                    else:
+                        server.invalid_header(proto, b"GET / HT")
+                if failure != "scheduling":
+                    server._closing = failure == "shutdown"
+                    conn.peek.side_effect = OSError("read failed")
+                    with patch.object(server, "may_wrap_socket", side_effect=ValueError("handler failed")):
+                        header = b"GET / HTTP/1.1\r\n" if failure == "handler" else b"GET / HT"
+                        server.handle_late_http(proto, conn, header)
+                conn.close.assert_called_once()
+                self.assertEqual(server._connecting, 0)
+                self.assertNotIn(proto, server._potential_protocols)
 
     def test_local_connections_limit(self):
         from xpra.server import core as network
