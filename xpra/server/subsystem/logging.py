@@ -82,8 +82,9 @@ class LoggingManager(StubSubsystem):
         }
 
     def cleanup_protocol(self, protocol) -> None:
-        if protocol in self.clients:
-            del self.clients[protocol]
+        if self.clients.pop(protocol, None) is not None and not self.clients:
+            # without this, the log messages would no longer go anywhere:
+            self.stop_capturing_logging()
 
     def remove_logging_client(self, protocol) -> None:
         if self.clients.pop(protocol, None) is None:
