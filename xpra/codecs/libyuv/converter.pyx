@@ -193,9 +193,16 @@ cdef extern from *:
     #include <libyuv/convert_argb.h>
     #include <libyuv/convert_from_argb.h>
     #include <libyuv/planar_functions.h>
+    #include <libyuv/cpu_id.h>
     #ifndef LIBYUV_VERSION
     #define LIBYUV_VERSION 0
     #endif
+    static inline void xpra_libyuv_workarounds() {
+    #if LIBYUV_VERSION == 1904 && defined(__aarch64__)
+        // `ARGBToI444` gives the wrong colours when it uses the i8mm instructions:
+        libyuv::MaskCpuFlags(~libyuv::kCpuHasNeonI8MM);
+    #endif
+    }
     static inline int xpra_YUY2ToARGB(const uint8_t* src, int src_stride,
                                      uint8_t* dst, int dst_stride,
                                      int width, int height, int full_range) {
@@ -282,6 +289,7 @@ cdef extern from *:
     int xpra_YUY2ToARGB(const uint8_t* src, int src_stride,
                         uint8_t* dst, int dst_stride,
                         int width, int height, int full_range) nogil
+    void xpra_libyuv_workarounds()
     int xpra_libyuv_has_ARGBToJ444()
     int xpra_ARGBToJ444(const uint8_t* src_argb, int src_stride_argb,
                         uint8_t* dst_y, int dst_stride_y,
@@ -434,6 +442,9 @@ def get_version() -> Tuple[int, int]:
 
 def has_argb_to_j444() -> bool:
     return bool(xpra_libyuv_has_ARGBToJ444())
+
+
+xpra_libyuv_workarounds()
 
 
 #hardcoded for now:
