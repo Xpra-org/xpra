@@ -9,10 +9,14 @@ from subprocess import TimeoutExpired
 from unittest.mock import MagicMock, patch
 
 from xpra.os_util import LINUX
-from xpra.codecs.evdi import load
+try:
+    from xpra.codecs.evdi import load
+except ImportError:
+    load = None
 
 
 @unittest.skipUnless(LINUX, "evdi is only supported on Linux")
+@unittest.skipUnless(load, "the evdi codec was not built")
 class EvdiLoadTest(unittest.TestCase):
 
     def load(self, proc) -> bool:
