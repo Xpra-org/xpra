@@ -81,6 +81,7 @@ freedesktop notification specification: `["default", "Open", "reply", "Reply"]`.
 When the user selects one, the client sends `notification-action` with the key.
 When the notification is dismissed or expires, it sends `notification-close`.
 A `notification-close` from the server asks the client to remove the notification.
+The server does not forward either packet to the application when it comes from a readonly client.
 
 `hints` follows the freedesktop notification hints (`urgency`, `category`,
 `transient`, ...). The `image-data` and `app-icon-data` hints use the same 4-element

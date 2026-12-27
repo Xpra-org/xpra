@@ -182,7 +182,9 @@ class NotificationForwarder(StubSubsystem):
             # remove client callback if we have one:
             ss.notification_callbacks.pop(nid)
         except KeyError:
-            if self.forwarder:
+            if self.is_readonly(proto):
+                log("readonly client %s: not closing notification %s", ss, nid)
+            elif self.forwarder:
                 # regular notification forwarding:
                 # an invalid type of the arguments can crash dbus!
                 try:
@@ -210,7 +212,9 @@ class NotificationForwarder(StubSubsystem):
             # special client callback notification:
             client_callback = ss.notification_callbacks.pop(nid)
         except KeyError:
-            if self.forwarder:
+            if self.is_readonly(proto):
+                log("readonly client %s: not forwarding notification action %r", ss, action_key)
+            elif self.forwarder:
                 # regular notification forwarding:
                 # only forward the actions the (still active) notification offered:
                 offered = self.forwarder.is_action_offered(nid, action_key)

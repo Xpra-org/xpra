@@ -101,6 +101,37 @@ class NotificationForwarderMixinTest(ServerMixinTest):
         forwarder.notification_closed(nid, 2)
         self.assertFalse(action("reply"))
 
+    def test_readonly(self):
+        from xpra.net.common import Packet
+        from xpra.server.subsystem.notification import NotificationForwarder
+        source = AdHocStruct()
+        source.readonly = True
+        source.effective_readonly = lambda: source.readonly
+        source.user_event = lambda *_args: None
+        callback = Mock()
+        source.notification_callbacks = {2: callback}
+        server = AdHocStruct()
+        server.get_server_source = lambda _proto: source
+        nf = NotificationForwarder(server)
+        nf.enabled = True
+        nf.forwarder = forwarder = Mock()
+        proto = object()
+        close = Packet("notification-close", 1, 2, "")
+        action = Packet("notification-action", 1, "yes")
+        # the application must not be told anything by a readonly client:
+        nf._process_close(proto, close)
+        nf._process_action(proto, action)
+        forwarder.notification_closed.assert_not_called()
+        forwarder.ActionInvoked.assert_not_called()
+        # but it can still answer the notifications that we sent to this client, ie: idle timeout
+        nf._process_action(proto, Packet("notification-action", 2, "cancel"))
+        callback.assert_called_once_with(2, "cancel")
+        source.readonly = False
+        nf._process_close(proto, close)
+        nf._process_action(proto, action)
+        forwarder.notification_closed.assert_called_once_with(1, 2)
+        forwarder.ActionInvoked.assert_called_once_with(1, "yes")
+
     def test_close_reason(self):
         from xpra.net.common import Packet
         from xpra.server.subsystem.notification import NotificationForwarder
