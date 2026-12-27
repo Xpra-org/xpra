@@ -69,6 +69,11 @@ SIZEHINTS_SIZE = envbool("XPRA_SIZEHINTS_SIZE", True)
 SIZEHINTS_ASPECT_RATIO = envbool("XPRA_SIZEHINTS_ASPECT_RATIO", True)
 
 
+def int32(v: int) -> int:
+    """ the signed value of an unsigned 32-bit integer """
+    return v - 2**32 if v >= 2**31 else v
+
+
 def get_aspect_ratio(hints, key: str) -> float:
     try:
         w, h = hints.get(key) or (0, 0)
@@ -794,12 +799,13 @@ class WindowModel(BaseWindowModel):
             # data[0]: bits 0-7 gravity, 8-11 value flags, 12-15 source indication
             with xsync:
                 geom = X11Window.getGeometry(self.corral_xid)
-                x, y, w, h, _ = geom
+                x, y, w, h = geom[:4]
                 flags = event.data[0]
+                # the message data is parsed as unsigned 32-bit values, but the position can be negative:
                 if flags & 0x100:
-                    x = event.data[1]
+                    x = int32(event.data[1])
                 if flags & 0x200:
-                    y = event.data[2]
+                    y = int32(event.data[2])
                 if flags & 0x400:
                     w = event.data[3]
                 if flags & 0x800:

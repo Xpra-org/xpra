@@ -115,6 +115,30 @@ class WindowGeometryTest(ServerTestUtil):
         # nothing changed: only a synthetic ConfigureNotify (ICCCM 4.1.5)
         self.assertEqual(configure_request(window.CWX, x=-20), [call.sendConfigureNotify(XID)])
 
+    def test_net_moveresize(self) -> None:
+        from xpra.x11.models import window
+
+        props = {}
+        model = SimpleNamespace(
+            xid=XID, corral_xid=CORRAL_XID,
+            get_property=props.get,
+            _internal_set_property=props.__setitem__,
+            calc_constrained_size=lambda w, h, _hints: (w, h),
+        )
+        x11 = Mock()
+        x11.getGeometry.return_value = (10, 20, 300, 200, 0, 24)
+        # `parse_ClientMessage` gives us unsigned values:
+        for data, expected in (
+            ((0xF00, 30, 40, 500, 400), (30, 40, 500, 400)),
+            ((0x300, 2**32 - 30, 2**32 - 40, 0, 0), (-30, -40, 300, 200)),
+            ((0xC00, 0, 0, 500, 400), (10, 20, 500, 400)),
+        ):
+            with self.subTest(data=data), patch.object(window, "X11Window", x11):
+                x11.configure.reset_mock()
+                event = SimpleNamespace(message_type="_NET_MOVERESIZE_WINDOW", data=data)
+                self.assertTrue(window.WindowModel.process_client_message_event(model, event))
+                x11.configure.assert_called_once_with(XID, *expected)
+
     @staticmethod
     def make_hints(min_aspect=None, max_aspect=None, **kwargs) -> dict:
         hints = {k.replace("_", "-"): v for k, v in kwargs.items()}
