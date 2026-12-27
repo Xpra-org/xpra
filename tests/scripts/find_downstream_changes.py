@@ -186,8 +186,14 @@ def pipe(first: list[str], second: list[str], cwd: Path | None = None, timeout: 
                           stderr=subprocess.DEVNULL, env=GIT_ENV)
     assert p1.stdout
     p1.stdout.close()
-    out = p2.communicate(timeout=timeout)[0]
-    p1.wait(timeout=30)
+    try:
+        out = p2.communicate(timeout=timeout)[0]
+        p1.wait(timeout=30)
+    finally:
+        for proc in (p1, p2):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
     return out.decode("utf8", "replace")
 
 

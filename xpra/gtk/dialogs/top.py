@@ -3,7 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
-from subprocess import Popen, PIPE, DEVNULL
+from subprocess import Popen, PIPE, DEVNULL, run
 from datetime import datetime, timedelta
 from time import monotonic
 
@@ -226,9 +226,8 @@ class TopGUI(BaseGUIWindow):
         d = {}
         try:
             cmd = get_nodock_command() + ["id", f"socket://{path}"]
-            proc = Popen(cmd, stdout=PIPE, stderr=PIPE, text=True)
-            out, err = proc.communicate(timeout=3)
-            for line in (out or err).splitlines():
+            proc = run(cmd, stdout=PIPE, stderr=PIPE, text=True, timeout=3)
+            for line in (proc.stdout or proc.stderr).splitlines():
                 try:
                     k, v = line.split("=", 1)
                     d[k] = v
@@ -246,10 +245,9 @@ class TopGUI(BaseGUIWindow):
             cmd = get_nodock_command() + ["screenshot", "-", f"socket://{path}"]
             data = b""
             try:
-                proc = Popen(cmd, stdout=PIPE, stderr=DEVNULL)
-                out, _ = proc.communicate(timeout=10)
+                proc = run(cmd, stdout=PIPE, stderr=DEVNULL, timeout=10)
                 if proc.returncode == 0:
-                    data = out or b""
+                    data = proc.stdout
             except Exception as e:
                 log("screenshot failed for %s: %s", path, e)
             GLib.idle_add(_done, data)

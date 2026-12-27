@@ -14,7 +14,7 @@ import time
 import signal
 import stat
 import shlex
-from subprocess import Popen, PIPE
+from subprocess import PIPE, run
 from importlib.util import find_spec
 from typing import Any, Final
 
@@ -335,17 +335,16 @@ def exec_wminfo(display) -> dict[str, str]:
         cmd = get_xpra_command() + ["wminfo"]
         env = os.environ.copy()
         env["DISPLAY"] = display
-        proc = Popen(cmd, stdout=PIPE, stderr=PIPE, env=env)
-        out = proc.communicate(None, 5)[0]
+        proc = run(cmd, stdout=PIPE, stderr=PIPE, env=env, timeout=5)
     except Exception as e:
         log(f"exec_wminfo({display})", exc_info=True)
         log.error(f"Error querying wminfo for display {display!r}: {e}")
         return {}
     # parse wminfo output:
-    if proc.returncode != 0 or not out:
+    if proc.returncode != 0:
         return {}
     wminfo = {}
-    for line in out.decode().splitlines():
+    for line in proc.stdout.decode().splitlines():
         parts = line.split("=", 1)
         if len(parts) == 2:
             wminfo[parts[0]] = parts[1]

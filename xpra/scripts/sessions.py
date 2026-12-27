@@ -12,7 +12,7 @@ import sys
 import time
 from math import ceil
 from time import monotonic
-from subprocess import Popen, PIPE, TimeoutExpired
+from subprocess import Popen, PIPE, TimeoutExpired, run
 from typing import Any
 from collections.abc import Iterable
 
@@ -155,10 +155,9 @@ def get_xpra_sessions(dotxpra, ignore_state=(SocketState.UNKNOWN,), matching_dis
                 try:
                     from xpra.platform.paths import get_xpra_command
                     cmd = get_xpra_command() + ["id", sockpath]
-                    proc = Popen(cmd, stdout=PIPE, stderr=PIPE)
-                    out = proc.communicate(None, timeout=1)[0]
+                    proc = run(cmd, stdout=PIPE, stderr=PIPE, timeout=1)
                     if proc.returncode == 0:
-                        for line in out.decode().splitlines():
+                        for line in proc.stdout.decode().splitlines():
                             parts = line.split("=", 1)
                             if len(parts) == 2:
                                 session[parts[0]] = parts[1]

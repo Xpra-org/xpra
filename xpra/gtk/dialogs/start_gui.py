@@ -8,7 +8,7 @@ import time
 import shlex
 import os.path
 from collections import deque
-from subprocess import Popen, PIPE
+from subprocess import Popen, PIPE, run
 from urllib.parse import quote, urlencode
 from collections.abc import Callable
 
@@ -391,8 +391,7 @@ class StartSession(Gtk.Window):
                 continue
             try:
                 cmd = get_xpra_command() + ["displays"]
-                proc = Popen(cmd, stdout=PIPE, stderr=PIPE)
-                out = proc.communicate(None, 5)[0]
+                out = run(cmd, stdout=PIPE, stderr=PIPE, timeout=5).stdout
             except Exception:
                 log("failed to query the list of displays", exc_info=True)
             else:

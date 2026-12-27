@@ -24,18 +24,18 @@ def load_evdi_module(device_count=1):
         log.warn("Warning: cannot load evdi, 'modprobe' was not found")
         return False
     cmd = [modprobe, "evdi", f"initial_device_count={device_count}"]
+    # don't use `Popen` as a context manager, or `run`: they wait for the process without a timeout,
+    # and `modprobe` cannot be killed whilst it is blocked in the kernel
     try:
-        with Popen(cmd, shell=False) as proc:
-            out, err = proc.communicate(None, 10)
-            if out:
-                log(f"stdout({cmd})={out!r}")
-            if err:
-                log(f"stderr({cmd})={err!r}")
-            return proc.poll() == 0
-    except TimeoutExpired:
-        log.error("Error: 'modprobe evdi' timed out")
+        proc = Popen(cmd, shell=False)
     except OSError:
         log.error("Error: failed to execute %s", " ".join(cmd), exc_info=True)
+        return False
+    try:
+        return proc.wait(10) == 0
+    except TimeoutExpired:
+        log.error("Error: 'modprobe evdi' timed out")
+        proc.kill()
     return False
 
 

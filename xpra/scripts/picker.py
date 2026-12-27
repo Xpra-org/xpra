@@ -72,6 +72,9 @@ def find_session_by_name(opts, session_name: str) -> str:
                 found_names.add(name)
             if name == session_name and uuid:
                 session_uuid_to_path[uuid] = socket_path
+        elif proc.poll() is None:
+            # timed out
+            proc.kill()
     if not session_uuid_to_path:
         if found_names:
             # show the names the user could have used:

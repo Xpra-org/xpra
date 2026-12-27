@@ -412,6 +412,20 @@ class TestFindSessionByName(unittest.TestCase):
              patch("xpra.scripts.picker.monotonic", side_effect=[0.0, 100.0]):
             result = find_session_by_name(opts, "mysession")
         self.assertEqual(result, "")
+        proc.kill.assert_not_called()
+
+    def test_timed_out_proc_is_killed(self):
+        dotxpra = MagicMock()
+        dotxpra.socket_paths.return_value = ["/tmp/xpra/:10"]
+        proc = self._make_proc(None, "")
+        with patch("xpra.scripts.picker._DotXpra", return_value=dotxpra), \
+             patch("xpra.scripts.picker.Popen", return_value=proc), \
+             patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]), \
+             patch("xpra.scripts.picker.monotonic", side_effect=[0.0, 100.0]):
+            result = find_session_by_name(_make_opts(), "mysession")
+        self.assertEqual(result, "")
+        proc.communicate.assert_not_called()
+        proc.kill.assert_called_once_with()
 
 
 if __name__ == "__main__":

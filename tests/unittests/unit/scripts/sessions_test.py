@@ -7,9 +7,10 @@
 import io
 import os
 import socket
+import sys
 import tempfile
 import unittest
-from subprocess import TimeoutExpired
+from subprocess import CompletedProcess, TimeoutExpired
 from unittest.mock import patch, MagicMock
 
 from xpra.net.constants import SocketState
@@ -189,7 +190,7 @@ class TestGetXpraSessions(unittest.TestCase):
         dotxpra = _mock_dotxpra(socket_details={
             "/tmp": [(SocketState.LIVE, ":6", "/tmp/nonexistent-sock")]
         })
-        with patch("xpra.scripts.sessions.Popen") as mock_popen:
+        with patch("xpra.scripts.sessions.run") as mock_popen:
             get_xpra_sessions(dotxpra, ignore_state=(), query=False)
         mock_popen.assert_not_called()
 
@@ -203,10 +204,8 @@ class TestGetXpraSessions(unittest.TestCase):
                 dotxpra = _mock_dotxpra(socket_details={
                     tmpdir: [(SocketState.LIVE, ":7", sockpath)]
                 })
-                mock_proc = MagicMock()
-                mock_proc.returncode = 0
-                mock_proc.communicate.return_value = (b"session-name=mytest\n", b"")
-                with patch("xpra.scripts.sessions.Popen", return_value=mock_proc), \
+                proc = CompletedProcess((), 0, b"session-name=mytest\n", b"")
+                with patch("xpra.scripts.sessions.run", return_value=proc), \
                      patch("xpra.platform.paths.get_xpra_command", return_value=["xpra"]):
                     result = get_xpra_sessions(dotxpra, ignore_state=(), query=True)
                 assert result[":7"].get("session-name") == "mytest"
@@ -223,13 +222,17 @@ class TestGetXpraSessions(unittest.TestCase):
                 dotxpra = _mock_dotxpra(socket_details={
                     tmpdir: [(SocketState.LIVE, ":8", sockpath)]
                 })
-                mock_proc = MagicMock()
-                mock_proc.communicate.side_effect = TimeoutExpired(cmd="xpra", timeout=1)
-                with patch("xpra.scripts.sessions.Popen", return_value=mock_proc), \
-                     patch("xpra.platform.paths.get_xpra_command", return_value=["xpra"]):
+                pidfile = os.path.join(tmpdir, "pid")
+                script = f"import os, time; open({pidfile!r}, 'w').write(str(os.getpid())); time.sleep(30)"
+                with patch("xpra.platform.paths.get_xpra_command", return_value=[sys.executable, "-S", "-c", script]):
                     result = get_xpra_sessions(dotxpra, ignore_state=(), query=True)
                 # session still present, just without the extra fields
                 assert ":8" in result
+                # and the subprocess must be gone:
+                with open(pidfile, encoding="utf8") as f:
+                    pid = int(f.read())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
             finally:
                 srv.close()
 
