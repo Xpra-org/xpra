@@ -314,6 +314,7 @@ class ConfigureDisplayTest(unittest.TestCase):
             sources.append(ss)
         server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
         server.get_server_source = lambda _proto: sources[1]
+        server.set_screen_size = Mock(side_effect=lambda w, h: (w, h))
         dm = stubbable(DisplayManager)(server)
         dm.apply_refresh_rate = Mock()
         dm.get_sources_by_type = lambda *_args: sources
@@ -559,10 +560,34 @@ class ReadonlyClientTest(unittest.TestCase):
         from unittest.mock import Mock
         from xpra.server.subsystem.display import DisplayManager
         dm, sources = self.make_display(DisplayManager)
-        dm.server.set_screen_size = Mock()
+        dm.server.set_screen_size = Mock(return_value=(1920, 1080))
         sources += [self.make_source((3840, 2160), True)[0], self.make_source((1920, 1080), False)[0]]
         dm._apply_desktop_size(sources[1], 1920, 1080)
         dm.server.set_screen_size.assert_called_once_with(1920, 1080)
+
+    def test_unsupported_size(self):
+        # the desktop must fit in the display, even if its size could not be changed:
+        from unittest.mock import Mock
+        from xpra.server.subsystem.display import DisplayManager
+        for display, expected in (
+                ((1280, 1024), (1280, 1024)),
+                ((4096, 1024), (1920, 1024)),
+                ((4096, 2160), (1920, 1080)),
+                (None, (1920, 1080)),
+        ):
+            with self.subTest(display=display):
+                dm, sources = self.make_display(DisplayManager, get_max_screen_size=lambda: (8192, 4096))
+                dm.apply_refresh_rate = Mock()
+                dm.server.set_screen_size = Mock(return_value=display)
+                ss = self.make_source((1920, 1080), False)[0]
+                sources.append(ss)
+                dm._apply_desktop_size(ss, 1920, 1080)
+                dm.server.set_desktop_geometry.assert_called_once_with(*expected)
+                if display:
+                    dm.server.set_desktop_geometry.reset_mock()
+                    dm.configure_best_screen_size = lambda: display
+                    self.assertEqual(dm.parse_screen_info(ss), expected)
+                    dm.server.set_desktop_geometry.assert_called_once_with(*expected)
 
     def test_x11_screen_size(self):
         from unittest.mock import patch
