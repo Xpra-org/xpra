@@ -25,6 +25,7 @@ from xpra.util.str_fn import csv
 from xpra.util.system import get_generic_os_name
 from xpra.util.env import envint, envbool
 from xpra.common import noop
+from xpra.server.common import get_client_size
 from xpra.log import Logger
 
 GLib = gi_import("GLib")
@@ -37,6 +38,7 @@ DEFAULT_ICONS = envbool("XPRA_DEFAULT_ICONS", True)
 
 LOG_THEME_DEFAULT_ICONS = envbool("XPRA_LOG_THEME_DEFAULT_ICONS", False)
 SAVE_WINDOW_ICONS = envbool("XPRA_SAVE_WINDOW_ICONS", False)
+MAX_ICON_SIZE = 1024
 MAX_ARGB_PIXELS = envint("XPRA_MAX_ARGB_PIXELS", 1024)
 DEFAULT_ICON_CACHE_SIZE = envint("XPRA_DEFAULT_ICON_CACHE_SIZE", 256)
 
@@ -250,8 +252,8 @@ class WindowIconSource:
         self.send_window_icon_timer = 0
         self.theme_default_icons = icons_encoding_options.strtupleget("default.icons")
         self.window_icon_greedy = icons_encoding_options.boolget("greedy", False)
-        self.window_icon_size = icons_encoding_options.intpair("size", (64, 64))
-        self.window_icon_max_size = icons_encoding_options.intpair("max_size", self.window_icon_size)
+        self.window_icon_size = get_client_size(icons_encoding_options, "size", (64, 64), max_size=MAX_ICON_SIZE)
+        self.window_icon_max_size = get_client_size(icons_encoding_options, "max_size", self.window_icon_size, max_size=MAX_ICON_SIZE)
         self.window_icon_max_size = (
             max(self.window_icon_max_size[0], 16),
             max(self.window_icon_max_size[1], 16),

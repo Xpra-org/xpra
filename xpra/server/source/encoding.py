@@ -355,16 +355,20 @@ class EncodingsConnection(StubClientConnection):
         sc = self.encoding_options.get("scaling.control", self.scaling_control)
         if sc is not None:
             self.default_encoding_options["scaling.control"] = sc
-        q = self.encoding_options.intget("quality", self.default_quality)  # 0.7 onwards:
+
+        def percent(key: str, default: int) -> int:
+            # `-1` is for unset:
+            return max(-1, min(100, self.encoding_options.intget(key, default)))
+        q = percent("quality", self.default_quality)  # 0.7 onwards:
         if q > 0:
             self.default_encoding_options["quality"] = q
-        mq = self.encoding_options.intget("min-quality", self.default_min_quality)
+        mq = percent("min-quality", self.default_min_quality)
         if mq > 0 and (q <= 0 or q > mq):
             self.default_encoding_options["min-quality"] = mq
-        s = self.encoding_options.intget("speed", self.default_speed)
+        s = percent("speed", self.default_speed)
         if s > 0:
             self.default_encoding_options["speed"] = s
-        ms = self.encoding_options.intget("min-speed", self.default_min_speed)
+        ms = percent("min-speed", self.default_min_speed)
         if ms > 0 and (s <= 0 or s > ms):
             self.default_encoding_options["min-speed"] = ms
         log("default encoding options: %s", self.default_encoding_options)

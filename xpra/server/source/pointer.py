@@ -14,6 +14,22 @@ from xpra.log import Logger
 log = Logger("pointer")
 
 
+MAX_DOUBLE_CLICK_TIME = 10 * 1000
+MAX_DOUBLE_CLICK_DISTANCE = 1000
+
+
+def get_double_click(pointer: typedict) -> tuple[int, tuple[int, int]]:
+    """ the client's double-click time and distance, using `-1` for the values that are missing or invalid """
+    dc = typedict(pointer.dictget("double_click"))
+    time = dc.intget("time", -1)
+    if not 0 <= time <= MAX_DOUBLE_CLICK_TIME:
+        time = -1
+    x, y = dc.intpair("distance", (-1, -1))
+    if not (0 <= x <= MAX_DOUBLE_CLICK_DISTANCE and 0 <= y <= MAX_DOUBLE_CLICK_DISTANCE):
+        x, y = -1, -1
+    return time, (x, y)
+
+
 class PointerConnection(StubClientConnection, PointerSource):
     """
     Manage pointer devices (mouse, etc)
@@ -49,9 +65,7 @@ class PointerConnection(StubClientConnection, PointerSource):
         sync = pointer.boolget("sync", pointer.boolget("record", False))
         self.pointer_sync = sync and is_sync_allowed(self, "pointer")
         log(f"parse_client_caps(..) {pointer=}")
-        dc = typedict(pointer.dictget("double_click"))
-        self.double_click_time = dc.intget("time", -1)
-        self.double_click_distance = dc.intpair("distance", (-1, -1))
+        self.double_click_time, self.double_click_distance = get_double_click(pointer)
         self.mouse_last_position = pointer.intpair("initial-position")
         log("parse_client_caps(..) double-click=%s, position=%s",
             (self.double_click_time, self.double_click_distance), self.mouse_last_position)

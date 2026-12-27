@@ -36,6 +36,7 @@ from xpra.server.window.encoding_policy import (
 from xpra.server.window.refresh import RefreshController, RefreshSettings, classify_refresh
 from xpra.server.window.perfstats import WindowPerformanceStatistics
 from xpra.server.window.scaling import is_stale_render_size
+from xpra.server.common import get_client_size
 from xpra.server.window.batch_delay_calculator import calculate_batch_delay, get_target_speed, get_target_quality
 from xpra.server.cystats import time_weighted_average, logp
 from xpra.server.source.source_stats import GlobalPerformanceStatistics
@@ -193,6 +194,9 @@ class DelayedRegions:
         )
 
 
+MAX_BIT_DEPTH = 64
+
+
 def capr(v: int) -> int:
     return min(100, max(0, int(v)))
 
@@ -292,8 +296,8 @@ class WindowSource(WindowIconSource):
         self.encoding_options = encoding_options        # extra options which may be specific to the encoder (ie: x264)
         self.rgb_lz4: bool = use("lz4") and encoding_options.boolget("rgb_lz4", False)       # server and client support lz4 pixel compression
         self.rgb_zstd: bool = use("zstd") and encoding_options.boolget("rgb_zstd", False)              # server and client support zstd pixel compression
-        self.client_render_size = encoding_options.intpair("render-size")
-        self.client_bit_depth: int = encoding_options.intget("bit-depth", 24)
+        self.client_render_size = get_client_size(encoding_options, "render-size")
+        self.client_bit_depth: int = max(0, min(MAX_BIT_DEPTH, encoding_options.intget("bit-depth", 24)))
         self.supports_transparency: bool = HAS_ALPHA and encoding_options.boolget("transparency", True)
         self.full_frames_only: bool = self.is_tray or encoding_options.boolget("full_frames_only", FULL_FRAMES_ONLY)
         self.client_refresh_encodings: Sequence[str] = encoding_options.strtupleget("auto_refresh_encodings")
@@ -328,7 +332,7 @@ class WindowSource(WindowIconSource):
             self.scaling_control = None     # means "auto"
         else:
             # ClientConnection sets defaults with the client's scaling.control value
-            self.scaling_control = default_encoding_options.intget("scaling.control", 1)
+            self.scaling_control = capr(default_encoding_options.intget("scaling.control", 1))
         self.scaling = None
         self.maximized: bool = not self.is_tray and bool(window.get("maximized"))
         self.iconic: bool = False
@@ -934,8 +938,8 @@ class WindowSource(WindowIconSource):
             self.do_set_client_properties(properties)
 
     def do_set_client_properties(self, properties: typedict) -> None:
-        self.client_render_size = properties.intpair("encoding.render-size", self.client_render_size)
-        self.client_bit_depth = properties.intget("bit-depth", self.client_bit_depth)
+        self.client_render_size = get_client_size(properties, "encoding.render-size", self.client_render_size)
+        self.client_bit_depth = max(0, min(MAX_BIT_DEPTH, properties.intget("bit-depth", self.client_bit_depth)))
         self.client_refresh_encodings = properties.strtupleget("encoding.auto_refresh_encodings", self.client_refresh_encodings)
         self.full_frames_only = self.is_tray or properties.boolget("encoding.full_frames_only", self.full_frames_only)
         self.supports_transparency = HAS_ALPHA and properties.boolget("encoding.transparency", self.supports_transparency)

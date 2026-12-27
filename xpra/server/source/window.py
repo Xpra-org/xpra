@@ -16,7 +16,7 @@ from xpra.net.packet_type import (
     WINDOW_DRAW_FRAGMENT,
 )
 from xpra.os_util import gi_import
-from xpra.server.common import may_update_bandwidth_limits, wants_windows
+from xpra.server.common import get_client_size, may_update_bandwidth_limits, wants_windows
 from xpra.server.source.stub import StubClientConnection, is_recording_allowed, is_sync_allowed
 from xpra.server.window.metadata import make_window_metadata, DEFAULT_VALUES
 from xpra.server.window.filters import get_window_filter
@@ -212,8 +212,8 @@ class WindowsConnection(StubClientConnection):
         self.window_metadata_supported = c.strtupleget("metadata.supported", default_metadata_supported)
         log("metadata supported=%s", self.window_metadata_supported)
         self.window_frame_sizes = wcaps.dictget("frame_sizes")
-        self.window_min_size = wcaps.inttupleget("min-size", (0, 0))
-        self.window_max_size = wcaps.inttupleget("max-size", (0, 0))
+        self.window_min_size = get_client_size(wcaps, "min-size")
+        self.window_max_size = get_client_size(wcaps, "max-size")
         self.window_restack = wcaps.boolget("restack", False)
         # window filters:
         try:

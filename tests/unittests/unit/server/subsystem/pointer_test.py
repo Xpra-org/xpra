@@ -554,6 +554,27 @@ class ReadonlyClientTest(unittest.TestCase):
         # more than one client that can change it:
         self.assertEqual(connect(False, 400), unset)
 
+    def test_invalid_double_click(self):
+        big = "9" * 70
+        for time, distance, expected in (
+                (400, (5, 6), (400, (5, 6))),
+                (0, (0, 0), (0, (0, 0))),
+                (10000, (1000, 1000), (10000, (1000, 1000))),
+                (10001, (1001, 5), (-1, (-1, -1))),
+                (-2, (-2, 5), (-1, (-1, -1))),
+                (big, (big, big), (-1, (-1, -1))),
+                (big, (5, 5), (-1, (5, 5))),
+        ):
+            with self.subTest(time=time, distance=distance):
+                caps = {"pointer": {"double_click": {"time": time, "distance": distance}}}
+                manager = RecordingPointerManager(make_server())
+                self.connect(manager, [], False, caps)
+                self.assertEqual((manager.double_click_time, manager.double_click_distance), expected)
+                ss = PointerConnection()
+                ss.init_state()
+                ss.parse_client_caps(typedict(caps))
+                self.assertEqual((ss.double_click_time, ss.double_click_distance), expected)
+
     def test_cursor_size(self):
         from xpra.server.subsystem.cursor import CursorManager
         server = AdHocStruct()

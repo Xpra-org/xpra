@@ -367,7 +367,7 @@ not advertise `window.restack` receive `window-raise` instead, for `detail=0` on
 when the window has no icon of its own (only for `greedy` clients that list `default`).
 The client selects the icon encodings with `encoding.window-icon`, and may
 add an `encoding.icons` map with `size` (preferred size, default 64x64),
-`max_size`, `greedy` (the client has no default icon of its own: always send one,
+`max_size` (both up to 1024), `greedy` (the client has no default icon of its own: always send one,
 the server's fallback icon if needed) and `default.icons` (the `WM_CLASS` names
 for which the client already has a themed icon, so the server does not send one).
 

@@ -9,7 +9,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.server.drag_scroll import DragScrollTracker
-from xpra.server.source.pointer import PointerConnection
+from xpra.server.source.pointer import PointerConnection, get_double_click
 from xpra.util.env import envint, envbool
 from xpra.util.objects import typedict
 from xpra.net.common import Packet, PacketElement, packet_handler
@@ -127,8 +127,7 @@ class PointerManager(StubSubsystem):
             self.double_click_distance = -1, -1
         else:
             pointer = typedict(c.dictget("pointer"))
-            self.double_click_time = pointer.intget("double_click.time", -1)
-            self.double_click_distance = pointer.intpair("double_click.distance", (-1, -1))
+            self.double_click_time, self.double_click_distance = get_double_click(pointer)
         log("double-click time=%s, distance=%s", self.double_click_time, self.double_click_distance)
 
     def update_touchpad_size(self, *_args) -> None:

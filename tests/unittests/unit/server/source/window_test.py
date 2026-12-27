@@ -46,6 +46,19 @@ class WindowConnectionTest(unittest.TestCase):
         source.protocol = SimpleNamespace(is_closed=lambda: False, _conn=SimpleNamespace(output_bytecount=0))
         return source
 
+    def test_window_size_limits(self):
+        from xpra.util.objects import typedict
+        source = self.connection()
+        for value, expected in (
+                ((120, 1), (120, 1)), ((32767, 32767), (32767, 32767)), ((0, 0), (0, 0)),
+                ((32768, 1), (0, 0)), ((-1, 10), (0, 0)), (("9" * 70, "9" * 70), (0, 0)),
+                ((1, ), (0, 0)), ((1, 2, 3), (0, 0)), (None, (0, 0)),
+        ):
+            with self.subTest(value=value):
+                source.parse_client_caps(typedict({"window": {"min-size": value, "max-size": value}}))
+                self.assertEqual(source.window_min_size, expected)
+                self.assertEqual(source.window_max_size, expected)
+
     def test_coverage_uses_client_stacking_and_geometry(self):
         source = self.connection()
         self.assertIsNone(source.get_window_coverage(1))

@@ -21,8 +21,9 @@ from xpra.codecs.constants import (
 )
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.protocols import ColorspaceConverter
+from xpra.server.common import get_client_size
 from xpra.server.window.compress import (
-    WindowSource, DelayedRegions, get_encoder_type, free_image_wrapper,
+    WindowSource, DelayedRegions, get_encoder_type, free_image_wrapper, capr,
     STRICT_MODE, LOSSLESS_WINDOW_TYPES,
     DOWNSCALE_THRESHOLD, DOWNSCALE, TEXT_QUALITY,
     LOG_ENCODERS,
@@ -198,10 +199,10 @@ class WindowVideoSource(WindowSource):
         self.supports_scrolling: bool = False
         # this will call init_vars():
         super().__init__(*args)
-        self.scroll_min_percent: int = self.encoding_options.intget("scrolling.min-percent", SCROLL_MIN_PERCENT)
-        self.scroll_preference: int = self.encoding_options.intget("scrolling.preference", 100)
+        self.scroll_min_percent: int = capr(self.encoding_options.intget("scrolling.min-percent", SCROLL_MIN_PERCENT))
+        self.scroll_preference: int = capr(self.encoding_options.intget("scrolling.preference", 100))
         self.supports_video_b_frames: Sequence[str] = self.encoding_options.strtupleget("video_b_frames", ())
-        self.video_max_size = self.encoding_options.inttupleget("video_max_size", (8192, 8192), 2, 2)
+        self.video_max_size = get_client_size(self.encoding_options, "video_max_size", (8192, 8192), 1)
         self.video_stream_file = None
 
     def __repr__(self) -> str:
@@ -507,7 +508,7 @@ class WindowVideoSource(WindowSource):
         # client may restrict csc modes for specific windows
         self.supports_scrolling = "scroll" in self.common_encodings
         self.scroll_min_percent = properties.intget("scrolling.min-percent", self.scroll_min_percent)
-        self.scroll_preference = properties.intget("scrolling.preference", self.scroll_preference)
+        self.scroll_preference = capr(properties.intget("scrolling.preference", self.scroll_preference))
         if properties.get("scaling.control") is not None:
             self.scaling_control = max(0, min(100, properties.intget("scaling.control", 0)))
         super().do_set_client_properties(properties)

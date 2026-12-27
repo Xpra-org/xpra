@@ -53,6 +53,21 @@ class IconSource(WindowIconSource):
         self.packets.append(packet)
 
 
+class WindowIconSizeTest(unittest.TestCase):
+
+    def test_icon_sizes(self):
+        big = "9" * 70
+        for size, max_size, expected in (
+                ((48, 48), (256, 256), ((48, 48), (256, 256))),
+                ((1, 1), (1, 1), ((16, 16), (16, 16))),
+                ((big, big), (big, big), ((64, 64), (64, 64))),
+                ((48, 48), (big, 32), ((48, 48), (48, 48))),
+        ):
+            with self.subTest(size=size, max_size=max_size):
+                source = IconSource(FakeWindow(), size=size, max_size=max_size)
+                self.assertEqual((source.window_icon_size, source.window_icon_max_size), expected)
+
+
 class WindowIconTest(unittest.TestCase):
 
     def setUp(self):

@@ -89,6 +89,16 @@ class EncodingConnectionTest(unittest.TestCase):
         source.parse_encoding_caps(typedict(), typedict(encoding))
         self.assertEqual(source.auto_refresh_delay, 150)
 
+    def test_percentages(self):
+        encoding = {"core": ("rgb24", "png", "jpeg"), "rgb_formats": ("BGRX", ), "setting": "auto"}
+        options = ("quality", "min-quality", "speed", "min-speed")
+        for value, expected in ((50, 50), (100, 100), (101, 100), ("9" * 70, 100), (0, None), (-1, None), ("-" + "9" * 70, None)):
+            for option in options:
+                with self.subTest(option=option, value=value):
+                    source = self.parse({"encoding": encoding | {option: value}})
+                    self.assertEqual({k: v for k, v in source.default_encoding_options.items() if k in options},
+                                     {} if expected is None else {option: expected})
+
 
 if __name__ == "__main__":
     unittest.main()

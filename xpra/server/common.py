@@ -27,6 +27,17 @@ def wants_windows(caps: typedict) -> bool:
     return False
 
 
+def get_client_size(caps: typedict, key: str, default: tuple[int, int] = (0, 0),
+                    min_size: int = 0, max_size: int = 2 ** 15 - 1) -> tuple[int, int]:
+    """ a pair of dimensions sent by the client, or the default if it is missing or invalid """
+    w, h = caps.intpair(key, default)
+    if (w, h) == default or (min_size <= w <= max_size and min_size <= h <= max_size):
+        return w, h
+    from xpra.log import Logger
+    Logger("server").warn("Warning: ignoring invalid client value for %r", key)
+    return default
+
+
 def validate_rgb_formats(rgb_formats: Sequence[str], encodings: Sequence[str]) -> Sequence[str]:
     if not rgb_formats and any(e.startswith("rgb") for e in encodings):
         from xpra.log import Logger
