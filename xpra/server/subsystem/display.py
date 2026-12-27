@@ -12,7 +12,7 @@ from xpra.net.icc import validate_icc_data
 from xpra.os_util import POSIX, OSX
 from xpra.util.rectangle import rectangle
 
-from xpra.server.source.display import DisplayConnection
+from xpra.server.source.display import DisplayConnection, get_desktop_size
 from xpra.util.objects import typedict
 from xpra.net.common import Packet, packet_handler
 from xpra.util.parsing import get_refresh_rate_for_value, parse_sharing_layout, DEFAULT_REFRESH_RATE
@@ -429,7 +429,7 @@ class DisplayManager(StubSubsystem):
             return
         attrs = typedict(packet.get_dict(1))
         iccdata = validate_icc_data(attrs.get("icc")) if "icc" in attrs else {}
-        desktop_size = attrs.intpair("desktop-size")
+        desktop_size = get_desktop_size(attrs, "desktop-size")
         if desktop_size != (0, 0):
             ss.desktop_size = desktop_size
         desktop_size_unscaled = attrs.intpair("desktop-size-unscaled")

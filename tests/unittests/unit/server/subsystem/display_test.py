@@ -200,6 +200,44 @@ class ConfigureDisplayTest(unittest.TestCase):
         icc.process_icc.assert_called_once()
         xsettings.update_all_server_settings.assert_called_once_with()
 
+    def test_invalid_desktop_size(self):
+        # must be ignored, whether it comes from the `hello` packet or from `display-configure`:
+        from unittest.mock import Mock
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        from xpra.server.subsystem.display import DisplayManager
+        server = AdHocStruct()
+        server.hello_request_handlers = {}
+        server.subsystems = {}
+        server.readonly = False
+        ss = DisplayConnection()
+        ss.init_state()
+        ss.effective_readonly = lambda: False
+        server.get_server_source = lambda _proto: ss
+        dm = stubbable(DisplayManager)(server)
+        dm.apply_refresh_rate = Mock()
+        dm._apply_desktop_size = Mock()
+        for size in ((1, 1), (32767, 32767)):
+            ss.parse_client_caps(typedict({"display": {"desktop_size": size}}))
+            self.assertEqual(ss.desktop_size, size)
+            ss.desktop_size = (0, 0)
+            dm._process_configure("proto", Packet("display-configure", {"desktop-size": size}))
+            self.assertEqual(ss.desktop_size, size)
+            dm._apply_desktop_size.assert_called_once_with(ss, *size)
+            dm._apply_desktop_size.reset_mock()
+        for size in ((3000000000, 1), (1, 3000000000), (32768, 1), (1, 32768), (-1, 1080), (1920, -1), (0, 1080), (1920, 0), (0, 0)):
+            with self.subTest(size=size):
+                ss.parse_client_caps(typedict({"display": {"desktop_size": size}}))
+                self.assertEqual(ss.desktop_size, (0, 0))
+                # the previous size is kept, and the other attributes are still used:
+                ss.desktop_size = (1920, 1080)
+                ss.vrefresh = -1
+                dm._apply_desktop_size.reset_mock()
+                dm._process_configure("proto", Packet("display-configure", {"desktop-size": size, "vrefresh": 50}))
+                self.assertEqual(ss.desktop_size, (1920, 1080))
+                self.assertEqual(ss.vrefresh, 50)
+                dm._apply_desktop_size.assert_not_called()
+
     def test_invalid_icc_is_rejected_before_display_changes(self):
         from unittest.mock import Mock
         from xpra.net.common import Packet
