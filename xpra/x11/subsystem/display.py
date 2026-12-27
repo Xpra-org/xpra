@@ -563,8 +563,8 @@ class X11DisplayManager(DisplayManager):
                         hmm = max(hmm, s[4])
             if wmm > 0 and hmm > 0 and client_w > 0 and client_h > 0:
                 # calculate "real" dpi:
-                xdpi = round(client_w * 25.4 / wmm)
-                ydpi = round(client_h * 25.4 / hmm)
+                xdpi = max(1, round(client_w * 25.4 / wmm))
+                ydpi = max(1, round(client_h * 25.4 / hmm))
                 log("calculated DPI: %s x %s (from w: %s / %s, h: %s / %s)",
                     xdpi, ydpi, client_w, wmm, client_h, hmm)
         self.set_physical_size(desired_w, desired_h, xdpi, ydpi, wmm, hmm)
