@@ -337,6 +337,32 @@ class X11ResizeTest(unittest.TestCase):
             self.assertEqual(dm.set_screen_size(1920, 1080), (1024, 768))
         server.set_dpi.assert_called_once_with(83, 1)
 
+    def test_refused_resolution(self):
+        # the X11 error is only raised when the `xsync` context exits
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        from xpra.x11.error import XError
+        display, dm = self.make_display()
+        dm.randr_exact_size = True
+        refused = True
+
+        @contextmanager
+        def xsync():
+            yield
+            if refused:
+                raise XError("BadMatch")
+
+        with patch("xpra.x11.bindings.randr.RandRBindings") as bindings, \
+                patch.object(display, "xsync", xsync()), patch("time.sleep"):
+            bindings.return_value.get_xrr_screen_sizes.return_value = [(8192, 4096), (1920, 1080)]
+            bindings.return_value.add_screen_size.return_value = 1
+            self.assertEqual(dm.get_best_screen_size(11520, 2160), (8192, 4096))
+            self.assertEqual(dm.randr_sizes_added, [])
+            refused = False
+            with patch.object(display, "xsync", xsync()):
+                self.assertEqual(dm.get_best_screen_size(3840, 2160), (3840, 2160))
+            self.assertEqual(dm.randr_sizes_added, [(3840, 2160)])
+
 
 class SharingLayoutTest(unittest.TestCase):
 
