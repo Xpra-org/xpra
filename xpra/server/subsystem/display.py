@@ -22,6 +22,8 @@ from xpra.log import Logger
 log = Logger("screen")
 sharinglog = Logger("sharing")
 
+MAX_DPI = 10000
+
 
 def get_display_type() -> str:
     if POSIX and not OSX:
@@ -52,6 +54,14 @@ def get_desktop_size_capability(server_source, root_w: int, root_h: int) -> tupl
     w = min(client_w, root_w)
     h = min(client_h, root_h)
     return w, h
+
+
+def validate_client_dpi(dpi: int, default: int = 0) -> int:
+    """ the client's DPI value, or the default if it is out of range """
+    if 0 <= dpi <= MAX_DPI:
+        return dpi
+    log.warn("ignoring invalid DPI value")
+    return default
 
 
 def set_window_refresh_rate(ss, rrate: int):
@@ -206,12 +216,11 @@ class DisplayManager(StubSubsystem):
             dpi_caps = c.get("display.dpi", c.get("dpi"))
             if isinstance(dpi_caps, int):
                 # legacy mode, ie: html5 client
-                self.dpi = self.xdpi = self.ydpi = int(dpi_caps)
-            else:
-                tdpi = typedict(dpi_caps if isinstance(dpi_caps, dict) else {})
-                self.dpi = tdpi.intget("", 0)
-                self.xdpi = tdpi.intget("x", self.xdpi)
-                self.ydpi = tdpi.intget("y", self.ydpi)
+                dpi_caps = {"": dpi_caps, "x": dpi_caps, "y": dpi_caps}
+            tdpi = typedict(dpi_caps if isinstance(dpi_caps, dict) else {})
+            self.dpi = validate_client_dpi(tdpi.intget(""))
+            self.xdpi = validate_client_dpi(tdpi.intget("x", self.xdpi), self.xdpi)
+            self.ydpi = validate_client_dpi(tdpi.intget("y", self.ydpi), self.ydpi)
             self.antialias = c.dictget("display.antialias", c.dictget("antialias"))
         log("dpi=%s, dpi.x=%s, dpi.y=%s, antialias=%s",
             self.dpi, self.xdpi, self.ydpi, self.antialias)
@@ -499,6 +508,8 @@ class DisplayManager(StubSubsystem):
             tdpi = typedict(dpi_caps)
             dpix = tdpi.intget("x", dpix)
             dpiy = tdpi.intget("y", dpiy)
+        dpix = validate_client_dpi(dpix)
+        dpiy = validate_client_dpi(dpiy)
         dpi_changed = bool(dpix and dpiy and (dpix != self.xdpi or dpiy != self.ydpi))
         if dpi_changed:
             self.xdpi, self.ydpi = dpix, dpiy

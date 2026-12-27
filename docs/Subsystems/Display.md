@@ -33,7 +33,7 @@ This can be used to reduce the amount of pixels needed to cover a monitor.
 | `screen_sizes.unscaled` | list of screens             | Unscaled geometry of all screens        |
 | `monitors`              | list of monitors            | Geometry of all monitors                |
 | `monitor-relative`      | boolean                     | The client attaches `monitor` descriptors to its window and pointer packets |
-| `dpi`                   | dictionary                  | DPI configuration                       |
+| `dpi`                   | integer or dictionary       | DPI values are in `1..10000`, or `0` for unknown. A dictionary may contain `x`, `y`, and `""` for the average |
 
 
 

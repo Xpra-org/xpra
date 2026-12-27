@@ -186,6 +186,40 @@ class ConfigureDisplayTest(unittest.TestCase):
         icc.process_icc.assert_called_once()
         xsettings.update_all_server_settings.assert_called_once_with()
 
+    def test_invalid_dpi(self):
+        # must be ignored, whether it comes from the `hello` packet or from `display-configure`:
+        from unittest.mock import Mock
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        from xpra.server.subsystem.display import DisplayManager
+        server = AdHocStruct()
+        server.hello_request_handlers = {}
+        server.subsystems = {}
+        ss = DisplayConnection()
+        ss.init_state()
+        server.get_server_source = lambda _proto: ss
+        dm = stubbable(DisplayManager)(server)
+        dm.get_sources_by_type = lambda *_args: ()
+        dm.apply_refresh_rate = Mock()
+        dm.apply_dpi = Mock()
+        dm.add_new_client(ss, typedict({"display": {"dpi": {"": 132, "x": 120, "y": 144}}}))
+        self.assertEqual((dm.xdpi, dm.ydpi, dm.dpi), (120, 144, 132))
+        for value in (-1, 10001, 2**64, 10**30):
+            with self.subTest(value=value):
+                for caps in ({"display": {"dpi": {"": value, "x": value, "y": value}}}, {"dpi": value}):
+                    dm.add_new_client(ss, typedict(caps))
+                    self.assertEqual((dm.xdpi, dm.ydpi, dm.dpi), (120, 144, 0))
+                for attrs in ({"dpi": {"x": value, "y": 96}}, {"dpi.x": 96, "dpi.y": value}, {"dpi": value}):
+                    dm._process_configure("proto", Packet("display-configure", attrs))
+                    self.assertEqual((dm.xdpi, dm.ydpi, dm.dpi), (120, 144, 0))
+        dm.apply_dpi.assert_not_called()
+
+        dm.add_new_client(ss, typedict({"dpi": 10000}))
+        self.assertEqual((dm.xdpi, dm.ydpi, dm.dpi), (10000, 10000, 10000))
+        dm._process_configure("proto", Packet("display-configure", {"dpi": 96, "dpi.y": 144}))
+        self.assertEqual((dm.xdpi, dm.ydpi, dm.dpi), (96, 144, 120))
+        dm.apply_dpi.assert_called_once_with()
+
     def test_dpi_is_applied_before_resizing(self):
         # the new DPI is used for the physical dimensions of the resized display,
         # and must also be applied when the display is not resized
