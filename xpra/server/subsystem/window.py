@@ -34,6 +34,9 @@ RENDER_SIZE = "encoding.render-size"
 # the clients can send large values when they are downscaling,
 # but these must still fit in a C integer once added up (ie: `rectangle`):
 MAX_GEOMETRY = 2**20
+# the client properties are kept until the window is closed:
+MAX_CLIENT_PROPERTIES = 64
+MAX_CLIENT_PROPERTY_SIZE = 1024
 
 
 def check_geometry(geometry: Sequence[int], min_size: int = 0) -> tuple[int, ...]:
@@ -285,11 +288,18 @@ class WindowServer(StubSubsystem):
                     # event is used as a workaround in _process_map,
                     # it isn't a real client property and should not be stored:
                     continue
-                if not k.startswith("encoding"):
-                    ncp[k] = v
+                if k.startswith("encoding"):
+                    continue
+                if len(k) + len(str(v)) > MAX_CLIENT_PROPERTY_SIZE:
+                    log.warn("Warning: client property %r is too large", k[:64])
+                    continue
+                ncp[k] = v
             if ncp:
                 log("set_client_properties updating window %#x of source %s with %s", wid, ss.uuid, ncp)
                 client_properties = self.client_properties.setdefault(wid, {}).setdefault(ss.uuid, {})
+                if len(client_properties.keys() | ncp.keys()) > MAX_CLIENT_PROPERTIES:
+                    log.warn("Warning: too many client properties for window %#x", wid)
+                    return
                 client_properties.update(ncp)
 
     def update_size_constraints(self, minw: int, minh: int, maxw: int, maxh: int) -> None:
@@ -636,7 +646,9 @@ class WindowServer(StubSubsystem):
 
     @packet_handler(WINDOW_STACKING, main_thread=True)
     def _process_stacking(self, proto, packet: Packet) -> None:
-        stacking = packet.get_ints(1)
+        # ignore duplicates and the windows that do not exist,
+        # as this list is stored and forwarded to other clients:
+        stacking = tuple(wid for wid in dict.fromkeys(packet.get_ints(1)) if self.get_window(wid))
         focuslog("process_window_stacking: %s", stacking)
         self.update_window_stacking(stacking)
         source = self.get_server_source(proto, WindowsConnection)

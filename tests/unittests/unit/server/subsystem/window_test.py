@@ -111,18 +111,41 @@ class WebcamMixinTest(ServerMixinTest):
 
         window_server = stubbable(WindowServer)(self)
         window_server.update_window_stacking = Mock()
+        window_server._id_to_window = {wid: Mock() for wid in (1, 2, 3, 4)}
         origin = Mock()
         recorder = Mock(window_sync_stacking=True)
         regular = Mock(window_sync_stacking=False)
         window_server.get_server_source = Mock(return_value=origin)
         window_server.window_sources = Mock(return_value=(recorder, regular))
-        window_server._process_stacking(object(), Packet("window-stacking", [3, 1, 2]))
+        window_server._process_stacking(object(), Packet("window-stacking", [3, 99, 1, 2, 3, *range(1000, 2000)]))
         window_server.update_window_stacking.assert_called_once_with((3, 1, 2))
         origin.set_window_stacking.assert_called_once_with((3, 1, 2))
         window_server.window_sources.assert_called_once_with(exclude=origin)
         recorder.send_window_stacking.assert_called_once_with((3, 1, 2))
         recorder.set_window_stacking.assert_not_called()
         regular.send_window_stacking.assert_not_called()
+
+    def test_client_properties_limits(self):
+        from xpra.server.subsystem.window import WindowServer, MAX_CLIENT_PROPERTIES
+
+        manager = stubbable(WindowServer)(self)
+        source = Mock(uuid="client")
+        manager.get_server_source = Mock(return_value=source)
+
+        def update(properties):
+            manager._set_client_properties(None, 1, Mock(), properties)
+            return manager.client_properties.get(1, {}).get("client", {})
+
+        with patch("xpra.server.subsystem.window.log"):
+            self.assertEqual(update({"large": "x" * 1000000, "x" * 1000000: 1, "list": ["x" * 100] * 1000}), {})
+            self.assertEqual(update({"foo": 1, "encoding.foo": 2, "event": 3, "none": None}), {"foo": 1})
+            many = {f"key{i}": i for i in range(MAX_CLIENT_PROPERTIES)}
+            self.assertEqual(update(many), {"foo": 1})
+            many.pop("key0")
+            self.assertEqual(update(many), many | {"foo": 1})
+            # existing properties can still be updated:
+            self.assertEqual(update({"foo": 2}), many | {"foo": 2})
+        self.assertEqual(source.set_client_properties.call_count, 5)
 
     def test_x11_refresh_workspace(self):
         from xpra.x11.subsystem.window import SeamlessWindowServer
