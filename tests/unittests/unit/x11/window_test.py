@@ -296,10 +296,12 @@ class X11WindowTest(ServerTestUtil):
                 server = AdHocStruct()
                 server.is_readonly = lambda _proto: readonly
                 server.remove_monitor = Mock()
-                server.refresh_all_windows = Mock()
+                window = Mock()
+                server.subsystems = {"window": window}
                 packet = Packet("display-monitor-configure", "remove", "wid", 2)
                 XpraMonitorServer._process_display_monitor_configure(server, object(), packet)
                 self.assertEqual(server.remove_monitor.called, not readonly)
+                self.assertEqual(window.refresh_all_windows.called, not readonly)
 
     def test_window_stacking(self):
         from xpra.x11.wm import Wm
