@@ -42,6 +42,7 @@ HIDDEN_METADATA: Sequence[str] = ("iconic", "skip-taskbar", "skip-pager")
 CONGESTION_WARNING_EVENT_COUNT = envint("XPRA_CONGESTION_WARNING_EVENT_COUNT", 10)
 CONGESTION_REPEAT_DELAY = envint("XPRA_CONGESTION_REPEAT_DELAY", 60)
 MIN_BANDWIDTH = envint("XPRA_MIN_BANDWIDTH", 5 * 1024 * 1024)
+MAX_BATCH_DELAY = 100 * 1000
 
 PROPERTIES_DEBUG = [x.strip() for x in os.environ.get("XPRA_WINDOW_PROPERTIES_DEBUG", "").split(",")]
 
@@ -670,7 +671,8 @@ class WindowsConnection(StubClientConnection):
                     setattr(ws.batch_config, x, batch_props.boolget(x))
             for x in ("min_delay", "max_delay", "timeout_delay", "delay"):
                 if x in batch_props:
-                    setattr(ws.batch_config, x, batch_props.intget(x))
+                    # larger values would overflow the timers:
+                    setattr(ws.batch_config, x, max(0, min(MAX_BATCH_DELAY, batch_props.intget(x))))
             log("batch config updated for window %#x: %s", wid, ws.batch_config)
 
     def set_client_properties(self, wid: int, window, new_client_properties: typedict) -> None:

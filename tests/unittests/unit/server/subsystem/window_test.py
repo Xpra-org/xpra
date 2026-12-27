@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 from xpra.constants import MAX_WINDOW_SIZE
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
+from xpra.net.packet_type import WINDOW_REFRESH
 from xpra.util.objects import AdHocStruct, typedict
 from unit.server.subsystem.servermixintest_util import ServerMixinTest
 from unit.server.window.refresh_test_util import FakeClock, FakeScheduler
@@ -17,6 +18,28 @@ from unit.test_util import stubbable
 
 
 class WebcamMixinTest(ServerMixinTest):
+
+    def test_batch_delay_limits(self):
+        from xpra.server.source.window import WindowsConnection
+        from xpra.server.subsystem.window import WindowServer
+        from xpra.server.window.batch_config import DamageBatchConfig
+
+        batch = DamageBatchConfig()
+        source = WindowsConnection()
+        source.init_state()
+        source.window_sources[1] = Mock(batch_config=batch)
+        server = AdHocStruct()
+        server.get_server_source = lambda _proto: source
+        manager = WindowServer(server)
+        manager._id_to_window[1] = Mock(is_managed=Mock(return_value=True))
+        proto = object()
+
+        keys = ("min_delay", "max_delay", "timeout_delay", "delay")
+        for value, expected in ((-1, 0), (0, 0), (50, 50), (100000, 100000), (100001, 100000)):
+            with self.subTest(value=value):
+                options = {"refresh-now": False, "batch": dict.fromkeys(keys, value)}
+                manager._process_refresh(proto, Packet(WINDOW_REFRESH, 1, 0, 100, options, {}))
+                self.assertEqual([getattr(batch, key) for key in keys], [expected] * len(keys))
 
     def test_auto_refresh_control_uses_milliseconds(self):
         from xpra.server.subsystem.window import WindowServer
