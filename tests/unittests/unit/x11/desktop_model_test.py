@@ -64,6 +64,15 @@ class DesktopModelTest(ServerTestUtil):
         try:
             model.setup()
             self.check_geometry(model, (100, 50, 640, 480))
+            for size, expected in (
+                ((800, 600), (800, 600)),
+                ((24576, 24576), (8192, 8192)),
+                ((800, 24576), (800, 8192)),
+                ((1, 1), (640, 350)),
+            ):
+                model.resize_value = size
+                model.do_resize()
+                self.check_geometry(model, (100, 50, *expected))
         finally:
             model.unmanage()
 
