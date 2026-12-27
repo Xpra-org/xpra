@@ -440,6 +440,23 @@ class X11ResizeTest(unittest.TestCase):
             self.assertEqual(dm.set_screen_size(1920, 1080), (1024, 768))
         dm.server.set_dpi.assert_called_once_with(83, 1)
 
+    def test_best_resolution(self):
+        _, dm = self.make_display()
+        dm.randr_exact_size = False
+        sizes = [(4096, 2304), (2560, 1440), (1600, 1440), (1920, 1080), (1024, 768)]
+        dm.get_all_screen_sizes = lambda: sizes
+        for desired, expected in (
+                ((1920, 1080), (1920, 1080)),
+                # large enough, even if other sizes have a more similar number of pixels:
+                ((1920, 1200), (2560, 1440)),
+                ((800, 600), (1024, 768)),
+                # nothing is large enough:
+                ((1000, 3000), (2560, 1440)),
+                ((8192, 4096), (4096, 2304)),
+        ):
+            with self.subTest(desired=desired):
+                self.assertEqual(dm.get_best_screen_size(*desired), expected)
+
     def test_refused_resolution(self):
         # the X11 error is only raised when the `xsync` context exits
         from contextlib import contextmanager

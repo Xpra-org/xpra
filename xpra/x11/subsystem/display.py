@@ -491,19 +491,14 @@ class X11DisplayManager(DisplayManager):
                 log.warn(" %s", e)
             # re-query:
             screen_sizes = self.get_all_screen_sizes()
-        # try to find the best screen size to resize to:
-        closest = {}
-        for w, h in screen_sizes:
-            distance = abs(desired_w * desired_h - w * h)
-            closest[distance] = (w, h)
-        if not closest:
+        if not screen_sizes:
             log.warn("Warning: no matching resolution found for %sx%s", desired_w, desired_h)
             root_w, root_h = get_root_size()
             return root_w, root_h
-        min_dist = sorted(closest.keys())[0]
-        new_size = closest[min_dist]
-        log("best %s resolution for client(%sx%s) is: %s", desired_w, desired_h, new_size)
-        w, h = new_size
+        # prefer the smallest size that is large enough, otherwise use the closest one:
+        large_enough = [(w, h) for w, h in screen_sizes if w >= desired_w and h >= desired_h]
+        w, h = min(large_enough or screen_sizes, key=lambda size: abs(desired_w * desired_h - size[0] * size[1]))
+        log("best resolution for client(%sx%s) is: %sx%s", desired_w, desired_h, w, h)
         return w, h
 
     def set_screen_size(self, desired_w: int, desired_h: int):
