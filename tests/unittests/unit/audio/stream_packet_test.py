@@ -278,6 +278,54 @@ class TestServerSinkCreation(unittest.TestCase):
             c.audio_stream(AUDIO_STREAM_START, "opus", 0)
         ensure.assert_called_once_with("opus")
 
+    def start_stream(self, c) -> tuple[MagicMock, list]:
+        """ start a stream, returns the sink and the calls scheduled to run in the main thread """
+        c.audio_stream_packet = True
+        sink = MagicMock()
+        sink.codec = "opus"
+        scheduled = []
+        with patch.object(c, "audio_loop_check", return_value=True), \
+                patch("xpra.audio.wrapper.start_receiving_audio", return_value=sink), \
+                patch("xpra.server.source.audio.GLib") as glib:
+            glib.idle_add.side_effect = lambda *args: scheduled.append(args)
+            c.audio_stream(AUDIO_STREAM_START, "opus", 0)
+        return sink, scheduled
+
+    def test_process_started_from_main_thread(self):
+        c = FakeConnection()
+        sink, scheduled = self.start_stream(c)
+        # the packet handler runs in the network parse thread, which cannot start a subprocess:
+        sink.start.assert_not_called()
+        # the data that arrives in the meantime is given to the wrapper, which queues it:
+        c.audio_data("opus", b"data", {"sequence": 0})
+        sink.add_data.assert_called_once_with(b"data", {"sequence": 0}, ())
+        assert len(scheduled) == 1
+        fn, *args = scheduled[0]
+        fn(*args)
+        sink.start.assert_called_once_with()
+        assert c.audio_sink is sink
+
+    def test_stream_stopped_before_the_process_is_started(self):
+        c = FakeConnection()
+        sink, scheduled = self.start_stream(c)
+        c.audio_stream(AUDIO_STREAM_END, "opus", 0)
+        sink.cleanup.assert_called_once_with()
+        fn, *args = scheduled[0]
+        fn(*args)
+        sink.start.assert_not_called()
+
+    def test_process_fails_to_start(self):
+        c = FakeConnection()
+        sink, scheduled = self.start_stream(c)
+        sink.start.side_effect = OSError("test")
+        fn, *args = scheduled[0]
+        with patch("xpra.server.source.audio.log") as log:
+            fn(*args)
+        log.error.assert_called_once()
+        # don't keep queuing data for a process that will never run:
+        assert c.audio_sink is None
+        sink.cleanup.assert_called_once_with()
+
     def test_legacy_client_creates_sink_from_data(self):
         c = FakeConnection()
         with patch.object(c, "ensure_audio_sink", return_value=False) as ensure:

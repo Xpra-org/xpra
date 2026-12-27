@@ -682,12 +682,24 @@ class AudioConnection(AudioKeepaliveMixin, StubClientConnection):
                 self.audio_sink = ss
                 log("ensure_audio_sink(%s) created audio sink: %s", codec, self.audio_sink)
                 ss.connect("error", audio_sink_error)
-                ss.start()
-                log("ensure_audio_sink(%s) audio sink started", codec)
+                # the seccomp filter does not allow the network parse thread to start a subprocess,
+                # until it is started, the wrapper holds on to the audio data we give it:
+                GLib.idle_add(self.start_audio_sink, ss)
             except Exception:
                 log.error("Error: failed to start receiving %r", codec, exc_info=True)
                 return False
         return True
+
+    def start_audio_sink(self, ss) -> None:
+        if self.audio_sink != ss:
+            log("start_audio_sink(%s) this stream has already been stopped", ss)
+            return
+        try:
+            ss.start()
+            log("start_audio_sink(%s) started", ss)
+        except Exception:
+            log.error("Error: failed to start receiving %r", ss.codec, exc_info=True)
+            self.stop_receiving_audio()
 
     def get_audio_source_latency(self) -> int:
         encoder_latency = 0
