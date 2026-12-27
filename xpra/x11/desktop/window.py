@@ -27,6 +27,7 @@ class DesktopWindowServer(WindowServer):
     via `load_existing_windows`. This subsystem owns the packet handlers
     and the variant-specific window lifecycle.
     """
+    MIN_WINDOW_SIZE = 1
 
     def load_existing_windows(self) -> None:
         # the variant (xpra.x11.desktop.desktop_server / monitor_server)
@@ -98,7 +99,7 @@ class DesktopWindowServer(WindowServer):
         if not window:
             windowlog("cannot map window %s: already removed!", wid)
             return
-        x, y, w, h = check_geometry((x, y, w, h))
+        x, y, w, h = check_geometry((x, y, w, h), self.MIN_WINDOW_SIZE)
         geomlog("client mapped window %s - %s, at: %s", wid, window, (x, y, w, h))
         self._window_mapped_at(proto, wid, window, (x, y, w, h))
         if len(packet) >= 8:

@@ -35,15 +35,15 @@ RENDER_SIZE = "encoding.render-size"
 MAX_GEOMETRY = 2**20
 
 
-def check_geometry(geometry: Sequence[int]) -> tuple[int, ...]:
+def check_geometry(geometry: Sequence[int], min_size: int = 0) -> tuple[int, ...]:
     """
-    Refuses invalid values, but only clamps the sizes that are too large:
+    Refuses invalid values, but only clamps the sizes that are too large or smaller than `min_size`:
     a client that is downscaling can legitimately ask for more than we support.
     """
     x, y, w, h = get_int_tuples((geometry, ), "geometry", 4, 1, MAX_GEOMETRY, "window")[0]
     if w < 0 or h < 0:
         raise ValueError(f"invalid window geometry size: {w}x{h}")
-    return x, y, min(MAX_WINDOW_SIZE, w), min(MAX_WINDOW_SIZE, h)
+    return x, y, max(min_size, min(MAX_WINDOW_SIZE, w)), max(min_size, min(MAX_WINDOW_SIZE, h))
 
 
 def control_error(*args, **kwargs) -> NoReturn:
@@ -60,6 +60,8 @@ class WindowServer(StubSubsystem):
         "window_filters", "window_max_size", "window_min_size",
     )
     PREFIX = "window"
+    # the X11 servers use 1, as X11 windows cannot be empty:
+    MIN_WINDOW_SIZE = 0
 
     def __init__(self, server=None):
         StubSubsystem.__init__(self, server)
@@ -617,7 +619,7 @@ class WindowServer(StubSubsystem):
         geometry = config.inttupleget("geometry")
         if geometry:
             monitor = typedict(config.dictget("monitor"))
-            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, geometry, monitor))
+            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, geometry, monitor), self.MIN_WINDOW_SIZE)
         self.do_process_window_configure(proto, wid, config)
 
     def resolve_monitor_geometry(self, proto, geometry: Sequence[int], monitor: typedict) -> tuple[int, ...]:
