@@ -76,6 +76,22 @@ class KeyboardHelloTest(unittest.TestCase):
         manager.set_keymap.assert_called_once_with(source)
         self.assertIs(source.keyboard_config, manager.get_keyboard_config.return_value)
 
+    def test_readonly_client(self):
+        viewer, source = self.make_source(), self.make_source()
+        viewer.effective_readonly = lambda: True
+        manager = self.make_manager([viewer])
+        manager.parse_hello_ui_keyboard(viewer, typedict({"key_repeat": (10, 1), "modifiers": ("shift",)}))
+        manager.device.set_repeat_rate.assert_not_called()
+        viewer.make_keymask_match.assert_not_called()
+        manager.set_keymap.assert_not_called()
+        # we need the configuration if the client stops being readonly:
+        self.assertIs(viewer.keyboard_config, manager.get_keyboard_config.return_value)
+        # the first client that can use the keyboard is the one that configures it:
+        manager = self.make_manager([viewer, source])
+        manager.parse_hello_ui_keyboard(source, typedict({"key_repeat": (750, 45), "modifiers": ("shift",)}))
+        manager.device.set_repeat_rate.assert_called_once_with(750, 45)
+        source.make_keymask_match.assert_called_once_with(("shift",))
+
     def test_another_input_client_still_counts_when_recording(self):
         for record in (False, True):
             with self.subTest(record=record):

@@ -9,6 +9,7 @@ from typing import Any
 from time import monotonic
 
 from xpra.net.constants import ConnectionMessage
+from xpra.server.common import is_readonly_source
 from xpra.server.source.keyboard import KeyboardConnection
 from xpra.util.env import envbool
 from xpra.util.str_fn import csv
@@ -161,8 +162,12 @@ class KeyboardManager(StubSubsystem):
     def parse_hello_ui_keyboard(self, ss, c: typedict) -> None:
         if not getattr(ss, "keyboard_input", False):
             return
-        keyboard_clients = self.get_sources_by_type(KeyboardConnection, ss)
         ss.keyboard_config = self.get_keyboard_config(c)  # pylint: disable=assignment-from-none
+        if is_readonly_source(ss):
+            log("readonly client %s: not changing the keyboard settings", ss)
+            return
+        keyboard_clients = [source for source in self.get_sources_by_type(KeyboardConnection, ss)
+                            if not is_readonly_source(source)]
 
         delay, interval = (500, 30)
         if not any(source.keyboard_input for source in keyboard_clients):
