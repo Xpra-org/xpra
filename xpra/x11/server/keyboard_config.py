@@ -52,6 +52,37 @@ ALL_X11_MODIFIERS: dict[str, int] = {
 }
 
 
+# the keymap is processed from the main thread, a full native keymap has around 250 keycodes,
+# with up to 4 groups of 8 levels each:
+MAX_KEYMAP_ITEMS: dict[str, int] = {
+    "keycodes": 8192,
+    "x11_keycodes": 256,
+    "mod_meanings": 256,
+    "query_struct": 64,
+    "mod_managed": 64,
+    "mod_pointermissing": 64,
+}
+MAX_X11_KEYSYMS: int = 8192
+
+
+def limit_keymap_data(name: str, value):
+    """ returns an empty value if the keymap data received from the client is too large """
+    max_items = MAX_KEYMAP_ITEMS.get(name, 0)
+    if not value or not max_items:
+        return value
+    if len(value) > max_items:
+        log.warn("Warning: ignoring keymap %r: %i items, the limit is %i", name, len(value), max_items)
+        return type(value)()
+    if name == "x11_keycodes":
+        count = sum(len(keysyms) for keysyms in value.values())
+        if count > MAX_X11_KEYSYMS:
+            log.warn("Warning: ignoring keymap %r: %i keysyms, the limit is %i", name, count, MAX_X11_KEYSYMS)
+            return {}
+    if name == "mod_meanings":
+        return {keyname: modifier for keyname, modifier in value.items() if modifier in ALL_X11_MODIFIERS}
+    return value
+
+
 def kmlog(keyname: str, msg: str, *args) -> None:
     """ logs at info level is we are debugging this keyname """
     if keyname in DEBUG_KEYSYMS:
@@ -227,6 +258,7 @@ class KeyboardConfig(KeyboardConfigBase):
                 nv = parse_fn(name, *parse_args)
             else:
                 nv = old_parse_fn("xkbmap_%s" % name, *parse_args)
+            nv = limit_keymap_data(name, nv)
             if cv != nv:
                 setattr(self, name, nv)
                 modded[name] = nv
@@ -842,8 +874,13 @@ class KeyboardConfig(KeyboardConfigBase):
         def filtered_modifiers_set(modifiers: Sequence[str]) -> set[str]:
             m: set[str] = set()
             mm = self.mod_managed or ()
+            unknown = 0
             for modifier in modifiers:
                 if not modifier:
+                    continue
+                if modifier not in self.keynames_for_mod:
+                    # the names come from the client, so there could be a lot of them:
+                    unknown += 1
                     continue
                 if modifier in mm:
                     log("modifier is server managed: %s", modifier)
@@ -853,6 +890,8 @@ class KeyboardConfig(KeyboardConfigBase):
                     log("modifier '%s' ignored (in ignored keynames=%s)", modifier, keynames)
                     continue
                 m.add(modifier)
+            if unknown:
+                log("ignored %i unknown modifiers, known modifiers: %s", unknown, csv(self.keynames_for_mod.keys()))
             verboselog("filtered_modifiers_set(%s)=%s", modifiers, m)
             return m
 

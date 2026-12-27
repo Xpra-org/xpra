@@ -126,6 +126,46 @@ class TestX11Keyboard(ServerTestUtil):
             parsed = getattr(config, attr)
             assert parsed == attributes[attr], f"{attr!r} parsed as {parsed!r} from a legacy hello packet"
 
+    def test_keymap_limits(self):
+        from xpra.util.objects import typedict
+        from xpra.x11.server import keyboard_config
+        limits = keyboard_config.MAX_KEYMAP_ITEMS
+        keycode = (97, "a", 38, 0, 0)
+        for attr, valid, invalid in (
+                ("keycodes", (keycode, ) * limits["keycodes"], (keycode, ) * (limits["keycodes"] + 1)),
+                ("x11_keycodes", {i: ("a", ) * 32 for i in range(256)}, {i: ("a", ) for i in range(257)}),
+                ("x11_keycodes", {38: ("a", "A") * 128}, {38: ("a", ) * (keyboard_config.MAX_X11_KEYSYMS + 1)}),
+                ("mod_meanings", {f"key{i}": "mod1" for i in range(256)}, {f"key{i}": "mod1" for i in range(257)}),
+                ("mod_managed", ("num", ), ("num", ) * 65),
+        ):
+            for value, expected in ((valid, valid), (invalid, type(invalid)())):
+                with self.subTest(attr=attr, size=len(value)), patch.object(keyboard_config, "log"):
+                    config = keyboard_config.KeyboardConfig()
+                    config.parse(typedict({attr: value}))
+                    self.assertEqual(getattr(config, attr), expected)
+        # only the modifiers that exist:
+        config = keyboard_config.KeyboardConfig()
+        config.parse(typedict({"mod_meanings": {"Alt_L": "mod1", "Alt_R": "foo", "Shift_L": "shift"}}))
+        self.assertEqual(config.mod_meanings, {"Alt_L": "mod1", "Shift_L": "shift"})
+
+    def test_unknown_modifiers(self):
+        from xpra.x11.error import xsync
+        from xpra.x11.server import keyboard_config
+        config = keyboard_config.KeyboardConfig()
+        config.enabled = True
+        config.set_default_keymap()
+        unknown = [f"unknown{i}" for i in range(10000)]
+        with patch.object(keyboard_config, "log") as log:
+            config.make_keymask_match(unknown + ["shift"])
+            with xsync:
+                self.assertEqual(config.get_current_mask(), ["shift"])
+            config.make_keymask_match(unknown)
+            with xsync:
+                self.assertEqual(config.get_current_mask(), [])
+            self.assertLess(len(log.mock_calls), 100)
+            log.error.assert_not_called()
+            log.warn.assert_not_called()
+
     def test_altgr_keysyms(self):
         # see #4963: the keys only reachable via `AltGr` on a German keyboard
         # used to be resolved using the keymap the server had before the client connected
@@ -273,7 +313,7 @@ class TestX11Keyboard(ServerTestUtil):
                             with self.subTest(keysym=keysym, held=held, numlock=numlock):
                                 config.pressed_translation = {}
                                 keycode, group = config.get_keycode(0, keysym, True, modifiers,
-                                                                   X11Keyboard.parse_keysym(keysym), "", 0)
+                                                                    X11Keyboard.parse_keysym(keysym), "", 0)
                                 assert group == 0
                                 assert config.keycode_mappings[keycode][level] == keysym
                                 keysyms = set(filter(None, config.keycode_mappings[keycode]))
@@ -303,7 +343,7 @@ class TestX11Keyboard(ServerTestUtil):
                         modifiers = list(held)
                         config.pressed_translation = {}
                         keycode, group = config.get_keycode(0, keysym, True, modifiers,
-                                                           X11Keyboard.parse_keysym(keysym), "", 0)
+                                                            X11Keyboard.parse_keysym(keysym), "", 0)
                         assert keycode > 0 and group == 0
                         assert set(modifiers) == set(held) | {numlock_modifier}, modifiers
         finally:
