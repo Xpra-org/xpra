@@ -62,6 +62,21 @@ class TestPacketEncoding(unittest.TestCase):
                     rencodeplus.dumps((data, invalid))
             self.assertLess(rss() - start, 32 * len(data), f"memory leak encoding {type(invalid)}")
 
+    def test_yaml_values_can_be_sent_using_rencodeplus(self):
+        import yaml
+        from xpra.net.rencodeplus import rencodeplus
+        decoder = packet_encoding.init_yaml().decode
+        for value in (0, -1, 2 ** 70, 10 ** 63 - 1, 1 - 10 ** 62, "", "hello", "\u20ac", True, b"\xff"):
+            with self.subTest(value=value):
+                data = yaml.dump({"key": value}).encode("utf-8")
+                decoded = decoder(data)
+                self.assertEqual(decoded, {"key": value})
+                self.assertEqual(rencodeplus.loads(rencodeplus.dumps(decoded)), decoded)
+        for text in ("9" * 64, "-" + "9" * 63, "9" * 80, "0x" + "f" * 80, "1:" * 60 + "1", '"\\ud800"', '"a\\udfffb"'):
+            for data in (text, "- " + text, "a: {b: " + text + "}", "? " + text + "\n: 1"):
+                with self.subTest(data=data), self.assertRaises(ValueError):
+                    decoder(data.encode("utf-8"))
+
 
 def main():
     unittest.main()

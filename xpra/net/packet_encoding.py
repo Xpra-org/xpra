@@ -26,6 +26,11 @@ TRY_ENCODERS: Sequence[str] = ("rencodeplus", "yaml", "none")
 # order for performance:
 PERFORMANCE_ORDER: Sequence[str] = ("rencodeplus", "yaml", )
 
+# rencodeplus limits integers to 63 characters, including the sign.
+# Values received from YAML clients can be sent to rencodeplus clients, for example in xpra info.
+MAX_INT = 10 ** 63 - 1
+MIN_INT = 1 - 10 ** 62
+
 
 @dataclass
 class PacketEncoder:
@@ -52,6 +57,24 @@ def init_rencodeplus() -> PacketEncoder:
 def init_yaml() -> PacketEncoder:
     import yaml
 
+    class PacketSafeLoader(yaml.SafeLoader):
+        def construct_packet_int(self, node) -> int:
+            value = self.construct_yaml_int(node)
+            if not MIN_INT <= value <= MAX_INT:
+                raise ValueError("packet integer is too large")
+            return value
+
+        def construct_packet_str(self, node) -> str:
+            value = self.construct_yaml_str(node)
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("packet string cannot be encoded using utf-8") from None
+            return value
+
+    PacketSafeLoader.add_constructor("tag:yaml.org,2002:int", PacketSafeLoader.construct_packet_int)
+    PacketSafeLoader.add_constructor("tag:yaml.org,2002:str", PacketSafeLoader.construct_packet_str)
+
     def represent_tuple(dumper, value):
         return dumper.represent_list(value)
 
@@ -61,7 +84,7 @@ def init_yaml() -> PacketEncoder:
         return yaml.dump(value).encode("utf-8"), FLAGS_YAML
 
     def yaml_decode(value) -> Any:
-        return yaml.load(value.decode("utf-8"), Loader=yaml.SafeLoader)
+        return yaml.load(value.decode("utf-8"), Loader=PacketSafeLoader)
 
     return PacketEncoder("yaml", FLAGS_YAML, yaml.__version__, yaml_encode, yaml_decode)
 
