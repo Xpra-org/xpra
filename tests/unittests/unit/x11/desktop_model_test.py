@@ -76,6 +76,51 @@ class DesktopModelTest(ServerTestUtil):
         finally:
             model.unmanage()
 
+    def make_monitor_server(self, *sizes):
+        """ a monitor server with real models, but which does not modify the display """
+        from unittest.mock import Mock
+        from xpra.x11.desktop.monitor_server import XpraMonitorServer
+        from xpra.x11.desktop.window import MonitorWindowServer
+        source = Mock()
+        server = SimpleNamespace(reconfigure_timer=0, setting_changed=Mock(), window_sources=lambda: (source, ))
+        window = MonitorWindowServer(server)
+        window.window_sources = server.window_sources
+        window.get_subsystem = lambda _name: None
+        server.subsystems = {
+            "window": window,
+            "display": SimpleNamespace(dpi=96, xdpi=0, ydpi=0, refresh_rate="auto"),
+        }
+        server.get_window = window.get_window
+        for name in (
+            "_adjust_monitors", "add_monitor", "remove_monitor", "get_monitor_config", "validate_monitors",
+            "monitor_resized", "reconfigure_monitors", "restore_monitors", "send_new_monitor",
+        ):
+            if method := getattr(XpraMonitorServer, name, None):
+                setattr(server, name, method.__get__(server))
+        x = 0
+        for i, (w, h) in enumerate(sizes):
+            window.add_monitor_model(i + 1, {"name": f"VFB-{i}", "x": x, "y": 0, "width": w, "height": h})
+            x += w
+        self.addCleanup(lambda: [model.unmanage() for model in window.models()])
+        return server, source
+
+    @staticmethod
+    def get_geometries(server) -> dict:
+        return {i: mdef["geometry"] for i, mdef in server.get_monitor_config().items()}
+
+    def test_add_and_remove_monitor(self) -> None:
+        from unittest.mock import patch
+        from xpra.x11.desktop import monitor_server
+        server, source = self.make_monitor_server((1920, 1080))
+        with patch.object(monitor_server, "apply_monitor_config", return_value=True), \
+                patch.object(monitor_server, "get_sources_by_type", return_value=(source, )):
+            server.add_monitor(1280, 1024)
+            self.assertEqual(self.get_geometries(server), {0: (0, 0, 1920, 1080), 1: (1920, 0, 1280, 1024)})
+            self.assertEqual(source.new_window.call_args.args[1], 2)
+            server.remove_monitor(1)
+            self.assertEqual(self.get_geometries(server), {1: (0, 0, 1280, 1024)})
+            self.assertEqual(source.remove_window.call_args.args[0], 1)
+
     def test_add_monitor_size_limits(self) -> None:
         from xpra.x11.desktop.monitor_server import XpraMonitorServer
         server = SimpleNamespace(subsystems={"window": SimpleNamespace(_id_to_window={})})

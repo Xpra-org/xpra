@@ -202,7 +202,7 @@ class XpraMonitorServer(DesktopServerBase):
                 screenlog(f"do_reconfigure() {i}: {mdef}")
             if self.sync_monitors_to_models(mdefs) and not self.reconfigure_locked:
                 self.reconfigure_monitors()
-        self.refresh_all_windows()
+        self.subsystems["window"].refresh_all_windows()
 
     def sync_monitors_to_models(self, monitors) -> int:
         # now update the monitor models with this data:
@@ -297,7 +297,7 @@ class XpraMonitorServer(DesktopServerBase):
         delta_x = -model.get_definition().get("width", 0)
         delta_y = 0  # model.monitor.get("width", 0)
         model.unmanage()
-        wid = self._remove_window(model)
+        wid = self.subsystems["window"]._remove_window(model)
         # adjust the position of the other monitors:
         self._adjust_monitors(wid, delta_x, delta_y)
         self.reconfigure_monitors()
@@ -337,8 +337,9 @@ class XpraMonitorServer(DesktopServerBase):
         # (better have them overlap - though we could do something smarter here)
         self.validate_monitors()
         # now we can add our new monitor:
-        xdpi = self.xdpi or self.dpi or 96
-        ydpi = self.ydpi or self.dpi or 96
+        display = self.subsystems["display"]
+        xdpi = display.xdpi or display.dpi or 96
+        ydpi = display.ydpi or display.dpi or 96
         wmm = round(width * 25.4 / xdpi)
         hmm = round(height * 25.4 / ydpi)
         index = wid - 1
@@ -358,7 +359,7 @@ class XpraMonitorServer(DesktopServerBase):
         # send it to the clients:
         window_sources = get_sources_by_type(self, WindowsConnection)
         for ss in window_sources:
-            self.send_new_desktop_model(model, ss)
+            self.subsystems["window"].send_new_desktop_model(model, ss)
 
     def _process_display_monitor_configure(self, proto, packet: Packet) -> None:
         if self.is_readonly(proto):
@@ -378,7 +379,7 @@ class XpraMonitorServer(DesktopServerBase):
             resolution = packet[2]
             if isinstance(resolution, str):
                 from xpra.util.parsing import parse_resolution
-                resolution = parse_resolution(resolution, self.refresh_rate)
+                resolution = parse_resolution(resolution, self.subsystems["display"].refresh_rate)
             if not isinstance(resolution, (tuple, list)):
                 raise ValueError(f"invalid resolution: {resolution!r} ({type(resolution)}")
             if len(resolution) not in (2, 3) or not all(isinstance(res, int) for res in resolution):
@@ -387,7 +388,7 @@ class XpraMonitorServer(DesktopServerBase):
             self.add_monitor(width, height)
         else:
             raise ValueError(f"unsupported monitor configuration action {action!r}")
-        self.refresh_all_windows()
+        self.subsystems["window"].refresh_all_windows()
 
     def init_packet_handlers(self) -> None:
         super().init_packet_handlers()
