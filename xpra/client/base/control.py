@@ -7,7 +7,12 @@ from typing import Any
 
 from xpra.client.base.stub import StubClientSubsystem
 from xpra.net.common import Packet, packet_handler
-from xpra.net.control.common import ControlCode
+from xpra.net.control.common import (
+    ControlCode, HelloCommand, HelpCommand, DisabledCommand, process_control_command,
+)
+# don't import this one lazily: we get the `hello` packet from the parse thread,
+# whose seccomp filter does not allow loading modules
+from xpra.net.control.debug import DebugControl
 from xpra.util.objects import typedict
 from xpra.net.packet_type import CONTROL
 from xpra.log import Logger
@@ -44,11 +49,6 @@ class Control(StubClientSubsystem):
         return True
 
     def add_control_commands(self) -> None:
-        try:
-            from xpra.net.control.common import HelloCommand, HelpCommand, DisabledCommand
-            from xpra.net.control.debug import DebugControl
-        except ImportError:
-            return
         self.control_commands |= {
             "hello": HelloCommand(),
             "debug": DebugControl(),
@@ -66,5 +66,4 @@ class Control(StubClientSubsystem):
         log.warn(f"{code}, {msg!r}")
 
     def process_control_command(self, proto, *args) -> tuple[ControlCode | int, str]:
-        from xpra.net.control.common import process_control_command
         return process_control_command(proto, self.control_commands, *args)
