@@ -45,6 +45,7 @@ CONGESTION_REPEAT_DELAY = envint("XPRA_CONGESTION_REPEAT_DELAY", 60)
 MIN_BANDWIDTH = envint("XPRA_MIN_BANDWIDTH", 5 * 1024 * 1024)
 MAX_PENDING_MOVES = 1024
 MAX_WINDOW_FILTERS = 64
+MAX_BATCH_DELAY = 100 * 1000
 # the maximum size of video slices and fragments, so that each one can be sent in its own datagram:
 # -1 for automatic (only when the connection sends `window-draw-fragment` packets as datagrams), 0 to disable
 VIDEO_DATAGRAM_SIZE = envint("XPRA_VIDEO_DATAGRAM_SIZE", -1)
@@ -826,7 +827,8 @@ class WindowsConnection(StubClientConnection):
                     setattr(ws.batch_config, x, batch_props.boolget(x))
             for x in ("min_delay", "max_delay", "timeout_delay", "delay"):
                 if x in batch_props:
-                    setattr(ws.batch_config, x, batch_props.intget(x))
+                    # larger values would overflow the timers:
+                    setattr(ws.batch_config, x, max(0, min(MAX_BATCH_DELAY, batch_props.intget(x))))
             log("batch config updated for window %#x: %s", wid, ws.batch_config)
 
     def set_client_properties(self, wid: int, window, new_client_properties: typedict) -> None:

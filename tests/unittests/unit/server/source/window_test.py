@@ -93,6 +93,15 @@ class WindowConnectionTest(unittest.TestCase):
         for obj in (server, client, other):
             self.assertIs(obj.window_filters, shared)
 
+    def test_batch_delay_limits(self):
+        from xpra.util.objects import typedict
+        source = self.connection()
+        batch = source.window_sources[1].batch_config
+        for value, expected in ((0, 0), (50, 50), (100000, 100000), (2 ** 40, 100000), (-1, 0)):
+            keys = ("min_delay", "max_delay", "timeout_delay", "delay")
+            source.update_batch(1, None, typedict(dict.fromkeys(keys, value)))
+            self.assertEqual([getattr(batch, key) for key in keys], [expected] * 4)
+
     def test_window_size_limits(self):
         from xpra.util.objects import typedict
         source = self.connection()
