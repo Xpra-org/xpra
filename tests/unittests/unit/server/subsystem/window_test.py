@@ -16,6 +16,14 @@ from unit.server.subsystem.servermixintest_util import ServerMixinTest
 
 class WebcamMixinTest(ServerMixinTest):
 
+    def test_check_geometry_sizes(self):
+        from xpra.server.subsystem.window import check_geometry
+
+        self.assertEqual(check_geometry((-10, 20, 0, 100)), (-10, 20, 0, 100))
+        for geometry in ((0, 0, -1, 100), (0, 0, 100, -1)):
+            with self.subTest(geometry=geometry), self.assertRaises(ValueError):
+                check_geometry(geometry)
+
     def test_x11_configure_modifiers(self):
         from xpra.x11.desktop.window import DesktopWindowServer
         from xpra.x11.subsystem.window import SeamlessWindowServer
@@ -193,6 +201,78 @@ class WebcamMixinTest(ServerMixinTest):
         for monitor in ({}, {"index": 99, "position": (100, 50)}):
             geometry = SeamlessWindowServer.resolve_monitor_geometry(server, object(), (-220, 200, 800, 600), typedict(monitor))
             self.assertEqual(geometry, (1700, 200, 800, 600))
+
+    def test_invalid_geometry(self):
+        # must be refused before it is recorded: the window keeps it after the client has gone
+        from xpra.server.source.display import DisplayConnection
+        from xpra.x11.subsystem.window import SeamlessWindowServer
+        display = DisplayConnection()
+        display.init_state()
+        display.set_monitors({0: {"geometry": (0, 0, 1920, 1080)}, 1: {"geometry": (1920, 0, 1920, 1080)}})
+        source = Mock(uuid="driver")
+        source.effective_readonly.return_value = False
+        source.is_window_hidden.return_value = False
+        source.follows_window_positions.return_value = False
+        source.is_stale_configure.return_value = False
+        source.get_monitor_position = display.get_monitor_position
+        source.get_display_origin = display.get_display_origin
+        server = AdHocStruct()
+        server.readonly = False
+        server.ui_driver = source.uuid
+        server.get_server_source = lambda _proto: source
+        server.subsystems = {}
+        manager = stubbable(SeamlessWindowServer)(server)
+        window = Mock()
+        window.is_OR.return_value = False
+        window.is_tray.return_value = False
+        window.get_property.return_value = ()
+        manager._id_to_window[1] = window
+        for method in ("client_configure_window", "_set_client_properties", "refresh_window_area",
+                       "repaint_root_overlay", "schedule_configure_damage"):
+            setattr(manager, method, Mock())
+
+        def configure(geometry, monitor=None) -> None:
+            manager._process_configure("proto", Packet("window-configure", 1, {"geometry": geometry, "monitor": monitor or {}}))
+
+        def map_window(geometry, monitor=None) -> None:
+            manager._process_map("proto", Packet("window-map", 1, *geometry, {}, {}, monitor or {}))
+
+        size = (800, 600)
+        for send, geometry, position, expected in (
+            (configure, (10, 20, *size), (), (10, 20, *size)),
+            (configure, (-32000, -32000, 1, 1), (), (-32000, -32000, 1, 1)),
+            # ie: downscaled by 10:
+            (configure, (-320000, 327670, 76800, 43200), (), (-320000, 327670, 76800, 43200)),
+            (configure, (2**20, -2**20, 2**20, 0), (), (2**20, -2**20, 2**20, 0)),
+            (configure, (0, 0, *size), (100, 50), (2020, 50, *size)),
+            (map_window, (0, 0, *size), (100, 50), (2020, 50, *size)),
+        ):
+            with self.subTest(send=send.__name__, geometry=geometry, position=position):
+                manager.client_configure_window.reset_mock()
+                send(geometry, {"index": 1, "position": position})
+                source.map_window.assert_called_with(1, window, expected)
+                manager.client_configure_window.assert_called_once_with(window, expected)
+        for send, geometry, position in (
+            (configure, (2**20 + 1, 0, *size), ()),
+            (configure, (0, -2**20 - 1, *size), ()),
+            (configure, (0, 0, 2**20 + 1, 600), ()),
+            (configure, (0, 0, 800, 2**20 + 1), ()),
+            (configure, (0, 0, -1, 600), ()),
+            (configure, (0, 0, 800, -1), ()),
+            (configure, (0, 0, 800), ()),
+            # the position within the monitor replaces the one from the geometry:
+            (configure, (0, 0, *size), (3000000000, 0)),
+            (configure, (0, 0, *size), (0, -3000000000)),
+            (map_window, (0, 0, *size), (3000000000, 0)),
+            (map_window, (0, 0, *size), (0, -3000000000)),
+        ):
+            source.map_window.reset_mock()
+            manager.client_configure_window.reset_mock()
+            with self.subTest(send=send.__name__, geometry=geometry, position=position):
+                with self.assertRaises((IndexError, ValueError)):
+                    send(geometry, {"index": 1, "position": position})
+                source.map_window.assert_not_called()
+                manager.client_configure_window.assert_not_called()
 
     def test_moved_by_another_client(self):
         # a client following the window as another client moves it only echoes the position back,
