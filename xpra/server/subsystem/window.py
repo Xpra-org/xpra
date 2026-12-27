@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from xpra.constants import MAX_WINDOW_SIZE
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
+from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.server.source.window import WindowsConnection
 from xpra.platform.events import add_handler, remove_handler
@@ -229,6 +230,9 @@ class WindowServer(StubSubsystem):
         minw, minh = self.window_min_size
         maxw, maxh = self.window_max_size
         for ss in self.window_sources():
+            if is_readonly_source(ss):
+                # must not change the size of the session's windows
+                continue
             cminw, cminh = ss.window_min_size
             cmaxw, cmaxh = ss.window_max_size
             minw = max(minw, cminw)

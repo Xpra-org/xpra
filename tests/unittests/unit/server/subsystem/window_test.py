@@ -44,6 +44,33 @@ class WebcamMixinTest(ServerMixinTest):
             with self.subTest(geometry=geometry), self.assertRaises(ValueError):
                 check_geometry(geometry)
 
+    def test_size_constraints(self):
+        # the readonly clients must not change the size of the session's windows
+        from xpra.server.subsystem.window import WindowServer
+
+        def source(readonly: bool, min_size: tuple[int, int], max_size: tuple[int, int]) -> Mock:
+            ss = Mock(window_min_size=min_size, window_max_size=max_size)
+            ss.effective_readonly.return_value = readonly
+            return ss
+
+        server = AdHocStruct()
+        server.subsystems = {}
+        manager = stubbable(WindowServer)(server)
+        manager.window_min_size = 10, 20
+        manager.window_max_size = 4000, 3000
+        manager.update_size_constraints = Mock()
+        viewer = source(True, (900, 700), (60, 50))
+        owner = source(False, (120, 1), (2000, 0))
+        for sources, expected in (
+                ((viewer, ), (10, 20, 4000, 3000)),
+                ((viewer, owner), (120, 20, 2000, 3000)),
+                ((owner, viewer), (120, 20, 2000, 3000)),
+        ):
+            manager.window_sources = lambda s=sources: s
+            manager.update_size_constraints.reset_mock()
+            manager.add_new_client(sources[-1], typedict())
+            manager.update_size_constraints.assert_called_once_with(*expected)
+
     def test_x11_configure_modifiers(self):
         from xpra.x11.desktop.window import DesktopWindowServer
         from xpra.x11.subsystem.window import SeamlessWindowServer
