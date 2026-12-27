@@ -10,6 +10,7 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+from xpra.constants import MAX_WINDOW_SIZE
 from xpra.os_util import POSIX
 from xpra.util.env import OSEnvContext
 from unit.server_test_util import ServerTestUtil
@@ -195,6 +196,15 @@ class WindowGeometryTest(ServerTestUtil):
         from xpra.x11.models import window
         with patch.object(window, "SIZEHINTS_ASPECT_RATIO", False):
             self.check_size((100, 100), (100, 100), min_aspect=(2, 1))
+
+    def test_size_limits(self):
+        # whatever the hints are, the size must be valid for an X11 window:
+        limit = (MAX_WINDOW_SIZE, MAX_WINDOW_SIZE)
+        for hints in ({}, {"maximum_size": (0, 0)}, {"maximum_size": (65535, 65535)}):
+            self.check_size((65535, 2**32 - 5), limit, **hints)
+            self.check_size((0, 0), (1, 1), **hints)
+            self.check_size((0, 100), (1, 100), **hints)
+        self.check_size((5, 5), (1, 1), increment=(10, 10))
 
     def test_window_state(self):
         # fullscreen and maximized windows must fill the space

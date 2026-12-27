@@ -39,6 +39,7 @@ class WebcamMixinTest(ServerMixinTest):
         self.assertEqual(check_geometry((-10, 20, 0, 100)), (-10, 20, 0, 100))
         self.assertEqual(check_geometry((0, 0, 2**20, 100)), (0, 0, MAX_WINDOW_SIZE, 100))
         self.assertEqual(check_geometry((0, 0, 100, MAX_WINDOW_SIZE + 1)), (0, 0, 100, MAX_WINDOW_SIZE))
+        self.assertEqual(check_geometry((-10, 20, 0, 100), 1), (-10, 20, 1, 100))
         for geometry in ((0, 0, -1, 100), (0, 0, 100, -1)):
             with self.subTest(geometry=geometry), self.assertRaises(ValueError):
                 check_geometry(geometry)
@@ -130,23 +131,23 @@ class WebcamMixinTest(ServerMixinTest):
 
     @unittest.skipUnless(BACKWARDS_COMPATIBLE, "legacy packets disabled")
     def test_legacy_configure_accepts_negative_resize_counter(self):
-        from xpra.server.subsystem.window import WindowServer
+        from xpra.x11.desktop.window import DesktopWindowServer
 
-        window_server = stubbable(WindowServer)(self)
+        window_server = stubbable(DesktopWindowServer)(self)
         window = Mock()
         window.is_OR.return_value = False
         window_server.is_readonly = lambda _proto: False
         window_server.get_window = Mock(return_value=window)
         window_server.do_process_window_configure = Mock()
         # the legacy packet has no monitor information, the geometry must still be resolved:
-        window_server.resolve_monitor_geometry = Mock(return_value=(1922, 3, 4, 65535))
+        window_server.resolve_monitor_geometry = Mock(return_value=(1922, 3, 0, 65535))
         proto = object()
-        packet = Packet("configure-window", 1, 2, 3, 4, 65535, {}, -1)
+        packet = Packet("configure-window", 1, 2, 3, 0, 65535, {}, -1)
         window_server._process_configure_window(proto, packet)
         config = window_server.do_process_window_configure.call_args.args[2]
         self.assertEqual(config.intget("resize-counter"), -1)
-        window_server.resolve_monitor_geometry.assert_called_once_with(proto, (2, 3, 4, 65535), typedict())
-        self.assertEqual(config.inttupleget("geometry"), (1922, 3, 4, MAX_WINDOW_SIZE))
+        window_server.resolve_monitor_geometry.assert_called_once_with(proto, (2, 3, 0, 65535), typedict())
+        self.assertEqual(config.inttupleget("geometry"), (1922, 3, 1, MAX_WINDOW_SIZE))
 
     def test_x11_window_stacking_filter(self):
         from xpra.x11.subsystem.window import SeamlessWindowServer
@@ -298,7 +299,10 @@ class WebcamMixinTest(ServerMixinTest):
             (configure, (-32000, -32000, 1, 1), (), (-32000, -32000, 1, 1)),
             # ie: downscaled by 10, the size is clamped:
             (configure, (-320000, 327670, 76800, 21600), (), (-320000, 327670, MAX_WINDOW_SIZE, 21600)),
-            (configure, (2**20, -2**20, 2**20, 0), (), (2**20, -2**20, MAX_WINDOW_SIZE, 0)),
+            (configure, (2**20, -2**20, 2**20, 0), (), (2**20, -2**20, MAX_WINDOW_SIZE, 1)),
+            # X11 windows cannot be empty, and windows recorded as 0x0 are not sent to new clients:
+            (configure, (10, 20, 0, 0), (), (10, 20, 1, 1)),
+            (map_window, (10, 20, 0, 0), (), (10, 20, 1, 1)),
             (map_window, (0, 0, 800, 65535), (), (0, 0, 800, MAX_WINDOW_SIZE)),
             (configure, (0, 0, *size), (100, 50), (2020, 50, *size)),
             (map_window, (0, 0, *size), (100, 50), (2020, 50, *size)),

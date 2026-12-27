@@ -32,9 +32,9 @@ RENDER_SIZE = "encoding.render-size"
 MAX_GEOMETRY = 2**20
 
 
-def check_geometry(geometry: Sequence[int]) -> tuple[int, int, int, int]:
+def check_geometry(geometry: Sequence[int], min_size: int = 0) -> tuple[int, int, int, int]:
     """
-    Refuses invalid values, but only clamps the sizes that are too large:
+    Refuses invalid values and clamps sizes to the supported range:
     a client that is downscaling can legitimately ask for more than we support.
     """
     if any(not isinstance(value, int) or isinstance(value, bool) or abs(value) > MAX_GEOMETRY for value in geometry):
@@ -42,7 +42,7 @@ def check_geometry(geometry: Sequence[int]) -> tuple[int, int, int, int]:
     x, y, w, h = geometry
     if w < 0 or h < 0:
         raise ValueError(f"invalid window geometry size: {w}x{h}")
-    return x, y, min(MAX_WINDOW_SIZE, w), min(MAX_WINDOW_SIZE, h)
+    return x, y, max(min_size, min(MAX_WINDOW_SIZE, w)), max(min_size, min(MAX_WINDOW_SIZE, h))
 
 
 def control_error(*args, **kwargs) -> NoReturn:
@@ -59,6 +59,8 @@ class WindowServer(StubSubsystem):
         "window_filters", "window_max_size", "window_min_size",
     )
     PREFIX = "window"
+    # the X11 servers use 1, as X11 windows cannot be empty:
+    MIN_WINDOW_SIZE = 0
 
     def __init__(self, server=None):
         StubSubsystem.__init__(self, server)
@@ -602,7 +604,8 @@ class WindowServer(StubSubsystem):
         h = packet.get_u16(5)
         skip_geometry = (len(packet) >= 10 and packet.get_bool(9)) or window.is_OR()
         if not skip_geometry:
-            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, (x, y, w, h), typedict()))
+            geometry = self.resolve_monitor_geometry(proto, (x, y, w, h), typedict())
+            config["geometry"] = check_geometry(geometry, self.MIN_WINDOW_SIZE)
         if len(packet) >= 8:
             # Legacy clients have historically used -1 as the sentinel for
             # a resize notification without a counter.
@@ -634,7 +637,7 @@ class WindowServer(StubSubsystem):
             if len(geometry) != 4:
                 raise ValueError(f"invalid window geometry: {geometry}")
             monitor = typedict(config.dictget("monitor"))
-            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, geometry, monitor))
+            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, geometry, monitor), self.MIN_WINDOW_SIZE)
         self.do_process_window_configure(proto, wid, config)
 
     def resolve_monitor_geometry(self, proto, geometry: Sequence[int], monitor: typedict) -> tuple[int, ...]:

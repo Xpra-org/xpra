@@ -103,8 +103,7 @@ def constrain_aspect_ratio(width: int, height: int, hints,
         step = max(1, increment)
         return int(value / step) * step
 
-    # `maximum-size` uses zero for 'no limit':
-    max_width, max_height = (v if v > 0 else MAX_WINDOW_SIZE for v in max_size)
+    max_width, max_height = max_size
     if min_aspect > 0 and width < height * min_aspect:
         # too narrow:
         delta = rounddown(height - width / min_aspect, increment[1])
@@ -127,8 +126,9 @@ def constrain_aspect_ratio(width: int, height: int, hints,
 
 
 def calc_constrained_size(width: int, height: int, hints) -> tuple[int, int]:
+    """Apply the size hints and return a size between 1x1 and MAX_WINDOW_SIZE."""
     if not hints:
-        return width, height
+        return max(1, min(MAX_WINDOW_SIZE, width)), max(1, min(MAX_WINDOW_SIZE, height))
 
     def getintpair(key: str, dv1: int, dv2: int) -> tuple[int, int]:
         v = hints.get(key)
@@ -156,11 +156,13 @@ def calc_constrained_size(width: int, height: int, hints) -> tuple[int, int]:
     if min_height > 0:
         height = max(min_height, height)
 
-    max_width, max_height = getintpair("maximum-size", 2 ** 16 - 1, 2 ** 16 - 1)
-    if max_width > 0:
-        width = min(max_width, width)
-    if max_height > 0:
-        height = min(max_height, height)
+    # `maximum-size` uses zero for 'no limit':
+    max_width, max_height = (
+        min(v, MAX_WINDOW_SIZE) if v > 0 else MAX_WINDOW_SIZE
+        for v in getintpair("maximum-size", MAX_WINDOW_SIZE, MAX_WINDOW_SIZE)
+    )
+    width = min(max_width, width)
+    height = min(max_height, height)
 
     base_width, base_height = getintpair("base-size", 0, 0)
     increment_x, increment_y = getintpair("increment", 0, 0)
@@ -172,9 +174,9 @@ def calc_constrained_size(width: int, height: int, hints) -> tuple[int, int]:
         height -= e_height % increment_y
 
     if SIZEHINTS_ASPECT_RATIO:
-        return constrain_aspect_ratio(width, height, hints,
-                                      (min_width, min_height), (max_width, max_height), (increment_x, increment_y))
-    return width, height
+        width, height = constrain_aspect_ratio(width, height, hints,
+                                               (min_width, min_height), (max_width, max_height), (increment_x, increment_y))
+    return max(1, width), max(1, height)
 
 
 class WindowModel(BaseWindowModel):
@@ -954,7 +956,7 @@ class WindowModel(BaseWindowModel):
             self._internal_set_property("requested-position", pos)
             self._internal_set_property("set-initial-position", True)
         size = hints.pop("size", None)
-        if size is not None and SIZEHINTS_SIZE:
+        if size is not None and SIZEHINTS_SIZE and min(size) > 0:
             self._internal_set_property("requested-size", size)
 
         # Don't send out notify and ConfigureNotify events when this property

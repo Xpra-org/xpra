@@ -142,6 +142,7 @@ class SeamlessWindowServer(WindowServer):
     the GObject signals and the root overlay rendering, but everything
     that touches actual window models and packet dispatch lives here.
     """
+    MIN_WINDOW_SIZE = 1
     __slots__ = (
         "_exit_with_windows", "_focus_history", "_has_focus", "_has_grab", "_wm",
         "configure_damage_timers", "last_raised", "snc_timers", "wm_name", "window_movers",
@@ -842,7 +843,7 @@ class SeamlessWindowServer(WindowServer):
             windowlog.warn("Warning: received map event on OR window %s", wid)
             return
         monitor = typedict(packet.get_dict(8) if len(packet) >= 9 else {})
-        x, y, w, h = check_geometry(self.resolve_monitor_geometry(proto, (x, y, w, h), monitor))
+        x, y, w, h = check_geometry(self.resolve_monitor_geometry(proto, (x, y, w, h), monitor), self.MIN_WINDOW_SIZE)
         geomlog("client %s mapped window %#x - %s, at: %s", ss, wid, window, (x, y, w, h))
         if is_window_hidden(ss, window):
             # `sharing=combine`: this window does not belong on this client's area,
