@@ -865,8 +865,13 @@ class CoreX11WindowModel(WindowModelStub):
         return False
 
     def do_x11_configure_event(self, event: X11Event) -> None:
+        """
+        The size does not need to be validated:
+        it is an unsigned 16-bit value in the X11 protocol (`CARD16`), so it cannot be negative.
+        """
         if not self._managed:
             return
+        assert event.width >= 0 and event.height >= 0
         # shouldn't the border width always be 0?
         geom = (event.x, event.y, event.width, event.height)
         geomlog("CoreX11WindowModel.do_x11_configure_event(%s) xid=%#x, new geometry=%s",

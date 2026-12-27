@@ -733,6 +733,11 @@ class WindowModel(BaseWindowModel):
         return self._updateprop("geometry", (x, y, w, h))
 
     def do_x11_child_configure_request_event(self, event: X11Event) -> None:
+        """
+        The size requested does not need to be validated:
+        it is an unsigned 16-bit value in the X11 protocol (`CARD16`), so it cannot be negative.
+        """
+        assert event.width >= 0 and event.height >= 0
         hints = self.get_property("size-constraints")
         geomlog("do_x11_child_configure_request_event(%s) client=%#x, corral=%#x, value_mask=%s, size-constraints=%s",
                 event, self.xid, self.corral_xid, configure_bits(event.value_mask), hints)

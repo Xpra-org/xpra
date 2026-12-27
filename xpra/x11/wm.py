@@ -336,13 +336,19 @@ class Wm(GObject.GObject):
         self._manage_client(event.window)
 
     def do_x11_child_configure_request_event(self, event: X11Event) -> None:
-        # The point of this method is to handle configure requests on
-        # withdrawn windows.  We simply allow them to move/resize any way they
-        # want.  This is harmless because the window isn't visible anyway (and
-        # apps can create unmapped windows with whatever coordinates they want
-        # anyway, no harm in letting them move existing ones around), and it
-        # means that when the window actually gets mapped, we have more
-        # accurate info on what the app is actually requesting.
+        """
+        The point of this method is to handle configure requests on
+        withdrawn windows.  We simply allow them to move/resize any way they
+        want.  This is harmless because the window isn't visible anyway (and
+        apps can create unmapped windows with whatever coordinates they want
+        anyway, no harm in letting them move existing ones around), and it
+        means that when the window actually gets mapped, we have more
+        accurate info on what the app is actually requesting.
+
+        The size requested does not need to be validated:
+        it is an unsigned 16-bit value in the X11 protocol (`CARD16`), so it cannot be negative.
+        """
+        assert event.width >= 0 and event.height >= 0
         xid = event.window
         if not xid:
             return
