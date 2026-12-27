@@ -789,6 +789,20 @@ def run_encode(options, args: list[str], cmdline: list[str]) -> ExitValue:
     return app.run()
 
 
+def run_webcam_client(options, args: list[str], cmdline: list[str]) -> ExitValue:
+    from xpra.client.base.features import set_client_features
+    from xpra.scripts.parsing import parse_display_name
+    set_client_features(options)
+    basic_client_features()
+    # the features must be set before importing the client class:
+    from xpra.client.gtk3.webcam_window import WebcamClient
+    display_desc = parse_display_name(options, args[0], cmdline)
+    app = WebcamClient(display_desc)
+    app.init(options)
+    connect_to_server(app, display_desc, options)
+    return do_run_client(app)
+
+
 def run_session_info(options, args: list[str], cmdline: list[str]) -> ExitValue:
     display_desc = pick_display(options, args, cmdline)
     from xpra.gtk.dialogs.session_info import SessionInfoClient

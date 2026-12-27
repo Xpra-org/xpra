@@ -908,7 +908,7 @@ OPTIONS_ARGS_CMDLINE_MODES: dict[str, tuple[str, Callable | str]] = {
     "session-info": ("gtk_client", "xpra.scripts.clients:run_session_info"),
     "setup-ssl": ("max_one_arg", "xpra.net.tls.common:setup_ssl"),
     "show-ssl": ("max_one_arg", "xpra.net.tls.common:show_ssl"),
-    "webcam-client": ("requires_args,gtk", "xpra.client.gtk3.webcam_window:run_webcam_client"),
+    "webcam-client": ("requires_args,gtk", "xpra.scripts.clients:run_webcam_client"),
 }
 
 
