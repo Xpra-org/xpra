@@ -8,6 +8,7 @@ import unittest
 from time import monotonic
 from unittest.mock import Mock, patch
 
+from xpra.constants import MAX_WINDOW_SIZE
 from xpra.net.common import Packet
 from xpra.util.objects import AdHocStruct, typedict
 from unit.test_util import stubbable
@@ -20,6 +21,8 @@ class WebcamMixinTest(ServerMixinTest):
         from xpra.server.subsystem.window import check_geometry
 
         self.assertEqual(check_geometry((-10, 20, 0, 100)), (-10, 20, 0, 100))
+        self.assertEqual(check_geometry((0, 0, 2**20, 100)), (0, 0, MAX_WINDOW_SIZE, 100))
+        self.assertEqual(check_geometry((0, 0, 100, MAX_WINDOW_SIZE + 1)), (0, 0, 100, MAX_WINDOW_SIZE))
         for geometry in ((0, 0, -1, 100), (0, 0, 100, -1)):
             with self.subTest(geometry=geometry), self.assertRaises(ValueError):
                 check_geometry(geometry)
@@ -241,9 +244,10 @@ class WebcamMixinTest(ServerMixinTest):
         for send, geometry, position, expected in (
             (configure, (10, 20, *size), (), (10, 20, *size)),
             (configure, (-32000, -32000, 1, 1), (), (-32000, -32000, 1, 1)),
-            # ie: downscaled by 10:
-            (configure, (-320000, 327670, 76800, 43200), (), (-320000, 327670, 76800, 43200)),
-            (configure, (2**20, -2**20, 2**20, 0), (), (2**20, -2**20, 2**20, 0)),
+            # ie: downscaled by 10, the size is clamped:
+            (configure, (-320000, 327670, 76800, 21600), (), (-320000, 327670, MAX_WINDOW_SIZE, 21600)),
+            (configure, (2**20, -2**20, 2**20, 0), (), (2**20, -2**20, MAX_WINDOW_SIZE, 0)),
+            (map_window, (0, 0, 800, 65535), (), (0, 0, 800, MAX_WINDOW_SIZE)),
             (configure, (0, 0, *size), (100, 50), (2020, 50, *size)),
             (map_window, (0, 0, *size), (100, 50), (2020, 50, *size)),
         ):

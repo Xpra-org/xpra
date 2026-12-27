@@ -10,6 +10,7 @@ from types import ModuleType
 from unittest.mock import Mock, patch
 
 from xpra.common import is_covered_by_opaque_region
+from xpra.constants import MAX_WINDOW_SIZE
 from xpra.util.objects import typedict
 from xpra.net.common import Packet
 # `load_window_server_class` restores `sys.modules` wholesale, which drops every
@@ -548,6 +549,21 @@ class WaylandWindowServerConfigureTest(unittest.TestCase):
 
 
 class WaylandWindowServerMapTest(unittest.TestCase):
+
+    def test_map_size(self):
+        surface = Mock()
+        manager = WaylandWindowServer(Mock())
+        manager._id_to_window[7] = Mock(_gproperties={"surface": surface})
+        for size, expected in (((800, 600), (800, 600)), ((65535, 600), (MAX_WINDOW_SIZE, 600))):
+            with patch.object(WaylandWindowServer, "refresh_window"):
+                manager._process_map(Mock(), Packet("window-map", 7, 0, 0, *size))
+            surface.resize.assert_called_with(*expected)
+        surface.resize.reset_mock()
+        # wlroots aborts the whole server if it is given a negative size:
+        for size in ((-5, 100), (100, -5)):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                manager._process_map(Mock(), Packet("window-map", 7, 0, 0, *size))
+        surface.resize.assert_not_called()
 
     def test_map_refreshes_only_a_live_window(self):
         for destroyed in (False, True):

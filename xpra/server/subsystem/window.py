@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Any, NoReturn
 from collections.abc import Sequence
 
+from xpra.constants import MAX_WINDOW_SIZE
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
 from xpra.server.subsystem.stub import StubSubsystem
@@ -35,10 +36,14 @@ MAX_GEOMETRY = 2**20
 
 
 def check_geometry(geometry: Sequence[int]) -> tuple[int, ...]:
-    checked = get_int_tuples((geometry, ), "geometry", 4, 1, MAX_GEOMETRY, "window")[0]
-    if checked[2] < 0 or checked[3] < 0:
-        raise ValueError(f"invalid window geometry size: {checked[2:4]}")
-    return checked
+    """
+    Refuses invalid values, but only clamps the sizes that are too large:
+    a client that is downscaling can legitimately ask for more than we support.
+    """
+    x, y, w, h = get_int_tuples((geometry, ), "geometry", 4, 1, MAX_GEOMETRY, "window")[0]
+    if w < 0 or h < 0:
+        raise ValueError(f"invalid window geometry size: {w}x{h}")
+    return x, y, min(MAX_WINDOW_SIZE, w), min(MAX_WINDOW_SIZE, h)
 
 
 def control_error(*args, **kwargs) -> NoReturn:

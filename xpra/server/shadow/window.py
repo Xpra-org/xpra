@@ -58,8 +58,9 @@ class ShadowWindowServer(WindowServer):
         wid = packet.get_wid()
         x = packet.get_i16(2)
         y = packet.get_i16(3)
-        w = packet.get_i16(4)
-        h = packet.get_i16(5)
+        # the size is only recorded, and used as the area to refresh - which is clipped to the real window size:
+        w = packet.get_u16(4)
+        h = packet.get_u16(5)
         window = self.get_window(wid)
         if not window:
             return
