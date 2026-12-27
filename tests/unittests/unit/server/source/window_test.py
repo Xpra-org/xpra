@@ -46,6 +46,53 @@ class WindowConnectionTest(unittest.TestCase):
         source.protocol = SimpleNamespace(is_closed=lambda: False, _conn=SimpleNamespace(output_bytecount=0))
         return source
 
+    def test_window_filters(self):
+        from xpra.server.subsystem.window import WindowServer
+        from xpra.util.objects import typedict
+
+        class Window:
+            @staticmethod
+            def is_tray():
+                return False
+
+            @staticmethod
+            def get_property(_name):
+                return "title"
+
+        def connect(uuid, *filters):
+            source = self.connection()
+            source.window_sources = {}
+            source.uuid = uuid
+            source.hello_sent = True
+            source.window_filters = server.window_filters
+            source.parse_client_caps(typedict({"window": {"enabled": True}, "window-filters": filters}))
+            return source
+
+        server = WindowServer()
+        shared = server.window_filters
+        other = connect("other")
+        self.assertTrue(other.can_send_window(Window()))
+        client = connect("client", ("window", "title", "!=", "foo"))
+        self.assertTrue(client.can_send_window(Window()))
+        self.assertFalse(other.can_send_window(Window()))
+        # filters added later (ie: by `command-start`) are preserved:
+        client.add_window_filter("window", "title", "=", "bar")
+        client.cleanup()
+        self.assertEqual(len(shared), 1)
+        self.assertTrue(other.can_send_window(Window()))
+        # too many:
+        with patch("xpra.server.source.window.filterslog"):
+            client = connect("client", *(("window", "title", "!=", "foo"), ) * 1000)
+        self.assertEqual(len(shared), 1)
+        # resetting must not detach the sources from the shared list:
+        client.reset_window_filters()
+        self.assertEqual(shared, [])
+        other.add_window_filter("window", "title", "=", "bar")
+        server.reset_window_filters()
+        self.assertEqual(shared, [])
+        for obj in (server, client, other):
+            self.assertIs(obj.window_filters, shared)
+
     def test_window_size_limits(self):
         from xpra.util.objects import typedict
         source = self.connection()

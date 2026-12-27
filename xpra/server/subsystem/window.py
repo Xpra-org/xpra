@@ -305,7 +305,8 @@ class WindowServer(StubSubsystem):
         return True
 
     def reset_window_filters(self) -> None:
-        self.window_filters = []
+        # modify the existing list object, which is referenced by all the sources:
+        self.window_filters[:] = []
 
     def models(self):
         return tuple(self._id_to_window.values())
