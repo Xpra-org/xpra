@@ -104,7 +104,7 @@ class HelperProcessGroupTest(unittest.TestCase):
                     helper = module.WebcamServer(server)
 
                     def start():
-                        helper._spawn_webcam_client(Mock(), 0, 640, 480)
+                        helper._spawn_webcam_client(Mock(), Mock(), 0, 640, 480)
 
                     stop = helper.cleanup
                 stack.enter_context(patch.object(module, "KILL_CHILD_PROCESS_GROUP", enabled))
