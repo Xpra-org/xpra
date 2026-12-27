@@ -91,6 +91,26 @@ class RefreshControllerTest(unittest.TestCase):
         self.assertEqual(self.controller.event_time, self.clock.now)
         self.assertEqual(sum(r.width*r.height for r in self.controller.regions), 10000)
 
+    def test_video_of_an_odd_sized_window_restarts_the_timer(self):
+        # the encoder drops the last row and column, they are sent as lossless edges
+        settings = replace(self.settings, width=101, height=101)
+        video = rectangle(0, 0, 100, 100)
+        for _ in range(50):
+            self.clock.advance(0.04)
+            self.controller.update(rectangle(100, 0, 1, 101), lossy=False)
+            self.controller.update(rectangle(0, 100, 101, 1), lossy=False)
+            self.update(video, settings)
+            self.assertEqual(self.controller.event_time, self.clock.now)
+            self.assertAlmostEqual(self.controller.target_time, self.clock.now + 0.2)
+        # with a video region, its updates do not touch the refresh of the other areas:
+        self.controller.cancel()
+        self.controller.clear_regions()
+        self.update(rectangle(0, 100, 101, 1), settings, exclude=video)
+        timer = self.controller.timer
+        self.assertNotEqual(timer, 0)
+        self.update(video, settings, exclude=video)
+        self.assertEqual(self.controller.timer, timer)
+
     def test_empty_window_cancels_pending_timer(self):
         self.update()
         self.update(settings=replace(self.settings, width=0))

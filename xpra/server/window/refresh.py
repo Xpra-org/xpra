@@ -125,6 +125,9 @@ class RefreshController:
         # The source's hook can split this between normal and video refreshes.
         added_pixels = self._add_region(region)
         percent = 100 if window_pixels <= 0 else 100*region_pixels//window_pixels
+        if not exclude and region.width >= (settings.width & ~1) and region.height >= (settings.height & ~1):
+            # video encoders leave out an odd row or column, which is sent separately
+            percent = 100
         if percent == 100:
             self.cancel()
         if not self.timer:
