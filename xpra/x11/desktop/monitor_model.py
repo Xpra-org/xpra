@@ -102,7 +102,10 @@ class MonitorDesktopModel(DesktopModelBase):
     def do_resize(self) -> None:
         self.resize_timer = 0
         x, y, saved_width, saved_height = self.monitor_geometry
-        width, height = self.resize_value
+        # clients can request any size, but we only support the range we advertise
+        # (the limit RandR enforces may be lower still, but it is not exposed):
+        width = max(MIN_SIZE[0], min(MAX_SIZE[0], self.resize_value[0]))
+        height = max(MIN_SIZE[1], min(MAX_SIZE[1], self.resize_value[1]))
         self.monitor_geometry = (x, y, width, height)
         self.resize_delta = width - saved_width, height - saved_height
         self.emit("resized")
