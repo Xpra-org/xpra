@@ -38,7 +38,7 @@ one in the server's `hello`). All its keys are optional:
 | `monitor-relative` | boolean | The client attaches `monitor` descriptors to its window and pointer packets, default `True` |
 | `refresh-rate` | integer | Display refresh rate in Hz, `-1` unknown |
 | `vrefresh` | integer | Same as `refresh-rate` |
-| `dpi` | map | `x` and `y` (integers), and `""` for the average |
+| `dpi` | map | `x` and `y` (integers), and `""` for the average. Each value must be in `1..10000`, or `0` for unknown |
 | `screen-scaling` | map | `enabled` (boolean) and `values`: the client's horizontal and vertical scaling factors multiplied by 1000. Informational |
 | `antialias` | map | Font antialiasing settings: `enabled`, `hinting`, `hintstyle`, `orientation`, `contrast` |
 | `desktops` | integer | Number of virtual desktops (workspaces) |

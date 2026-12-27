@@ -23,6 +23,8 @@ from xpra.log import Logger
 log = Logger("screen")
 sharinglog = Logger("sharing")
 
+MAX_DPI = 10000
+
 
 def get_display_type() -> str:
     if POSIX and not OSX:
@@ -53,6 +55,15 @@ def get_desktop_size_capability(server_source, root_w: int, root_h: int) -> tupl
     w = min(client_w, root_w)
     h = min(client_h, root_h)
     return w, h
+
+
+def get_client_dpi(dpi_caps: typedict, key: str, default: int = 0) -> int:
+    """ the client's DPI value, or the default if it is missing or invalid """
+    dpi = dpi_caps.intget(key, default)
+    if 0 <= dpi <= MAX_DPI:
+        return dpi
+    log.warn("ignoring invalid DPI value")
+    return default
 
 
 def set_window_refresh_rate(ss, rrate: int):
@@ -206,9 +217,9 @@ class DisplayManager(StubSubsystem):
             if isinstance(display_caps, dict):
                 dcaps = typedict(display_caps)
                 dpi_caps = typedict(dcaps.dictget("dpi"))
-                dpi = dpi_caps.intget("", 0)
-                xdpi = dpi_caps.intget("x", self.xdpi)
-                ydpi = dpi_caps.intget("y", self.ydpi)
+                dpi = get_client_dpi(dpi_caps, "")
+                xdpi = get_client_dpi(dpi_caps, "x", self.xdpi)
+                ydpi = get_client_dpi(dpi_caps, "y", self.ydpi)
                 antialias = dcaps.dictget("antialias")
         self.dpi = dpi
         self.xdpi = xdpi
@@ -449,8 +460,8 @@ class DisplayManager(StubSubsystem):
             return
         # the DPI must be updated before resizing, since it is used for the display's physical dimensions:
         tdpi = typedict(attrs.dictget("dpi"))
-        dpix = tdpi.intget("x")
-        dpiy = tdpi.intget("y")
+        dpix = get_client_dpi(tdpi, "x")
+        dpiy = get_client_dpi(tdpi, "y")
         dpi_changed = bool(dpix and dpiy and (dpix != self.xdpi or dpiy != self.ydpi))
         if dpi_changed:
             self.xdpi, self.ydpi = dpix, dpiy
