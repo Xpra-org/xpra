@@ -44,7 +44,6 @@ CONGESTION_WARNING_EVENT_COUNT = envint("XPRA_CONGESTION_WARNING_EVENT_COUNT", 1
 CONGESTION_REPEAT_DELAY = envint("XPRA_CONGESTION_REPEAT_DELAY", 60)
 MIN_BANDWIDTH = envint("XPRA_MIN_BANDWIDTH", 5 * 1024 * 1024)
 MAX_PENDING_MOVES = 1024
-MAX_WINDOW_FILTERS = 64
 MAX_BATCH_DELAY = 100 * 1000
 # the maximum size of video slices and fragments, so that each one can be sent in its own datagram:
 # -1 for automatic (only when the connection sends `window-draw-fragment` packets as datagrams), 0 to disable
@@ -105,8 +104,6 @@ class WindowsConnection(StubClientConnection):
         self.get_focus: Callable | None = None
         self.get_server_geometry: Callable | None = None
         self.window_filters = []
-        # the filters which came from our capabilities, these are removed when we disconnect:
-        self.hello_window_filters = []
         self.readonly = False
         # duplicated from encodings:
         self.global_batch_config = None
@@ -169,7 +166,6 @@ class WindowsConnection(StubClientConnection):
         for ws in tuple(self.subsurface_sources.values()):
             ws.cleanup()
         self.subsurface_sources = {}
-        self.remove_hello_window_filters()
 
     def all_window_sources(self) -> tuple:
         return tuple(self.window_sources.values())
@@ -220,16 +216,6 @@ class WindowsConnection(StubClientConnection):
         self.window_min_size = get_client_size(wcaps, "min-size")
         self.window_max_size = get_client_size(wcaps, "max-size")
         self.window_restack = wcaps.boolget("restack", False)
-        # window filters:
-        try:
-            filters = c.tupleget("window-filters")
-            if len(filters) > MAX_WINDOW_FILTERS:
-                raise ValueError(f"too many filters: {len(filters)}")
-            for object_name, property_name, operator, value in filters:
-                self.add_window_filter(object_name, property_name, operator, value)
-                self.hello_window_filters.append(self.window_filters[-1])
-        except Exception as e:
-            filterslog.error("Error parsing window-filters: %s", e)
         window_record_requested = wcaps.boolget("record")
         self.window_record = window_record_requested and is_recording_allowed(self, "windows")
         self.window_sync_position = wcaps.boolget("sync-position", self.window_record) and is_sync_allowed(self, "position")
@@ -391,14 +377,6 @@ class WindowsConnection(StubClientConnection):
     def reset_window_filters(self) -> None:
         # modify the existing list object, which is shared between all sources:
         self.window_filters[:] = [(uuid, f) for uuid, f in self.window_filters if uuid != self.uuid]
-
-    def remove_hello_window_filters(self) -> None:
-        # the filters are shared between all sources:
-        # one that we leave behind would continue to hide windows from the other clients
-        remove = {id(entry) for entry in self.hello_window_filters}
-        self.hello_window_filters = []
-        if remove:
-            self.window_filters[:] = [entry for entry in self.window_filters if id(entry) not in remove]
 
     def get_all_window_filters(self) -> list:
         return [f for uuid, f in self.window_filters if uuid == self.uuid]

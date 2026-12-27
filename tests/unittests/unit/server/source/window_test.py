@@ -71,19 +71,14 @@ class WindowConnectionTest(unittest.TestCase):
         server = WindowServer()
         shared = server.window_filters
         other = connect("other")
-        self.assertTrue(other.can_send_window(Window()))
+        # clients cannot hide windows from the other clients:
         client = connect("client", ("window", "title", "!=", "foo"))
+        self.assertEqual(shared, [])
+        self.assertTrue(other.can_send_window(Window()))
+        # but the server can (ie: `command-start` for a command that is not shared):
+        client.add_window_filter("window", "title", "=", "title")
         self.assertTrue(client.can_send_window(Window()))
         self.assertFalse(other.can_send_window(Window()))
-        # filters added later (ie: by `command-start`) are preserved:
-        client.add_window_filter("window", "title", "=", "bar")
-        client.cleanup()
-        self.assertEqual(len(shared), 1)
-        self.assertTrue(other.can_send_window(Window()))
-        # too many:
-        with patch("xpra.server.source.window.filterslog"):
-            client = connect("client", *(("window", "title", "!=", "foo"), ) * 1000)
-        self.assertEqual(len(shared), 1)
         # resetting must not detach the sources from the shared list:
         client.reset_window_filters()
         self.assertEqual(shared, [])
