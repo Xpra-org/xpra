@@ -9,6 +9,7 @@ from contextlib import redirect_stdout, redirect_stderr
 
 from xpra.util.objects import typedict
 from xpra.util.parsing import TRUE_OPTIONS
+from xpra.server.common import is_readonly_source
 from xpra.server.source.stub import StubClientConnection
 from xpra.net.packet_type import SHELL_REPLY
 from xpra.log import Logger
@@ -62,6 +63,9 @@ class ShellConnection(StubClientConnection):
         log("shell_exec(%r)", code)
         if not self.shell_enabled:
             return "shell support is not available with this connection", ""
+        if is_readonly_source(self):
+            log.warn("Warning: shell command denied by readonly mode")
+            return "", "shell commands are denied by readonly mode"
         try:
             _globals = {
                 "connection": self,

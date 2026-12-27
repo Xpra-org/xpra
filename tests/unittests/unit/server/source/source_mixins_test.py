@@ -854,6 +854,12 @@ class SourceMixinsTest(unittest.TestCase):
         out,err = m.shell_exec("print('hello')")
         assert out.rstrip("\n")=="hello", "expected 'hello' but got '%s'" % out.rstrip("\n")
         assert not err
+        # refused if the client is readonly:
+        m.effective_readonly = lambda: True
+        with patch.object(shell, "log"):
+            out, err = m.shell_exec("print('hello')")
+        assert not out and err
+        m.effective_readonly = lambda: False
         with silence_error(shell):
             out,err = m.shell_exec("--not-a-statement--")
         assert not out
