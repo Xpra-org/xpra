@@ -425,11 +425,14 @@ def run_stopexit(mode: str, opts, extra_args: list[str], cmdline: list[str]) -> 
         for display in displays:
             dcmd = cmd + [display]
             proc = Popen(dcmd)
-            procs.append(proc)
+            procs.append((display, proc))
         start = monotonic()
-        live = procs
-        while monotonic() - start < 10 and live:
-            live = [x for x in procs if x.poll() is None]
+        while live := [display for display, proc in procs if proc.poll() is None]:
+            if monotonic() - start >= 10:
+                # don't kill them: they may still complete
+                warn(f"Warning: timed out waiting for {mode!r} to complete on: {csv(live)}")
+                break
+            time.sleep(0.1)
         return 0
 
     if len(extra_args) == 1 and extra_args[0] == "all":

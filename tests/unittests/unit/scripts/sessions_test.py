@@ -25,6 +25,7 @@ from xpra.scripts.sessions import (
     identify_new_socket,
     clean_sockets,
     run_list_sessions,
+    run_stopexit,
 )
 
 
@@ -525,6 +526,49 @@ class TestRunListSessions(unittest.TestCase):
 
 def main():
     unittest.main()
+
+
+class TestStopMultiple(unittest.TestCase):
+
+    def stop(self, *exit_codes) -> tuple[MagicMock, MagicMock]:
+        # one display per exit code, `None` for those that never complete:
+        procs = []
+        for exit_code in exit_codes:
+            proc = MagicMock()
+            proc.poll.return_value = exit_code
+            procs.append(proc)
+        clock = [0.0]
+
+        def sleep(delay: float) -> None:
+            clock[0] += delay
+
+        opts = MagicMock(socket_dirs=[], socket_dir="")
+        displays = [f":{10 + i}" for i in range(len(procs))]
+        with patch("xpra.scripts.sessions.Popen", side_effect=procs), \
+             patch("xpra.scripts.sessions.monotonic", side_effect=lambda: clock[0]), \
+             patch("xpra.scripts.sessions.time.sleep", side_effect=sleep) as mock_sleep, \
+             patch("xpra.scripts.sessions.warn") as mock_warn, \
+             patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]), \
+             patch("sys.stdout", io.StringIO()):
+            self.assertEqual(run_stopexit("stop", opts, displays, []), 0)
+        for proc in procs:
+            proc.kill.assert_not_called()
+            proc.terminate.assert_not_called()
+        return mock_sleep, mock_warn
+
+    def test_all_complete(self):
+        mock_sleep, mock_warn = self.stop(0, 0)
+        mock_sleep.assert_not_called()
+        mock_warn.assert_not_called()
+
+    def test_timeout_lists_pending_displays(self):
+        mock_sleep, mock_warn = self.stop(0, None, None)
+        self.assertLess(mock_sleep.call_count, 110)
+        mock_warn.assert_called_once()
+        message = mock_warn.call_args.args[0]
+        self.assertIn(":11", message)
+        self.assertIn(":12", message)
+        self.assertNotIn(":10", message)
 
 
 if __name__ == "__main__":
