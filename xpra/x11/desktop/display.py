@@ -29,6 +29,10 @@ class XpraDesktopDisplayManager(X11DisplayManager):
         self.default_resolution = "1920x1080"
         self.mirror_client_layout = False
 
+    def _apply_desktop_size(self, ss, width: int, height: int) -> None:
+        # changes to the client's display do not modify the virtual one
+        screenlog("%s now uses %ix%i, the virtual display is unchanged", ss, width, height)
+
     def parse_screen_info(self, ss):
         return self.do_parse_screen_info(ss, ss.desktop_mode_size)
 

@@ -284,6 +284,28 @@ class ConfigureDisplayTest(unittest.TestCase):
                 self.assertEqual(ss.desktop_size_unscaled, (3840, 2160))
         dm._apply_desktop_size.assert_called_once_with(ss, 3840, 2160)
 
+    def test_desktop_client_resize(self):
+        # the virtual display of a desktop server does not follow the client's display:
+        from unittest.mock import Mock
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        try:
+            from xpra.x11.desktop.display import XpraDesktopDisplayManager
+        except ImportError as e:
+            raise unittest.SkipTest(f"x11 desktop display subsystem is not available: {e}") from None
+        ss = DisplayConnection()
+        ss.init_state()
+        ss.desktop_size = (1920, 1080)
+        server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
+        server.get_server_source = lambda _proto: ss
+        server.set_screen_size.return_value = (2560, 1440)
+        dm = stubbable(XpraDesktopDisplayManager)(server)
+        dm.randr = True
+        dm.get_sources_by_type = lambda *_args: (ss,)
+        dm._process_configure("proto", Packet("display-configure", {"desktop-size": (2560, 1440)}))
+        self.assertEqual(ss.desktop_size, (2560, 1440))
+        server.set_screen_size.assert_not_called()
+
     def test_resize_uses_the_largest_size(self):
         # a client must not shrink the display of the others:
         from unittest.mock import Mock
