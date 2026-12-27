@@ -316,6 +316,28 @@ class PointerPipelineTest(unittest.TestCase):
                 else:
                     self.assertEqual(clicks, [True, False] * expected)
 
+    def test_x11_wheel_emulation_syncs_once(self):
+        from unittest.mock import Mock, patch
+        from xpra.x11 import error
+        from xpra.x11.subsystem.pointer import X11PointerManager
+
+        clicks = []
+
+        def click(button, pressed, _props) -> None:
+            # like `XTestPointerDevice`:
+            with error.xsync:
+                clicks.append((button, pressed))
+
+        m = X11PointerManager(make_server())
+        m.pointer_device = AdHocStruct()
+        m.pointer_device.has_precise_wheel = lambda: False
+        m.pointer_device.click = click
+        with patch.object(error, "Xexit", Mock(return_value=None)) as xexit:
+            m.wheel_motion(self.make_source(), -1, 1, 5, -3.0, {})
+        self.assertEqual(clicks, [(5, True), (5, False)] * 3)
+        # the clicks are only flushed, the outermost context waits for the X11 server:
+        self.assertEqual([c.args for c in xexit.call_args_list], [(False, )] * 6 + [(True, )])
+
     def test_wheel_emulation_carries_the_remainder_over(self):
         m = self.make_manager()
         ss = self.make_source()

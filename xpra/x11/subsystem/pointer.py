@@ -10,6 +10,7 @@ from xpra.net.common import Packet, packet_handler
 from xpra.server.subsystem.pointer import PointerManager
 from xpra.net.packet_type import POINTER_DEVICES
 from xpra.util.str_fn import repr_ellipsized
+from xpra.x11.error import xsync
 from xpra.log import Logger
 
 log = Logger("pointer")
@@ -129,6 +130,11 @@ class X11PointerManager(PointerManager):
         with xswallow:
             return X11CoreBindings().query_pointer()
         return 0, 0
+
+    def wheel_motion(self, ss, device_id: int, wid: int, button: int, distance: float, props: dict) -> None:
+        # the wheel may be emulated with many button events, only sync with the X11 server once:
+        with xsync:
+            super().wheel_motion(ss, device_id, wid, button, distance, props)
 
     @packet_handler(POINTER_DEVICES, main_thread=True)
     def _process_devices(self, proto, packet: Packet) -> None:
