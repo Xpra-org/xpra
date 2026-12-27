@@ -13,6 +13,7 @@ from xpra.server.source.pointer import PointerConnection
 from xpra.util.env import envint, envbool
 from xpra.util.objects import typedict
 from xpra.net.common import Packet, PacketElement, packet_handler
+from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.net.packet_type import POINTER_BUTTON, POINTER_MOTION, POINTER_WHEEL
 from xpra.log import Logger
@@ -118,8 +119,10 @@ class PointerManager(StubSubsystem):
         return {PointerManager.PREFIX: info}
 
     def add_new_client(self, ss, c: typedict) -> None:
-        from xpra.server.source.pointer import PointerConnection
-        if self.get_sources_by_type(PointerConnection, ss):
+        if is_readonly_source(ss):
+            log("readonly client %s: not using its double-click settings", ss)
+            return
+        if any(not is_readonly_source(x) for x in self.get_sources_by_type(PointerConnection, ss)):
             self.double_click_time = -1
             self.double_click_distance = -1, -1
         else:

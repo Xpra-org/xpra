@@ -134,9 +134,12 @@ class XSettingsServer(StubSubsystem):
             }, reset=True, dpi=display.default_dpi, cursor_size=24)
 
     def add_new_client(self, ss, c: typedict) -> None:
+        if is_readonly_source(ss):
+            log("readonly client %s: not updating the xsettings", ss)
+            return
         # if we're not sharing, reset all the settings:
-        share_count = len(self.get_sources_by_type(DisplayConnection, ss))
-        self.update_all_server_settings(share_count == 0)
+        sharing = any(not is_readonly_source(x) for x in self.get_sources_by_type(DisplayConnection, ss))
+        self.update_all_server_settings(not sharing)
 
     def update_all_server_settings(self, reset=False) -> None:
         self.update_server_settings(

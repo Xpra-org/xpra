@@ -8,6 +8,7 @@ from typing import Any
 from xpra.net.common import Packet, packet_handler
 from xpra.util.env import first_time
 from xpra.util.objects import typedict
+from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.net.packet_type import CURSOR_SET
 from xpra.log import Logger
@@ -37,6 +38,9 @@ class CursorManager(StubSubsystem):
         self.enabled = opts.cursors
 
     def add_new_client(self, ss, c: typedict) -> None:
+        if is_readonly_source(ss):
+            log("readonly client %s: not using its cursor size", ss)
+            return
         caps = typedict(c.dictget("cursor"))
         default_cursor_size = caps.inttupleget("default", (0, 0))
         cursor_size = max(0, default_cursor_size[0], default_cursor_size[1])
@@ -44,9 +48,9 @@ class CursorManager(StubSubsystem):
             from xpra.server.source.window import WindowsConnection
         except ImportError:
             # the `window` subsystem is disabled (ie: `--windows=no`):
-            windows_clients = 0
+            windows_clients = ()
         else:
-            windows_clients = self.get_sources_by_type(WindowsConnection, ss)
+            windows_clients = tuple(x for x in self.get_sources_by_type(WindowsConnection, ss) if not is_readonly_source(x))
         if windows_clients:
             client_sizes = tuple(getattr(x, "cursor_size", 0) for x in windows_clients)
             if cursor_size and all(size == cursor_size for size in client_sizes):

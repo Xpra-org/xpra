@@ -134,6 +134,26 @@ class XSettingsTest(unittest.TestCase):
             settings._process_change("proto", Packet("setting-change", "xsettings", value))
             idle_add.assert_called_once_with(xsettings.update_server_settings, value)
 
+    def test_new_readonly_client(self):
+        # a readonly client must not reset the settings, not even when it is the only one:
+        from unit.test_util import stubbable
+        from xpra.x11.subsystem.xsettings import XSettingsServer
+        sources = []
+        xsettings = stubbable(XSettingsServer)(Mock(subsystems={}))
+        xsettings.get_sources_by_type = lambda _type, exclude=None: [x for x in sources if x != exclude]
+        xsettings.update_all_server_settings = Mock()
+        for readonly, reset in ((True, None), (False, True), (True, None), (False, False)):
+            with self.subTest(readonly=readonly, clients=len(sources)):
+                ss = Mock()
+                ss.effective_readonly.return_value = readonly
+                sources.append(ss)
+                xsettings.update_all_server_settings.reset_mock()
+                xsettings.add_new_client(ss, {})
+                if reset is None:
+                    xsettings.update_all_server_settings.assert_not_called()
+                else:
+                    xsettings.update_all_server_settings.assert_called_once_with(reset)
+
 
 def main():
     # can only work with an X11 server

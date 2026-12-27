@@ -9,6 +9,7 @@ import unittest
 from xpra.util.objects import AdHocStruct, typedict
 from xpra.server.subsystem.pointer import PointerManager
 from xpra.server.source.pointer import PointerConnection
+from unit.test_util import stubbable
 
 
 def make_server():
@@ -525,6 +526,50 @@ class PointerPipelineTest(unittest.TestCase):
         other.display_area = None
         m.server.ui_driver = None
         self.assertTrue(m.may_move_pointer(other))
+
+
+class ReadonlyClientTest(unittest.TestCase):
+    """ readonly clients must not change the cursor size and double-click settings of the session """
+
+    def connect(self, manager, sources: list, readonly: bool, caps: dict) -> None:
+        ss = AdHocStruct()
+        ss.effective_readonly = lambda: readonly
+        ss.cursor_size = caps.get("cursor", {}).get("default", (0, 0))[0]
+        sources.append(ss)
+        manager.get_sources_by_type = lambda _type, exclude=None: tuple(x for x in sources if x != exclude)
+        manager.add_new_client(ss, typedict(caps))
+
+    def test_double_click(self):
+        manager = RecordingPointerManager(make_server())
+        sources = []
+
+        def connect(readonly: bool, time: int) -> tuple:
+            self.connect(manager, sources, readonly, {"pointer": {"double_click": {"time": time, "distance": (time, time)}}})
+            return manager.double_click_time, manager.double_click_distance
+
+        unset = -1, (-1, -1)
+        self.assertEqual(connect(True, 100), unset)
+        self.assertEqual(connect(False, 200), (200, (200, 200)))
+        self.assertEqual(connect(True, 300), (200, (200, 200)))
+        # more than one client that can change it:
+        self.assertEqual(connect(False, 400), unset)
+
+    def test_cursor_size(self):
+        from xpra.server.subsystem.cursor import CursorManager
+        server = AdHocStruct()
+        server.subsystems = {}
+        manager = stubbable(CursorManager)(server)
+        sources = []
+
+        def connect(readonly: bool, size: int) -> int:
+            self.connect(manager, sources, readonly, {"cursor": {"default": (size, size)}})
+            return manager.size
+
+        self.assertEqual(connect(True, 64), 0)
+        self.assertEqual(connect(False, 48), 48)
+        self.assertEqual(connect(True, 64), 48)
+        self.assertEqual(connect(False, 48), 48)
+        self.assertEqual(connect(False, 24), 32)
 
 
 class DesktopPointerTest(unittest.TestCase):

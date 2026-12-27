@@ -29,7 +29,7 @@ The prefix for all packets and capabilities is `cursor`.
 | Capability     | Type             | Purpose                                                |
 |----------------|------------------|--------------------------------------------------------|
 | `encodings`    | array of strings | The types of cursor packets that the client can handle |
-| `default`      | pair of integers | The client's default cursor size, in server pixels     |
+| `default`      | pair of integers | The client's default cursor size, in server pixels. Not used for readonly clients |
 | `max`          | pair of integers | The largest cursor size the client can show            |
 
 The supported encodings are:
