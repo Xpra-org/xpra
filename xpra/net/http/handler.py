@@ -518,7 +518,6 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
 
         def auth_err(msg: str, stale: bool = False) -> bool:
             self.do_AUTHHEAD(stale=stale)
-            self.wfile.write(msg.encode("latin1"))
             authlog.warn(f"http authentication failed: {msg}")
             try:
                 peername = self.request.getpeername()
@@ -586,8 +585,6 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         algorithm = fields.get("algorithm", "MD5")
         if not all((username, realm, nonce, uri, response, qop, nc, cnonce)):
             return False, "missing digest authentication field", False
-        if self.username and username != self.username:
-            return False, "invalid credentials", False
         if realm != AUTH_REALM:
             return False, "invalid digest authentication realm", False
         if qop != AUTH_DIGEST_QOP:
@@ -600,9 +597,7 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             return False, "invalid digest authentication nonce-count", False
         nonce_valid, stale = validate_digest_nonce(nonce)
-        if not nonce_valid:
-            if stale:
-                return False, "stale digest authentication nonce", True
+        if not nonce_valid and not stale:
             return False, "invalid digest authentication nonce", False
         try:
             ha1 = digest_hash(algorithm, f"{username}:{realm}:{self.password}")
@@ -611,8 +606,13 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             return False, "unsupported digest authentication algorithm", False
         # compare bytes: `compare_digest` raises `TypeError` for non-ascii strings
-        if not hmac.compare_digest(expected.encode(), response.encode()):
+        response_ok = hmac.compare_digest(expected.encode(), response.encode())
+        username_ok = not self.username or hmac.compare_digest(username.encode(), self.username.encode())
+        if not (username_ok and response_ok):
             return False, "invalid credentials", False
+        # Only clients with valid credentials should be prompted to retry with a new nonce.
+        if stale:
+            return False, "stale digest authentication nonce", True
         return True, "", False
 
     def handle_request(self) -> None:
@@ -639,12 +639,16 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
         self.send_head()
 
     def do_AUTHHEAD(self, stale: bool = False) -> None:
+        body = b"Authentication required\n"
         self.send_response(401)
         if self.password:
             self.send_header("WWW-Authenticate", make_digest_challenge(stale))
             self.send_header("WWW-Authenticate", f"Basic realm=\"{AUTH_REALM}\"")
-        self.send_header("Content-type", "text/html")
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def send_error(self, code, message=None, explain=None) -> None:
         custom = os.path.join(self.web_root, f"{code}.html")

@@ -232,6 +232,39 @@ class TestHandleAuthentication(unittest.TestCase):
         result = h.handle_authentication()
         assert result is False
 
+    def test_digest_checks_both_credentials_before_rejecting(self):
+        from xpra.net.http import handler
+        for expired in (False, True):
+            for username, password in (("else", "secret"), ("user", "wrong")):
+                with self.subTest(expired=expired, username=username):
+                    nonce = handler.make_digest_nonce()
+                    auth = _make_digest_header(username=username, password=password, nonce=nonce)
+                    if expired:
+                        with handler.lock:
+                            handler.auth_digest_nonces[nonce] = time.monotonic() - 1
+                    h = _make_handler(password="secret", username="user")
+                    with patch.object(handler, "digest_hash", wraps=handler.digest_hash) as digest_hash:
+                        assert h.verify_digest_authentication(auth) == (False, "invalid credentials", False)
+                    assert digest_hash.call_count == 3
+
+    def test_authentication_failures_return_a_generic_body(self):
+        body = b"Authentication required\n"
+        cases = (
+            {},
+            {"Authorization": "Digest username"},
+            {"Authorization": "Basic invalid"},
+            {"Authorization": _make_digest_header(password="wrong")},
+        )
+        for headers in cases:
+            with self.subTest(headers=headers):
+                h = _make_handler(password="secret", username="user", headers=headers)
+                h.end_headers = MagicMock()
+                h.do_GET()
+                h.send_response.assert_called_once_with(401)
+                h.send_header.assert_any_call("Content-Type", "text/plain")
+                h.send_header.assert_any_call("Content-Length", str(len(body)))
+                h.wfile.write.assert_called_once_with(body)
+
     def test_wrong_digest_realm_returns_false(self):
         auth = _make_digest_header(realm="wrong")
         h = _make_handler(password="secret", username="user",
@@ -303,6 +336,14 @@ class TestDoAuthHead(unittest.TestCase):
         h.end_headers = MagicMock()
         h.do_AUTHHEAD()
         h.send_response.assert_called_once_with(401)
+
+    def test_omits_body_for_head(self):
+        h = _make_handler(password="secret")
+        h.command = "HEAD"
+        h.end_headers = MagicMock()
+        h.do_AUTHHEAD()
+        h.send_header.assert_any_call("Content-Length", str(len(b"Authentication required\n")))
+        h.wfile.write.assert_not_called()
 
     def test_sends_www_authenticate_when_password_set(self):
         h = _make_handler(password="mypwd")
