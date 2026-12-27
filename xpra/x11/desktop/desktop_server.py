@@ -8,8 +8,6 @@ from typing import Any
 from xpra.os_util import gi_import
 from xpra.x11.desktop.base import DesktopServerBase
 from xpra.x11.bindings.randr import RandRBindings
-from xpra.server import features
-from xpra.x11.error import xlog
 from xpra.log import Logger
 
 GLib = gi_import("GLib")
@@ -17,7 +15,6 @@ GObject = gi_import("GObject")
 
 log = Logger("server")
 geomlog = Logger("server", "window", "geometry")
-screenlog = Logger("screen")
 
 
 class XpraDesktopServer(DesktopServerBase):
@@ -36,21 +33,6 @@ class XpraDesktopServer(DesktopServerBase):
     def get_window_subsystem_class(self) -> type:
         from xpra.x11.desktop.window import XpraDesktopWindowServer
         return XpraDesktopWindowServer
-
-    def init_randr(self) -> None:
-        super().init_randr()
-        from xpra.x11.vfb_util import set_initial_resolution
-        screenlog(f"init_randr() randr={self.randr}, initial-resolutions={self.initial_resolutions}")
-        if not RandRBindings().has_randr() or not self.initial_resolutions or not features.display:
-            return
-        res = self.initial_resolutions
-        if len(res) > 1:
-            log.warn(f"Warning: cannot set desktop resolution to {res}")
-            log.warn(" multi monitor mode is not enabled")
-            res = (res[0],)
-            log.warn(f" using {res!r}")
-        with xlog:
-            set_initial_resolution(res, self.dpi or self.default_dpi)
 
     def resize(self, w: int, h: int) -> None:
         geomlog("resize(%i, %i)", w, h)

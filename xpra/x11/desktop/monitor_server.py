@@ -93,16 +93,6 @@ class XpraMonitorServer(DesktopServerBase):
                 display = os.environ.get("DISPLAY", "")
                 raise InitException(f"the vfb display {display!r} cannot virtualize monitors - dummy RandR 1.6 missing")
 
-    def init_randr(self) -> None:
-        super().init_randr()
-        from xpra.x11.vfb_util import set_initial_resolution
-        screenlog(f"init_randr() randr={self.randr}, initial-resolutions={self.initial_resolutions}")
-        if not RandRBindings().has_randr() or not self.initial_resolutions:
-            return
-        res = self.initial_resolutions
-        with xlog:
-            set_initial_resolution(res, self.dpi or self.default_dpi)
-
     def get_server_features(self, source=None) -> dict[str, Any]:
         capabilities = super().get_server_features(source)
         capabilities |= {
