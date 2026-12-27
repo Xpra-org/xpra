@@ -22,6 +22,10 @@ from xpra.log import Logger, set_global_logging_handler, get_info as get_log_inf
 
 log = Logger("server")
 
+# a small packet can be decompressed into a very large number of empty lines:
+MAX_EVENT_SIZE = 64 * 1024
+MAX_EVENT_LINES = 256
+
 
 def decode(v) -> str:
     if isinstance(v, str):
@@ -222,7 +226,7 @@ class LoggingManager(StubSubsystem):
         if ss is None:
             return
         level = packet.get_u8(1)
-        dmsg = decode(packet.get_buffer(2))
+        dmsg = decode(packet.get_buffer(2))[:MAX_EVENT_SIZE]
         prefix = "client "
         counter = getattr(ss, "counter", 0)
         if counter > 0:
@@ -232,8 +236,11 @@ class LoggingManager(StubSubsystem):
             prefix += "@%02i.%03i " % ((dtime // 1000) % 60, dtime % 1000)
         try:
             # strip the control characters, ie: terminal escape sequences:
-            for line in dmsg.splitlines():
+            lines = dmsg.splitlines()
+            for line in lines[:MAX_EVENT_LINES]:
                 self.do_log(level, prefix + single_line(line))
+            if len(lines) > MAX_EVENT_LINES:
+                self.do_log(level, prefix + f"({len(lines) - MAX_EVENT_LINES} more lines)")
         except Exception as e:
             log("log message decoding error", exc_info=True)
             log.error("Error: failed to parse logging message:")

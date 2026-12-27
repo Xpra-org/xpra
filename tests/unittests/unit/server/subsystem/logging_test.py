@@ -51,6 +51,15 @@ class InputMixinTest(ServerMixinTest):
         self.assertTrue(log_messages[1][1].endswith("line1[2J"))
         self.assertTrue(log_messages[2][1].endswith("line2"))
         self.assertTrue(all(line.isprintable() for _, line in log_messages))
+        # limits:
+        del log_messages[:]
+        self.handle_packet(Packet(LOGGING_EVENT, 20, "\n" * 1000000, int(monotonic())))
+        self.assertEqual(len(log_messages), logging.MAX_EVENT_LINES + 1)
+        self.assertTrue(log_messages[-1][1].endswith(" more lines)"))
+        del log_messages[:]
+        self.handle_packet(Packet(LOGGING_EVENT, 20, "x" * 1000000, int(monotonic())))
+        self.assertEqual(len(log_messages), 1)
+        self.assertLess(len(log_messages[0][1]), logging.MAX_EVENT_SIZE + 100)
         # invalid:
         try:
             self.handle_packet(Packet(LOGGING_EVENT, 20, nostr(), int(monotonic())))
