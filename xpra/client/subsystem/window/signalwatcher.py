@@ -62,6 +62,8 @@ def kill_signalwatcher(proc) -> None:
         except OSError as e:
             if e.errno != errno.ESRCH:
                 log.warn("Warning: failed to tell the signal watcher to exit", exc_info=True)
+        # when the client exits, the child reaper only polls once more:
+        noerr(proc.wait, 1)
 
 
 def clean_signalwatcher(proc) -> None:

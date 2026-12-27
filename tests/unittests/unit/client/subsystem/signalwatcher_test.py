@@ -6,6 +6,7 @@
 
 import sys
 import unittest
+from signal import SIGKILL
 from subprocess import Popen, PIPE
 
 from xpra.common import noerr
@@ -26,6 +27,17 @@ class SignalWatcherTest(unittest.TestCase):
         self.assertEqual(proc.stdout.readline(), b"ready\n")
         kill_signalwatcher(proc)
         self.assertTrue(proc.stdin.closed)
+
+    def test_killed_watcher_is_collected(self):
+        # a watcher which does not exit in time:
+        code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(10)"
+        proc = Popen([sys.executable, "-c", code], stdin=PIPE, stdout=PIPE, stderr=PIPE)
+        proc.stdout_io_watch = 0
+        self.addCleanup(proc.wait)
+        self.addCleanup(noerr, proc.kill)
+        self.assertEqual(proc.stdout.readline(), b"ready\n")
+        kill_signalwatcher(proc)
+        self.assertEqual(proc.returncode, -SIGKILL)
 
 
 def main():
