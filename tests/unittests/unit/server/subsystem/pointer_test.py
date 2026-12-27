@@ -278,6 +278,44 @@ class PointerPipelineTest(unittest.TestCase):
         m.wheel_motion(ss, -1, 1, 5, -1.0, {"scaled-distance": "two thousand"})
         self.assertEqual(len([c for c in m.calls if c[:2] == ("click", 5)]), 2)
 
+    def test_wheel_distance_is_bounded(self):
+        from xpra.net.common import Packet
+        max_clicks = 100
+        limit = max_clicks * 1000
+        for precise, distance, props, expected in (
+            # emulated with button events, using the scaled distance if there is one:
+            (False, limit, {}, max_clicks),
+            (False, limit + 1000, {}, max_clicks),
+            (False, -limit - 1000, {}, max_clicks),
+            (False, -1000, {"scaled-distance": -limit - 1000}, max_clicks),
+            (False, -1000, {"scaled-distance": 10 ** 400}, max_clicks),
+            (False, limit + 1000, {"scaled-distance": 2000}, 2),
+            # sent to the device as it is:
+            (True, limit, {}, max_clicks),
+            (True, 2 ** 62, {}, max_clicks),
+            (True, -2 ** 62, {}, -max_clicks),
+        ):
+            with self.subTest(precise=precise, distance=distance, props=props):
+                m = self.make_manager()
+                ss = self.make_source()
+                ss.uuid = "wheel-client"
+                m.server.get_server_source = lambda _proto, ss=ss: ss
+                m.pointer_device.has_precise_wheel = lambda precise=precise: precise
+                clicks = []
+
+                def click(_button, pressed, _props, clicks=clicks) -> None:
+                    clicks.append(pressed)
+                    if len(clicks) > max_clicks * 2:
+                        raise RuntimeError("too many clicks")
+
+                m.pointer_device.click = click
+                m._process_wheel(object(), Packet("pointer-wheel", 1, 5, distance, (10, 20), (), (), props))
+                if precise:
+                    self.assertIn(("wheel_motion", 5, float(expected)), m.calls)
+                    self.assertEqual(clicks, [])
+                else:
+                    self.assertEqual(clicks, [True, False] * expected)
+
     def test_wheel_emulation_carries_the_remainder_over(self):
         m = self.make_manager()
         ss = self.make_source()
