@@ -641,6 +641,30 @@ class ReadonlyClientTest(unittest.TestCase):
         self.assertEqual(ss.desktop_size, (2560, 1440))
         dm.server.set_screen_size.assert_not_called()
 
+    def test_desktop_initial_resolution(self):
+        # only monitor servers can use more than one resolution:
+        from unittest.mock import patch
+        try:
+            from xpra.x11.desktop import display
+            from xpra.x11.subsystem.display import X11DisplayManager
+        except ImportError as e:
+            raise unittest.SkipTest(f"x11 desktop display subsystem is not available: {e}") from None
+        one = ((1920, 1080, 60), )
+        two = one + ((1280, 1024, 60), )
+        for cls, resolutions, expected in (
+                (display.XpraDesktopDisplayManager, (), ()),
+                (display.XpraDesktopDisplayManager, one, one),
+                (display.XpraDesktopDisplayManager, two, one),
+                (display.XpraMonitorDisplayManager, two, two),
+        ):
+            with self.subTest(cls=cls.__name__, resolutions=resolutions):
+                dm, _ = self.make_display(cls, initial_resolutions=resolutions)
+                with patch.object(X11DisplayManager, "set_initial_resolution") as set_resolution, \
+                        patch.object(display, "screenlog"):
+                    dm.set_initial_resolution()
+                set_resolution.assert_called_once_with()
+                self.assertEqual(dm.initial_resolutions, expected)
+
     def test_monitor_server_layout(self):
         # only follows the layout of a single `desktop-fullscreen` client:
         from unittest.mock import Mock, patch

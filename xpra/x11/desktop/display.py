@@ -22,6 +22,7 @@ class XpraDesktopDisplayManager(X11DisplayManager):
     """
     X11 display subsystem for desktop and monitor servers.
     """
+    MULTI_MONITOR = False
 
     def __init__(self, server=None):
         super().__init__(server)
@@ -29,6 +30,14 @@ class XpraDesktopDisplayManager(X11DisplayManager):
         # display, not the giant seamless canvas used as the X11 default.
         self.default_resolution = "1920x1080"
         self.mirror_client_layout = False
+
+    def set_initial_resolution(self) -> None:
+        if len(self.initial_resolutions) > 1 and not self.MULTI_MONITOR:
+            first = self.initial_resolutions[0]
+            screenlog.warn("Warning: desktop servers only support a single resolution")
+            screenlog.warn(f" using {first[0]}x{first[1]}, use a `monitor` server for multiple monitors")
+            self.initial_resolutions = (first, )
+        super().set_initial_resolution()
 
     def _apply_desktop_size(self, ss, width: int, height: int) -> None:
         # changes to the client's display do not modify the virtual one
@@ -107,6 +116,7 @@ class XpraMonitorDisplayManager(XpraDesktopDisplayManager):
     the monitors are only changed to match a client using `desktop-fullscreen`,
     and only if it is the only one which can configure the display.
     """
+    MULTI_MONITOR = True
 
     def configure_best_screen_size(self) -> tuple[int, int]:
         clients = self.get_session_clients()

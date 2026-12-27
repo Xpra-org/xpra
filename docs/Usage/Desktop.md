@@ -93,8 +93,9 @@ For most people, `desktop` is the right choice. It creates one remote screen
 and shows it in an Xpra window, much like a traditional remote-desktop tool.
 
 If you regularly use several monitors, `monitor` gives the remote session
-several virtual monitors, which can follow your local monitor layout. It needs additional server support, so start
-with normal desktop mode unless you specifically need this behaviour.
+several virtual monitors, which can follow your local monitor layout. It needs
+additional server support, so start with normal desktop mode unless you
+specifically need this behaviour.
 
 <details markdown="1">
 <summary>Use multiple monitors</summary>
@@ -112,8 +113,8 @@ To use the same layout as the client's monitors, and to update it when they
 change, attach with `--desktop-fullscreen=yes`. This only applies while a single
 client is connected, `readonly` clients are not counted.
 
-Monitor mode is unavailable with the simpler Xvfb
-backend; see [Xdummy](Xdummy.md) for platform and package requirements.
+Monitor mode is unavailable with the simpler Xvfb backend;
+see [Xdummy](Xdummy.md) for platform and package requirements.
 </details>
 
 ## Things to know
