@@ -485,14 +485,16 @@ class X11DisplayManager(DisplayManager):
             try:
                 with xsync:
                     from xpra.x11.bindings.randr import RandRBindings
-                    if RandRBindings().add_screen_size(desired_w, desired_h):
-                        # we have to wait a little bit
-                        # to make sure that everything sees the new resolution
-                        # (ideally this method would be split in two and this would be a callback)
-                        self.randr_sizes_added.append((desired_w, desired_h))
-                        import time
-                        time.sleep(0.5)
-                        return desired_w, desired_h
+                    added = RandRBindings().add_screen_size(desired_w, desired_h)
+                # the X11 server may refuse the new mode, which we only find out when `xsync` exits
+                if added:
+                    # we have to wait a little bit
+                    # to make sure that everything sees the new resolution
+                    # (ideally this method would be split in two and this would be a callback)
+                    self.randr_sizes_added.append((desired_w, desired_h))
+                    import time
+                    time.sleep(0.5)
+                    return desired_w, desired_h
             except XError as e:
                 log("add_screen_size(%s, %s)", desired_w, desired_h, exc_info=True)
                 log.warn("Warning: failed to add resolution %ix%i:", desired_w, desired_h)
