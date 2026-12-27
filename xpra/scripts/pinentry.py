@@ -13,7 +13,7 @@ from collections.abc import Callable
 from xpra.common import noerr
 from xpra.util.env import envbool
 from xpra.os_util import WIN32, OSX, POSIX
-from xpra.util.io import use_gui_prompt, which
+from xpra.util.io import pollwait, use_gui_prompt, which
 from xpra.util.system import is_gnome, is_kde, stop_proc
 from xpra.util.str_fn import bytestostr
 from xpra.scripts.config import InitExit
@@ -114,7 +114,7 @@ def do_run_pinentry(proc, get_input: Callable, process_output: Callable) -> int:
     noerr(proc.stdin.close)
     noerr(proc.stdout.close)
     noerr(proc.stderr.close)
-    exitcode = proc.wait(1)
+    exitcode = pollwait(proc, 1)
     if exitcode is None:
         log.warn("Warning: pinentry is still running")
         return -1
