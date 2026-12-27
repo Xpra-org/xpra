@@ -26,6 +26,12 @@ TRY_ENCODERS: Sequence[str] = ("rencodeplus", "yaml", "none")
 # order for performance:
 PERFORMANCE_ORDER: Sequence[str] = ("rencodeplus", "yaml", )
 
+# `rencodeplus` refuses the numbers that use 64 characters or more.
+# The other decoders must do the same, because the values that we receive from one client
+# may be sent to others which are using `rencodeplus`, ie: `xpra info`
+MAX_INT = 10 ** 63 - 1
+MIN_INT = 1 - 10 ** 62
+
 
 @dataclass
 class PacketEncoder:
@@ -72,6 +78,23 @@ def init_yaml() -> PacketEncoder:
                 return super().compose_node(parent, index)
             finally:
                 self.packet_depth -= 1
+
+        def construct_packet_int(self, node) -> int:
+            value = self.construct_yaml_int(node)
+            if not MIN_INT <= value <= MAX_INT:
+                raise yaml.YAMLError("packet integer is too large")
+            return value
+
+        def construct_packet_str(self, node) -> str:
+            value = self.construct_yaml_str(node)
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise yaml.YAMLError("packet string cannot be encoded using utf-8") from None
+            return value
+
+    LimitedSafeLoader.add_constructor("tag:yaml.org,2002:int", LimitedSafeLoader.construct_packet_int)
+    LimitedSafeLoader.add_constructor("tag:yaml.org,2002:str", LimitedSafeLoader.construct_packet_str)
 
     def represent_tuple(dumper, value):
         return dumper.represent_list(value)
