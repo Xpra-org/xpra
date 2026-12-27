@@ -12,7 +12,10 @@ from weakref import WeakKeyDictionary
 from xpra.common import noop
 from xpra.exit_codes import ExitCode
 from xpra.os_util import force_quit
-from xpra.net.common import may_log_packet, Packet, PacketHandlerType, PacketHandlerSpec, PACKET_HANDLER_ATTR
+from xpra.net.common import (
+    may_log_packet, Packet, PacketHandlerType, PacketHandlerSpec,
+    PACKET_HANDLER_ATTR, REQUEST_RUNNING,
+)
 from xpra.log import Logger
 from xpra.util.env import envint
 from xpra.util.thread import is_main_thread
@@ -62,6 +65,25 @@ def parse_packet_error_policy(value: str) -> tuple[int, str]:
 
 
 PACKET_ERROR_POLICY = parse_packet_error_policy(os.environ.get("XPRA_PACKET_ERROR_POLICY", "log=10,disconnect"))
+
+
+def start_request(proto, request: str) -> bool:
+    """
+    Record an expensive request as running for this connection,
+    returns `False` if there is already one: the client will be getting a response to that one,
+    so the new request can be dropped (the clients wait for the response before asking again).
+    This is called when the packet is received, and not when its handler runs:
+    the requests which are queued for the main thread must also be counted.
+    """
+    if request in proto.running_requests:
+        return False
+    proto.running_requests.add(request)
+    return True
+
+
+def end_request(proto, request: str) -> None:
+    """ can be called from any thread """
+    proto.running_requests.discard(request)
 
 
 def find_packet_handler(subsystems: dict[str, Any], packet_type: str) -> tuple[Any, str, Callable, bool] | None:
@@ -339,15 +361,24 @@ class PacketDispatcher:
 
     def call_packet_handler(self, main: bool, handler: PacketHandlerType, proto, packet: Packet) -> None:
         args = self.packet_handler_args(proto, packet)
+        spec = getattr(handler, PACKET_HANDLER_ATTR, None)
+        request = spec.packet_types[0] if isinstance(spec, PacketHandlerSpec) and spec.single else ""
+        if request and not start_request(proto, request):
+            log("dropping %r packet from %s: already running", packet.get_type(), proto)
+            return
 
         def call() -> None:
+            running = False
             # the errors of a packet handler have to stop here, rather than in
             # `dispatch_packet`: `main` hands this call to a main loop, so by the time
             # it runs, the dispatcher has long returned and is no longer on the stack
             try:
-                handler(*args)
+                running = handler(*args) is REQUEST_RUNNING
             except (AssertionError, TypeError, ValueError, IndexError, RuntimeError):
                 self.packet_handler_error(proto, packet)
+            finally:
+                if request and not running:
+                    end_request(proto, request)
 
         if not main:
             call()

@@ -287,6 +287,8 @@ class XpraClientBase(PacketDispatcher):
         # see `PacketDispatcher.queue_main_call`:
         protocol.main_calls_queued = 0
         protocol.main_calls_done = 0
+        # the `single` requests, see `start_request`:
+        protocol.running_requests = set()
         if protocol.TYPE != "rfb":
             for x in (KEYBOARD_CONFIG, LOGGING_EVENT, POINTER_DEVICES):
                 protocol.large_packets.append(x)

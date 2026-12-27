@@ -17,8 +17,8 @@ from xpra.util.version import (
     XPRA_VERSION, version_str, get_version_info,
     get_build_info, get_host_info, parse_version,
 )
-from xpra.net.common import is_request_allowed, Packet, FULL_INFO, packet_handler
-from xpra.net.dispatch import PacketDispatcher
+from xpra.net.common import is_request_allowed, Packet, FULL_INFO, REQUEST_RUNNING, packet_handler
+from xpra.net.dispatch import PacketDispatcher, end_request
 from xpra.net.net_util import get_info as get_net_info
 from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.scripts.connection import redact_key
@@ -99,13 +99,13 @@ class InfoServer(StubSubsystem):
         self.send_hello_info(proto, subsystems=subsystems)
         return True
 
-    @packet_handler(INFO_REQUEST, main_thread=True)
-    def _process_request(self, proto, packet: Packet) -> None:
+    @packet_handler(INFO_REQUEST, main_thread=True, single=True)
+    def _process_request(self, proto, packet: Packet) -> str:
         log("process_info_request(%s, %s)", proto, packet)
         # ignoring the list of client uuids supplied in packet[1]
         ss = self.get_server_source(proto)
         if not ss:
-            return
+            return ""
 
         try:
             options = proto._conn.options
@@ -116,7 +116,7 @@ class InfoServer(StubSubsystem):
             err = "`info` commands are not enabled on this connection"
             log.warn(f"Warning: {err}")
             ss.send_info_response({"error": err})
-            return
+            return ""
 
         subsystems: Sequence[str] = []
         # if len(packet>=2):
@@ -125,10 +125,15 @@ class InfoServer(StubSubsystem):
             subsystems = packet.get_strs(3)
 
         def info_callback(rproto, info) -> None:
-            assert proto == rproto
-            ss.send_info_response(info)
+            try:
+                assert proto == rproto
+                ss.send_info_response(info)
+            finally:
+                end_request(proto, INFO_REQUEST)
 
         self.get_all_info(info_callback, proto, subsystems=subsystems)
+        # the info thread is still collecting the data:
+        return REQUEST_RUNNING
 
     def send_version_info(self, proto: SocketProtocol, full: bool = False) -> None:
         version = version_str() if (full and FULL_INFO) else XPRA_VERSION.split(".", 1)[0]

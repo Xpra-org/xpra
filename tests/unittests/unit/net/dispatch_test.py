@@ -7,7 +7,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from xpra.net.common import Packet
+from xpra.net.common import Packet, packet_handler, REQUEST_RUNNING
 from xpra.net import dispatch
 from xpra.net.dispatch import (
     PacketDispatcher, find_packet_handler, parse_packet_error_policy,
@@ -23,6 +23,7 @@ def make_proto():
     proto.is_closed.return_value = False
     proto.main_calls_queued = 0
     proto.main_calls_done = 0
+    proto.running_requests = set()
     return proto
 
 
@@ -210,6 +211,68 @@ class DispatchTest(unittest.TestCase):
         self.assertIsNone(find_packet_handler(subsystems, "window-eos"))
         self.assertIsNone(find_packet_handler(subsystems, "window"))
         self.assertIsNone(find_packet_handler({}, "window-draw"))
+
+
+class SingleRequestTest(unittest.TestCase):
+    """ expensive requests: one at a time for each connection """
+
+    def setUp(self):
+        self.calls = []
+        self.result = None
+        test = self
+
+        class Handlers:
+            @packet_handler("expensive", main_thread=True, single=True)
+            def _process_expensive(self, proto, _packet):
+                test.calls.append(proto)
+                if isinstance(test.result, Exception):
+                    raise test.result
+                return test.result
+
+        self.dispatcher = DeferringDispatcher()
+        self.dispatcher.add_packet_handler("expensive", Handlers()._process_expensive, main_thread=True)
+
+    def request(self, proto, count=1):
+        for _ in range(count):
+            self.dispatcher.dispatch_packet(proto, Packet("expensive"), authenticated=True)
+
+    def run_queue(self):
+        queue = list(self.dispatcher.deferred)
+        del self.dispatcher.deferred[:]
+        for call in queue:
+            call()
+
+    def test_one_at_a_time(self):
+        proto1, proto2 = make_proto(), make_proto()
+        self.request(proto1, 100)
+        self.request(proto2, 100)
+        self.assertEqual(len(self.dispatcher.deferred), 2)
+        self.run_queue()
+        self.assertEqual(self.calls, [proto1, proto2])
+        self.assertEqual(proto1.main_calls_queued, 1)
+        # once completed, we can ask again:
+        self.request(proto1, 2)
+        self.run_queue()
+        self.assertEqual(self.calls, [proto1, proto2, proto1])
+
+    def test_completed_later(self):
+        proto = make_proto()
+        self.result = REQUEST_RUNNING
+        self.request(proto)
+        self.run_queue()
+        self.request(proto)
+        self.assertEqual(self.dispatcher.deferred, [])
+        dispatch.end_request(proto, "expensive")
+        self.request(proto)
+        self.assertEqual(len(self.dispatcher.deferred), 1)
+
+    def test_errors_end_the_request(self):
+        proto = make_proto()
+        self.result = ValueError("test")
+        with silence_error(dispatch):
+            self.request(proto)
+            self.run_queue()
+        self.assertEqual(proto.running_requests, set())
 
 
 class MainThreadBacklogTest(unittest.TestCase):

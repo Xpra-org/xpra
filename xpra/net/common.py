@@ -273,6 +273,9 @@ ServerPacketHandlerType: TypeAlias = PacketHandlerType
 
 # the attribute `packet_handler` stores its `PacketHandlerSpec` under:
 PACKET_HANDLER_ATTR = "_packet_handler_spec"
+# returned by the `single` handlers which have not completed the request yet,
+# they must call `end_request` (see `xpra.net.dispatch`) once they have:
+REQUEST_RUNNING = "request-running"
 
 
 class PacketHandlerSpec:
@@ -280,22 +283,23 @@ class PacketHandlerSpec:
     How a method decorated with `packet_handler` gets registered.
     This is also where the packet validation will be declared.
     """
-    __slots__ = ("packet_types", "main_thread", "early", "enabled", "manual")
+    __slots__ = ("packet_types", "main_thread", "early", "enabled", "manual", "single")
 
     def __init__(self, packet_types: tuple[str, ...], main_thread=False, early=False,
-                 enabled: Callable[[Any], bool] | None = None, manual=False):
+                 enabled: Callable[[Any], bool] | None = None, manual=False, single=False):
         self.packet_types = packet_types
         self.main_thread = main_thread
         self.early = early
         self.enabled = enabled
         self.manual = manual
+        self.single = single
 
     def __repr__(self):
         return f"PacketHandlerSpec{self.packet_types}"
 
 
 def packet_handler(*packet_types: str, main_thread=False, early=False,
-                   enabled: Callable[[Any], bool] | None = None, manual=False) -> Callable:
+                   enabled: Callable[[Any], bool] | None = None, manual=False, single=False) -> Callable:
     """
     Declares a method as the handler for the given packet types (full packet type names),
     the method is registered automatically by `register_packet_handlers` (see `xpra.net.dispatch`):
@@ -304,11 +308,13 @@ def packet_handler(*packet_types: str, main_thread=False, early=False,
     * `enabled`: predicate called with the instance at registration time, the handler is only registered if true
     * `manual`: the handler is registered explicitly, ie: in a pre-authentication "default" table,
       or only at runtime: the decorator only documents it
+    * `single`: for expensive requests, each connection can only have one queued or running at a time
+      and the others are dropped, see `start_request` in `xpra.net.dispatch`
     The function is returned unchanged: there is no wrapper and no extra cost per call.
     """
     if not packet_types:
         raise ValueError("packet_handler needs at least one packet type")
-    spec = PacketHandlerSpec(tuple(packet_types), main_thread, early, enabled, manual)
+    spec = PacketHandlerSpec(tuple(packet_types), main_thread, early, enabled, manual, single)
 
     def decorator(fn: Callable) -> Callable:
         setattr(fn, PACKET_HANDLER_ATTR, spec)

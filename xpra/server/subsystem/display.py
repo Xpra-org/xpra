@@ -612,14 +612,14 @@ class DisplayManager(StubSubsystem):
             proto.send_now(packet)
         return True
 
-    @packet_handler(DISPLAY_REQUEST_SCREENSHOT, main_thread=True)
+    @packet_handler(DISPLAY_REQUEST_SCREENSHOT, main_thread=True, single=True)
     def _process_request_screenshot(self, proto, _packet: Packet) -> None:
         packet = self.make_screenshot_packet()
         ss = self.get_server_source(proto)
         if packet and ss:
             ss.send(*packet)
 
-    @packet_handler(DISPLAY_REQUEST_ICON, main_thread=True)
+    @packet_handler(DISPLAY_REQUEST_ICON, main_thread=True, single=True)
     def _process_request_icon(self, proto, _packet: Packet) -> None:
         packet = self.make_icon_packet()
         ss = self.get_server_source(proto)

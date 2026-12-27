@@ -66,6 +66,8 @@ def init_connection_state(protocol) -> None:
     # see `PacketDispatcher.queue_main_call`:
     protocol.main_calls_queued = 0
     protocol.main_calls_done = 0
+    # the `single` requests, see `start_request`:
+    protocol.running_requests = set()
 
 
 # noinspection PySimplifyBooleanCheck
