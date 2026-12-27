@@ -168,6 +168,20 @@ class WebcamMixinTest(ServerMixinTest):
                 source.set_client_properties.assert_called_once_with(1, window, {"other": 1})
                 source.refresh.assert_called_once()
 
+    def test_x11_frame_size(self):
+        from xpra.x11.subsystem.window import SeamlessWindowServer
+        for readonly in (False, True):
+            with self.subTest(readonly=readonly):
+                source = Mock(window_frame_sizes={"frame": (1, 2, 3, 4)}, effective_readonly=lambda: readonly)
+                manager = stubbable(SeamlessWindowServer)(AdHocStruct())
+                manager._wm = Mock()
+                manager.window_sources = lambda: (source, )
+                manager.parse_hello_ui_window_settings(source, typedict())
+                if readonly:
+                    manager._wm.set_default_frame_extents.assert_not_called()
+                else:
+                    manager._wm.set_default_frame_extents.assert_called_once_with((1, 2, 3, 4))
+
     def test_x11_window_stacking_filter(self):
         from xpra.x11.subsystem.window import SeamlessWindowServer
 

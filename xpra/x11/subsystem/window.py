@@ -301,6 +301,9 @@ class SeamlessWindowServer(WindowServer):
             wm_module.DEFAULT_SIZE_CONSTRAINTS = (0, 0, MAX_WINDOW_SIZE, MAX_WINDOW_SIZE)
 
     def parse_hello_ui_window_settings(self, ss, _caps) -> None:
+        if is_readonly_source(ss):
+            framelog("readonly client %s: not changing the default frame size", ss)
+            return
         # FIXME: with multiple users, don't set any frame size?
         frame = None
         if ss in self.window_sources():
