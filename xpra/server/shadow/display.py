@@ -8,6 +8,7 @@ import sys
 from xpra.net.packet_type import DISPLAY_SCREENSHOT
 from xpra.net.compression import Compressed
 from xpra.server.common import make_icon_packet, find_session_icon_filename
+from xpra.server.source.display import DisplayConnection
 from xpra.server.subsystem.display import DisplayManager
 from xpra.util.system import get_platform_icon_name
 from xpra.log import Logger
@@ -19,6 +20,11 @@ class ShadowDisplayMixin:
     # shadow servers mirror an existing display, they cannot re-arrange it
     # to give each client an area of its own (`sharing=combine`):
     SHARING_LAYOUT_SUPPORTED = False
+
+    def setup(self) -> None:
+        super().setup()
+        # this signal fires from the network thread, the refresh timer belongs to the main thread:
+        self.server.connect("client-exited", lambda *_args: self.idle_add(self.update_refresh_delay))
 
     def parse_screen_info(self, ss):
         if ss.desktop_size != (0, 0):
@@ -36,9 +42,16 @@ class ShadowDisplayMixin:
 
     def apply_refresh_rate(self, ss) -> int:
         rrate = super().apply_refresh_rate(ss)
+        self.update_refresh_delay()
+        return rrate
+
+    def update_refresh_delay(self) -> None:
+        """ the capture is shared by all the clients, so it has to match the fastest one """
+        rates = tuple(self.get_client_refresh_rate(ss) for ss in self.get_sources_by_type(DisplayConnection))
+        log("update_refresh_delay() client refresh rates=%s", rates)
+        rrate = max(rates, default=0)
         if rrate > 0:
             self.server.set_refresh_delay(1000 // rrate)
-        return rrate
 
     def do_make_screenshot_packet(self) -> tuple[str, int, int, str, int, Compressed] | None:
         models = self.get_subsystem("window").models()
