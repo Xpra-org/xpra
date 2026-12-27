@@ -21,6 +21,7 @@ from xpra.scripts.display import (
     get_xvfb_pid,
     find_free_x11_display,
     find_displays,
+    get_displays,
     find_wayland_display_sockets,
     get_display_info,
 )
@@ -280,6 +281,19 @@ class TestFindDisplays(unittest.TestCase):
         # passing a uid that no socket will match should yield an empty result
         result = find_displays(uid=-9999, gid=-9999)
         assert result == {}
+
+
+class TestGetDisplays(unittest.TestCase):
+
+    @unittest.skipIf(WIN32 or OSX, "display discovery is bypassed on WIN32 and OSX")
+    def test_excludes_xpra_sessions_without_querying_them(self):
+        dotxpra = object()
+        with (
+            patch("xpra.scripts.display.find_displays", return_value={":1": {}, ":2": {}}),
+            patch("xpra.scripts.sessions.get_xpra_sessions", return_value={":1": {}}) as get_sessions,
+        ):
+            self.assertEqual(get_displays(dotxpra), {":2": {}})
+        get_sessions.assert_called_once_with(dotxpra, query=False)
 
 
 class TestFindWaylandDisplaySockets(unittest.TestCase):

@@ -5,9 +5,12 @@
 
 from typing import Any
 from collections.abc import Callable
+from threading import Lock
+from time import monotonic
 from urllib.parse import unquote
 
 from xpra.net.http.common import http_response, http_status_request, json_response
+from xpra.util.env import envint
 from xpra.util.str_fn import Ellipsizer
 from xpra.util.io import load_binary_file
 from xpra.util.parsing import FALSE_OPTIONS
@@ -18,6 +21,7 @@ from xpra.log import Logger
 
 log = Logger("http")
 ICON_CONVERSION_TIMEOUT = 5
+DISCOVERY_CACHE_TTL = envint("XPRA_HTTP_DISCOVERY_CACHE_TTL", 5)
 
 
 def invalid_path(uri: str) -> HttpResponse:
@@ -69,16 +73,41 @@ def _filter_display_dict(display_dict: dict[str, Any], *whitelist: str) -> dict[
     return displays_info
 
 
+class _DiscoveryCache:
+    def __init__(self):
+        self._lock = Lock()
+        self._expires = float("-inf")
+        self._response: HttpResponse | None = None
+
+    def get(self, discover: Callable[[], dict[str, Any]], *fields: str) -> HttpResponse:
+        # Serialize refreshes so HTTP workers arriving together share one scan.
+        with self._lock:
+            if monotonic() >= self._expires:
+                self._response = None
+                try:
+                    self._response = json_response(_filter_display_dict(discover(), *fields))
+                finally:
+                    # Briefly suppress retries after a failed scan as well.
+                    self._expires = monotonic() + DISCOVERY_CACHE_TTL
+            response = self._response
+        if response is None:
+            raise RuntimeError("HTTP discovery refresh failed")
+        status, headers, body = response
+        return status, headers.copy(), body
+
+
 class HttpServer(StubSubsystem):
     """
     Mixin for servers that can handle http requests
     """
-    __slots__ = ("scripts",)
+    __slots__ = ("scripts", "_displays_cache", "_sessions_cache")
     PREFIX = "http"
 
     def __init__(self, server=None):
         StubSubsystem.__init__(self, server)
         self.scripts = {}
+        self._displays_cache = _DiscoveryCache()
+        self._sessions_cache = _DiscoveryCache()
 
     def init(self, opts) -> None:
         http_scripts = opts.http_scripts
@@ -157,14 +186,10 @@ class HttpServer(StubSubsystem):
         return http_icon_response(icon_type, icon_data, self.idle_add)
 
     def http_displays_request(self, _uri: str, _post_data: bytes) -> HttpResponse:
-        displays = self.server.get_displays()
-        displays_info = _filter_display_dict(displays, "state", "wmname", "xpra-server-mode")
-        return json_response(displays_info)
+        return self._displays_cache.get(self.server.get_displays, "state", "wmname", "xpra-server-mode")
 
-    def http_sessions_request(self, _uri, _post_data: bytes) -> HttpResponse:
-        sessions = self.server.get_xpra_sessions()
-        sessions_info = _filter_display_dict(sessions, "state", "username", "session-type", "session-name", "uuid")
-        return json_response(sessions_info)
+    def http_sessions_request(self, _uri: str, _post_data: bytes) -> HttpResponse:
+        return self._sessions_cache.get(self.server.get_xpra_sessions, "state", "username", "session-type", "session-name", "uuid")
 
     def http_info_request(self, _uri: str, _post_data: bytes) -> HttpResponse:
         return json_response(self.get_http_info())

@@ -455,7 +455,7 @@ def get_displays(dotxpra=None, display_names=None, backend="") -> dict[str, Any]
     xpra_sessions = {}
     if dotxpra:
         from xpra.scripts.sessions import get_xpra_sessions  # pylint: disable=import-outside-toplevel
-        xpra_sessions = get_xpra_sessions(dotxpra)
+        xpra_sessions = get_xpra_sessions(dotxpra, query=False)
     displays = find_displays(backend=backend)
     log(f"find_displays()={displays}")
     # filter out:
