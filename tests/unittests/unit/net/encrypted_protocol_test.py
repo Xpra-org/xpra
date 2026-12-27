@@ -152,9 +152,9 @@ class EncryptedProtocolTest(unittest.TestCase):
             assert packet.get_type() == "hello" and packet.get_dict(1)["secret"] == "value"
             # with a raw chunk:
             sender.set_compression_level(0)
-            self.send(sender, Packet("draw", 1, Compressed("rgb", pixels), "visible text"))
+            self.send(sender, Packet("window-draw", 1, Compressed("rgb", pixels), "visible text"))
             packet = self.next_packet(receiver)
-            assert packet.get_type() == "draw"
+            assert packet.get_type() == "window-draw"
             assert bytes(packet[2]) == pixels
             # compressed:
             sender.set_compression_level(1)
@@ -166,7 +166,8 @@ class EncryptedProtocolTest(unittest.TestCase):
         for relay in (self.to_server, self.to_client):
             data = b"".join(relay.seen)
             assert len(data) > 1000
-            for text in (b"secret", b"visible", b"hello", b"draw", KEY, b"hunter2"):
+            # shorter strings can be found in random data:
+            for text in (b"secret", b"visible", b"window-draw", KEY, b"hunter2"):
                 assert text not in data, f"found {text!r} in the data sent"
 
     def test_tcp(self) -> None:
