@@ -12,6 +12,7 @@ from xpra.net.packet_type import LOGGING_EVENT
 from xpra.util.objects import AdHocStruct
 from xpra.server.source.stub import StubClientConnection
 from xpra.server.subsystem import logging
+from unit.test_util import silence_info
 from unit.server.subsystem.servermixintest_util import ServerMixinTest, FakeServerBase
 
 
@@ -57,6 +58,27 @@ class InputMixinTest(ServerMixinTest):
             pass
         else:
             raise Exception("invalid type was allowed: %s" % (nostr, ))
+
+    def test_disconnect_stops_capture(self) -> None:
+        from xpra import log
+        saved = log.global_logging_handler
+        manager = logging.LoggingManager(FakeServerBase())
+        opts = AdHocStruct()
+        opts.remote_logging = "send"
+        manager.init(opts)
+        try:
+            with silence_info(logging):
+                for proto in ("client1", "client2"):
+                    manager._process_control(proto, Packet("logging-control", "start"))
+            self.assertNotEqual(log.global_logging_handler, saved)
+            manager.cleanup_protocol("client1")
+            manager.cleanup_protocol("not-a-logging-client")
+            self.assertNotEqual(log.global_logging_handler, saved)
+            # the last one disconnects without sending "stop":
+            manager.cleanup_protocol("client2")
+            self.assertEqual(log.global_logging_handler, saved)
+        finally:
+            log.set_global_logging_handler(saved)
 
     def test_invalid(self) -> None:
         class FakeServer(FakeServerBase):
