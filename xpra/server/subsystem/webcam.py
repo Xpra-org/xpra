@@ -11,6 +11,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.os_util import OSX, POSIX
+from xpra.server.common import is_readonly_source
 from xpra.server.source.webcam import WebcamConnection, MAX_WEBCAM_DEVICES
 from xpra.util.objects import typedict
 from xpra.util.child_reaper import KILL_CHILD_PROCESS_GROUP, get_child_reaper, stop_child_process
@@ -174,6 +175,11 @@ class WebcamServer(StubSubsystem):
     def add_new_webcam_client(self, ss, device_id: int) -> None:
         proto = ss.protocol
         log("webcam-client connection (device_id=%i) from %s", device_id, proto)
+        if is_readonly_source(ss):
+            # it would be shown the webcam of another client, in place of the session's window
+            log.warn("Warning: webcam window denied by readonly mode")
+            self.network.disconnect_client(proto, "webcam window denied by readonly mode")
+            return
         for other_ss in self.get_sources_by_type(WebcamConnection, ss):
             pending = other_ss.webcam_pending_clients
             if not pending:

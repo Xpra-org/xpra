@@ -87,7 +87,11 @@ class WebcamMixinTest(ServerMixinTest):
             exit1(None)
             self.assertEqual(server.client_processes, {(proto1, 0): processes[2]})
             # the webcam-client connects:
-            target = Mock()
+            viewer = Mock(effective_readonly=lambda: True)
+            server.add_new_webcam_client(viewer, 0)
+            network.disconnect_client.assert_called_once()
+            self.assertEqual(server.client_connections, {})
+            target = Mock(effective_readonly=lambda: False)
             server.add_new_webcam_client(target, 0)
             self.assertEqual(server.client_connections, {(proto1, 0): target.protocol})
             # disconnecting stops it:
