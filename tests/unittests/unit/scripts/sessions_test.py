@@ -13,6 +13,7 @@ import unittest
 from subprocess import CompletedProcess, TimeoutExpired
 from unittest.mock import patch, MagicMock
 
+from xpra.exit_codes import ExitCode
 from xpra.net.constants import SocketState
 from xpra.config import InitException
 from xpra.scripts.sessions import (
@@ -530,12 +531,12 @@ def main():
 
 class TestStopMultiple(unittest.TestCase):
 
-    def stop(self, *exit_codes) -> tuple[MagicMock, MagicMock]:
+    def stop(self, expected: int, *exit_codes) -> tuple[MagicMock, MagicMock]:
         # one display per exit code, `None` for those that never complete:
         procs = []
         for exit_code in exit_codes:
             proc = MagicMock()
-            proc.poll.return_value = exit_code
+            proc.poll.return_value = proc.returncode = exit_code
             procs.append(proc)
         clock = [0.0]
 
@@ -550,19 +551,22 @@ class TestStopMultiple(unittest.TestCase):
              patch("xpra.scripts.sessions.warn") as mock_warn, \
              patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]), \
              patch("sys.stdout", io.StringIO()):
-            self.assertEqual(run_stopexit("stop", opts, displays, []), 0)
+            self.assertEqual(run_stopexit("stop", opts, displays, []), expected)
         for proc in procs:
             proc.kill.assert_not_called()
             proc.terminate.assert_not_called()
         return mock_sleep, mock_warn
 
     def test_all_complete(self):
-        mock_sleep, mock_warn = self.stop(0, 0)
+        mock_sleep, mock_warn = self.stop(ExitCode.OK, 0, 0)
         mock_sleep.assert_not_called()
         mock_warn.assert_not_called()
 
+    def test_first_failure_is_returned(self):
+        self.stop(ExitCode.UNSUPPORTED, 0, ExitCode.UNSUPPORTED, ExitCode.CONNECTION_LOST)
+
     def test_timeout_lists_pending_displays(self):
-        mock_sleep, mock_warn = self.stop(0, None, None)
+        mock_sleep, mock_warn = self.stop(ExitCode.TIMEOUT, 0, None, None)
         self.assertLess(mock_sleep.call_count, 110)
         mock_warn.assert_called_once()
         message = mock_warn.call_args.args[0]

@@ -407,7 +407,7 @@ def run_list_clients(opts, _args) -> ExitValue:
 def run_stopexit(mode: str, opts, extra_args: list[str], cmdline: list[str]) -> ExitValue:
     assert mode in ("stop", "exit")
 
-    def multimode(displays: list[str]) -> int:
+    def multimode(displays: list[str]) -> ExitValue:
         sys.stdout.write(f"Trying to {mode} {len(displays)} displays:\n")
         sys.stdout.write(" %s\n" % csv(displays))
         procs = []
@@ -431,9 +431,10 @@ def run_stopexit(mode: str, opts, extra_args: list[str], cmdline: list[str]) -> 
             if monotonic() - start >= 10:
                 # don't kill them: they may still complete
                 warn(f"Warning: timed out waiting for {mode!r} to complete on: {csv(live)}")
-                break
+                return ExitCode.TIMEOUT
             time.sleep(0.1)
-        return 0
+        # the first failure, if any:
+        return next((proc.returncode for _, proc in procs if proc.returncode), ExitCode.OK)
 
     if len(extra_args) == 1 and extra_args[0] == "all":
         # stop or exit all
