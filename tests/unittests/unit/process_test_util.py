@@ -383,6 +383,12 @@ class ProcessTestUtil(unittest.TestCase):
                 env[x] = os.environ.get(x)
         from xpra.scripts.config import xvfb_command
         cmd = xvfb_command(cls.test_xvfb_command, depth=depth, dpi=0, fps=0)
+        # we don't add a cookie for this display to the xauth file,
+        # so with `-auth` the vfb would reject our own connections
+        # whenever `XAUTHORITY` points to a file with cookies for other displays:
+        if "-auth" in cmd:
+            i = cmd.index("-auth")
+            del cmd[i:i+2]
         cmd.append(display)
         tmpdir = tempfile.gettempdir()
         env["XPRA_LOG_DIR"] = tmpdir
