@@ -31,7 +31,7 @@ from xpra.os_util import gi_import, WIN32, getuid, getgid
 from xpra.util.env import IgnoreWarningsContext, envint, get_saved_env
 from xpra.util.io import warn
 from xpra.util.i18n import _
-from xpra.util.thread import check_main_thread
+from xpra.util.thread import check_main_thread, start_thread
 from xpra.log import Logger
 
 Gtk = gi_import("Gtk")
@@ -192,9 +192,11 @@ class SessionsGUI(Gtk.Window):
         except OSError:
             username = ""
         self.local_info_cache = {}
+        # set once we have the results of the first poll:
+        self.polled = False
         self.dotxpra = DotXpra(options.socket_dirs, username)
-        self.poll_local_sessions()
         self.populate()
+        self.poll_thread = start_thread(self.poll_local_sessions, "poll-local-sessions", daemon=True)
         GLib.timeout_add(5 * 1000, self.update)
         self.vbox.show()
         self.show()
@@ -234,15 +236,16 @@ class SessionsGUI(Gtk.Window):
         self.warning.set_visible(bool(message))
 
     def update(self) -> bool:
-        if self.poll_local_sessions():
-            self.populate()
+        # querying the sessions can take longer than the interval between updates:
+        if not self.poll_thread.is_alive():
+            self.poll_thread = start_thread(self.poll_local_sessions, "poll-local-sessions", daemon=True)
         return True
 
     def populate(self) -> None:
         self.populate_table()
 
-    def poll_local_sessions(self) -> bool:
-        # TODO: run in a thread so we don't block the UI thread!
+    def poll_local_sessions(self) -> None:
+        # runs in a thread, as this can block:
         d = self.dotxpra.socket_details(matching_state=SocketState.LIVE)
         log("poll_local_sessions() socket_details=%s", d)
         info_cache = {}
@@ -270,6 +273,10 @@ class SessionsGUI(Gtk.Window):
                     if not info:
                         continue
                 info_cache[key] = info
+        log("poll_local_sessions() info_cache=%s", info_cache)
+        GLib.idle_add(self.update_local_sessions, info_cache)
+
+    def update_local_sessions(self, info_cache: dict) -> None:
         if WIN32:
             socktype = "named-pipe"
         else:
@@ -311,10 +318,11 @@ class SessionsGUI(Gtk.Window):
                     address=sockpath,
                     text=make_text(info),
                 ))
-        log("poll_local_sessions() info_cache=%s", info_cache)
-        changed = self.local_info_cache != info_cache
+        changed = self.local_info_cache != info_cache or not self.polled
         self.local_info_cache = info_cache
-        return changed
+        self.polled = True
+        if changed:
+            self.populate()
 
     def populate_table(self) -> None:
         log("populate_table: %i endpoints", len(self.endpoints))
@@ -322,7 +330,7 @@ class SessionsGUI(Gtk.Window):
             self.vbox.remove(self.contents)
             self.contents = None
         if not self.endpoints:
-            self.contents = label(_("No sessions found"))
+            self.contents = label(_("No sessions found") if self.polled else _("Looking for sessions"))
             add_style_class(self.contents, "xpra-empty", "sessions-empty")
             self.vbox.add(self.contents)
             self.contents.show()

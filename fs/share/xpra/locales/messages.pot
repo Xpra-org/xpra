@@ -1203,6 +1203,10 @@ msgstr ""
 msgid "No sessions found"
 msgstr ""
 
+#: xpra/gtk/dialogs/sessions_gui.py:333
+msgid "Looking for sessions"
+msgstr ""
+
 #: xpra/gtk/dialogs/sessions_gui.py:413
 #, python-format
 msgid "Already connected with pid=%i"
