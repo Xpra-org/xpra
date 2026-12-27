@@ -28,11 +28,15 @@ This can be used to reduce the amount of pixels needed to cover a monitor.
 
 | Capability              | Value                       | Information                             |
 |-------------------------|-----------------------------|-----------------------------------------|
-| `desktop_size`          | `width`: int, `height`: int | The display size, covering all monitors |
+| `desktop_size`          | pair of integers            | The display size, covering all monitors. Each dimension must be in `1..32767` |
+| `desktop_size.unscaled` | pair of integers            | Display size before client scaling, with the same limits |
+| `desktop_mode_size`     | pair of integers            | Desktop mode size, with the same limits |
 | `screen_sizes`          | list of screens             | Geometry of all screens, scaled         |
 | `screen_sizes.unscaled` | list of screens             | Unscaled geometry of all screens        |
 | `monitors`              | list of monitors            | Geometry of all monitors                |
 | `monitor-relative`      | boolean                     | The client attaches `monitor` descriptors to its window and pointer packets |
+| `refresh-rate`          | integer                     | Display refresh rate in Hz, in `1..1000`, or `-1` for unknown |
+| `desktops`              | integer                     | Number of virtual desktops, limited to `1..64` |
 | `dpi`                   | integer or dictionary       | DPI values are in `1..10000`, or `0` for unknown. A dictionary may contain `x`, `y`, and `""` for the average |
 
 

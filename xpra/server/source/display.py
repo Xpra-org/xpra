@@ -24,6 +24,18 @@ MIN_DPI: int = envint("XPRA_MIN_DPI", 10)
 MAX_DPI: int = envint("XPRA_MAX_DPI", 500)
 MAX_DESKTOP_NAMES = 64
 MAX_DESKTOP_NAME = 64
+MAX_REFRESH_RATE = 1000
+
+
+def get_desktop_size(c: typedict, key: str) -> tuple[int, int]:
+    """ the client's desktop size, or `(0, 0)` if it is missing or invalid """
+    w, h = c.intpair(key)
+    if (w, h) == (0, 0):
+        return 0, 0
+    if w <= 0 or h <= 0 or w >= 32768 or h >= 32768:
+        log.warn("ignoring invalid desktop dimensions: %sx%s", w, h)
+        return 0, 0
+    return w, h
 
 
 class DisplayConnection(StubClientConnection):
@@ -102,18 +114,12 @@ class DisplayConnection(StubClientConnection):
                 raise ValueError("missing display capabilities")
             self.resize_events = typedict(display_caps).boolget("resize-events", True)
             c = typedict(display_caps or c)
-        if BACKWARDS_COMPATIBLE:
-            self.vrefresh = c.intget("refresh-rate", c.intget("vrefresh", -1))
-        else:
-            self.vrefresh = c.intget("refresh-rate", -1)
-        self.desktop_size = c.intpair("desktop_size")
-        if self.desktop_size != (0, 0):
-            w, h = self.desktop_size
-            if w <= 0 or h <= 0 or w >= 32768 or h >= 32768:
-                log.warn("ignoring invalid desktop dimensions: %sx%s", w, h)
-                self.desktop_size = (0, 0)
-        self.desktop_mode_size = c.intpair("desktop_mode_size")
-        self.desktop_size_unscaled = c.intpair("desktop_size.unscaled")
+        default_vrefresh = c.intget("vrefresh", -1) if BACKWARDS_COMPATIBLE else -1
+        vrefresh = c.intget("refresh-rate", default_vrefresh)
+        self.vrefresh = vrefresh if 0 < vrefresh <= MAX_REFRESH_RATE else -1
+        self.desktop_size = get_desktop_size(c, "desktop_size")
+        self.desktop_mode_size = get_desktop_size(c, "desktop_mode_size")
+        self.desktop_size_unscaled = get_desktop_size(c, "desktop_size.unscaled")
         self.desktop_fullscreen = c.boolget("desktop-fullscreen")
         self.set_screen_sizes(c.tupleget("screen_sizes"))
         self.set_monitors(c.dictget("monitors"))
@@ -203,7 +209,7 @@ class DisplayConnection(StubClientConnection):
         log("client validated screen sizes: %s", self.screen_sizes)
 
     def set_desktops(self, desktops: int, desktop_names) -> None:
-        self.desktops = desktops or 1
+        self.desktops = max(1, min(MAX_DESKTOP_NAMES, desktops))
         # these end up in the `_NET_DESKTOP_NAMES` of the session:
         names = tuple(desktop_names or ())[:MAX_DESKTOP_NAMES]
         self.desktop_names = tuple(truncate(single_line(str(d)), MAX_DESKTOP_NAME) for d in names)

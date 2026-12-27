@@ -11,7 +11,7 @@ from xpra.net.packet_type import DISPLAY_CONFIGURE
 from xpra.os_util import POSIX, OSX
 from xpra.util.rectangle import rectangle
 
-from xpra.server.source.display import DisplayConnection
+from xpra.server.source.display import DisplayConnection, get_desktop_size
 from xpra.util.objects import typedict
 from xpra.util.screen import log_screen_sizes
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
@@ -482,10 +482,10 @@ class DisplayManager(StubSubsystem):
         if ss is None:
             return
         attrs = typedict(packet.get_dict(1))
-        desktop_size = attrs.intpair("desktop-size")
+        desktop_size = get_desktop_size(attrs, "desktop-size")
         if desktop_size != (0, 0):
             ss.desktop_size = desktop_size
-        desktop_size_unscaled = attrs.intpair("desktop-size-unscaled")
+        desktop_size_unscaled = get_desktop_size(attrs, "desktop-size-unscaled")
         if desktop_size_unscaled != (0, 0):
             ss.desktop_size_unscaled = desktop_size_unscaled
         # vrefresh may be overridden in 'monitors' data:
