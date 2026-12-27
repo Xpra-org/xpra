@@ -398,6 +398,35 @@ class TestHandleAuthentication(unittest.TestCase):
         result = h.handle_authentication()
         assert result is False
 
+    def test_digest_checks_both_credentials_before_rejecting(self):
+        from xpra.net.http import handler
+        now = handler.AUTH_DIGEST_NONCE_TTL * 1000 + 1
+        for issued in (now, 1):
+            for username, password in (("else", "secret"), ("user", "wrong")):
+                with self.subTest(issued=issued, username=username):
+                    nonce = handler.make_digest_nonce(issued)
+                    auth = _make_digest_header(username=username, password=password, nonce=nonce)
+                    h = _make_handler(password="secret", username="user", headers={"Authorization": auth})
+                    with patch.object(handler, "nonce_time", return_value=now), \
+                            patch.object(handler, "digest_hash", wraps=handler.digest_hash) as digest_hash:
+                        assert h.verify_digest_authentication(auth) == (False, "invalid credentials", False)
+                    assert digest_hash.call_count == 3
+
+    def test_authentication_failures_return_a_generic_body(self):
+        cases = (
+            {},
+            {"Authorization": "Digest username"},
+            {"Authorization": "Basic invalid"},
+            {"Authorization": _make_digest_header(password="wrong")},
+        )
+        for headers in cases:
+            with self.subTest(headers=headers):
+                h = _make_handler(password="secret", username="user", headers=headers)
+                h.end_headers = MagicMock()
+                assert h.handle_authentication() is False
+                h.send_response.assert_called_once_with(401)
+                h.wfile.write.assert_called_once_with(b"Authentication required\n")
+
     def test_wrong_digest_realm_returns_false(self):
         auth = _make_digest_header(realm="wrong")
         h = _make_handler(password="secret", username="user",
