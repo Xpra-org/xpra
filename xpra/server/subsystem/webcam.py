@@ -11,7 +11,7 @@ from typing import Any
 from collections.abc import Sequence
 
 from xpra.os_util import OSX, POSIX
-from xpra.server.source.webcam import WebcamConnection
+from xpra.server.source.webcam import WebcamConnection, MAX_WEBCAM_DEVICES
 from xpra.util.objects import typedict
 from xpra.util.child_reaper import KILL_CHILD_PROCESS_GROUP, get_child_reaper, stop_child_process
 from xpra.net.common import Packet, packet_handler
@@ -72,10 +72,11 @@ class WebcamServer(StubSubsystem):
         self.virtual_video_devices: int = 0
         self.client_mode: bool = False
         self.rgb_formats = "RGB", "BGR", "BGRX"
-        # device_id → proto — populated when webcam-client connects
-        self.client_connections: dict[int, Any] = {}
-        # device_id → Popen
-        self.client_processes: dict[int, Popen] = {}
+        # the key is the protocol of the client which is forwarding its webcam, and its device_id:
+        # proto of the webcam-client — populated when it connects
+        self.client_connections: dict[tuple[Any, int], Any] = {}
+        # webcam-client subprocess
+        self.client_processes: dict[tuple[Any, int], Popen] = {}
 
     def init(self, opts) -> None:
         self.enabled = opts.webcam.lower() not in FALSE_OPTIONS
@@ -96,8 +97,8 @@ class WebcamServer(StubSubsystem):
         self.init_webcam()
 
     def cleanup(self) -> None:
-        for device_id in tuple(self.client_processes):
-            self._cleanup_webcam_client(device_id, "shutdown")
+        for proto, device_id in tuple(self.client_processes):
+            self._cleanup_webcam_client(proto, device_id, "shutdown")
 
     def get_server_features(self, _source) -> dict[str, Any]:
         return {
@@ -185,7 +186,7 @@ class WebcamServer(StubSubsystem):
                 matched = next(iter(pending))
             if not other_ss.attach_webcam_client(matched, ss):
                 continue
-            self.client_connections[matched] = proto
+            self.client_connections[(other_ss.protocol, matched)] = proto
             proto.large_packets.append(WEBCAM_FRAME)
             log("webcam-client connection accepted for device %i", matched)
             return
@@ -193,9 +194,13 @@ class WebcamServer(StubSubsystem):
         self.network.disconnect_client(proto, "no webcam device available")
 
     def cleanup_protocol(self, protocol) -> None:
-        for device_id, proto in tuple(self.client_connections.items()):
+        for key, proto in tuple(self.client_connections.items()):
             if proto is protocol:
-                self.client_connections.pop(device_id, None)
+                self.client_connections.pop(key, None)
+        # the client which was forwarding its webcam is gone:
+        for proto, device_id in tuple(self.client_processes):
+            if proto is protocol:
+                self._cleanup_webcam_client(proto, device_id, "client disconnected")
 
     # ------------------------------------------------------------------
     # Packet handlers
@@ -213,12 +218,30 @@ class WebcamServer(StubSubsystem):
             log.warn("Warning: invalid client source for webcam start")
             return
         if self.client_mode:
-            ss.request_webcam_client_forwarder(device_id, w, h)
-            self._spawn_webcam_client(ss, device_id, w, h)
+            # the parse thread may not be allowed to start or stop processes (see `xpra.seccomp.parse`),
+            # and the main thread is the one which handles the disconnections:
+            self.idle_add(self._start_webcam_client, proto, device_id, w, h)
         else:
             ss.start_virtual_webcam(device_id, w, h)
 
-    def _spawn_webcam_client(self, ss, device_id: int, w: int, h: int) -> None:
+    def _start_webcam_client(self, proto, device_id: int, w: int, h: int) -> None:
+        ss = self.get_server_source(proto, WebcamConnection)
+        if not ss:
+            # disconnected already
+            return
+        if (proto, device_id) in self.client_processes:
+            log.warn("Warning: webcam device %s already in use,", device_id)
+            log.warn(" stopping it first")
+            self._stop_webcam_client(proto, ss, device_id)
+        count = sum(1 for owner, _ in self.client_processes if owner is proto)
+        if count >= MAX_WEBCAM_DEVICES:
+            log.warn("Warning: too many webcam devices are already in use: %i", count)
+            ss.send_webcam_stop(device_id, f"too many webcam devices are already in use: {count}")
+            return
+        ss.request_webcam_client_forwarder(device_id, w, h)
+        self._spawn_webcam_client(proto, ss, device_id, w, h)
+
+    def _spawn_webcam_client(self, owner, ss, device_id: int, w: int, h: int) -> None:
         socket_path = ""
         if self.network.unix_socket_paths:
             socket_path = self.network.unix_socket_paths[0]
@@ -239,12 +262,15 @@ class WebcamServer(StubSubsystem):
         kill_process_group = POSIX and KILL_CHILD_PROCESS_GROUP
         try:
             proc = Popen(cmd, env=env, close_fds=True, start_new_session=kill_process_group)
-            self.client_processes[device_id] = proc
+            self.client_processes[(owner, device_id)] = proc
             log("webcam-client process spawned: pid=%i", proc.pid)
 
             def on_webcam_client_exit(_proc_info) -> None:
                 log("webcam-client process for device %i exited", device_id)
-                self._cleanup_webcam_client(device_id, "exit")
+                if self.client_processes.get((owner, device_id)) is not proc:
+                    # already stopped, the device may be in use by a new process
+                    return
+                self._cleanup_webcam_client(owner, device_id, "exit")
                 ss.send_webcam_stop(device_id, "webcam-client exited")
 
             get_child_reaper().add_process(proc, f"webcam-client-{device_id}", cmd,
@@ -263,13 +289,20 @@ class WebcamServer(StubSubsystem):
         if not ss:
             log.warn("Warning: invalid client source for webcam stop")
             return
-        ss.stop_virtual_webcam(device_id, message)
-        self._cleanup_webcam_client(device_id, "stop")
+        if self.client_mode:
+            self.idle_add(self._stop_webcam_client, proto, ss, device_id, message)
+        else:
+            ss.stop_virtual_webcam(device_id, message)
 
-    def _cleanup_webcam_client(self, device_id: int, reason: str) -> None:
-        if proto := self.client_connections.pop(device_id, None):
+    def _stop_webcam_client(self, proto, ss, device_id: int, message="") -> None:
+        if not ss.webcam_pending_clients.pop(device_id, None):
+            ss.stop_virtual_webcam(device_id, message)
+        self._cleanup_webcam_client(proto, device_id, "stop")
+
+    def _cleanup_webcam_client(self, owner, device_id: int, reason: str) -> None:
+        if proto := self.client_connections.pop((owner, device_id), None):
             proto.close(reason)
-        if proc := self.client_processes.pop(device_id, None):
+        if proc := self.client_processes.pop((owner, device_id), None):
             stop_child_process(proc, "webcam-client")
 
     @packet_handler(WEBCAM_FRAME, enabled=lambda self: self.enabled)
