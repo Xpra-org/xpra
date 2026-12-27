@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from xpra.net.common import FULL_INFO
 from xpra.net.constants import ConnectionMessage
 from xpra.os_util import valid_uuid
+from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.util.background_worker import add_work_item
 from xpra.util.objects import typedict, merge_dicts
@@ -139,7 +140,8 @@ class ClientSessionServer(StubSubsystem):
 
     def replace_ui_driver(self, uuid: str) -> None:
         """ the client that was driving the session has gone,
-            hand it over to the remaining client if there is only one """
+            hand it over to the remaining client if there is only one,
+            readonly clients cannot drive the session """
         if self.ui_driver != uuid:
             log("replace_ui_driver(%s) another client has taken over: %s", uuid, self.ui_driver)
             return
@@ -148,7 +150,8 @@ class ClientSessionServer(StubSubsystem):
             # the same client has already reconnected:
             log("replace_ui_driver(%s) client has reconnected", uuid)
             return
-        self.set_ui_driver(remaining_sources[0] if len(remaining_sources) == 1 else None)
+        candidates = tuple(ss for ss in remaining_sources if not is_readonly_source(ss))
+        self.set_ui_driver(candidates[0] if len(candidates) == 1 else None)
 
     def last_client_exited(self) -> None:
         sharing = self.get_subsystem("sharing")

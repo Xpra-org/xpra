@@ -225,6 +225,20 @@ class ClientSessionTest(unittest.TestCase):
         self.assertNotIn(proto1, self.session.sources)
         self.assertEqual(self.server.cleaned, [source1])
 
+    def test_ui_driver_handover_readonly(self) -> None:
+        viewer, writer = FakeSource("viewer"), FakeSource("writer")
+        viewer.effective_readonly = lambda: True
+        for remaining, expected in (
+                ((viewer, ), None),
+                ((viewer, writer), writer),
+        ):
+            with self.subTest(remaining=len(remaining)):
+                self.session.sources = {object(): ss for ss in remaining}
+                self.session.ui_driver = "gone"
+                self.session.replace_ui_driver("gone")
+                self.assertEqual(self.session.ui_driver, expected.uuid if expected else None)
+                self.assertEqual(self.server.emitted[-1], ("new-ui-driver", (expected,)))
+
     def test_ui_driver_handover(self) -> None:
         # cleaning up a source runs in the network thread,
         # so the ui driver must be handed over from the main thread:
