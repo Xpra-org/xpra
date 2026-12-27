@@ -11,7 +11,7 @@ from collections import deque
 from typing import Any
 from collections.abc import Sequence, Callable
 
-from xpra.server.subsystem.window import WindowServer
+from xpra.server.subsystem.window import WindowServer, check_geometry
 from xpra.server.source.window import WindowsConnection
 from xpra.util.objects import typedict
 from xpra.util.env import envbool, envint
@@ -911,7 +911,7 @@ class SeamlessWindowServer(WindowServer):
             windowlog.warn("Warning: received map event on OR window %s", wid)
             return
         monitor = typedict(packet.get_dict(8) if len(packet) >= 9 else {})
-        x, y, w, h = self.resolve_monitor_geometry(proto, (x, y, w, h), monitor)
+        x, y, w, h = check_geometry(self.resolve_monitor_geometry(proto, (x, y, w, h), monitor))
         geomlog("client %s mapped window %#x - %s, at: %s", ss, wid, window, (x, y, w, h))
         if is_window_hidden(ss, window):
             # `sharing=combine`: this window does not belong on this client's area,
