@@ -784,7 +784,7 @@ def log_mem_info(prefix="memory usage: ", pid=os.getpid()) -> None:
 
 
 def is_valid_hostname(hostname):
-    if len(hostname) > 255:
+    if not hostname or len(hostname) > 255:
         return False
     if hostname[-1] == ".":
         hostname = hostname[:-1]  # strip exactly one dot from the right, if present

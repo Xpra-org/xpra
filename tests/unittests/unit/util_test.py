@@ -6,7 +6,7 @@
 
 import unittest
 
-from xpra.util import AtomicInteger, MutableInteger, typedict, log_screen_sizes, updict, pver, std, alnum, nonl
+from xpra.util import AtomicInteger, MutableInteger, typedict, log_screen_sizes, updict, pver, std, alnum, nonl, is_valid_hostname
 
 
 class TestIntegerClasses(unittest.TestCase):
@@ -131,6 +131,9 @@ class TestTypeDict(unittest.TestCase):
 
 
 class TestModuleFunctions(unittest.TestCase):
+
+    def test_is_valid_hostname_empty(self):
+        self.assertFalse(is_valid_hostname(""))
 
     def test_log_screen_sizes(self):
         #whatever you throw at it, it should continue:

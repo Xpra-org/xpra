@@ -2,6 +2,7 @@
 
 ## [5.1.x] Unreleased
 * 🖧 Network:
+  * [handle empty hostnames without raising an exception](https://github.com/Xpra-org/xpra/commit/b97e18e5a6833582ff2932fb8527b6f97c280d0d)
   * [keep passwords out of socket endpoints and SSH connection failure logs](https://github.com/Xpra-org/xpra/commit/dc0f9eff8aace1cb26221a0b25a105eda931c689)
   * [close VSOCK connections and failed connection attempts without leaking file descriptors](https://github.com/Xpra-org/xpra/commit/3a348e0a14)
   * [retain per-socket authentication options on QUIC connections](https://github.com/Xpra-org/xpra/commit/6124c218e6)
