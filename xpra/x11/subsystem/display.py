@@ -568,8 +568,8 @@ class X11DisplayManager(DisplayManager):
                     mw, mh = geometry[2:4]
                     if mw > 0 and mh > 0 and mw * mh > largest:
                         largest = mw * mh
-                        xdpi = round(mw * 25.4 / wmm)
-                        ydpi = round(mh * 25.4 / hmm)
+                        xdpi = max(1, round(mw * 25.4 / wmm))
+                        ydpi = max(1, round(mh * 25.4 / hmm))
                         log("calculated DPI: %s x %s (from w: %s / %s, h: %s / %s)", xdpi, ydpi, mw, wmm, mh, hmm)
         self.set_physical_size(desired_w, desired_h, xdpi, ydpi)
 

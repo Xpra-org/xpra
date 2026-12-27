@@ -354,6 +354,38 @@ class ConfigureDisplayTest(unittest.TestCase):
         server.set_dpi.assert_not_called()
 
 
+class X11ResizeTest(unittest.TestCase):
+
+    def make_display(self):
+        from unittest.mock import Mock
+        try:
+            from xpra.x11.bindings.randr import RandRBindings  # noqa: F401
+            from xpra.x11.subsystem import display
+        except ImportError as e:
+            raise unittest.SkipTest(f"x11 display subsystem is not available: {e}") from None
+        server = AdHocStruct()
+        server.hello_request_handlers = {}
+        server.subsystems = {}
+        server.set_dpi = Mock()
+        dm = stubbable(display.X11DisplayManager)(server)
+        dm.randr = True
+        return display, dm
+
+    def test_dpi_from_monitors_is_never_zero(self):
+        # valid monitor data, but the vertical DPI is less than 0.5:
+        from unittest.mock import patch
+        from xpra.util.parsing import validated_monitor_data
+        display, dm = self.make_display()
+        ss = AdHocStruct()
+        ss.monitors = validated_monitor_data({0: {"geometry": (0, 0, 32768, 196), "width-mm": 10000, "height-mm": 10000}})
+        dm.get_best_screen_size = lambda *_args: (1024, 768)
+        with patch.object(display, "get_root_size", return_value=(1024, 768)), \
+                patch.object(display, "DUMMY_WIDTH_HEIGHT_MM", False), \
+                patch.object(dm, "get_sources_by_type", return_value=[ss]):
+            self.assertEqual(dm.set_screen_size(1920, 1080), (1024, 768))
+        dm.server.set_dpi.assert_called_once_with(83, 1)
+
+
 class SharingLayoutTest(unittest.TestCase):
 
     def test_unsupported_layout_is_disabled(self):
