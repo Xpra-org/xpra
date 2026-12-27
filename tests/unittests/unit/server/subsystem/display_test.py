@@ -111,6 +111,51 @@ class RefreshRateTest(unittest.TestCase):
         self.assertEqual(self.dm.get_client_refresh_rate(self.ss), round(self.dm.DEFAULT_REFRESH_RATE / 1000))
 
 
+class ShadowRefreshRateTest(unittest.TestCase):
+
+    def test_fastest_client_is_used(self):
+        # the clients share the same capture, a slow one must not slow down the others
+        from unittest.mock import Mock, patch
+        from xpra.server.shadow.display import ShadowDisplayManager
+        from xpra.server.source.display import DisplayConnection
+        from xpra.server.subsystem.display import DisplayManager
+        sources = []
+        server = Mock(hello_request_handlers={}, subsystems={})
+        dm = stubbable(ShadowDisplayManager)(server)
+        dm.get_sources_by_type = lambda *_args: sources
+        dm.idle_add = lambda fn, *args: fn(*args)
+
+        def add_client(rate: int) -> DisplayConnection:
+            ss = DisplayConnection()
+            ss.init_state()
+            ss.vrefresh = rate
+            sources.append(ss)
+            server.set_refresh_delay.reset_mock()
+            self.assertEqual(dm.apply_refresh_rate(ss), rate)
+            return ss
+
+        add_client(20)
+        server.set_refresh_delay.assert_called_once_with(50)
+        fast = add_client(50)
+        server.set_refresh_delay.assert_called_once_with(20)
+        add_client(1)
+        server.set_refresh_delay.assert_called_once_with(20)
+        # recalculated when a client leaves:
+        with patch.object(DisplayManager, "setup"):
+            dm.setup()
+        signal, callback = server.connect.call_args[0]
+        self.assertEqual(signal, "client-exited")
+        sources.remove(fast)
+        server.set_refresh_delay.reset_mock()
+        callback(server, fast)
+        server.set_refresh_delay.assert_called_once_with(50)
+        # nobody left, keep the current value:
+        sources.clear()
+        server.set_refresh_delay.reset_mock()
+        callback(server, None)
+        server.set_refresh_delay.assert_not_called()
+
+
 class ConfigureDisplayTest(unittest.TestCase):
 
     def test_dpi_change(self):
