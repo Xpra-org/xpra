@@ -5,6 +5,7 @@
 
 from collections.abc import Sequence
 
+from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.keyboard import KeyboardManager
 from xpra.server.source.keyboard import KeyboardConnection
 from xpra.util.objects import typedict
@@ -56,7 +57,7 @@ class WaylandKeyboardManager(KeyboardManager):
         groups = list(config.get_layout_groups())
         for ss in self.get_sources_by_type(KeyboardConnection):
             other = getattr(ss, "keyboard_config", None)
-            if other is None or other is config or not other.enabled:
+            if other is None or other is config or not other.enabled or is_readonly_source(ss):
                 continue
             for group in other.get_layout_groups():
                 if group not in groups:
@@ -123,6 +124,8 @@ class WaylandKeyboardManager(KeyboardManager):
             self.device.update_modifiers(modifiers, group)
 
     def do_process_keyboard_event(self, proto, wid: int, keyname: str, pressed: bool, kattrs: dict) -> None:
+        if self.is_readonly(proto):
+            return
         attrs = typedict(kattrs)
         if "modifiers" in kattrs:
             # the client's group indexes its own keymap, so keep the group we are on:

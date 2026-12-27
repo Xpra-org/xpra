@@ -239,6 +239,28 @@ class WaylandKeymapInstallTest(unittest.TestCase):
         manager.set_keymap(ss)
         self.assertEqual([x[0] for x in device.installed], ["fr"])
 
+    def test_readonly_client_layout_is_not_added(self):
+        manager, device = self.make_manager(layout="")
+        viewer = FakeSource("readonly-client")
+        viewer.effective_readonly = lambda: True
+        viewer.keyboard_config = manager.get_keyboard_config(typedict({"keymap": {"layout": "de"}}))
+        self.sources.append(viewer)
+        self.connect(manager, "client-1", {"layout": "es"})
+        self.assertEqual([x[0] for x in device.installed], ["es"])
+
+    def test_readonly_client_cannot_change_the_modifiers(self):
+        manager, _ = self.make_manager(layout="")
+        manager.device = Mock()
+        manager.device.get_layout_group.return_value = 0
+        ss = FakeSource("client-1")
+        manager.server.readonly = False
+        manager.server.get_server_source = lambda _proto: ss
+        for readonly in (True, False):
+            with self.subTest(readonly=readonly):
+                ss.effective_readonly = lambda: readonly
+                manager.do_process_keyboard_event("proto", 0, "a", True, {"modifiers": ("shift", )})
+                self.assertEqual(manager.device.update_modifiers.called, not readonly)
+
     def test_disabled_keyboard(self):
         manager, device = self.make_manager(layout="")
         ss = FakeSource("client-1")
