@@ -121,6 +121,53 @@ class DesktopModelTest(ServerTestUtil):
             self.assertEqual(self.get_geometries(server), {1: (0, 0, 1280, 1024)})
             self.assertEqual(source.remove_window.call_args.args[0], 1)
 
+    def test_refused_monitor_configuration(self) -> None:
+        from unittest.mock import patch
+        from xpra.x11.desktop import monitor_server
+        original = {0: (0, 0, 1920, 1080), 1: (1920, 0, 1280, 1024)}
+
+        def resize(server) -> None:
+            model = server.get_window(1)
+            model.resize_value = 1600, 1200
+            model.do_resize()
+
+        for name, change, resized in (
+                ("resize", resize, {1: (1920, 1080), 2: (1280, 1024)}),
+                ("add", lambda server: server.add_monitor(800, 600), {1: (1920, 1080), 2: (1280, 1024)}),
+                ("remove", lambda server: server.remove_monitor(1), {2: (1280, 1024)}),
+        ):
+            with self.subTest(name=name):
+                server, source = self.make_monitor_server((1920, 1080), (1280, 1024))
+                applied = []
+
+                def apply_config(defs) -> bool:
+                    applied.append({i: mdef["geometry"] for i, mdef in defs.items()})
+                    return len(applied) > 1
+
+                with patch.object(monitor_server, "apply_monitor_config", apply_config), \
+                        patch.object(monitor_server, "screenlog"), \
+                        patch.object(monitor_server, "get_sources_by_type", return_value=(source, )):
+                    change(server)
+                self.assertEqual(self.get_geometries(server), original)
+                self.assertNotEqual(applied[0], original)
+                self.assertEqual(applied[1:], [original])
+                # the clients are only told about the original configuration:
+                self.assertEqual({call.args[0]: call.args[2:] for call in source.resize_window.call_args_list}, resized)
+                (setting, defs), = [call.args for call in server.setting_changed.call_args_list]
+                self.assertEqual((setting, {i: mdef["geometry"] for i, mdef in defs.items()}), ("monitors", original))
+                # a monitor that could not be removed must be sent again:
+                self.assertEqual([call.args[1] for call in source.new_window.call_args_list], [1] if name == "remove" else [])
+
+    def test_apply_monitor_config(self) -> None:
+        from unittest.mock import patch
+        from xpra.x11.desktop import monitor_server
+        with patch.object(monitor_server, "RandRBindings") as bindings, patch.object(monitor_server, "screenlog"):
+            set_config = bindings.return_value.set_crtc_config
+            for result, expected in ((True, True), (False, False), (RuntimeError("failed"), False)):
+                with self.subTest(result=result):
+                    set_config.side_effect = [result]
+                    self.assertIs(monitor_server.apply_monitor_config({0: {"width": 1}}), expected)
+
     def test_add_monitor_size_limits(self) -> None:
         from xpra.x11.desktop.monitor_server import XpraMonitorServer
         server = SimpleNamespace(subsystems={"window": SimpleNamespace(_id_to_window={})})

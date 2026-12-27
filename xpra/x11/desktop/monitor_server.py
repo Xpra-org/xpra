@@ -36,18 +36,22 @@ def get_screen_size() -> tuple[int, int]:
         return RandRBindings().get_screen_size()
 
 
-def apply_monitor_config(monitor_defs: dict) -> None:
+def apply_monitor_config(monitor_defs: dict) -> bool:
     try:
         with xsync:
-            RandRBindings().set_crtc_config(monitor_defs)
-    except XError as e:
+            if RandRBindings().set_crtc_config(monitor_defs):
+                return True
+        error = "the display did not accept this configuration"
+    except (XError, RuntimeError) as e:
         screenlog("apply_monitor_config(%s)", monitor_defs, exc_info=True)
-        screenlog.error("Error: applying changes to the monitor configuration")
-        screenlog.estr(e)
-        for mi, mdef in monitor_defs.items():
-            screenlog.error(" * monitor %i", mi)
-            for k, v in mdef.items():
-                screenlog.error("   %s = %s", k, v)
+        error = str(e) or type(e)
+    screenlog.error("Error: applying changes to the monitor configuration")
+    screenlog.error(" %s", error)
+    for mi, mdef in monitor_defs.items():
+        screenlog.error(" * monitor %i", mi)
+        for k, v in mdef.items():
+            screenlog.error("   %s = %s", k, v)
+    return False
 
 
 def _adjust_monitor(model, delta_x: int, delta_y: int) -> None:
@@ -241,24 +245,65 @@ class XpraMonitorServer(DesktopServerBase):
         w, h = model.get_dimensions()
         screenlog("monitor_resized(%s) size=%s, delta=%s, wid=%#x",
                   model, (w, h), (delta_x, delta_y), wid)
+        # unless we're already in the process of adjusting things:
+        if not self.reconfigure_timer:
+            previous = self.get_monitor_config()
+            x, y = model.get_geometry()[:2]
+            pw, ph = w - delta_x, h - delta_y
+            previous[wid - 1] |= {"width": pw, "height": ph, "geometry": (x, y, pw, ph)}
+            # we adjust the position of monitors after this one,
+            # assuming that they are defined left to right!
+            # first the models:
+            self._adjust_monitors(wid, delta_x, delta_y)
+            if not self.reconfigure_monitors(previous):
+                # the clients have been told to use the previous size
+                return
         for ss in self.window_sources():
             ss.resize_window(wid, model, w, h)
-        if self.reconfigure_timer:
-            # we're in the process of adjusting things
-            return
-        # we adjust the position of monitors after this one,
-        # assuming that they are defined left to right!
-        # first the models:
-        self._adjust_monitors(wid, delta_x, delta_y)
-        self.reconfigure_monitors()
 
-    def reconfigure_monitors(self) -> None:
+    def reconfigure_monitors(self, previous: dict[int, dict] | None = None) -> bool:
+        """
+        Apply the configuration of the monitor models to the display,
+        if that fails then go back to the `previous` configuration.
+        """
         # now we can do the virtual crtcs, outputs and monitors
         defs = self.get_monitor_config()
-        screenlog("reconfigure_monitors() definitions=%s", defs)
-        apply_monitor_config(defs)
+        screenlog("reconfigure_monitors(%s) definitions=%s", previous, defs)
+        applied = apply_monitor_config(defs)
+        if not applied and previous:
+            self.restore_monitors(previous)
+            defs = self.get_monitor_config()
         # and tell the client:
         self.setting_changed("monitors", defs)
+        return applied
+
+    def restore_monitors(self, previous: dict[int, dict]) -> None:
+        screenlog.warn("Warning: restoring the previous monitor configuration")
+        window_server = self.subsystems["window"]
+        for wid, model in tuple(window_server._id_to_window.items()):
+            if wid - 1 not in previous:
+                model.unmanage()
+                window_server._remove_window(model)
+        for i, mdef in previous.items():
+            wid = i + 1
+            model = self.get_window(wid)
+            if not model:
+                with xsync:
+                    model = window_server.add_monitor_model(wid, mdef)
+                self.send_new_monitor(model)
+                continue
+            # the client which requested this change may already be using the new size,
+            # so always tell them:
+            model.init(mdef)
+            w, h = model.get_dimensions()
+            for ss in self.window_sources():
+                ss.resize_window(wid, model, w, h)
+        # some of the changes may have been applied:
+        apply_monitor_config(previous)
+
+    def send_new_monitor(self, model) -> None:
+        for ss in get_sources_by_type(self, WindowsConnection):
+            self.subsystems["window"].send_new_desktop_model(model, ss)
 
     def validate_monitors(self) -> None:
         for model in self.subsystems["window"]._id_to_window.values():
@@ -296,13 +341,14 @@ class XpraMonitorServer(DesktopServerBase):
             raise ValueError(f"monitor {wid:#x} not found")
         if len(self.subsystems["window"]._id_to_window) <= 1:
             raise RuntimeError("cannot remove the last monitor")
+        previous = self.get_monitor_config()
         delta_x = -model.get_definition().get("width", 0)
         delta_y = 0  # model.monitor.get("width", 0)
         model.unmanage()
         wid = self.subsystems["window"]._remove_window(model)
         # adjust the position of the other monitors:
         self._adjust_monitors(wid, delta_x, delta_y)
-        self.reconfigure_monitors()
+        self.reconfigure_monitors(previous)
 
     def add_monitor(self, width: int, height: int) -> None:
         screenlog("add_monitor(%i, %i)", width, height)
@@ -331,6 +377,7 @@ class XpraMonitorServer(DesktopServerBase):
             if wid not in self.subsystems["window"]._id_to_window:
                 break
         screenlog(f"using {wid=}")
+        previous = self.get_monitor_config()
         x = y = 0
         if wid > 1:
             x, y = rightof(wid - 1)
@@ -357,11 +404,9 @@ class XpraMonitorServer(DesktopServerBase):
         }
         with xsync:
             model = self.subsystems["window"].add_monitor_model(wid, monitor)
-        self.reconfigure_monitors()
-        # send it to the clients:
-        window_sources = get_sources_by_type(self, WindowsConnection)
-        for ss in window_sources:
-            self.subsystems["window"].send_new_desktop_model(model, ss)
+        if self.reconfigure_monitors(previous):
+            # send it to the clients:
+            self.send_new_monitor(model)
 
     @packet_handler(DISPLAY_MONITOR_CONFIGURE, main_thread=True)
     def _process_display_monitor_configure(self, proto, packet: Packet) -> None:
