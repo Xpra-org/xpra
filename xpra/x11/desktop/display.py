@@ -8,6 +8,7 @@ import sys
 from xpra.net.common import Packet
 from xpra.net.compression import Compressed
 from xpra.server.common import make_icon_packet, find_session_icon_filename
+from xpra.util.parsing import adjust_monitor_refresh_rate
 from xpra.util.system import get_platform_icon_name
 from xpra.x11.error import xsync
 from xpra.x11.subsystem.display import X11DisplayManager, get_root_size
@@ -98,3 +99,23 @@ class XpraDesktopDisplayManager(X11DisplayManager):
             find_session_icon_filename(self.server),
             get_platform_icon_name(sys.platform), "display.png", "server.png", "xpra.png",
         )
+
+
+class XpraMonitorDisplayManager(XpraDesktopDisplayManager):
+    """
+    X11 display subsystem for monitor servers:
+    the monitors are only changed to match a client using `desktop-fullscreen`,
+    and only if it is the only one which can configure the display.
+    """
+
+    def configure_best_screen_size(self) -> tuple[int, int]:
+        clients = self.get_session_clients()
+        screenlog("configure_best_screen_size() clients=%s", clients)
+        if self.randr and len(clients) == 1 and clients[0].desktop_fullscreen:
+            monitors = clients[0].get_normalized_monitor_definitions() or {}
+            monitors = {i: monitor for i, monitor in monitors.items() if monitor.get("geometry")}
+            self.server.mirror_monitors(adjust_monitor_refresh_rate(self.refresh_rate, monitors))
+        return get_root_size()
+
+    def _apply_desktop_size(self, ss, width: int, height: int) -> None:
+        ss.desktop_size_server = self.configure_best_screen_size()

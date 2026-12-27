@@ -641,6 +641,37 @@ class ReadonlyClientTest(unittest.TestCase):
         self.assertEqual(ss.desktop_size, (2560, 1440))
         dm.server.set_screen_size.assert_not_called()
 
+    def test_monitor_server_layout(self):
+        # only follows the layout of a single `desktop-fullscreen` client:
+        from unittest.mock import Mock, patch
+        try:
+            from xpra.x11.desktop import display
+        except ImportError as e:
+            raise unittest.SkipTest(f"x11 desktop display subsystem is not available: {e}") from None
+        for fullscreen, others, mirrored in (
+                (True, (), True),
+                (False, (), False),
+                (True, (True, ), True),
+                (True, (False, ), False),
+        ):
+            with self.subTest(fullscreen=fullscreen, others=others):
+                dm, sources = self.make_display(display.XpraMonitorDisplayManager, randr=True)
+                dm.server.mirror_monitors = Mock()
+                dm.server.set_screen_size = Mock()
+                sources += [self.make_source((800, 600), readonly)[0] for readonly in others]
+                ss = self.make_source((1920, 1080), False)[0]
+                ss.desktop_fullscreen = fullscreen
+                ss.set_monitors({0: {"geometry": (0, 0, 1920, 1080)}, 1: {"name": "no geometry"}})
+                sources.append(ss)
+                with patch.object(display, "get_root_size", return_value=(1024, 768)):
+                    self.assertEqual(dm.configure_best_screen_size(), (1024, 768))
+                    dm._apply_desktop_size(ss, 1920, 1080)
+                self.assertEqual(dm.server.mirror_monitors.call_count, 2 * int(mirrored))
+                if mirrored:
+                    monitors = dm.server.mirror_monitors.call_args.args[0]
+                    self.assertEqual({i: monitor["geometry"] for i, monitor in monitors.items()}, {0: (0, 0, 1920, 1080)})
+                dm.server.set_screen_size.assert_not_called()
+
 
 class X11ResizeTest(unittest.TestCase):
 

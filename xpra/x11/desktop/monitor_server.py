@@ -31,11 +31,6 @@ MAX_SIZE = 8192, 8192
 DELETE_UNUSED_MONITORS = envbool("XPRA_DELETE_UNUSED_MONITORS", True)
 
 
-def get_screen_size() -> tuple[int, int]:
-    with xsync:
-        return RandRBindings().get_screen_size()
-
-
 def apply_monitor_config(monitor_defs: dict) -> bool:
     try:
         with xsync:
@@ -82,7 +77,10 @@ class XpraMonitorServer(DesktopServerBase):
         super().__init__()
         self.session_type: str = "X11 monitor"
         self.reconfigure_timer: int = 0
-        self.reconfigure_locked: bool = False
+
+    def get_display_subsystem_class(self) -> type:
+        from xpra.x11.desktop.display import XpraMonitorDisplayManager
+        return XpraMonitorDisplayManager
 
     def get_window_subsystem_class(self) -> type:
         from xpra.x11.desktop.window import MonitorWindowServer
@@ -115,34 +113,6 @@ class XpraMonitorServer(DesktopServerBase):
             "monitors.max-size": MAX_SIZE,
         }
         return capabilities
-
-    def configure_best_screen_size(self) -> tuple[int, int]:
-        from xpra.server.source.display import DisplayConnection
-        display_sources = get_sources_by_type(self, DisplayConnection)
-        log(f"configure_best_screen_size() sources={display_sources}")
-        if len(display_sources) != 1:
-            screenlog.info(f"screen used by {len(display_sources)} clients:")
-            return get_screen_size()
-        ss = display_sources[0]
-        if not getattr(ss, "desktop_fullscreen", False):
-            return get_screen_size()
-        # try to match this client's layout:
-        log("will try to mirror")
-        # prevent this monitor layout change
-        # from triggering a call to via reconfigure_monitors via reconfigure:
-        try:
-            self.reconfigure_locked = True
-            if mdef := self.mirror_client_monitor_layout():
-                self.setting_changed("monitors", mdef)
-        except Exception:
-            log("Warning: failed to mirror client monitor layout", exc_info=True)
-            self.reconfigure_locked = False
-
-        def unlock() -> None:
-            self.reconfigure_locked = False
-
-        self.timeout_add(1000, unlock)
-        return get_screen_size()
 
     def do_x11_configure_event(self, event: X11Event) -> None:
         # the root window changed,
@@ -206,7 +176,7 @@ class XpraMonitorServer(DesktopServerBase):
                 mdef.update((k, v) for k, v in output_info.items() if k in ("primary", "automatic", "name"))
                 mdefs[i] = mdef
                 screenlog(f"do_reconfigure() {i}: {mdef}")
-            if self.sync_monitors_to_models(mdefs) and not self.reconfigure_locked:
+            if self.sync_monitors_to_models(mdefs):
                 self.reconfigure_monitors()
         self.subsystems["window"].refresh_all_windows()
 
@@ -279,12 +249,42 @@ class XpraMonitorServer(DesktopServerBase):
 
     def restore_monitors(self, previous: dict[int, dict]) -> None:
         screenlog.warn("Warning: restoring the previous monitor configuration")
+        self.update_models(previous)
+        # some of the changes may have been applied:
+        apply_monitor_config(previous)
+
+    def mirror_monitors(self, monitors: dict[int, dict]) -> bool:
+        """ replace all the monitors with the ones from this client """
+        mdefs = {}
+        for i, monitor in monitors.items():
+            x, y, w, h = monitor["geometry"]
+            if w < MIN_SIZE[0] or h < MIN_SIZE[1] or w > MAX_SIZE[0] or h > MAX_SIZE[1]:
+                screenlog.warn("Warning: cannot use the client's monitor layout")
+                screenlog.warn(f" the size of monitor {i} is not supported: {w}x{h}")
+                return False
+            mdefs[i] = monitor | {"x": x, "y": y, "width": w, "height": h}
+        previous = self.get_monitor_config()
+        screenlog("mirror_monitors(%s) previous=%s", monitors, previous)
+        if not mdefs:
+            return False
+        if not apply_monitor_config(mdefs):
+            screenlog.warn("Warning: keeping the previous monitor configuration")
+            apply_monitor_config(previous)
+            return False
+        if {i: mdef["geometry"] for i, mdef in mdefs.items()} != {i: mdef["geometry"] for i, mdef in previous.items()}:
+            self.update_models(mdefs)
+            self.setting_changed("monitors", self.get_monitor_config())
+            self.subsystems["window"].refresh_all_windows()
+        return True
+
+    def update_models(self, mdefs: dict[int, dict]) -> None:
+        """ add, remove and update the models to match these definitions, and tell the clients """
         window_server = self.subsystems["window"]
         for wid, model in tuple(window_server._id_to_window.items()):
-            if wid - 1 not in previous:
+            if wid - 1 not in mdefs:
                 model.unmanage()
                 window_server._remove_window(model)
-        for i, mdef in previous.items():
+        for i, mdef in mdefs.items():
             wid = i + 1
             model = self.get_window(wid)
             if not model:
@@ -298,8 +298,6 @@ class XpraMonitorServer(DesktopServerBase):
             w, h = model.get_dimensions()
             for ss in self.window_sources():
                 ss.resize_window(wid, model, w, h)
-        # some of the changes may have been applied:
-        apply_monitor_config(previous)
 
     def send_new_monitor(self, model) -> None:
         for ss in get_sources_by_type(self, WindowsConnection):
