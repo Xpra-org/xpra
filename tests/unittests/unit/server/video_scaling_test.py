@@ -7,6 +7,7 @@
 # ABOUTME: Reproduces a bug where scaling=(1,2) was never recovered to (1,1).
 
 import unittest
+from unittest.mock import patch
 
 from xpra.util.objects import AdHocStruct
 from xpra.server.window import video_compress

@@ -7,6 +7,7 @@
 import asyncio
 import socket
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 try:
@@ -16,6 +17,24 @@ except ImportError:
     HAVE_AIOQUIC = False
 
 XPRA_SUBPROTOCOL = (b"sec-websocket-protocol", b"xpra")
+
+
+def make_certificate():
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.now(timezone.utc)
+    certificate = (x509.CertificateBuilder()
+                   .subject_name(name).issuer_name(name).public_key(key.public_key())
+                   .serial_number(x509.random_serial_number())
+                   .not_valid_before(now - timedelta(minutes=1))
+                   .not_valid_after(now + timedelta(days=1))
+                   .sign(key, hashes.SHA256()))
+    return certificate, key
 
 
 def _make_protocol(xpra_server=None):
@@ -341,7 +360,6 @@ class TestClientAddress(unittest.TestCase):
         from aioquic.quic.connection import QuicConnection
         from aioquic.quic.events import HandshakeCompleted
         from xpra.net.quic.listener import HttpServerProtocol
-        from unit.net.quic.datagram_test import make_certificate
         now = [1000.0]
         asyncio.get_running_loop().time = lambda: now[0]
         client = QuicConnection(configuration=QuicConfiguration(alpn_protocols=H3_ALPN, is_client=True, verify_mode=0))
