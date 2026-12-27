@@ -220,6 +220,40 @@ class ConfigureDisplayTest(unittest.TestCase):
         self.assertEqual((dm.xdpi, dm.ydpi, dm.dpi), (96, 144, 120))
         dm.apply_dpi.assert_called_once_with()
 
+    def test_resize_uses_the_largest_size(self):
+        # a client must not shrink the display of the others:
+        from unittest.mock import Mock
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        from xpra.server.subsystem.display import DisplayManager
+        sources = []
+        for size in ((3840, 1080), (1920, 1080)):
+            ss = DisplayConnection()
+            ss.init_state()
+            ss.desktop_size = size
+            sources.append(ss)
+        server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
+        server.get_server_source = lambda _proto: sources[1]
+        dm = stubbable(DisplayManager)(server)
+        dm.apply_refresh_rate = Mock()
+        dm.get_sources_by_type = lambda *_args: sources
+        for size, expected in (
+                ((1280, 1024), (3840, 1080)),
+                ((1920, 1200), (3840, 1200)),
+                ((4096, 2160), (4096, 2160)),
+        ):
+            with self.subTest(size=size):
+                server.set_screen_size.reset_mock()
+                dm._process_configure("proto", Packet("display-configure", {"desktop-size": size}))
+                server.set_screen_size.assert_called_once_with(*expected)
+                server.set_desktop_geometry.assert_called_with(*expected)
+        # the size of the clients that have left is not used:
+        sources.pop(0)
+        server.get_server_source = lambda _proto: sources[0]
+        server.set_screen_size.reset_mock()
+        dm._process_configure("proto", Packet("display-configure", {"desktop-size": (1280, 1024)}))
+        server.set_screen_size.assert_called_once_with(1280, 1024)
+
     def test_dpi_is_applied_before_resizing(self):
         # the new DPI is used for the physical dimensions of the resized display,
         # and must also be applied when the display is not resized
@@ -314,8 +348,8 @@ class ConfigureDisplayTest(unittest.TestCase):
 
 class X11ResizeTest(unittest.TestCase):
 
-    def test_dpi_from_screen_sizes_is_never_zero(self):
-        from unittest.mock import Mock, patch
+    def make_display(self):
+        from unittest.mock import Mock
         try:
             from xpra.x11.bindings.randr import RandRBindings  # noqa: F401
             from xpra.x11.subsystem import display
@@ -327,6 +361,11 @@ class X11ResizeTest(unittest.TestCase):
         server.set_dpi = Mock()
         dm = stubbable(display.X11DisplayManager)(server)
         dm.randr = True
+        return display, dm
+
+    def test_dpi_from_screen_sizes_is_never_zero(self):
+        from unittest.mock import patch
+        display, dm = self.make_display()
         dm.get_best_screen_size = lambda *_args: (1024, 768)
         # A legacy screen with a vertical DPI below 0.5 exercises the rounding guard.
         ss = AdHocStruct()
@@ -335,7 +374,7 @@ class X11ResizeTest(unittest.TestCase):
                 patch.object(display, "DUMMY_WIDTH_HEIGHT_MM", False), \
                 patch.object(dm, "get_sources_by_type", return_value=[ss]):
             self.assertEqual(dm.set_screen_size(1920, 1080), (1024, 768))
-        server.set_dpi.assert_called_once_with(83, 1)
+        dm.server.set_dpi.assert_called_once_with(83, 1)
 
     def test_refused_resolution(self):
         # the X11 error is only raised when the `xsync` context exits

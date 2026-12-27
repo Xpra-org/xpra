@@ -466,6 +466,11 @@ class DisplayManager(StubSubsystem):
             if width <= 0 or height <= 0:
                 return
         else:
+            # one client must not shrink the display of the others,
+            # use the largest width and height, as we do when the clients connect:
+            for source in self.get_sources_by_type(DisplayConnection):
+                width = max(width, source.desktop_size[0])
+                height = max(height, source.desktop_size[1])
             # variant servers wrap `set_screen_size` (see SeamlessServer); route
             # through self.server so the wrapper fires:
             self.server.set_screen_size(width, height)
