@@ -497,6 +497,10 @@ class WaylandWindowServer(WindowServer):
         surface = self.get_surface(wid)
         if not (window and surface):
             return
+        if self.is_readonly(proto):
+            # don't resize the window, but this client still needs to be sent its contents:
+            self.refresh_window(window)
+            return
         w, h = check_geometry((0, 0, packet.get_u16(4), packet.get_u16(5)))[2:]
         cp = packet.get_dict(6) if len(packet) >= 7 else {}
         cp["event"] = "map"
