@@ -35,7 +35,10 @@ MAX_GEOMETRY = 2**20
 
 
 def check_geometry(geometry: Sequence[int]) -> tuple[int, ...]:
-    return get_int_tuples((geometry, ), "geometry", 4, 1, MAX_GEOMETRY, "window")[0]
+    checked = get_int_tuples((geometry, ), "geometry", 4, 1, MAX_GEOMETRY, "window")[0]
+    if checked[2] < 0 or checked[3] < 0:
+        raise ValueError(f"invalid window geometry size: {checked[2:4]}")
+    return checked
 
 
 def control_error(*args, **kwargs) -> NoReturn:
