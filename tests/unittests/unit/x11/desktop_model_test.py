@@ -67,6 +67,14 @@ class DesktopModelTest(ServerTestUtil):
         finally:
             model.unmanage()
 
+    def test_add_monitor_size_limits(self) -> None:
+        from xpra.x11.desktop.monitor_server import XpraMonitorServer
+        server = SimpleNamespace(subsystems={"window": SimpleNamespace(_id_to_window={})})
+        # each dimension has to be within the limits:
+        for size in ((800, 100), (100, 480), (9000, 480), (800, 9000)):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "monitor size"):
+                XpraMonitorServer.add_monitor(server, *size)
+
 
 def main():
     unittest.main()
