@@ -28,7 +28,7 @@ from xpra.net.session_discovery import SessionEndpoint, SessionGroup, endpoint_u
 from xpra.exit_codes import ExitCode, ExitValue
 from xpra.util.system import stop_proc, get_platform_icon_name
 from xpra.os_util import gi_import, WIN32, getuid, getgid
-from xpra.util.env import IgnoreWarningsContext, get_saved_env
+from xpra.util.env import IgnoreWarningsContext, envint, get_saved_env
 from xpra.util.io import warn
 from xpra.util.i18n import _
 from xpra.util.thread import check_main_thread
@@ -39,6 +39,8 @@ GLib = gi_import("GLib")
 Gio = gi_import("Gio")
 
 log = Logger("client", "util")
+
+QUERY_TIMEOUT: int = envint("XPRA_SESSION_QUERY_TIMEOUT", 5)
 
 CSS = b"""
 .sessions-window .sessions-toolbar entry {
@@ -87,13 +89,12 @@ def get_session_info(sockpath: str) -> dict:
     else:
         socktype = "socket"
     cmd = get_nodock_command() + ["id", f"{socktype}:{sockpath}"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    stdout = p.communicate()[0]
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=QUERY_TIMEOUT)
     log("get_sessions_info(%s) returncode(%s)=%s", sockpath, cmd, p.returncode)
     if p.returncode != 0:
         return {}
     info: dict = {}
-    for line in stdout.splitlines():
+    for line in p.stdout.splitlines():
         parts = line.split("=", 1)
         if len(parts) == 2:
             info[parts[0]] = parts[1]
@@ -107,8 +108,8 @@ def get_session_info(sockpath: str) -> dict:
 def get_session_icon(sockpath: str, socktype: str):
     cmd = get_nodock_command() + ["icon", "-", f"{socktype}:{sockpath}"]
     try:
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        blob, _ = p.communicate()
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=QUERY_TIMEOUT)
+        blob = p.stdout
         log("get_session_icon(%s) returncode(%s)=%s, %i bytes", sockpath, cmd, p.returncode, len(blob or b""))
         if p.returncode != 0 or not blob:
             return None
