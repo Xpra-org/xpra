@@ -9,6 +9,7 @@ from typing import Any
 from xpra.util.env import envbool
 from xpra.util.str_fn import bytestostr, strtobytes
 from xpra.util.parsing import str_to_bool
+from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.server.source.display import DisplayConnection
 from xpra.x11.error import xsync
@@ -93,8 +94,11 @@ class XSettingsServer(StubSubsystem):
         # clients send us their settings using the `xsettings` key of a `setting-change` packet:
         self.add_client_setting("xsettings", "get_dict", self.set_client_xsettings)
 
-    def set_client_xsettings(self, _ss, settings: dict) -> None:
-        log("set_client_xsettings(%s)", settings)
+    def set_client_xsettings(self, ss, settings: dict) -> None:
+        log("set_client_xsettings(%s, %s)", ss, settings)
+        if is_readonly_source(ss):
+            log("ignoring xsettings from readonly client %s", ss)
+            return
         # applying the settings updates X11 root window properties:
         self.idle_add(self.update_server_settings, settings)
 

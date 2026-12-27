@@ -113,6 +113,27 @@ class XSettingsTest(unittest.TestCase):
         self.assertFalse(message(window, "OTHER"))
         self.assertFalse(message(window, atom=11))
 
+    def test_readonly_client(self):
+        # readonly clients must not be able to modify the xsettings of the session:
+        from xpra.net.common import Packet
+        from xpra.server.subsystem.settings import SettingsServer
+        from xpra.x11.subsystem.xsettings import XSettingsServer
+        subsystems = {}
+        ss = Mock()
+        server = Mock(subsystems=subsystems)
+        server.get_server_source = lambda _proto: ss
+        subsystems["setting"] = settings = SettingsServer(server)
+        subsystems["xsettings"] = xsettings = XSettingsServer(server)
+        xsettings.init_packet_handlers()
+        value = {"resource-manager": "test:\t1\n"}
+        with patch.object(XSettingsServer, "idle_add") as idle_add:
+            ss.effective_readonly.return_value = True
+            settings._process_change("proto", Packet("setting-change", "xsettings", value))
+            idle_add.assert_not_called()
+            ss.effective_readonly.return_value = False
+            settings._process_change("proto", Packet("setting-change", "xsettings", value))
+            idle_add.assert_called_once_with(xsettings.update_server_settings, value)
+
 
 def main():
     # can only work with an X11 server
