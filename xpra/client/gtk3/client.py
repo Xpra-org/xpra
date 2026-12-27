@@ -49,8 +49,8 @@ class XpraClient(GTKXpraClient):
         if not OSX:
             # pylint: disable=import-outside-toplevel
             try:
-                from xpra.client.gtk3.notifier import GINotifier
-                ncs.append(GINotifier)
+                from xpra.client.gtk3.notifier import GI_Notifier_factory
+                ncs.append(GI_Notifier_factory)
             except Exception as e:
                 nwarn("GObject", e)
         try:

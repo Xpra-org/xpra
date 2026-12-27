@@ -8,8 +8,11 @@ from collections.abc import Sequence
 from xpra.notification.common import IconData
 from xpra.os_util import gi_import
 from xpra.notification.base import NotifierBase, NID
+from xpra.log import Logger
 
 Notify = gi_import("Notify")
+
+log = Logger("notify")
 
 
 class GINotifier(NotifierBase):
@@ -36,3 +39,14 @@ class GINotifier(NotifierBase):
     def cleanup(self) -> None:
         Notify.uninit()
         super().cleanup()
+
+
+def GI_Notifier_factory(*args) -> GINotifier | None:
+    Notify.init("Xpra")
+    # the first value says if a notification service has answered:
+    info = Notify.get_server_info()
+    log("GI_Notifier_factory%s server info=%s", args, info)
+    if not info[0]:
+        Notify.uninit()
+        return None
+    return GINotifier(*args)
