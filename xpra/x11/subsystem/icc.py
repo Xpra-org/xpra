@@ -5,6 +5,7 @@
 
 from typing import Any
 
+from xpra.server.common import is_readonly_source
 from xpra.server.source.display import DisplayConnection
 from xpra.net.icc import validate_icc_data
 from xpra.util.colourspace import Colourspace, SRGB
@@ -124,7 +125,7 @@ class ICCServer(StubSubsystem):
     def set_icc_profile(self) -> None:
         if not SYNC_ICC:
             return
-        display_clients = self.get_sources_by_type(DisplayConnection)
+        display_clients = [ss for ss in self.get_sources_by_type(DisplayConnection) if not is_readonly_source(ss)]
         if len(display_clients) != 1:
             log("%i display clients, resetting ICC profile to default", len(display_clients))
             self.reset_icc_profile()
