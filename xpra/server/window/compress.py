@@ -2448,6 +2448,9 @@ class WindowSource(WindowIconSource):
             pct = 100
         else:
             pct = 100*region_pixcount//window_pixcount
+        if not refresh_exclude and region.width >= (ww & ~1) and region.height >= (wh & ~1):
+            # video encoders leave out an odd row or column, which is sent separately
+            pct = 100
         if pct == 100:
             # everything was updated, start again as new:
             self.cancel_refresh_timer()

@@ -69,7 +69,7 @@ class RefreshSourceTest(unittest.TestCase):
     def setUp(self):
         self.scheduler = FakeScheduler()
         self.enterContext(patch.object(compress, "GLib", self.scheduler))
-        self.enterContext(patch.object(compress, "monotonic", return_value=100))
+        self.clock = self.enterContext(patch.object(compress, "monotonic", return_value=100))
 
     def make_source(self, source_type=WindowSource):
         source = object.__new__(source_type)
@@ -99,6 +99,28 @@ class RefreshSourceTest(unittest.TestCase):
             rectangle=video_rect, add_video_refresh=Mock(), remove_refresh_region=Mock(),
         )
         return source
+
+    def test_video_of_an_odd_sized_window_restarts_the_timer(self):
+        source = self.make_video_source(None)
+        source.window_dimensions = 101, 101
+        video = rectangle(0, 0, 100, 100)
+        edges = (rectangle(100, 0, 1, 101), rectangle(0, 100, 101, 1))
+        options = typedict()
+        for i in range(50):
+            now = self.clock.return_value = 100 + i * 0.04
+            for edge in edges:
+                source.do_schedule_auto_refresh("rgb24", edge, {}, options)
+            source.do_schedule_auto_refresh("h264", video, {"quality": 50}, options)
+            self.assertEqual(source.refresh_event_time, now)
+            self.assertAlmostEqual(source.refresh_target_time, now + 0.2)
+
+        source = self.make_video_source(video)
+        source.window_dimensions = 101, 101
+        source.do_schedule_auto_refresh("jpeg", edges[1], {"quality": 50}, options)
+        timer = source.refresh_timer
+        self.assertNotEqual(timer, 0)
+        source.do_schedule_auto_refresh("h264", video, {"quality": 50}, options)
+        self.assertEqual(source.refresh_timer, timer)
 
     def test_scaled_refresh_does_not_schedule_another_refresh(self):
         for video in (False, True):
