@@ -14,7 +14,7 @@ from xpra.net.common import Packet
 from xpra.net.packet_type import WINDOW_CREATE
 from xpra.server.common import get_sources_by_type
 from xpra.server.source.window import WindowsConnection
-from xpra.server.subsystem.window import WindowServer
+from xpra.server.subsystem.window import WindowServer, check_geometry
 from xpra.util.objects import typedict
 from xpra.wayland.server.models.subsurface_window import SubsurfaceWindow
 from xpra.wayland.server.models.window import Window
@@ -505,8 +505,7 @@ class WaylandWindowServer(WindowServer):
         surface = self.get_surface(wid)
         if not (window and surface):
             return
-        w = packet.get_i16(4)
-        h = packet.get_i16(5)
+        w, h = check_geometry((0, 0, packet.get_u16(4), packet.get_u16(5)))[2:]
         cp = packet.get_dict(6) if len(packet) >= 7 else {}
         cp["event"] = "map"
         self._set_client_properties(proto, wid, window, cp)

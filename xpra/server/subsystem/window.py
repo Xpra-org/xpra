@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Any, NoReturn
 from collections.abc import Sequence
 
+from xpra.constants import MAX_WINDOW_SIZE
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
 from xpra.server.subsystem.stub import StubSubsystem
@@ -26,6 +27,22 @@ eventslog = Logger("events")
 sharinglog = Logger("sharing")
 
 RENDER_SIZE = "encoding.render-size"
+# the clients can send large values when they are downscaling,
+# but these must still fit in a C integer once added up (ie: `rectangle`):
+MAX_GEOMETRY = 2**20
+
+
+def check_geometry(geometry: Sequence[int]) -> tuple[int, int, int, int]:
+    """
+    Refuses invalid values, but only clamps the sizes that are too large:
+    a client that is downscaling can legitimately ask for more than we support.
+    """
+    if any(not isinstance(value, int) or isinstance(value, bool) or abs(value) > MAX_GEOMETRY for value in geometry):
+        raise ValueError(f"invalid window geometry: {geometry}")
+    x, y, w, h = geometry
+    if w < 0 or h < 0:
+        raise ValueError(f"invalid window geometry size: {w}x{h}")
+    return x, y, min(MAX_WINDOW_SIZE, w), min(MAX_WINDOW_SIZE, h)
 
 
 def control_error(*args, **kwargs) -> NoReturn:
@@ -585,7 +602,7 @@ class WindowServer(StubSubsystem):
         h = packet.get_u16(5)
         skip_geometry = (len(packet) >= 10 and packet.get_bool(9)) or window.is_OR()
         if not skip_geometry:
-            config["geometry"] = self.resolve_monitor_geometry(proto, (x, y, w, h), typedict())
+            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, (x, y, w, h), typedict()))
         if len(packet) >= 8:
             # Legacy clients have historically used -1 as the sentinel for
             # a resize notification without a counter.
@@ -613,12 +630,11 @@ class WindowServer(StubSubsystem):
         wid = packet.get_wid()
         config = typedict(packet.get_dict(2))
         geometry = config.inttupleget("geometry")
-        if geometry and len(geometry) == 4:
+        if geometry:
+            if len(geometry) != 4:
+                raise ValueError(f"invalid window geometry: {geometry}")
             monitor = typedict(config.dictget("monitor"))
-            geometry = self.resolve_monitor_geometry(proto, geometry, monitor)
-            if geometry[2] < 0 or geometry[3] < 0:
-                raise ValueError(f"invalid window geometry size: {geometry[2:4]}")
-            config["geometry"] = geometry
+            config["geometry"] = check_geometry(self.resolve_monitor_geometry(proto, geometry, monitor))
         self.do_process_window_configure(proto, wid, config)
 
     def resolve_monitor_geometry(self, proto, geometry: Sequence[int], monitor: typedict) -> tuple[int, ...]:

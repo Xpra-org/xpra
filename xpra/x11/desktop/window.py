@@ -5,7 +5,7 @@
 
 from typing import Any
 
-from xpra.server.subsystem.window import WindowServer
+from xpra.server.subsystem.window import WindowServer, check_geometry
 from xpra.util.objects import typedict
 from xpra.net.common import Packet
 from xpra.net.packet_type import WINDOW_CREATE
@@ -98,6 +98,7 @@ class DesktopWindowServer(WindowServer):
         if not window:
             windowlog("cannot map window %s: already removed!", wid)
             return
+        x, y, w, h = check_geometry((x, y, w, h))
         geomlog("client mapped window %s - %s, at: %s", wid, window, (x, y, w, h))
         self._window_mapped_at(proto, wid, window, (x, y, w, h))
         if len(packet) >= 8:
