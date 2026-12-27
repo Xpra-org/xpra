@@ -34,12 +34,37 @@ class PrinterConnectionTest(unittest.TestCase):
             args = setup_printer("printer", {})
         self.assertEqual(args[3], "on host")
 
-    def test_info_is_single_line(self):
-        args = setup_printer("printer", {"printer-info": "Laser\x1b[2J\nDescription\u202e" + "x" * 1000})
-        info = args[2]
-        self.assertTrue(info.startswith("Laser[2J Description"))
-        self.assertTrue(info.isprintable())
-        self.assertLessEqual(len(info), printer.MAX_PRINTER_INFO)
+    def test_printers_are_validated(self):
+        pc = PrinterConnection()
+        pc.init_state()
+        pc.machine_id = "not-this-machine"
+        pc.uuid = "client-uuid"
+        pc.hostname = "host"
+        pc.unix_socket_paths = ()
+        pycups_printing = MagicMock()
+
+        def set_printers(printers: dict) -> list:
+            pycups_printing.reset_mock()
+            with patch.dict(sys.modules, {"xpra.platform.pycups_printing": pycups_printing}):
+                pc.set_printers(printers, (), ())
+            for call in pycups_printing.add_printer.call_args_list:
+                call.kwargs["success_cb"]()
+            return [call.args for call in pycups_printing.add_printer.call_args_list]
+
+        uri = "ipp://10.0.0.1/printers/office"
+        added = set_printers({
+            "Office": {"printer-info": "Laser\x1b[2J\nJet", "device-uri": uri, "mimetypes": ["application/pdf"]},
+            "OFFICE": {}, "": {}, "Bad\n": {}, "Other": "not-a-dict",
+        })
+        self.assertEqual([args[0] for args in added], ["Office"])
+        self.assertEqual(added[0][2], "Laser[2J Jet")
+        # `lpadmin` arguments are visible to the other users:
+        self.assertNotIn(uri, repr(added))
+        # nothing we use has changed:
+        self.assertEqual(set_printers({
+            "Office": {"printer-info": "Laser[2J Jet", "device-uri": "usb://", "mimetypes": ("application/pdf", )},
+        }), [])
+        pycups_printing.remove_printer.assert_not_called()
 
     def test_choose_socket_path(self):
         pc = PrinterConnection()

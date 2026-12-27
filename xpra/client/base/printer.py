@@ -6,9 +6,10 @@
 from typing import Any
 
 from xpra.net.packet_type import PRINT_DEVICES
+from xpra.net.printer_packet import parse_printers
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
-from xpra.util.env import envint, envbool
+from xpra.util.env import envint, envbool, first_time
 from xpra.client.base.stub import StubClientSubsystem
 from xpra.util.thread import start_thread
 from xpra.log import Logger
@@ -32,12 +33,11 @@ class Printer(StubClientSubsystem):
     logic and reaches into the `file` subsystem (`features.printer` implies
     `features.file`, so it is always present) for everything else.
     """
-    __slots__ = ("exported_printers", "printer_attributes", "send_printers_timer")
+    __slots__ = ("exported_printers", "send_printers_timer")
     PREFIX = "printer"
 
     def __init__(self, client=None):
         StubClientSubsystem.__init__(self, client)
-        self.printer_attributes = []
         self.send_printers_timer: int = 0
         self.exported_printers = {}
 
@@ -56,18 +56,15 @@ class Printer(StubClientSubsystem):
 
     def parse_server_capabilities(self, c: typedict) -> bool:
         self.file.parse_printer_caps(c)
-        self.parse_printing_capabilities(c)
+        self.parse_printing_capabilities()
         self.dump_remote_printing_caps()
         return True
 
-    def parse_printing_capabilities(self, caps: typedict) -> None:
+    def parse_printing_capabilities(self) -> None:
         f = self.file
         printlog("parse_printing_capabilities() client printing support=%s", f.printing)
         if f.printing:
             printlog("parse_printing_capabilities() server printing support=%s", f.remote_printing)
-            if f.remote_printing:
-                self.printer_attributes = caps.strtupleget("printer.attributes",
-                                                           ("printer-info", "device-uri"))
 
     def dump_remote_printing_caps(self) -> None:
         f = self.file
@@ -138,26 +135,16 @@ class Printer(StubClientSubsystem):
             printlog.error("Error: cannot access the list of printers")
             printlog.estr(e)
             return
-        printlog("send_printers_thread() found printers=%s", printers)
+        printlog("send_printers_thread() found printers=%s", tuple(printers))
         try:
             # remove xpra-forwarded printers to avoid loops and multi-forwards,
             # also ignore stopped printers
-            # and only keep the attributes that the server cares about (self.printer_attributes)
-            exported_printers = {}
-
-            def used_attrs(d):
-                # filter attributes so that we only compare things that are actually used
-                if not d:
-                    return d
-                return {pk: pv for pk, pv in d.items() if pk in self.printer_attributes}
-
+            local_printers = {}
             for k, v in printers.items():
-                if device_uri := v.get("device-uri", ""):
-                    # this is specific to the `cups` backend:
-                    printlog("send_printers_thread() device-uri(%s)=%s", k, device_uri)
-                    if device_uri.startswith("xpraforwarder"):
-                        printlog("do_send_printers() skipping xpra forwarded printer=%s", k)
-                        continue
+                # this is specific to the `cups` backend:
+                if v.get("device-uri", "").startswith("xpraforwarder"):
+                    printlog("do_send_printers() skipping xpra forwarded printer=%s", k)
+                    continue
                 state = v.get("printer-state")
                 # "3" if the destination is idle,
                 # "4" if the destination is printing a job,
@@ -165,10 +152,14 @@ class Printer(StubClientSubsystem):
                 if state == 5 and SKIP_STOPPED_PRINTERS:
                     printlog("do_send_printers() skipping stopped printer=%s", k)
                     continue
-                attrs = used_attrs(v)
-                # add mimetypes:
-                attrs["mimetypes"] = get_mimetypes()
-                exported_printers[k] = attrs
+                local_printers[k] = v | {"mimetypes": get_mimetypes()}
+            # only keep the attributes that the server needs,
+            # so that we only compare and send things that are actually used:
+            exported_printers, rejected = parse_printers(local_printers)
+            for name, reason in rejected.items():
+                if first_time(f"printer-{name}"):
+                    printlog.warn("Warning: cannot forward printer %r", name)
+                    printlog.warn(" %s", reason)
             if exported_printers == self.exported_printers:
                 printlog("send_printers_thread() exported printers unchanged: %s", self.exported_printers)
                 return

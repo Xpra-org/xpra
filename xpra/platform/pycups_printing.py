@@ -8,7 +8,6 @@
 import sys
 import os
 import time
-import string
 import tempfile
 from subprocess import PIPE, Popen
 import shlex
@@ -24,6 +23,7 @@ from xpra.util.str_fn import bytestostr
 from xpra.util.parsing import parse_simple_dict
 from xpra.util.objects import typedict
 from xpra.util.env import envint, envbool
+from xpra.net.printer_packet import sanitize_name
 from xpra.log import Logger
 from xpra.util.system import stop_proc
 
@@ -260,12 +260,6 @@ def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop) -> None:
         raise RuntimeError(f"lpadmin command {command!r} failed and returned {proc.poll()}")
 
 
-def sanitize_name(name: str) -> str:
-    name = name.replace(" ", "-")
-    valid_chars = f"-_.:{string.ascii_letters}{string.digits}"
-    return ''.join(c for c in name if c in valid_chars)
-
-
 def add_printer(name: str, options: typedict, info: str, location: str,
                 attributes: dict, success_cb: Callable = noop) -> None:
     log("add_printer%s", (name, options, info, location, attributes, success_cb))
@@ -274,7 +268,8 @@ def add_printer(name: str, options: typedict, info: str, location: str,
         log.error(f"Error: no mimetypes specified for printer {name!r}")
         return
     xpra_printer_name = PRINTER_PREFIX + sanitize_name(name)
-    if xpra_printer_name in get_all_printers():
+    # cups queue names are not case-sensitive:
+    if xpra_printer_name.lower() in (queue.lower() for queue in get_all_printers()):
         log.warn(f"Warning: not adding duplicate printer {name!r}")
         return
     # find a matching definition:
@@ -409,7 +404,7 @@ def get_printers() -> dict[str, dict]:
 def get_all_printers() -> dict[str, dict]:
     conn = Connection()
     printers = conn.getPrinters()
-    log("pycups.get_all_printers()=%s", printers)
+    log("pycups.get_all_printers()=%s", tuple(printers))
     return printers
 
 

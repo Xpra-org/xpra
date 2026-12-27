@@ -7,11 +7,12 @@ import os
 from typing import Any
 from collections.abc import Sequence
 from xpra.util.objects import typedict
-from xpra.util.str_fn import single_line, truncate
+from xpra.util.str_fn import repr_ellipsized
 from xpra.util.env import envbool, envint
 from xpra.os_util import get_machine_id, gi_import
 from xpra.util.thread import is_main_thread
 from xpra.auth.auth_helper import AuthDef
+from xpra.net.printer_packet import parse_printers
 from xpra.server.source.stub import StubClientConnection
 from xpra.log import Logger
 
@@ -21,7 +22,6 @@ log = Logger("printing")
 
 ADD_LOCAL_PRINTERS = envbool("XPRA_ADD_LOCAL_PRINTERS", False)
 PRINTER_LOCATION_STRING = os.environ.get("XPRA_PRINTER_LOCATION_STRING", "via xpra")
-MAX_PRINTER_INFO = 128
 MAX_PRINTERS = envint("XPRA_MAX_PRINTERS", 10)
 
 
@@ -101,11 +101,15 @@ class PrinterConnection(StubClientConnection):
     ######################################################################
     # printing:
     def set_printers(self, printers: dict, password_file: Sequence[str], auth_defs: Sequence[AuthDef]) -> None:
-        log("set_printers%s for %s", (printers, password_file, auth_defs), self)
+        log("set_printers%s for %s", (tuple(printers), password_file, auth_defs), self)
         if len(printers) > MAX_PRINTERS:
             # each printer we add runs `lpadmin`:
             log.warn("Warning: too many printers, only forwarding the first %i out of %i", MAX_PRINTERS, len(printers))
             printers = dict(tuple(printers.items())[:MAX_PRINTERS])
+        printers, rejected = parse_printers(printers)
+        for name, reason in rejected.items():
+            log.warn("Warning: ignoring client printer %s", repr_ellipsized(name))
+            log.warn(" %s", reason)
         if self.machine_id == get_machine_id() and not ADD_LOCAL_PRINTERS:
             self.printers = printers
             log("local client with identical machine id,")
@@ -162,11 +166,9 @@ class PrinterConnection(StubClientConnection):
     def setup_printer(self, printer: str, props_dict: dict, attributes: dict) -> None:
         from xpra.platform.pycups_printing import add_printer  # pylint: disable=import-outside-toplevel
         props = typedict(props_dict)
-        # the description is visible to all the users of the server's printing system:
-        info = truncate(single_line(props.strget("printer-info")), MAX_PRINTER_INFO)
+        info = props.strget("printer-info")
         attrs = attributes.copy()
         attrs["remote-printer"] = printer
-        attrs["remote-device-uri"] = props.strget("device-uri")
         location = PRINTER_LOCATION_STRING
         if self.hostname:
             location = f"on {self.hostname}"
