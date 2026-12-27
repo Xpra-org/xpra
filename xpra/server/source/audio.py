@@ -16,6 +16,7 @@ from xpra.audio.common import (
 from xpra.net.packet_type import AUDIO_DATA, AUDIO_KEEPALIVE, AUDIO_LEVEL, AUDIO_SIGNAL, AUDIO_CAPABILITIES
 from xpra.audio.keepalive import AudioKeepaliveMixin
 from xpra.net.compression import Compressed
+from xpra.server.common import is_readonly_source
 from xpra.server.source.stub import StubClientConnection
 from xpra.common import SizedBuffer, may_notify_client
 from xpra.net.common import FULL_INFO, BACKWARDS_COMPATIBLE
@@ -210,7 +211,7 @@ class AudioConnection(AudioKeepaliveMixin, StubClientConnection):
             "encoders": self.speaker_codecs,
             "decoders": self.microphone_codecs,
             "send": self.supports_speaker and len(self.speaker_codecs) > 0,
-            "receive": self.supports_microphone and len(self.microphone_codecs) > 0,
+            "receive": self.supports_microphone and len(self.microphone_codecs) > 0 and not is_readonly_source(self),
             "async": True,
             "stream-packet": True,
         })
@@ -611,6 +612,9 @@ class AudioConnection(AudioKeepaliveMixin, StubClientConnection):
         if not data and not packet_metadata:
             log("audio_data(..) no data")
             return
+        if is_readonly_source(self):
+            log("audio_data(..) dropping microphone data from readonly client")
+            return
         if self.audio_stream_packet:
             # the sink is created by the `audio-stream` packet, received from the network parse thread,
             # `audio-data` may be received as a datagram, from the asyncio loop thread,
@@ -651,6 +655,9 @@ class AudioConnection(AudioKeepaliveMixin, StubClientConnection):
 
     def ensure_audio_sink(self, codec: str) -> bool:
         """ returns True if we have a sink that can accept data for this codec """
+        if is_readonly_source(self):
+            log.warn("Warning: microphone audio denied by readonly mode")
+            return False
         # the codec comes straight from the client's `audio-data` / `audio-stream` packets,
         # only accept the ones we advertised: otherwise a client can force us to spin up
         # (and, by switching codec, repeatedly tear down and respawn) a sink subprocess

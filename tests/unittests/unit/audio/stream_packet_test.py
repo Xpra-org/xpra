@@ -305,6 +305,28 @@ class TestServerSinkCreation(unittest.TestCase):
         sink.start.assert_called_once_with()
         assert c.audio_sink is sink
 
+    def test_readonly(self):
+        c = FakeConnection()
+        assert c.get_audio_caps()["receive"] is True
+        c.effective_readonly = lambda: True
+        assert c.get_audio_caps()["receive"] is False
+        with patch("xpra.server.source.audio.log"):
+            sink, scheduled = self.start_stream(c)
+        assert c.audio_sink is None and not scheduled
+        # don't hold on to this data either:
+        c.audio_data("opus", b"data", {"sequence": 0})
+        assert not c.pending_audio.items
+
+    def test_readonly_during_stream(self):
+        c = FakeConnection()
+        sink, _ = self.start_stream(c)
+        c.effective_readonly = lambda: True
+        c.audio_data("opus", b"data", {"sequence": 0})
+        sink.add_data.assert_not_called()
+        # the client can still end the stream:
+        c.audio_stream(AUDIO_STREAM_END, "opus", 0)
+        sink.cleanup.assert_called_once_with()
+
     def test_stream_stopped_before_the_process_is_started(self):
         c = FakeConnection()
         sink, scheduled = self.start_stream(c)

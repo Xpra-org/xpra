@@ -55,7 +55,7 @@ subsystem is ready. Both contain:
 | `decoders` | List of strings | The audio formats that can be received and decoded |
 | `encoders` | List of strings | The audio formats that can be encoded and sent     |
 | `send`     | boolean         | If sending audio is enabled                        |
-| `receive`  | boolean         | If receiving audio is enabled                      |
+| `receive`  | boolean         | If receiving audio is enabled. The server does not receive audio from readonly clients |
 | `level`, `signal` | boolean  | The peer accepts `audio-level` / `audio-signal` packets |
 | `stream-packet` | boolean    | The peer accepts `audio-stream` packets            |
 | `keepalive` | boolean        | The peer will echo `audio-keepalive` packets, see below |
