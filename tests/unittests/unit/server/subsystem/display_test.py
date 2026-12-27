@@ -298,6 +298,7 @@ class ConfigureDisplayTest(unittest.TestCase):
             sources.append(ss)
         server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
         server.get_server_source = lambda _proto: sources[1]
+        server.set_screen_size = Mock(side_effect=lambda w, h: (w, h))
         dm = stubbable(DisplayManager)(server)
         dm.apply_refresh_rate = Mock()
         dm.get_sources_by_type = lambda *_args: sources
@@ -317,6 +318,36 @@ class ConfigureDisplayTest(unittest.TestCase):
         server.set_screen_size.reset_mock()
         dm._process_configure("proto", Packet("display-configure", {"desktop-size": (1280, 1024)}))
         server.set_screen_size.assert_called_once_with(1280, 1024)
+
+    def test_unsupported_size(self):
+        from unittest.mock import Mock
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        from xpra.server.subsystem.display import DisplayManager
+        requested = (1920, 1080)
+        for applied, expected in (
+                ((1280, 1024), (1280, 1024)),
+                ((4096, 1024), (1920, 1024)),
+                ((4096, 2160), (1920, 1080)),
+                (None, (1920, 1080)),
+        ):
+            with self.subTest(applied=applied):
+                ss = DisplayConnection()
+                ss.init_state()
+                server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
+                server.get_server_source = lambda _proto: ss
+                server.set_screen_size.return_value = applied
+                dm = stubbable(DisplayManager)(server)
+                dm.get_sources_by_type = lambda *_args: (ss,)
+                dm.get_max_screen_size = lambda: (8192, 4096)
+                dm.apply_refresh_rate = Mock()
+                dm._process_configure("proto", Packet("display-configure", {"desktop-size": requested}))
+                server.set_desktop_geometry.assert_called_once_with(*expected)
+                if applied:
+                    server.set_desktop_geometry.reset_mock()
+                    dm.configure_best_screen_size = lambda: applied
+                    self.assertEqual(dm.parse_screen_info(ss), expected)
+                    server.set_desktop_geometry.assert_called_once_with(*expected)
 
     def test_dpi_is_applied_before_resizing(self):
         # the new DPI is used for the physical dimensions of the resized display,

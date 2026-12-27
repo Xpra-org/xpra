@@ -328,9 +328,10 @@ class DisplayManager(StubSubsystem):
         # we will tell the client about the size chosen in the hello we send back,
         # so record this size as the current server desktop size to avoid change notifications:
         ss.desktop_size_server = sw, sh
-        # prefer desktop size, fallback to screen size:
-        w = dw or sw
-        h = dh or sh
+        # prefer desktop size, fallback to screen size,
+        # which may be smaller if the display does not support the size requested:
+        w = min(dw or sw, sw)
+        h = min(dh or sh, sh)
         # clamp to max supported:
         if max_size := self.get_max_screen_size():
             maxw, maxh = max_size
@@ -473,7 +474,10 @@ class DisplayManager(StubSubsystem):
                 height = max(height, source.desktop_size[1])
             # variant servers wrap `set_screen_size` (see SeamlessServer); route
             # through self.server so the wrapper fires:
-            self.server.set_screen_size(width, height)
+            if size := self.server.set_screen_size(width, height):
+                # the display may be smaller if it does not support this size:
+                width = min(width, size[0])
+                height = min(height, size[1])
         self.calculate_workarea(width, height)
         self.set_desktop_geometry_attributes(width, height)
 
