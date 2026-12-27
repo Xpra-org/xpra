@@ -55,6 +55,15 @@ class InputMixinTest(ServerMixinTest):
             # multi-part messages are a legacy shape:
             # modern clients send a single buffer (see `_process_event`)
             self.handle_packet(Packet(LOGGING_EVENT, 20, ["multi", "messages"], int(monotonic())))
+        # limits:
+        del log_messages[:]
+        self.handle_packet(Packet(LOGGING_EVENT, 20, "\n" * 1000000, int(monotonic())))
+        self.assertEqual(len(log_messages), logging.MAX_EVENT_LINES + 1)
+        self.assertTrue(log_messages[-1][1].endswith(" more lines)"))
+        del log_messages[:]
+        self.handle_packet(Packet(LOGGING_EVENT, 20, "x" * 1000000, int(monotonic())))
+        self.assertEqual(len(log_messages), 1)
+        self.assertLess(len(log_messages[0][1]), logging.MAX_EVENT_SIZE + 100)
         # invalid:
         try:
             self.handle_packet(Packet(LOGGING_EVENT, 20, nostr(), int(monotonic())))
