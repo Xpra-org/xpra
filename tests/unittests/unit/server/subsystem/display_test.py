@@ -476,6 +476,128 @@ class ConfigureDisplayTest(unittest.TestCase):
         server.set_dpi.assert_not_called()
 
 
+class ReadonlyClientTest(unittest.TestCase):
+    """ readonly clients must not configure the session when they connect """
+
+    def make_display(self, dm_class, **kwargs):
+        from unittest.mock import Mock
+        sources = []
+        server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
+        server.set_screen_size = lambda w, h: (w, h)
+        dm = stubbable(dm_class)(server)
+        dm.get_sources_by_type = lambda _type, exclude=None: [ss for ss in sources if ss != exclude]
+        for k, v in kwargs.items():
+            setattr(dm, k, v)
+        return dm, sources
+
+    def make_source(self, size: tuple[int, int], readonly: bool, dpi: int = 96):
+        from xpra.server.source.display import DisplayConnection
+        ss = DisplayConnection()
+        ss.init_state()
+        ss.counter = 1
+        ss.uuid = f"{size}"
+        ss.effective_readonly = lambda: readonly
+        caps = typedict({"display": {
+            "desktop_size": size,
+            "monitors": {0: {"geometry": (0, 0) + size, "workarea": (0, 0) + size}},
+            "dpi": {"": dpi, "x": dpi, "y": dpi},
+            "antialias": {"enabled": True},
+        }})
+        ss.parse_client_caps(caps)
+        return ss, caps
+
+    def test_hello(self):
+        from unittest.mock import Mock
+        from xpra.server.subsystem.display import DisplayManager
+        dm, sources = self.make_display(DisplayManager, get_display_size=lambda: (1024, 768))
+        dm.configure_best_screen_size = Mock(return_value=(1280, 1024))
+        viewer, caps = self.make_source((3840, 2160), True, 192)
+        sources.append(viewer)
+        dm.parse_hello(viewer, caps)
+        dm.add_new_client(viewer, caps)
+        dm.configure_best_screen_size.assert_not_called()
+        for method in ("calculate_desktops", "set_desktop_geometry", "set_workarea", "set_workareas"):
+            getattr(dm.server, method).assert_not_called()
+        self.assertEqual(viewer.desktop_size_server, (1024, 768))
+        self.assertEqual((dm.dpi, dm.xdpi, dm.ydpi, dm.antialias), (0, 0, 0, {}))
+        # the first client which is not readonly is used, even if it isn't the first one to connect:
+        owner, caps = self.make_source((1280, 1024), False, 120)
+        sources.append(owner)
+        dm.parse_hello(owner, caps)
+        dm.add_new_client(owner, caps)
+        dm.configure_best_screen_size.assert_called_once_with()
+        dm.server.set_desktop_geometry.assert_called_once_with(1024, 768)
+        self.assertEqual((dm.dpi, dm.xdpi, dm.ydpi, dm.antialias), (120, 120, 120, {"enabled": True}))
+        # and its settings are preserved when another viewer connects:
+        viewer, caps = self.make_source((800, 600), True, 192)
+        sources.append(viewer)
+        dm.parse_hello(viewer, caps)
+        dm.add_new_client(viewer, caps)
+        dm.configure_best_screen_size.assert_called_once_with()
+        self.assertEqual((dm.dpi, dm.xdpi, dm.ydpi, dm.antialias), (120, 120, 120, {"enabled": True}))
+
+    def test_combine_includes_readonly_clients(self):
+        from unittest.mock import Mock
+        from xpra.server.subsystem.display import DisplayManager
+        dm, sources = self.make_display(DisplayManager, sharing_layout="combine")
+        dm.configure_best_screen_size = Mock(return_value=(1280, 1024))
+        viewer, caps = self.make_source((1280, 1024), True)
+        sources.append(viewer)
+        dm.parse_hello(viewer, caps)
+        dm.configure_best_screen_size.assert_called_once_with()
+
+    def test_workarea(self):
+        from xpra.server.subsystem.display import DisplayManager
+        dm, sources = self.make_display(DisplayManager)
+        sources += [self.make_source((800, 600), True)[0], self.make_source((1920, 1080), False)[0]]
+        dm.calculate_workarea(1920, 1080)
+        workarea = dm.server.set_workarea.call_args[0][0]
+        self.assertEqual((workarea.x, workarea.y, workarea.width, workarea.height), (0, 0, 1920, 1080))
+        dm.server.set_workareas.assert_called_once_with([(0, 0, 1920, 1080)])
+
+    def test_resize(self):
+        from unittest.mock import Mock
+        from xpra.server.subsystem.display import DisplayManager
+        dm, sources = self.make_display(DisplayManager)
+        dm.server.set_screen_size = Mock()
+        sources += [self.make_source((3840, 2160), True)[0], self.make_source((1920, 1080), False)[0]]
+        dm._apply_desktop_size(sources[1], 1920, 1080)
+        dm.server.set_screen_size.assert_called_once_with(1920, 1080)
+
+    def test_x11_screen_size(self):
+        from unittest.mock import patch
+        try:
+            from xpra.x11.subsystem import display
+        except ImportError as e:
+            raise unittest.SkipTest(f"x11 display subsystem is not available: {e}") from None
+        dm, sources = self.make_display(display.X11DisplayManager, randr=True)
+        with patch.object(display, "get_root_size", return_value=(1024, 768)):
+            sources.append(self.make_source((3840, 2160), True)[0])
+            self.assertEqual(dm.configure_best_screen_size(), (1024, 768))
+            sources.append(self.make_source((1920, 1080), False)[0])
+            self.assertEqual(dm.configure_best_screen_size(), (1920, 1080))
+
+    def test_desktop_screen_size(self):
+        # a desktop server uses the size of the first client which is not readonly:
+        from unittest.mock import patch
+        try:
+            from xpra.x11.desktop import display
+        except ImportError as e:
+            raise unittest.SkipTest(f"x11 desktop display subsystem is not available: {e}") from None
+        dm, sources = self.make_display(display.XpraDesktopDisplayManager, randr=True)
+        dm.set_screen_size = lambda w, h: (w, h)
+        for size, readonly, expected in (
+                ((3840, 2160), True, (1024, 768)),
+                ((1920, 1080), False, (1920, 1080)),
+                ((1280, 1024), False, (1024, 768)),
+        ):
+            ss = self.make_source(size, readonly)[0]
+            ss.desktop_mode_size = size
+            sources.append(ss)
+            with patch.object(display, "get_root_size", return_value=(1024, 768)):
+                self.assertEqual(dm.configure_best_screen_size(), expected)
+
+
 class X11ResizeTest(unittest.TestCase):
 
     def make_display(self):

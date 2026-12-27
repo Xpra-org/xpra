@@ -11,6 +11,7 @@ from collections import deque
 from typing import Any
 from collections.abc import Sequence, Callable
 
+from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.window import WindowServer, check_geometry
 from xpra.server.source.window import WindowsConnection
 from xpra.util.objects import typedict
@@ -122,10 +123,6 @@ def set_focused_state(window, focused: bool) -> None:
         return
     focuslog("focus: setting focused=%s on %s", focused, window)
     window.update_wm_state("focused", focused)
-
-
-def is_readonly_source(ss) -> bool:
-    return bool(getattr(ss, "effective_readonly", lambda: getattr(ss, "readonly", False))())
 
 
 def is_window_hidden(ss, window) -> bool:

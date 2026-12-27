@@ -6,12 +6,14 @@
 import os
 from contextlib import contextmanager
 from typing import Any
+from collections.abc import Sequence
 
 from xpra.net.constants import ConnectionMessage
 from xpra.net.icc import validate_icc_data
 from xpra.os_util import POSIX, OSX
 from xpra.util.rectangle import rectangle
 
+from xpra.server.common import is_readonly_source
 from xpra.server.source.display import DisplayConnection, get_desktop_size
 from xpra.util.objects import typedict
 from xpra.net.common import Packet, packet_handler
@@ -190,6 +192,10 @@ class DisplayManager(StubSubsystem):
     def get_refresh_rate_for_value(self, invalue) -> int:
         return get_refresh_rate_for_value(self.refresh_rate, invalue)
 
+    def get_session_clients(self, exclude=None) -> Sequence[DisplayConnection]:
+        """ the clients that can configure the session's display: all of them except the readonly ones """
+        return tuple(ss for ss in self.get_sources_by_type(DisplayConnection, exclude) if not is_readonly_source(ss))
+
     def parse_hello(self, ss, caps: typedict) -> str | ConnectionMessage:
         if is_display_connection(ss):
             self.parse_screen_info(ss)
@@ -198,8 +204,11 @@ class DisplayManager(StubSubsystem):
     def add_new_client(self, ss, c: typedict) -> None:
         if not is_display_connection(ss):
             return
-        from xpra.server.source.display import DisplayConnection
-        display_clients = self.get_sources_by_type(DisplayConnection, ss)
+        if display_clients := self.get_sources_by_type(DisplayConnection, ss):
+            log.info("sharing with %s other client(s)", len(display_clients))
+        if is_readonly_source(ss):
+            log("readonly client %s: not using its DPI and antialias settings", ss)
+            return
         # a bit of explanation:
         # normally these things are synchronized using xsettings, which we handle already,
         # but non-posix clients have no such thing,
@@ -210,9 +219,7 @@ class DisplayManager(StubSubsystem):
         # (the actual xsettings part is done in `update_all_server_settings` in the X11 specific subclasses)
         antialias = {}
         dpi = xdpi = ydpi = 0
-        if display_clients:
-            log.info("sharing with %s other client(s)", len(display_clients))
-        else:
+        if not self.get_session_clients(ss):
             display_caps = c.get("display")
             if isinstance(display_caps, dict):
                 dcaps = typedict(display_caps)
@@ -308,6 +315,12 @@ class DisplayManager(StubSubsystem):
                 log.info(" client total display size is %sx%s", dw, dh)
             except Exception:
                 dw, dh = None, None
+        if is_readonly_source(ss) and not self.sharing_layout:
+            # (with `sharing=combine`, readonly clients also need an area of their own)
+            log("readonly client %s: not reconfiguring the display", ss)
+            ss.desktop_size_server = self.get_display_size()
+            self.apply_refresh_rate(ss)
+            return ss.desktop_size_server
         best = self.configure_best_screen_size()
         if not best:
             return desktop_size
@@ -429,7 +442,7 @@ class DisplayManager(StubSubsystem):
         else:
             # one client must not shrink the display of the others,
             # use the largest width and height, as we do when the clients connect:
-            for source in self.get_sources_by_type(DisplayConnection):
+            for source in self.get_session_clients():
                 width = max(width, source.desktop_size[0])
                 height = max(height, source.desktop_size[1])
             # variant servers wrap `set_screen_size` (see SeamlessServer); route
@@ -507,6 +520,7 @@ class DisplayManager(StubSubsystem):
             self.server.set_workarea(workarea)
             self.server.set_workareas(self.calculate_workareas(maxw, maxh, display_sources))
             return
+        display_sources = self.get_session_clients()
         for ss in display_sources:
             # derived from the `monitors` dict:
             client_workarea = ss.get_client_workarea()

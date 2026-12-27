@@ -48,6 +48,10 @@ def get_sources_by_type(server, subsystem_type=object, exclude=None) -> Sequence
     return fn(subsystem_type, exclude)
 
 
+def is_readonly_source(ss) -> bool:
+    return bool(getattr(ss, "effective_readonly", lambda: getattr(ss, "readonly", False))())
+
+
 def may_update_bandwidth_limits(server) -> None:
     # this method is only available when the NetworkState mixin is enabled:
     update_bandwidth_limits = getattr(server, "update_bandwidth_limits", noop)

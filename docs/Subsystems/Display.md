@@ -99,9 +99,12 @@ For example, a shadow server can support virtual monitors while its mode remains
 
 Normally, every client that shares a session sees the same virtual display:
 its size is the largest width and height requested by any of them.
+The readonly clients are not counted: the server MUST NOT use their size, monitors, DPI,
+antialiasing or desktops to configure the session, not even when no other client is connected.
 
 With `--sharing=combine`, the virtual display is instead made large enough to hold
-every client's monitors placed side by side, and each client is given its own area of it.
+every client's monitors placed side by side, and each client is given its own area of it
+(including the readonly clients).
 
 Each client is told that the display is exactly the size of its own area, and
 the server translates between the two coordinate spaces:

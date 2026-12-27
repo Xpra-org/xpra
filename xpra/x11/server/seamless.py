@@ -12,7 +12,7 @@ from collections.abc import Sequence
 
 from xpra.os_util import gi_import
 from xpra.config import InitExit
-from xpra.server.common import get_sources_by_type
+from xpra.server.common import get_sources_by_type, is_readonly_source
 from xpra.server.source.display import DisplayConnection
 from xpra.util.env import envbool
 from xpra.exit_codes import ExitCode
@@ -241,7 +241,7 @@ class SeamlessServer(GObject.GObject, ServerBase):
             return
         from xpra.x11.xroot_props import MAX_DESKTOPS, set_desktop_list, set_workareas
         count = 1
-        sources = get_sources_by_type(self, DisplayConnection)
+        sources = tuple(ss for ss in get_sources_by_type(self, DisplayConnection) if not is_readonly_source(ss))
         for ss in sources:
             if ss.desktops:
                 count = max(count, ss.desktops)

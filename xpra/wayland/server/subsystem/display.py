@@ -8,7 +8,6 @@ import sys
 
 from xpra.net.compression import Compressed
 from xpra.server.common import make_icon_packet, find_session_icon_filename
-from xpra.server.source.display import DisplayConnection
 from xpra.server.subsystem.display import DisplayManager
 from xpra.util.system import get_platform_icon_name
 from xpra.log import Logger
@@ -33,7 +32,7 @@ class WaylandDisplayManager(DisplayManager):
     def configure_best_screen_size(self) -> tuple[int, int]:
         max_w = max_h = 0
         client_sizes = {}
-        for ss in self.get_sources_by_type(DisplayConnection):
+        for ss in self.get_session_clients():
             client_size = ss.desktop_size
             if client_size != (0, 0):
                 w, h = client_size

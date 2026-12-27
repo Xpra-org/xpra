@@ -436,8 +436,7 @@ class X11DisplayManager(DisplayManager):
                 sharinglog("no combined screen size yet, keeping %ix%i", root_w, root_h)
                 return root_w, root_h
             return self.server.set_screen_size(w, h)
-        from xpra.server.source.display import DisplayConnection
-        display_clients = self.get_sources_by_type(DisplayConnection)
+        display_clients = self.get_session_clients()
         max_w, max_h = 0, 0
         min_w, min_h = 16384, 16384
         client_sizes = {}
@@ -560,7 +559,7 @@ class X11DisplayManager(DisplayManager):
             # calculate the "real" dpi from the physical dimensions of the largest client monitor:
             # (and do this before changing the resolution)
             largest = 0
-            for ss in self.get_sources_by_type(DisplayConnection):
+            for ss in self.get_session_clients():
                 for mdef in ss.monitors.values():
                     geometry = mdef.get("geometry", ())
                     wmm = mdef.get("width-mm", 0)
@@ -849,8 +848,7 @@ class X11DisplayManager(DisplayManager):
             return self.combine_client_monitor_layout()
         # if we have a single display client,
         # see if we can emulate its monitor geometry exactly
-        from xpra.server.source.display import DisplayConnection
-        display_clients = self.get_sources_by_type(DisplayConnection)
+        display_clients = self.get_session_clients()
         log("%i display clients: %s", len(display_clients), display_clients)
         if len(display_clients) != 1:
             return {}
