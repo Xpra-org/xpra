@@ -94,6 +94,7 @@ class DesktopModelTest(ServerTestUtil):
         for name in (
             "_adjust_monitors", "add_monitor", "remove_monitor", "get_monitor_config", "validate_monitors",
             "monitor_resized", "reconfigure_monitors", "restore_monitors", "send_new_monitor",
+            "mirror_monitors", "update_models",
         ):
             if method := getattr(XpraMonitorServer, name, None):
                 setattr(server, name, method.__get__(server))
@@ -157,6 +158,44 @@ class DesktopModelTest(ServerTestUtil):
                 self.assertEqual((setting, {i: mdef["geometry"] for i, mdef in defs.items()}), ("monitors", original))
                 # a monitor that could not be removed must be sent again:
                 self.assertEqual([call.args[1] for call in source.new_window.call_args_list], [1] if name == "remove" else [])
+
+    def test_mirror_monitors(self) -> None:
+        from unittest.mock import patch
+        from xpra.x11.desktop import monitor_server
+        original = {0: (0, 0, 1920, 1080), 1: (1920, 0, 1280, 1024)}
+        one = {0: (0, 0, 2560, 1440)}
+        three = {0: (0, 0, 1600, 900), 1: (1600, 0, 1024, 768), 2: (2624, 0, 800, 600)}
+        for name, layout, accepted, applied, expected in (
+                ("fewer", one, True, [one], one),
+                ("more", three, True, [three], three),
+                ("same", original, True, [original], original),
+                ("refused", one, False, [one, original], original),
+                ("too small", {0: (0, 0, 320, 200)}, True, [], original),
+                ("too big", {0: (0, 0, 16384, 1080)}, True, [], original),
+                ("empty", {}, True, [], original),
+        ):
+            with self.subTest(name=name):
+                server, source = self.make_monitor_server((1920, 1080), (1280, 1024))
+                configs = []
+
+                def apply_config(defs) -> bool:
+                    configs.append({i: mdef["geometry"] for i, mdef in defs.items()})
+                    return accepted
+
+                monitors = {i: {"geometry": geometry, "refresh-rate": 50000} for i, geometry in layout.items()}
+                with patch.object(monitor_server, "apply_monitor_config", apply_config), \
+                        patch.object(monitor_server, "screenlog"), \
+                        patch.object(monitor_server, "get_sources_by_type", return_value=(source, )):
+                    self.assertEqual(server.mirror_monitors(monitors), expected == layout)
+                self.assertEqual(configs, applied)
+                self.assertEqual(self.get_geometries(server), expected)
+                # the clients are told about the changes:
+                removed = [call.args[0] for call in source.remove_window.call_args_list]
+                self.assertEqual(removed, [2] if expected == one else [])
+                self.assertEqual([call.args[1] for call in source.new_window.call_args_list], [3] if expected == three else [])
+                resized = {call.args[0]: call.args[2:] for call in source.resize_window.call_args_list}
+                self.assertEqual(resized, {} if expected == original else {i + 1: expected[i][2:] for i in expected if i < 2})
+                self.assertEqual(server.setting_changed.called, expected != original)
 
     def test_apply_monitor_config(self) -> None:
         from unittest.mock import patch

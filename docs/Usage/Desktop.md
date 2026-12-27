@@ -92,8 +92,8 @@ xpra attach :100
 For most people, `desktop` is the right choice. It creates one remote screen
 and shows it in an Xpra window, much like a traditional remote-desktop tool.
 
-If you regularly use several monitors, `monitor` can make the remote session
-follow your local monitor layout. It needs additional server support, so start
+If you regularly use several monitors, `monitor` gives the remote session
+several virtual monitors, which can follow your local monitor layout. It needs additional server support, so start
 with normal desktop mode unless you specifically need this behaviour.
 
 <details markdown="1">
@@ -105,8 +105,14 @@ On a server with [Xdummy](Xdummy.md) support, start the session with:
 xpra monitor --start-child=fluxbox ssh://USER@HOST/
 ```
 
-Monitor mode exposes a virtual monitor for each of the client’s displays and
-updates the layout as it changes. It is unavailable with the simpler Xvfb
+Each virtual monitor is shown in its own window. Their initial sizes can be
+specified with `--resize-display="1920x1080,1280x1024"`.
+
+To use the same layout as the client's monitors, and to update it when they
+change, attach with `--desktop-fullscreen=yes`. This only applies while a single
+client is connected, `readonly` clients are not counted.
+
+Monitor mode is unavailable with the simpler Xvfb
 backend; see [Xdummy](Xdummy.md) for platform and package requirements.
 </details>
 
@@ -135,8 +141,8 @@ xpra desktop --resize-display="1024x768" --start-child=fluxbox
 ```
 
 You can later resize the virtual screen with normal X11 tools such as
-`xrandr`. Monitor mode instead uses the client’s monitor geometry; configure
-the Xdummy virtual size for the largest combined layout you expect.
+`xrandr`. For monitor mode, configure the Xdummy virtual size for the largest
+combined layout you expect.
 
 To end a session automatically when its window manager exits, use
 `--start-child` with `--exit-with-children`. Otherwise, the session remains

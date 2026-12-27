@@ -306,6 +306,60 @@ class ConfigureDisplayTest(unittest.TestCase):
         self.assertEqual(ss.desktop_size, (2560, 1440))
         server.set_screen_size.assert_not_called()
 
+    def test_monitor_server_layout(self):
+        from unittest.mock import Mock, patch
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        try:
+            from xpra.x11.desktop import display
+        except ImportError as e:
+            raise unittest.SkipTest(f"x11 desktop display subsystem is not available: {e}") from None
+
+        def make_source(readonly):
+            ss = DisplayConnection()
+            ss.init_state()
+            ss.effective_readonly = lambda: readonly
+            return ss
+
+        for randr, fullscreen, readonly, others, mirrored in (
+                (True, True, False, (), True),
+                (True, False, False, (), False),
+                (True, True, False, (True, ), True),
+                (True, True, False, (False, ), False),
+                (True, True, True, (), False),
+                (True, True, True, (False, ), False),
+                (False, True, False, (), False),
+        ):
+            with self.subTest(randr=randr, fullscreen=fullscreen, readonly=readonly, others=others):
+                ss = make_source(readonly)
+                ss.desktop_fullscreen = fullscreen
+                monitors = {0: {"geometry": (0, 0, 1920, 1080)}, 1: {"name": "no geometry"}}
+                ss.set_monitors(monitors)
+                sources = (ss, *(make_source(other_readonly) for other_readonly in others))
+                if readonly and others:
+                    sources[-1].desktop_fullscreen = True
+                    sources[-1].set_monitors(monitors)
+                server = Mock(hello_request_handlers={}, subsystems={}, readonly=False)
+                server.get_server_source.return_value = ss
+                dm = stubbable(display.XpraMonitorDisplayManager)(server)
+                dm.randr = randr
+                dm.get_sources_by_type = lambda *_args: sources
+                dm.get_max_screen_size = lambda: (8192, 8192)
+                dm.set_screen_size = Mock()
+                with patch.object(display, "get_root_size", return_value=(1024, 768)):
+                    self.assertEqual(dm.parse_hello(ss, typedict()), "")
+                    self.assertEqual(ss.desktop_size_server, (1024, 768))
+                    self.assertEqual(server.mirror_monitors.call_count, int(mirrored))
+                    updated = {0: {"geometry": (0, 0, 1600, 900)}, 1: monitors[1]}
+                    dm._process_configure("proto", Packet("display-configure", {"desktop-size": (1600, 900), "monitors": updated}))
+                self.assertEqual(server.mirror_monitors.call_count, 2 * int(mirrored))
+                if mirrored:
+                    applied = [{i: monitor["geometry"] for i, monitor in call.args[0].items()}
+                               for call in server.mirror_monitors.call_args_list]
+                    self.assertEqual(applied, [{0: (0, 0, 1920, 1080)}, {0: (0, 0, 1600, 900)}])
+                dm.set_screen_size.assert_not_called()
+                server.set_screen_size.assert_not_called()
+
     def test_resize_uses_the_largest_size(self):
         # a client must not shrink the display of the others:
         from unittest.mock import Mock

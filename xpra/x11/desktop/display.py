@@ -7,7 +7,9 @@ import sys
 
 from xpra.net.common import Packet
 from xpra.net.compression import Compressed
-from xpra.server.common import make_icon_packet, find_session_icon_filename
+from xpra.server.common import make_icon_packet, find_session_icon_filename, is_readonly_source
+from xpra.server.source.display import DisplayConnection
+from xpra.util.parsing import adjust_monitor_refresh_rate
 from xpra.util.system import get_platform_icon_name
 from xpra.x11.error import xsync
 from xpra.x11.subsystem.display import X11DisplayManager, get_root_size
@@ -42,7 +44,6 @@ class XpraDesktopDisplayManager(X11DisplayManager):
         if not self.randr:
             screenlog("configure_best_screen_size() no randr")
             return root_w, root_h
-        from xpra.server.source.display import DisplayConnection
         display_sources = self.get_sources_by_type(DisplayConnection)
         if len(display_sources) != 1:
             screenlog.info(f"screen used by {len(display_sources)} clients:")
@@ -99,3 +100,30 @@ class XpraDesktopDisplayManager(X11DisplayManager):
             find_session_icon_filename(self.server),
             get_platform_icon_name(sys.platform), "display.png", "server.png", "xpra.png",
         )
+
+
+class XpraMonitorDisplayManager(XpraDesktopDisplayManager):
+    """
+    X11 display subsystem for monitor servers:
+    the monitors are only changed to match a client using `desktop-fullscreen`,
+    and only if it is the only one which can configure the display.
+    """
+
+    def parse_screen_info(self, ss) -> tuple[int, int]:
+        if self.is_readonly() or is_readonly_source(ss):
+            ss.desktop_size_server = get_root_size()
+            self.apply_refresh_rate(ss)
+            return ss.desktop_size_server
+        return super().parse_screen_info(ss)
+
+    def configure_best_screen_size(self) -> tuple[int, int]:
+        clients = tuple(ss for ss in self.get_sources_by_type(DisplayConnection) if not is_readonly_source(ss))
+        screenlog("configure_best_screen_size() clients=%s", clients)
+        if self.randr and not self.is_readonly() and len(clients) == 1 and clients[0].desktop_fullscreen:
+            monitors = clients[0].get_normalized_monitor_definitions() or {}
+            monitors = {i: monitor for i, monitor in monitors.items() if monitor.get("geometry")}
+            self.server.mirror_monitors(adjust_monitor_refresh_rate(self.refresh_rate, monitors))
+        return get_root_size()
+
+    def _apply_desktop_size(self, ss, width: int, height: int) -> None:
+        ss.desktop_size_server = self.configure_best_screen_size()
