@@ -12,6 +12,7 @@ from importlib import import_module
 from xpra.clipboard.common import get_local_selections
 from xpra.clipboard.targets import set_allowed_targets
 from xpra.net.constants import ConnectionMessage
+from xpra.server.common import is_readonly_source
 from xpra.server.source.clipboard import ClipboardConnection
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
@@ -189,6 +190,10 @@ class ClipboardManager(StubSubsystem):
             return False
         if getattr(ss, "clipboard_record", False):
             log("client records clipboard, does not own it")
+            return False
+        if is_readonly_source(ss):
+            # we ignore its clipboard packets
+            log("client is readonly, it cannot own the clipboard")
             return False
         return True
 

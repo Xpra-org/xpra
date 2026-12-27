@@ -33,6 +33,25 @@ class ClipboardMixinTest(ServerMixinTest):
             # must be released before DisplayContext closes the connection.
             self.cleanup_test_objects()
 
+    def test_readonly_client_does_not_own_the_clipboard(self):
+        from unittest.mock import Mock
+        from xpra.server.subsystem.clipboard import ClipboardManager
+
+        def source(readonly: bool) -> Mock:
+            return Mock(clipboard_enabled=True, clipboard_record=False, clipboard_selections=("CLIPBOARD", ),
+                        effective_readonly=lambda: readonly, is_closed=lambda: False)
+
+        cm = ClipboardManager(Mock(subsystems={}))
+        cm.helper = Mock()
+        viewer, writer = source(True), source(False)
+        cm.parse_hello_ui_clipboard(viewer)
+        cm.set_clipboard_source(viewer)
+        self.assertIsNone(cm.client)
+        cm.helper.enable_selections.assert_not_called()
+        cm.parse_hello_ui_clipboard(writer)
+        self.assertIs(cm.client, writer)
+        cm.helper.enable_selections.assert_called_once_with(("CLIPBOARD", ))
+
 
 def main():
     unittest.main()
