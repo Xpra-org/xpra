@@ -684,13 +684,25 @@ class AudioClient(AudioKeepaliveMixin, StubClientSubsystem):
             ss.connect("error", self.sink_error)
             ss.connect("exit", self.sink_exit)
             ss.connect(CONNECTION_LOST, self.process_stopped)
-            ss.start()
-            log("%s audio sink started", codec)
+            # the seccomp filter does not allow the network parse thread to start a subprocess,
+            # until it is started, the wrapper holds on to the audio data we give it:
+            self.idle_add(self.start_sink_process, ss)
             return True
         except Exception as e:
             log.error("Error: failed to start audio sink", exc_info=True)
             self.sink_error(self.sink, e)
             return False
+
+    def start_sink_process(self, ss) -> None:
+        if ss != self.sink:
+            log("start_sink_process(%s) not the current sink, ignoring it", ss)
+            return
+        try:
+            ss.start()
+            log("%s audio sink started", ss.codec)
+        except Exception as e:
+            log.error("Error: failed to start audio sink", exc_info=True)
+            self.sink_error(ss, e)
 
     def new_buffer(self, source, data: bytes,
                    metadata: dict, packet_metadata: Sequence[SizedBuffer] = ()) -> None:

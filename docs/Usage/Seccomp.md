@@ -509,6 +509,7 @@ filter:
 | `challenge` | starts the auth worker (may fork/exec, read files) | Kept off-thread (`main_thread=True`) |
 | `audio-data` / keepalive | sequencing + delegation to the audio subprocess | Safe on the parse thread |
 | `audio-stream` (server) | starts the subprocess playing the client's microphone | The handler stays on the parse thread to keep the packets in order, the subprocess is started from the main thread |
+| `audio-stream` (client) | starts the subprocess playing the speaker, when the server asks for it | Same as above |
 | `encoding-set`, `events`, `logging-event` | update client state / log | Safe on the parse thread |
 | `ping` | immediate `ping_echo` response | Kept on the parse thread deliberately |
 
