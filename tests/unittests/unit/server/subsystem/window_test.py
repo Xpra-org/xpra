@@ -112,7 +112,7 @@ class WebcamMixinTest(ServerMixinTest):
         window_server = stubbable(WindowServer)(self)
         window_server.update_window_stacking = Mock()
         window_server._id_to_window = {wid: Mock() for wid in (1, 2, 3, 4)}
-        origin = Mock()
+        origin = Mock(effective_readonly=lambda: False)
         recorder = Mock(window_sync_stacking=True)
         regular = Mock(window_sync_stacking=False)
         window_server.get_server_source = Mock(return_value=origin)
@@ -124,6 +124,12 @@ class WebcamMixinTest(ServerMixinTest):
         recorder.send_window_stacking.assert_called_once_with((3, 1, 2))
         recorder.set_window_stacking.assert_not_called()
         regular.send_window_stacking.assert_not_called()
+        # only record it for the client itself if it is readonly:
+        origin.effective_readonly = lambda: True
+        window_server._process_stacking(object(), Packet("window-stacking", [1, 2, 3]))
+        origin.set_window_stacking.assert_called_with((1, 2, 3))
+        window_server.update_window_stacking.assert_called_once_with((3, 1, 2))
+        recorder.send_window_stacking.assert_called_once_with((3, 1, 2))
 
     def test_client_properties_limits(self):
         from xpra.server.subsystem.window import WindowServer, MAX_CLIENT_PROPERTIES

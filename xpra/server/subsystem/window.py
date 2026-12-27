@@ -650,10 +650,13 @@ class WindowServer(StubSubsystem):
         # as this list is stored and forwarded to other clients:
         stacking = tuple(wid for wid in dict.fromkeys(packet.get_ints(1)) if self.get_window(wid))
         focuslog("process_window_stacking: %s", stacking)
-        self.update_window_stacking(stacking)
         source = self.get_server_source(proto, WindowsConnection)
         if source:
+            # used to find the windows that this client does not need to be sent:
             source.set_window_stacking(stacking)
+        if self.is_readonly(proto):
+            return
+        self.update_window_stacking(stacking)
         for ss in self.window_sources(exclude=source):
             if ss.window_sync_stacking:
                 ss.send_window_stacking(stacking)
