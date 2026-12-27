@@ -615,7 +615,10 @@ class WindowServer(StubSubsystem):
         geometry = config.inttupleget("geometry")
         if geometry and len(geometry) == 4:
             monitor = typedict(config.dictget("monitor"))
-            config["geometry"] = self.resolve_monitor_geometry(proto, geometry, monitor)
+            geometry = self.resolve_monitor_geometry(proto, geometry, monitor)
+            if geometry[2] < 0 or geometry[3] < 0:
+                raise ValueError(f"invalid window geometry size: {geometry[2:4]}")
+            config["geometry"] = geometry
         self.do_process_window_configure(proto, wid, config)
 
     def resolve_monitor_geometry(self, proto, geometry: Sequence[int], monitor: typedict) -> tuple[int, ...]:

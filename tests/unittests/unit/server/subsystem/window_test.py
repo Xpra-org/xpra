@@ -99,6 +99,24 @@ class WebcamMixinTest(ServerMixinTest):
         recorder.send_window_stacking.assert_called_once_with((3, 1, 2))
         regular.send_window_stacking.assert_not_called()
 
+    def test_configure_rejects_negative_geometry_sizes(self):
+        from xpra.server.subsystem.window import WindowServer
+
+        window_server = stubbable(WindowServer)(self)
+        window_server.is_readonly = lambda _proto: False
+        window_server.do_process_window_configure = Mock()
+        proto = object()
+
+        geometry = (-10, 20, 0, 100)
+        window_server._process_configure(proto, Packet("window-configure", 1, {"geometry": geometry}))
+        window_server.do_process_window_configure.assert_called_once_with(proto, 1, typedict({"geometry": geometry}))
+        window_server.do_process_window_configure.reset_mock()
+
+        for geometry in ((0, 0, -1, 100), (0, 0, 100, -1)):
+            with self.subTest(geometry=geometry), self.assertRaises(ValueError):
+                window_server._process_configure(proto, Packet("window-configure", 1, {"geometry": geometry}))
+        window_server.do_process_window_configure.assert_not_called()
+
     @unittest.skipUnless(BACKWARDS_COMPATIBLE, "legacy packets disabled")
     def test_legacy_configure_accepts_negative_resize_counter(self):
         from xpra.server.subsystem.window import WindowServer
