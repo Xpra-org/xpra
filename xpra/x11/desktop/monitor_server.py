@@ -309,10 +309,10 @@ class XpraMonitorServer(DesktopServerBase):
             raise RuntimeError(f"already too many monitors: {count}")
         if not (isinstance(width, int) and isinstance(height, int)):
             raise ValueError(f"invalid dimension types: {width} ({type(width)}) and {height} ({type(height)})")
-        if (width, height) < MIN_SIZE:
+        if width < MIN_SIZE[0] or height < MIN_SIZE[1]:
             raise ValueError(f"monitor size {width}x{height} is too small, minimum is {MIN_SIZE}")
-        if (width, height) > MAX_SIZE:
-            raise ValueError(f"monitor size {width}x{height} is too large, maximum is {MIN_SIZE}")
+        if width > MAX_SIZE[0] or height > MAX_SIZE[1]:
+            raise ValueError(f"monitor size {width}x{height} is too large, maximum is {MAX_SIZE}")
 
         # find the wid to use:
         # prefer just incrementing the wid, but we cannot go higher than 16
