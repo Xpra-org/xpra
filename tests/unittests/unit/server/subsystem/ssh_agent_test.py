@@ -172,6 +172,16 @@ class SSHAgentTest(unittest.TestCase):
         self.server.ui_driver = driver.uuid
         self.assertEqual(self.agent.get_agent_uuid(), driver.uuid)
 
+    def test_readonly_client_is_not_used(self):
+        viewer = self.add_source("a", forwarded=True)
+        viewer.effective_readonly = lambda: True
+        self.agent.add_new_client(viewer, typedict())
+        self.agent.set_agent(self.server, None)
+        self.run_pending()
+        self.assertTrue(os.path.samefile(self.active, self.default))
+        other = self.add_source("b", forwarded=True)
+        self.assertEqual(self.agent.get_agent_uuid(), other.uuid)
+
     def test_disconnect_restores_default_with_unusable_client_remaining(self):
         forwarded = self.add_source("a", forwarded=True)
         self.agent.add_new_client(forwarded, typedict())

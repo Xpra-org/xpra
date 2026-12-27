@@ -6,7 +6,7 @@
 
 import os
 
-from xpra.server.common import SSH_AGENT_DISPATCH
+from xpra.server.common import SSH_AGENT_DISPATCH, is_readonly_source
 from xpra.util.io import is_socket
 from xpra.util.objects import typedict
 from xpra.util.parsing import FALSE_OPTIONS
@@ -70,13 +70,14 @@ class SshAgent(StubSubsystem):
 
     def get_agent_uuid(self, exclude=None) -> str:
         # the client driving the session gets to provide the agent,
-        # failing that, any client that has one:
+        # failing that, any client that has one,
+        # except for the readonly clients: they could intercept the requests of the session
         ui_driver = self.server.ui_driver
         agent = ""
         for ss in self.get_sources_by_type(exclude=exclude):
             # The advertised path belongs to the client's filesystem. Only a
             # usable server-side socket makes this client an agent provider.
-            if not ss.uuid or not is_socket(get_ssh_agent_path(ss.uuid)):
+            if is_readonly_source(ss) or not ss.uuid or not is_socket(get_ssh_agent_path(ss.uuid)):
                 continue
             if ss.uuid == ui_driver:
                 return ss.uuid
@@ -115,5 +116,8 @@ class SshAgent(StubSubsystem):
         if not self.enabled:
             return
         assert ss
+        if is_readonly_source(ss):
+            log("not using the agent of readonly client %s", ss)
+            return
         if ss.uuid:
             accept_client_ssh_agent(ss.uuid, getattr(ss, "ssh_auth_sock", ""), getattr(ss, "ssh_auth_sock_stat", ()))
