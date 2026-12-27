@@ -33,15 +33,15 @@ one in the server's `hello`). All its keys are optional:
 | Key | Type | Information |
 |---|---|---|
 | `desktop_size` | pair of integers | Size of the whole client display, covering all monitors (after client-side scaling). Each value must be in `1..32767` |
-| `desktop_size.unscaled` | pair of integers | The same size before scaling, only when the client scales |
+| `desktop_size.unscaled` | pair of integers | The same size before scaling, with the same limits, only when the client scales |
 | `monitors` | map | Monitor index (integer) to monitor definition, see below. At most 16 monitors |
 | `monitor-relative` | boolean | The client attaches `monitor` descriptors to its window and pointer packets, default `True` |
-| `refresh-rate` | integer | Display refresh rate in Hz, `-1` unknown |
+| `refresh-rate` | integer | Display refresh rate in Hz, in `1..1000`, `-1` unknown |
 | `vrefresh` | integer | Same as `refresh-rate` |
 | `dpi` | map | `x` and `y` (integers), and `""` for the average. Each value must be in `1..10000`, or `0` for unknown |
 | `screen-scaling` | map | `enabled` (boolean) and `values`: the client's horizontal and vertical scaling factors multiplied by 1000. Informational |
 | `antialias` | map | Font antialiasing settings: `enabled`, `hinting`, `hintstyle`, `orientation`, `contrast` |
-| `desktops` | integer | Number of virtual desktops (workspaces) |
+| `desktops` | integer | Number of virtual desktops (workspaces), in `1..64` |
 | `desktop.names` | list of strings | Their names |
 | `resize-events` | boolean | The client handles `display-resized`, default `True` |
 | `show-desktop` | boolean | The client handles `display-show-desktop` |

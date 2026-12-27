@@ -21,6 +21,7 @@ sharinglog = Logger("sharing")
 
 MAX_DESKTOP_NAMES = 64
 MAX_DESKTOP_NAME = 64
+MAX_REFRESH_RATE = 1000
 
 
 def get_desktop_size(c: typedict, key: str) -> tuple[int, int]:
@@ -100,10 +101,11 @@ class DisplayConnection(StubClientConnection):
             raise ValueError("missing display capabilities")
         c = typedict(display_caps)
         self.resize_events = c.boolget("resize-events", True)
-        self.vrefresh = c.intget("refresh-rate", -1)
+        vrefresh = c.intget("refresh-rate", -1)
+        self.vrefresh = vrefresh if 0 < vrefresh <= MAX_REFRESH_RATE else -1
         self.desktop_size = get_desktop_size(c, "desktop_size")
-        self.desktop_mode_size = c.intpair("desktop_mode_size")
-        self.desktop_size_unscaled = c.intpair("desktop_size.unscaled")
+        self.desktop_mode_size = get_desktop_size(c, "desktop_mode_size")
+        self.desktop_size_unscaled = get_desktop_size(c, "desktop_size.unscaled")
         self.desktop_fullscreen = c.boolget("desktop-fullscreen")
         self.set_monitors(c.dictget("monitors"))
         self.monitor_relative = c.boolget("monitor-relative", True)
@@ -153,7 +155,7 @@ class DisplayConnection(StubClientConnection):
         return pos[0] + ox, pos[1] + oy
 
     def set_desktops(self, desktops: int, desktop_names) -> None:
-        self.desktops = desktops or 1
+        self.desktops = max(1, min(MAX_DESKTOP_NAMES, desktops))
         # these end up in the `_NET_DESKTOP_NAMES` of the session:
         names = tuple(desktop_names or ())[:MAX_DESKTOP_NAMES]
         self.desktop_names = tuple(truncate(single_line(str(d)), MAX_DESKTOP_NAME) for d in names)

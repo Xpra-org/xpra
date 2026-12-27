@@ -448,7 +448,7 @@ class DisplayManager(StubSubsystem):
         desktop_size = get_desktop_size(attrs, "desktop-size")
         if desktop_size != (0, 0):
             ss.desktop_size = desktop_size
-        desktop_size_unscaled = attrs.intpair("desktop-size-unscaled")
+        desktop_size_unscaled = get_desktop_size(attrs, "desktop-size-unscaled")
         if desktop_size_unscaled != (0, 0):
             ss.desktop_size_unscaled = desktop_size_unscaled
         # vrefresh may be overridden in 'monitors' data:

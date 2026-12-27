@@ -238,6 +238,23 @@ class ConfigureDisplayTest(unittest.TestCase):
                 self.assertEqual(ss.vrefresh, 50)
                 dm._apply_desktop_size.assert_not_called()
 
+    def test_invalid_unscaled_size(self):
+        from unittest.mock import Mock
+        from xpra.net.common import Packet
+        from xpra.server.source.display import DisplayConnection
+        from xpra.server.subsystem.display import DisplayManager
+        ss = DisplayConnection()
+        ss.init_state()
+        server = AdHocStruct()
+        server.hello_request_handlers = {}
+        server.subsystems = {}
+        server.get_server_source = lambda _proto: ss
+        dm = stubbable(DisplayManager)(server)
+        dm.apply_refresh_rate = Mock()
+        for size in ((3840, 2160), ("9" * 70, "9" * 70), (-1, 1080)):
+            dm._process_configure("proto", Packet("display-configure", {"desktop-size-unscaled": size}))
+            self.assertEqual(ss.desktop_size_unscaled, (3840, 2160))
+
     def test_resize_uses_the_largest_size(self):
         # a client must not shrink the display of the others:
         from unittest.mock import Mock

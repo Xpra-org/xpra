@@ -33,6 +33,46 @@ class DisplayConnectionTest(unittest.TestCase):
         dc.init_state()
         dc.set_desktops(1000, tuple(str(i) for i in range(1000)))
         self.assertEqual(len(dc.desktop_names), MAX_DESKTOP_NAMES)
+        self.assertEqual(dc.desktops, MAX_DESKTOP_NAMES)
+        for desktops in (0, -1):
+            dc.set_desktops(desktops, ())
+            self.assertEqual(dc.desktops, 1)
+
+    def test_oversized_integers(self):
+        # integers this long cannot be sent, so they would break the info responses:
+        from xpra.net.rencodeplus.rencodeplus import dumps
+        big = "9" * 70
+        for attrs in (
+                {"desktop_size.unscaled": (big, big)},
+                {"desktop_mode_size": (big, big)},
+                {"refresh-rate": big},
+                {"desktops": big},
+        ):
+            with self.subTest(attrs=attrs):
+                dc = DisplayConnection()
+                dc.init_state()
+                dc.parse_client_caps(typedict({"display": {"desktop_size": (1920, 1080)} | attrs}))
+                self.assertEqual(dc.desktop_size, (1920, 1080))
+                self.assertEqual(dc.desktop_size_unscaled, (0, 0))
+                self.assertEqual(dc.desktop_mode_size, (0, 0))
+                self.assertEqual(dc.vrefresh, -1)
+                self.assertLessEqual(dc.desktops, MAX_DESKTOP_NAMES)
+                self.assertTrue(dumps(dc.get_info()))
+
+    def test_valid_sizes_and_rates(self):
+        dc = DisplayConnection()
+        dc.init_state()
+        dc.parse_client_caps(typedict({"display": {
+            "desktop_size": (1920, 1080),
+            "desktop_size.unscaled": (3840, 2160),
+            "desktop_mode_size": (1280, 1024),
+            "refresh-rate": 240,
+            "desktops": 4,
+        }}))
+        self.assertEqual(dc.desktop_size_unscaled, (3840, 2160))
+        self.assertEqual(dc.desktop_mode_size, (1280, 1024))
+        self.assertEqual(dc.vrefresh, 240)
+        self.assertEqual(dc.desktops, 4)
 
     def test_icc_capabilities_are_validated(self):
         dc = DisplayConnection()
