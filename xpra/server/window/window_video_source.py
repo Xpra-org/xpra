@@ -2507,48 +2507,45 @@ class WindowVideoSource(WindowSource):
         ve, csc, frame, x, y, scaled_size = flush_data
         if self._video_encoder!=ve or ve.is_closed():
             return
-        if frame==0 and ve.get_type()=="x264":
-            #x264 has problems if we try to re-use a context after flushing the first IDR frame
-            self.ve_clean(self._video_encoder)
-            if self.non_video_encodings:
-                log("do_flush_video_encoder() scheduling novideo refresh")
-                self.idle_add(self.refresh, {"novideo" : True})
-                videolog("flushed frame 0, novideo refresh requested")
-            return
+        is_x264 = ve.get_type() == "x264"
         w = ve.get_width()
         h = ve.get_height()
         encoding = ve.get_encoding()
-        v = ve.flush(frame)
-        if ve.is_closed():
-            videolog("do_flush_video_encoder encoder %s is closed following the flush", ve)
-            self.cleanup_codecs()
-        if not v:
-            videolog("do_flush_video_encoder: %s flush=%s", flush_data, v)
-            return
-        data, client_options = v
-        if not data:
-            videolog("do_flush_video_encoder: %s no data: %s", flush_data, v)
-            return
-        if self.video_stream_file:
-            self.video_stream_file.write(data)
-            self.video_stream_file.flush()
-        if frame<self.start_video_frame:
-            client_options["paint"] = False
-        if scaled_size:
-            client_options["scaled_size"] = scaled_size
-        client_options["flush-encoder"] = True
-        videolog("do_flush_video_encoder %s : (%s %s bytes, %s)",
-                 flush_data, len(data or ()), type(data), client_options)
-        #warning: 'options' will be missing the "window-size",
-        #so we may end up not honouring gravity during window resizing:
-        options = {}
-        packet = self.make_draw_packet(x, y, w, h, encoding, Compressed(encoding, data), 0, client_options, options)
-        self.queue_damage_packet(packet)
-        #check for more delayed frames since we want to support multiple b-frames:
-        if not self.b_frame_flush_timer and client_options.get("delayed", 0)>0:
-            self.schedule_video_encoder_flush(ve, csc, frame, x, y, scaled_size)
-        else:
-            self.schedule_video_encoder_timer()
+        while self._video_encoder == ve:
+            result = ve.flush(frame)
+            if ve.is_closed():
+                videolog("do_flush_video_encoder encoder %s is closed following the flush", ve)
+                self.cleanup_codecs()
+            if not result or not result[0]:
+                videolog("do_flush_video_encoder: %s no data: %s", flush_data, result)
+                return
+            data, client_options = result
+            if self.video_stream_file:
+                self.video_stream_file.write(data)
+                self.video_stream_file.flush()
+            paint_frame = client_options.get("frame", frame) if is_x264 else frame
+            if paint_frame < self.start_video_frame:
+                client_options["paint"] = False
+            if scaled_size:
+                client_options["scaled_size"] = scaled_size
+            client_options["flush-encoder"] = True
+            videolog("do_flush_video_encoder %s : (%s %s bytes, %s)",
+                     flush_data, len(data), type(data), client_options)
+            # The original window size is unavailable, so resize gravity may not apply.
+            packet = self.make_draw_packet(x, y, w, h, encoding, Compressed(encoding, data), 0, client_options, {})
+            self.queue_damage_packet(packet)
+            if client_options.get("delayed", 0) <= 0:
+                if is_x264:
+                    self.start_video_frame = 0
+                self.schedule_video_encoder_timer()
+                return
+            # Drain x264 before another encode job can restart its context.
+            if not is_x264:
+                if not self.b_frame_flush_timer:
+                    self.schedule_video_encoder_flush(ve, csc, frame, x, y, scaled_size)
+                else:
+                    self.schedule_video_encoder_timer()
+                return
 
 
     def cancel_video_encoder_timer(self) -> None:

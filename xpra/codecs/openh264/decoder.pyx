@@ -105,6 +105,7 @@ cdef class Decoder:
     cdef int height
     cdef object colorspace
     cdef bint delayed
+    cdef bint in_order
 
     cdef object __weakref__
 
@@ -116,6 +117,7 @@ cdef class Decoder:
         self.height = height
         self.colorspace = colorspace
         self.delayed = False
+        self.in_order = False
         self.frames = 0
         cdef long r = WelsCreateDecoder(&self.context)
         if r:
@@ -180,9 +182,15 @@ cdef class Decoder:
         cdef unsigned char* src
         cdef int src_len = 0
         cdef uint8_t *yuv[3]
-        if options and options.get("delayed", 0) > 0:
+        cdef uint8_t *flush_yuv[3]
+        cdef SBufferInfo flush_info
+        options = options or {}
+        if options.get("frame") == 0:
+            self.in_order = not options.get("b-frames", True)
+        if not self.in_order and options.get("delayed", 0) > 0:
             self.delayed = True
-        cdef bint delayed = self.delayed
+        cdef bint drain = options.get("end-of-stream", False)
+        cdef bint delayed = self.delayed and not self.in_order
         assert self.context!=NULL, "decoder is closed"
         start = monotonic()
         with buffer_context(data) as bc:
@@ -197,6 +205,16 @@ cdef class Decoder:
                     # can be no B-frames to reorder, so drain the current frame now.
                     memset(&buf_info, 0, sizeof(SBufferInfo))
                     r = self.context.FlushFrame(yuv, &buf_info)
+                while drain and r == 0:
+                    # The client can paint one picture per packet. Keep the last one.
+                    memset(&flush_info, 0, sizeof(SBufferInfo))
+                    r = self.context.FlushFrame(flush_yuv, &flush_info)
+                    if r or flush_info.iBufferStatus != 1:
+                        break
+                    buf_info = flush_info
+                    yuv[0] = flush_yuv[0]
+                    yuv[1] = flush_yuv[1]
+                    yuv[2] = flush_yuv[2]
         if r:
             raise RuntimeError(f"openh264 frame decoding error {r}")
         end = monotonic()

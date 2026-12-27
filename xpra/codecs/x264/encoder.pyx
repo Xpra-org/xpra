@@ -491,6 +491,8 @@ cdef class Encoder:
     cdef int b_frames
     cdef int max_delayed
     cdef int delayed_frames
+    cdef bint flushed
+    cdef object init_options
     cdef int export_nals
     cdef unsigned long bandwidth_limit
     cdef unsigned long long bytes_in
@@ -531,6 +533,8 @@ cdef class Encoder:
         self.csc_format = COLORSPACES[src_format]
         self.colorspace = cs_info[0]
         self.frames = 0
+        self.flushed = False
+        self.init_options = typedict(options)
         self.frame_types = {}
         self.last_frame_times = deque(maxlen=200)
         self.time = 0
@@ -677,6 +681,8 @@ cdef class Encoder:
             self.context = NULL
             x264_encoder_close(context)
         self.frames = 0
+        self.flushed = False
+        self.init_options = None
         self.width = 0
         self.height = 0
         self.fast_decode = 0
@@ -831,6 +837,7 @@ cdef class Encoder:
 
     def compress_image(self, image, options=None):
         cdef x264_picture_t pic_in
+        cdef x264_t *context
         cdef int i
 
         assert image.get_width()>=self.width
@@ -850,7 +857,19 @@ cdef class Encoder:
             log("compress_image: reconfig b-frames=%s, content_type=%s (from %s, %s)", b_frames, content_type, self.b_frames, self.content_type)
             self.content_type = content_type
             self.b_frames = b_frames
-            self.reconfig_tune()
+            if not self.flushed:
+                self.reconfig_tune()
+
+        if self.flushed:
+            # x264 cannot accept input after a flush. Start a new stream at frame zero
+            # so the client opens a fresh decoder.
+            context = self.context
+            self.context = NULL
+            if context != NULL:
+                x264_encoder_close(context)
+            self.frames = 0
+            self.init_encoder(self.init_options)
+            self.flushed = False
 
         cdef int speed = options.intget("speed", 50)
         if speed>=0:
@@ -930,6 +949,8 @@ cdef class Encoder:
                     "delayed" : self.delayed_frames,
                     "frame"   : self.frames,
                     }
+            if pic_in == NULL:
+                return None, {}
             raise RuntimeError("x264_encoder_encode produced no data (frame=%i, frame-size=%i, b-frames=%s, delayed-frames=%i)" % (self.frames, frame_size, self.b_frames, self.delayed_frames))
         slice_type = SLICE_TYPES.get(pic_out.i_type, pic_out.i_type)
         self.frame_types[slice_type] = self.frame_types.get(slice_type, 0)+1
@@ -969,10 +990,16 @@ cdef class Encoder:
             client_options["type"] = slice_type
         if self.delayed_frames>0:
             client_options["delayed"] = self.delayed_frames
+        elif self.flushed:
+            client_options["end-of-stream"] = True
         if self.export_nals:
             client_options["nals"] = nal_indexes
+        cdef x264_param_t param
         if self.frames==0:
             client_options["profile"] = self.profile
+            if self.delayed_frames > 0:
+                x264_encoder_parameters(self.context, &param)
+                client_options["b-frames"] = param.i_bframe > 0
         #accounting:
         cdef double end = monotonic()
         self.time += end-start
@@ -985,15 +1012,22 @@ cdef class Encoder:
         return cdata, client_options
 
     def flush(self, unsigned long frame_no):
-        if self.frames>frame_no or self.context==NULL:
+        if self.context==NULL:
             return None, {}
         self.delayed_frames = x264_encoder_delayed_frames(self.context)
         log("x264 flush(%i) %i delayed frames", frame_no, self.delayed_frames)
         if self.delayed_frames<=0:
             return None, {}
-        cdef x264_picture_t pic_out
-        x264_picture_init(&pic_out)
-        return self.do_compress_image(NULL)
+        self.flushed = True
+        # A short burst can still be in the lookahead or threading pipeline.
+        # x264 may need several flush calls before it returns the first packet.
+        for _ in range(x264_encoder_maximum_delayed_frames(self.context) + 1):
+            result = self.do_compress_image(NULL)
+            if not result or result[0] or not self.delayed_frames:
+                return result
+        log.error("x264 flush made no progress")
+        self.clean()
+        return None, {}
 
 
     def set_encoding_speed(self, int pct) -> None:

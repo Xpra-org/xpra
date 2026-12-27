@@ -930,6 +930,7 @@ cdef class Decoder:
         if ret!=0:
             av_packet_free(&avpkt)
             free(padded_buf)
+            av_frame_free(&av_frame)
             log("%s.decompress_image(%s:%s, %s) avcodec_send_packet failure: %s", self, type(input), buf_len, options, av_error_str(ret))
             self.log_av_error(buf_len, ret, options)
             return None
@@ -937,7 +938,23 @@ cdef class Decoder:
             ret = avcodec_receive_frame(self.codec_ctx, av_frame)
         free(padded_buf)
         av_packet_free(&avpkt)
+        cdef AVFrame *drained
+        cdef AVFrame *previous
+        if self.encoding == "h264" and options and options.get("end-of-stream") and ret in (0, -errno.EAGAIN):
+            # x264 starts a new stream after flushing. Keep the final picture in
+            # display order before the client replaces this decoder.
+            drained = av_frame_alloc()
+            if drained != NULL:
+                with nogil:
+                    if avcodec_send_packet(self.codec_ctx, NULL) == 0:
+                        while avcodec_receive_frame(self.codec_ctx, drained) == 0:
+                            previous = av_frame
+                            av_frame = drained
+                            drained = previous
+                            ret = 0
+                av_frame_free(&drained)
         if ret==-errno.EAGAIN:
+            av_frame_free(&av_frame)
             if options:
                 d = options.get("delayed", 0)
                 if d>0:
