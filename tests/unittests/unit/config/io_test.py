@@ -105,6 +105,13 @@ class ConfigIOTest(unittest.TestCase):
                 self.assertEqual(io.get_xpra_defaults_dirs("tester", 123, 456), [directory, directory])
             user.assert_called_once_with(123)
 
+    def test_default_directories_of_the_current_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("xpra.platform.paths.get_default_conf_dirs", return_value=[directory]), \
+                 patch("xpra.platform.paths.get_system_conf_dirs", return_value=[]), \
+                 patch("xpra.platform.paths.get_user_conf_dirs", return_value=[]):
+                self.assertEqual(io.get_xpra_defaults_dirs(), [directory])
+
     def test_property_diagnostics_include_filename(self):
         with patch.object(io, "DEBUG_CONFIG_PROPERTIES", ["title"]), patch("xpra.log.Logger") as logger:
             self.assertEqual(parse_config_lines(["title=test"], "supplied.conf"), {"title": "test"})
