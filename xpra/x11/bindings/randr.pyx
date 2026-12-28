@@ -281,6 +281,7 @@ cdef extern from "X11/extensions/Xrandr.h":
     SizeID XRRConfigCurrentConfiguration(XRRScreenConfiguration *config, Rotation *rotation)
 
     void XRRFreeScreenConfigInfo(XRRScreenConfiguration *)
+    XRRScreenResources *XRRGetScreenResources(Display *dpy, Window window)
     XRRScreenResources *XRRGetScreenResourcesCurrent(Display *dpy, Window window)
     void XRRFreeScreenResources(XRRScreenResources *resources)
 
@@ -1377,6 +1378,7 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
         cdef XRROutputInfo *output_info = NULL
         cdef XRRMonitorInfo *monitors
         cdef XRRMonitorInfo monitor
+        cdef XRRScreenResources *probed = NULL
         primary = 0
         # we can't have monitor names the same as output names,
         # with the dummy driver, we have 16 outputs:
@@ -1603,6 +1605,18 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                 atom = self.str_to_atom(name)
                 XRRDeleteMonitor(self.display, window, atom)
             log("status=%s", self.get_all_screen_properties())
+            self.XSync()
+
+            # the X11 server does not send any RandR events when the monitors are modified,
+            # so GTK applications may only have seen a partial configuration:
+            # make it update the connection status of the outputs,
+            # then set a property again, which does send an event,
+            # so that the applications will query the monitors again.
+            probed = XRRGetScreenResources(self.display, window)
+            if probed!=NULL:
+                XRRFreeScreenResources(probed)
+            for i, m in monitor_defs.items():
+                self.set_output_int_property(i, "SUSPENDED", not bool(m))
             self.XSync()
         finally:
             XRRFreeScreenResources(rsc)
