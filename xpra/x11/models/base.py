@@ -12,7 +12,7 @@ from xpra.common import get_invalid_content_types, valid_content_types
 from xpra.util.env import first_time
 from xpra.constants import WORKSPACE_UNSET, WORKSPACE_ALL
 from xpra.x11.common import _NET_WM_STATE_ADD, _NET_WM_STATE_REMOVE, _NET_WM_STATE_TOGGLE, STATE_STRING
-from xpra.x11.error import xsync, xlog
+from xpra.x11.error import xsync, xswallow, xlog
 from xpra.x11.models.core import CoreX11WindowModel, Above, RESTACKING_STR
 from xpra.x11.bindings.core import constants
 from xpra.x11.bindings.window import X11WindowBindings
@@ -348,7 +348,8 @@ class BaseWindowModel(CoreX11WindowModel):
             state.remove("_NET_WM_STATE_HIDDEN")
             state = tuple(state)
         metalog("sync_state: setting _NET_WM_STATE=%s on %#x", state, self.xid)
-        with xlog:
+        # the window may already be gone, ie: when it is closed whilst it has the focus
+        with xswallow:
             self.array_set("_NET_WM_STATE", "atom", state)
 
     def set_wm_state(self, state: int) -> None:
