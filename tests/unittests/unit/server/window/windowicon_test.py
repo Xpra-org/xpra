@@ -100,8 +100,10 @@ class WindowIconTest(unittest.TestCase):
         self.assertIsNone(choose([]))
         self.assertEqual(choose([ICON_48, ICON_64, ICON_256]), ICON_256)
         self.assertEqual(choose([ICON_48, ICON_64, ICON_256], 128, 128), ICON_64)
-        # the limits are exclusive:
-        self.assertEqual(choose([ICON_48, ICON_64], 64, 64), ICON_48)
+        # the limits are inclusive:
+        self.assertEqual(choose([ICON_48, ICON_64], 64, 64), ICON_64)
+        self.assertEqual(choose([ICON_48, ICON_64], 63, 64), ICON_48)
+        self.assertEqual(choose([ICON_48, ICON_64], 64, 63), ICON_48)
         self.assertIsNone(choose([ICON_256], 128, 128))
 
     def test_window_icon_is_scheduled(self):
