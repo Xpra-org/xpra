@@ -472,7 +472,7 @@ class WindowIconSource:
         if not icons:
             return None
         log("choose_icon from: %s", csv("%ix%i %s" % icon[:3] for icon in icons))
-        size_image = {icon[0] * icon[1]: icon for icon in icons if icon[0] < max_w and icon[1] < max_h}
+        size_image = {icon[0] * icon[1]: icon for icon in icons if icon[0] <= max_w and icon[1] <= max_h}
         if not size_image:
             return None
         # we should choose one whose size is close to what the client wants,

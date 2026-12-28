@@ -100,8 +100,8 @@ class WindowIconTest(unittest.TestCase):
         self.assertIsNone(choose([]))
         self.assertEqual(choose([ICON_48, ICON_64, ICON_256]), ICON_256)
         self.assertEqual(choose([ICON_48, ICON_64, ICON_256], 128, 128), ICON_64)
-        # the limits are exclusive:
-        self.assertEqual(choose([ICON_48, ICON_64], 64, 64), ICON_48)
+        # the limits are inclusive:
+        self.assertEqual(choose([ICON_48, ICON_64], 64, 64), ICON_64)
         self.assertIsNone(choose([ICON_256], 128, 128))
 
     def test_window_icon_is_scheduled(self):
@@ -115,6 +115,11 @@ class WindowIconTest(unittest.TestCase):
         # only one timer for consecutive updates:
         source.send_window_icon()
         self.assertEqual(len(self.timers), 1)
+
+    def test_icon_of_the_max_size_is_used(self):
+        source = IconSource(FakeWindow(icons=((16, 16, "png", b"icon-16"), ICON_64)), size=(32, 32), max_size=(64, 64))
+        source.send_window_icon()
+        self.assertEqual(source.window_icon_data, ICON_64)
 
     def test_oversized_icon_is_used_when_nothing_else_fits(self):
         source = IconSource(FakeWindow(icons=(ICON_256, )))
