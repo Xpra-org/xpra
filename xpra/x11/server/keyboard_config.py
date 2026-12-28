@@ -381,31 +381,24 @@ class KeyboardConfig(KeyboardConfigBase):
         with log.trap_error("Error computing client modifier keycodes"):
             server_mappings = X11Keyboard.get_modifier_mappings()
             log("compute_client_modifier_keycodes() server mappings=%s", server_mappings)
-            # update the mappings to use the keycodes the client knows about:
-            reverse_trans = {}
-            for k, v in self.keycode_translation.items():
-                reverse_trans[v] = k
+            # update the mappings to use the keycodes the client knows about.
+            # native keymaps: the keycodes that are the same on both sides are not in `keycode_translation`
+            client_keycodes: dict[tuple[int, str], int] = {
+                (keycode, keysym): keycode for keycode, keysyms in self.x11_keycodes.items() for keysym in keysyms
+            }
+            # `keycode_translation` also has `keysym` and `(keysym, level)` keys, which don't have a client keycode:
+            for k, keycode in self.keycode_translation.items():
+                if isinstance(k, tuple) and isinstance(k[0], int):
+                    client_keycode, keysym = k
+                    client_keycodes[(keycode, keysym)] = client_keycode
             self.modifier_client_keycodes = {}
             self.mod_nuisance = set(DEFAULT_MODIFIER_NUISANCE)
             for modifier, keys in server_mappings.items():
                 # ie: modifier=mod3, keys=[(115, 'Super_L'), (116, 'Super_R'), (127, 'Super_L')]
                 client_keydefs = []
                 for keycode, keysym in keys:
-                    # ie: keycode=115, keysym=Super_L
-                    client_def = reverse_trans.get(keycode, (0, keysym))
-                    # ie: client_def = (99, Super_L)
-                    # ie: client_def = Super_L
-                    # ie: client_def = (0, Super_L)
-                    if isinstance(client_def, (list, tuple)):
-                        # ie:
-                        # keycode, keysym:
-                        #  client_def = (99, Super_L)
-                        # or keysym, level:
-                        #  client_def = (Super_L, 1)
-                        client_keydefs.append(client_def)
-                    elif client_def == keysym:
-                        # ie: client_def = Super_L
-                        client_keydefs.append((keycode, keysym))
+                    # ie: (99, "Super_L"), or (0, "Super_L") if the client does not have this key
+                    client_keydefs.append((client_keycodes.get((keycode, keysym), 0), keysym))
                     # record nuisacnde modifiers:
                     if keysym in DEFAULT_MODIFIER_NUISANCE_KEYNAMES:
                         self.mod_nuisance.add(modifier)

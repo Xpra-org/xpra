@@ -670,6 +670,40 @@ class TestX11Keyboard(ServerTestUtil):
         assert "adiaeresis" in mappings.get(keycode, ()), \
             f"'adiaeresis' was resolved to keycode {keycode}: {mappings.get(keycode)}"
 
+    def test_modifier_client_keycodes(self):
+        # the modifier definitions we send to the clients must use the client's own keycodes:
+        from xpra.x11.xkbhelper import do_set_keymap
+        from xpra.x11.server.keyboard_config import KeyboardConfig
+        # ie: macos keycodes
+        client_keys = {
+            "Shift_L": ("shift", 56), "Control_L": ("control", 59), "Control_R": ("control", 62),
+            "Alt_L": ("mod1", 58), "Alt_R": ("mod1", 61), "Meta_L": ("mod1", 55), "Meta_R": ("mod1", 54),
+        }
+        do_set_keymap("us", "", "", {})
+        config = KeyboardConfig()
+        config.query_struct = {}
+        config.layout = "us"
+        config.keycodes = tuple((0, keysym, keycode, 0, 0) for keysym, (_, keycode) in client_keys.items())
+        config.set_keymap()
+        definitions = config.modifier_client_keycodes
+        for keysym, (modifier, keycode) in client_keys.items():
+            self.assertIn((keycode, keysym), definitions[modifier])
+        # the client does not have this key:
+        self.assertIn((0, "Super_L"), definitions["mod3"])
+        for modifier, keydefs in definitions.items():
+            for keycode, keysym in keydefs:
+                self.assertIn(keycode, (0, client_keys.get(keysym, ("", 0))[1]), f"{keysym} for {modifier}")
+        # native X11 clients can use the same keycodes as the server, or different ones:
+        for control_keycode in (37, 97):
+            config = KeyboardConfig()
+            config.query_struct = {"rules": "evdev", "model": "pc105", "layout": "us"}
+            config.layout = "us"
+            config.x11_keycodes = {control_keycode: ("Control_L", ), 64: ("Alt_L", )}
+            config.keycodes = ((0xffe3, "Control_L", control_keycode, 0, 0), (0xffe9, "Alt_L", 64, 0, 0))
+            config.set_keymap()
+            self.assertIn((control_keycode, "Control_L"), config.modifier_client_keycodes["control"])
+            self.assertIn((64, "Alt_L"), config.modifier_client_keycodes["mod1"])
+
     def test_keys_changed_after_set_keymap(self):
         # setting a keymap ourselves also fires the `keys-changed` signal:
         # the x11 keyboard subsystem suppresses it whilst the new keymap is applied,
