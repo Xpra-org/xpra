@@ -63,6 +63,9 @@ class PrinterConnection(StubClientConnection):
     def init_state(self) -> None:
         self.printers: dict[str, dict] = {}
         self.printers_added: set[str] = set()
+        # the new printers have to wait for the old ones to be removed, as they may use the same cups queue:
+        self.printers_removing: set[str] = set()
+        self.printers_pending: dict[str, tuple[dict, dict]] = {}
         # duplicated from clientinfo mixin
         self.machine_id = ""
 
@@ -121,6 +124,7 @@ class PrinterConnection(StubClientConnection):
             return
         # remove the printers no longer defined
         # or those whose definition has changed (and we will re-add them):
+        modified: list[str] = []
         for k in tuple(self.printers.keys()):
             cpd = self.printers.get(k)
             npd = printers.get(k)
@@ -136,7 +140,7 @@ class PrinterConnection(StubClientConnection):
                 log(f" now {npd}")
             # remove it:
             self.printers.pop(k, None)
-            self.remove_printer(k)
+            modified.append(k)
         # expand it here so the xpraforwarder doesn't need to import anything xpra:
         attributes = {
             "display": os.environ.get("DISPLAY", ""),
@@ -151,7 +155,18 @@ class PrinterConnection(StubClientConnection):
             # prefer sockets in public paths:
             attributes["socket-path"] = self.choose_socket_path()
         log("printer attributes: %s", attributes)
-        for printer, props in printers.items():
+        self.printers_pending = {printer: (props, attributes) for printer, props in printers.items()}
+        self.printers_removing.update(modified)
+        for k in modified:
+            self.remove_printer(k)
+        self.add_pending_printers()
+
+    def add_pending_printers(self) -> None:
+        if self.printers_removing:
+            log("add_pending_printers() waiting for %s", self.printers_removing)
+            return
+        pending, self.printers_pending = self.printers_pending, {}
+        for printer, (props, attributes) in pending.items():
             if printer not in self.printers:
                 self.setup_printer(printer, props, attributes)
 
@@ -193,20 +208,27 @@ class PrinterConnection(StubClientConnection):
         if self.machine_id == get_machine_id() and not ADD_LOCAL_PRINTERS:
             return
         self.printers = {}
+        self.printers_pending = {}
         for k in tuple(self.printers_added):
             self.remove_printer(k)
 
     def remove_printer(self, printer: str) -> None:
+        def printer_removed() -> None:
+            self.printers_removing.discard(printer)
+            self.add_pending_printers()
+
         try:
             self.printers_added.remove(printer)
         except KeyError:
             log("not removing printer '%s' - since we didn't add it", printer)
+            printer_removed()
         else:
             try:
                 from xpra.platform.pycups_printing import remove_printer
-                remove_printer(printer)
+                remove_printer(printer, exit_cb=printer_removed)
                 log.info(f"removed remote printer {printer!r}")
             except Exception as e:
                 log("remove_printer(%s)", printer, exc_info=True)
                 log.error(f"Error: failed to remove printer {printer!r}:")
                 log.estr(e)
+                printer_removed()

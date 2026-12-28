@@ -66,6 +66,41 @@ class PrinterConnectionTest(unittest.TestCase):
         }), [])
         pycups_printing.remove_printer.assert_not_called()
 
+    def test_modified_printers_wait_for_removal(self):
+        for removal in ("completes", "fails", "is interrupted"):
+            with self.subTest(removal=removal):
+                pc = PrinterConnection()
+                pc.init_state()
+                pc.machine_id = "not-this-machine"
+                pc.uuid = "client-uuid"
+                pc.hostname = "host"
+                pc.unix_socket_paths = ()
+                pycups_printing = MagicMock()
+                add_printer = pycups_printing.add_printer
+                remove_printer = pycups_printing.remove_printer
+                with patch.dict(sys.modules, {"xpra.platform.pycups_printing": pycups_printing}):
+                    pc.set_printers({"Office": {}, "Other": {}}, (), ())
+                    for call in add_printer.call_args_list:
+                        call.kwargs["success_cb"]()
+                    add_printer.reset_mock()
+                    if removal == "fails":
+                        remove_printer.side_effect = RuntimeError("test")
+                    # same cups queue as `Office`:
+                    pc.set_printers({"OFFICE": {}, "Other": {}}, (), ())
+                    remove_printer.assert_called_once()
+                    self.assertEqual(remove_printer.call_args.args, ("Office", ))
+                    if removal != "fails":
+                        # the client can send another update before the removal has completed:
+                        pc.set_printers({"OFFICE": {"printer-info": "Laser"}, "Other": {}}, (), ())
+                        remove_printer.assert_called_once()
+                        add_printer.assert_not_called()
+                        if removal == "is interrupted":
+                            pc.remove_printers()
+                        for call in remove_printer.call_args_list:
+                            call.kwargs["exit_cb"]()
+                    expected = [] if removal == "is interrupted" else ["OFFICE"]
+                    self.assertEqual([call.args[0] for call in add_printer.call_args_list], expected)
+
     def test_choose_socket_path(self):
         pc = PrinterConnection()
         pc.unix_socket_paths = ["/runtime/xpra", "/variant/xpra", "/tmp-other/xpra", "/tmp/xpra"]

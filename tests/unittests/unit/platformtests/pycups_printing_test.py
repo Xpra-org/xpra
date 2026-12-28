@@ -34,6 +34,26 @@ class PyCupsPrintingTest(unittest.TestCase):
                 pycups_printing.add_printer(name, typedict(), "info", "location", {})
                 self.assertEqual(exec_lpadmin.called, added)
 
+    def test_remove_printer_callback(self):
+        with patch.dict(sys.modules, {"cups": MagicMock()}):
+            from xpra.platform import pycups_printing
+        from xpra.util import child_reaper
+        # lpadmin fails if the printer no longer exists:
+        for returncode in (0, 1):
+            with (
+                self.subTest(returncode=returncode),
+                patch.object(pycups_printing, "Popen") as popen,
+                patch.object(child_reaper, "get_child_reaper") as reaper,
+            ):
+                popen.return_value.poll.return_value = None
+                exit_cb = MagicMock()
+                pycups_printing.remove_printer("Office", exit_cb=exit_cb)
+                self.assertEqual(popen.call_args.args[0][-2:], ["-x", "Office"])
+                exit_cb.assert_not_called()
+                popen.return_value.poll.return_value = returncode
+                reaper.return_value.add_process.call_args.kwargs["callback"](None)
+                exit_cb.assert_called_once_with()
+
 
 def main():
     unittest.main()

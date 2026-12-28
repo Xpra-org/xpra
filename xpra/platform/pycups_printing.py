@@ -237,7 +237,7 @@ def get_printer_definition(mimetype: str) -> str:
     return v[1]  # ie: /usr/share/ppd/cupsfilters/Generic-PDF_Printer-PDF.ppd
 
 
-def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop) -> None:
+def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop, exit_cb: Callable = noop) -> None:
     # pylint: disable=import-outside-toplevel
     command = shlex.split(LPADMIN) + list(args)
     log("exec_lpadmin(%s) command=%s", args, command)
@@ -257,6 +257,7 @@ def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop) -> None:
             log.warn(" full command: %s", " ".join(f"{x!r}" for x in command))
         else:
             success_cb()
+        exit_cb()
 
     cr.add_process(proc, "lpadmin", command, ignore=True, forget=True, callback=check_returncode)
     if proc.poll() not in (None, 0):
@@ -312,9 +313,9 @@ def add_printer(name: str, options: typedict, info: str, location: str,
     exec_lpadmin(command, success_cb=success_cb)
 
 
-def remove_printer(name: str) -> None:
-    log("remove_printer(%s)", name)
-    exec_lpadmin(["-x", PRINTER_PREFIX + sanitize_name(name)])
+def remove_printer(name: str, exit_cb: Callable = noop) -> None:
+    log("remove_printer(%s, %s)", name, exit_cb)
+    exec_lpadmin(["-x", PRINTER_PREFIX + sanitize_name(name)], exit_cb=exit_cb)
 
 
 dbus_init = None
