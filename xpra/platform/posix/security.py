@@ -177,7 +177,7 @@ def check_landlock_directory(path: str) -> None:
 
 def get_strict_landlock_read_paths() -> tuple[str, ...]:
     from xpra import __file__ as xpra_file
-    from xpra.platform.paths import get_resources_dir, get_system_conf_dirs, get_user_conf_dirs
+    from xpra.platform.paths import get_install_prefix, get_resources_dir, get_system_conf_dirs, get_user_conf_dirs
     paths = list(SYSTEM_READ_PATHS[:7]) + [
         "/sys", "/proc/self", "/proc/version", "/proc/sys/kernel/osrelease", "/proc/driver/nvidia/version",
         "/var/cache/xpra/menu-icons", sys.executable, os.path.dirname(xpra_file),
@@ -191,6 +191,8 @@ def get_strict_landlock_read_paths() -> tuple[str, ...]:
     # The resource finder falls back to CWD if no installation is found.
     if os.path.realpath(resources) != os.path.realpath(os.getcwd()):
         paths.append(resources)
+    # the helpers, ie: `xdg-open`, see `find_libexec_command`:
+    paths.append(os.path.join(get_install_prefix(), "libexec", "xpra"))
     paths += get_system_conf_dirs() + get_user_conf_dirs()
     for name, leaves in (
         ("XDG_CONFIG_HOME", ("gtk-3.0", "gtk-4.0", "fontconfig", "pulse")),

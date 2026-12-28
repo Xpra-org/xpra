@@ -58,6 +58,12 @@ class PosixSecurityTest(unittest.TestCase):
         with patch("xpra.platform.paths.get_install_prefix", return_value="/someinstallpath"):
             self.assertIn("/someinstallpath/etc/xpra", security.get_strict_landlock_read_paths())
 
+    def test_strict_runs_the_helpers_of_the_install_prefix(self):
+        with patch("xpra.platform.paths.get_install_prefix", return_value="/someinstallpath"):
+            paths = security.get_strict_landlock_read_paths()
+        self.assertIn("/someinstallpath/libexec/xpra", paths)
+        self.assertNotIn("/someinstallpath", paths)
+
     def test_strict_required_auth_file(self):
         opts = make_defaults_struct()
         with tempfile.TemporaryDirectory() as directory, \
