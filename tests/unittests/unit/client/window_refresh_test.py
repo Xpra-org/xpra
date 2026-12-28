@@ -4,6 +4,7 @@
 # This file is released under the GNU GPL v2, or, at your option, any later version.
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from xpra.client.gui import window_base
@@ -49,7 +50,7 @@ class WindowRefreshTest(unittest.TestCase):
         window.pending_refresh = []
         window._xscale = window._yscale = 1
         window._backing = SlowBacking()
-        window.get_subsystem = lambda _name: None
+        window._client = SimpleNamespace(get_subsystem=lambda _name: None)
         window.idle_add = lambda fn, *args: self.idle.append((fn, args))
         window.repaint = self.repaint
         self.window = window

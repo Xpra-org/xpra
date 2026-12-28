@@ -13,7 +13,7 @@ from xpra.util.env import (
     OSEnvContext,
     hasenv, unsetenv, set_environ,
     envint, envbool, envfloat,
-    shellsub,
+    osexpand, shellsub,
     decode_dict,
     first_time,
     IgnoreWarningsContext,
@@ -203,8 +203,8 @@ class TestShellsub(unittest.TestCase):
 
     def test_osexpand_keeps_longer_names(self):
         with OSEnvContext(HOMEBREW_PREFIX="/opt/homebrew", USER_DATA="/data"):
-            self.assertEqual(env.osexpand("$HOMEBREW_PREFIX/bin"), "/opt/homebrew/bin")
-            self.assertEqual(env.osexpand("$USER_DATA/$USER", actual_username="bob"), "/data/bob")
+            self.assertEqual(osexpand("$HOMEBREW_PREFIX/bin"), "/opt/homebrew/bin")
+            self.assertEqual(osexpand("$USER_DATA/$USER", actual_username="bob"), "/data/bob")
 
 
 class TestDecodeDict(unittest.TestCase):
