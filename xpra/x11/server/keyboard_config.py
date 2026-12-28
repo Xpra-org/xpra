@@ -350,6 +350,7 @@ class KeyboardConfig(KeyboardConfigBase):
         with log.trap_error("Error computing client modifier keycodes"):
             server_mappings = X11Keyboard.get_modifier_mappings()
             log("compute_client_modifier_keycodes() server mappings=%s", server_mappings)
+            keycode_mappings = get_keycode_mappings()
             # update the mappings to use the keycodes the client knows about.
             # native keymaps: the keycodes that are the same on both sides are not in `keycode_translation`
             client_keycodes: dict[tuple[int, str], int] = {
@@ -364,10 +365,17 @@ class KeyboardConfig(KeyboardConfigBase):
             self.mod_nuisance = set(DEFAULT_MODIFIER_NUISANCE)
             for modifier, keys in server_mappings.items():
                 # ie: modifier=mod3, keys=[(115, 'Super_L'), (116, 'Super_R'), (127, 'Super_L')]
+                mod_keynames = self.keynames_for_mod.get(modifier, ())
                 client_keydefs = []
                 for keycode, keysym in keys:
                     # ie: (99, "Super_L"), or (0, "Super_L") if the client does not have this key
                     client_keydefs.append((client_keycodes.get((keycode, keysym), 0), keysym))
+                    # `get_modifier_mappings` only has the first keysym of each keycode,
+                    # but the client's key may be using another one, ie: `Meta_L` for `['Alt_L', 'Meta_L']`
+                    for alt_keysym in dict.fromkeys(keycode_mappings.get(keycode, ())):
+                        client_keycode = client_keycodes.get((keycode, alt_keysym), 0)
+                        if client_keycode and alt_keysym != keysym and alt_keysym in mod_keynames:
+                            client_keydefs.append((client_keycode, alt_keysym))
                     # record nuisacnde modifiers:
                     if keysym in DEFAULT_MODIFIER_NUISANCE_KEYNAMES:
                         self.mod_nuisance.add(modifier)
