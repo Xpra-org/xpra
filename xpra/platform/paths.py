@@ -418,6 +418,8 @@ def get_python_execfile_command() -> list[str]:
 
 
 def do_get_python_execfile_command() -> list[str]:
+    if sys.executable and sys.executable.find("python") >= 0:
+        return [sys.executable]
     major, minor = sys.version_info.major, sys.version_info.minor
     from shutil import which
     suffix = "t" if is_free_threaded() else ""

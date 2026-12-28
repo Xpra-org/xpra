@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+import sys
 import unittest
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -30,6 +31,11 @@ class PosixPathsTest(unittest.TestCase):
                 patch("xpra.platform.posix.paths.sys.platform", "linux"):
             os.environ.pop("XDG_RUNTIME_DIR", None)
             assert osexpand("$XDG_RUNTIME_DIR/xpra", uid=1000) == "/run/user/1000/xpra"
+
+    def test_python_command_is_our_interpreter(self):
+        from xpra.platform.paths import get_python_execfile_command
+        with patch.dict(os.environ, {"PATH": "/nonexistent"}):
+            assert get_python_execfile_command() == [sys.executable]
 
     def test_prefers_xdg_user_dir_command(self):
         with patch("xpra.platform.posix.paths._get_xdg_download_dir", return_value="/command"), \
