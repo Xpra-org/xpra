@@ -38,6 +38,7 @@ from xpra.util.system import is_Wayland, set_proc_title, is_systemd_pid1, stop_p
 from xpra.scripts.parsing import (
     get_usage,
     parse_display_name, parse_env,
+    redact_desc,
     fixup_defaults,
     validated_encodings, validate_encryption, do_parse_cmdline, show_audio_codec_help,
     MODE_ALIAS,
@@ -1339,7 +1340,7 @@ def connect_to_server(app, display_desc: dict[str, Any], opts) -> None:
 
     def do_setup_connection() -> None:
         try:
-            log("do_setup_connection() display_desc=%s", display_desc)
+            log("do_setup_connection() display_desc=%s", redact_desc(display_desc))
             conn = connect_or_fail(display_desc)
             if not conn:
                 raise RuntimeError("not connected")
@@ -1353,7 +1354,7 @@ def connect_to_server(app, display_desc: dict[str, Any], opts) -> None:
             protocol = app.make_protocol(conn)
             protocol.start()
         except InitInfo as e:
-            log("do_setup_connection() display_desc=%s", display_desc, exc_info=True)
+            log("do_setup_connection() display_desc=%s", redact_desc(display_desc), exc_info=True)
             werr("failed to connect:", f" {e}")
             call(app.quit, ExitCode.OK)
         except InitExit as e:
@@ -1363,11 +1364,11 @@ def connect_to_server(app, display_desc: dict[str, Any], opts) -> None:
             werr("Warning: failed to connect:", f" {e}")
             call(app.quit, e.status)
         except InitException as e:
-            log("do_setup_connection() display_desc=%s", display_desc, exc_info=True)
+            log("do_setup_connection() display_desc=%s", redact_desc(display_desc), exc_info=True)
             werr("Warning: failed to connect:", f" {e}")
             call(app.quit, ExitCode.CONNECTION_FAILED)
         except Exception as e:
-            log.error("do_setup_connection() display_desc=%s", display_desc, exc_info=True)
+            log.error("do_setup_connection() display_desc=%s", redact_desc(display_desc), exc_info=True)
             werr("Error: failed to connect:", f" {e}")
             call(app.quit, ExitCode.CONNECTION_FAILED)
 

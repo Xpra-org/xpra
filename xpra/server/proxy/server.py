@@ -16,7 +16,7 @@ from xpra.common import noerr
 from xpra.net.packet_type import SHUTDOWN_SERVER
 from xpra.util.system import stop_proc
 from xpra.util.objects import typedict
-from xpra.util.str_fn import repr_ellipsized, print_nested_dict, bytestostr, csv
+from xpra.util.str_fn import repr_ellipsized, print_nested_dict, bytestostr, csv, redact_uri
 from xpra.util.env import envint, envbool, envfloat
 from xpra.net.constants import ConnectionMessage
 from xpra.os_util import (
@@ -33,7 +33,7 @@ from xpra.net.control.common import ArgsControlCommand, ControlError
 from xpra.server.session_registry import Session
 from xpra.server.session_registry.helper import load_session_registry
 from xpra.util.child_reaper import get_child_reaper
-from xpra.scripts.parsing import MODE_ALIAS
+from xpra.scripts.parsing import MODE_ALIAS, redact_desc
 from xpra.util.parsing import str_to_bool
 from xpra.scripts.config import InitException, InitExit, make_defaults_struct, PROXY_START_OVERRIDABLE_OPTIONS, OPTION_TYPES
 from xpra.scripts.main import parse_display_name, start_server_subprocess
@@ -647,6 +647,7 @@ class ProxyServer(ServerCore):
         except (InitException, InitExit, ValueError) as e:
             stop_server_subprocess()
             nosession("invalid display string")
+            display = redact_uri(display)
             log.warn("Error: parsing failed for display string '%s':", display)
             for line in str(e).splitlines():
                 log.warn(" %s", line)
@@ -670,7 +671,7 @@ class ProxyServer(ServerCore):
             for x in str(e).splitlines():
                 log.error(" %s", x)
             log.error(" connection definition:")
-            print_nested_dict(disp_desc, prefix=" ", lchar="*", pad=20, print_fn=log.error)
+            print_nested_dict(redact_desc(disp_desc), prefix=" ", lchar="*", pad=20, print_fn=log.error)
             nosession("failed to connect to display")
             stop_server_subprocess()
             return

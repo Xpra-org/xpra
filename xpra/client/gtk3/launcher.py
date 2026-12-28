@@ -1064,7 +1064,8 @@ class ApplicationWindow:
             conn = connect_to(display_desc,
                               debug_cb=self.set_info_text, ssh_fail_cb=self.ssh_failed)
         except Exception as e:
-            log("do_connect_builtin(%s) failed to connect", display_desc, exc_info=True)
+            from xpra.scripts.parsing import redact_desc
+            log("do_connect_builtin(%s) failed to connect", redact_desc(display_desc), exc_info=True)
             self.handle_exception(e)
             return
         log("connect_to(..)=%s, hiding launcher window, starting client", conn)

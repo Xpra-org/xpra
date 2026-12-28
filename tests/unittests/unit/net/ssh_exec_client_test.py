@@ -145,7 +145,7 @@ class SSHExecClientTest(unittest.TestCase):
         self.assertNotIn("secret", str(log.mock_calls))
 
     def test_failure_does_not_log_the_putty_password(self):
-        from xpra.scripts.ssh_args import get_ssh_args, get_ssh_proxy_args
+        from xpra.scripts.parsing import get_ssh_args, get_ssh_proxy_args
         with tempfile.TemporaryDirectory() as tmpdir:
             plink = os.path.join(tmpdir, "plink")
             desc = {

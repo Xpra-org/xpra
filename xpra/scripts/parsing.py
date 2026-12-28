@@ -20,7 +20,7 @@ from typing import Any, NoReturn
 from collections.abc import Callable, Sequence
 from importlib.util import find_spec
 
-from xpra.util.str_fn import csv
+from xpra.util.str_fn import csv, redact_uri
 from xpra.util.version import full_version_str
 from xpra.util.parsing import (
     parse_simple_dict, TRUE_OPTIONS, FALSE_OPTIONS, SYNC_SUBSYSTEMS,
@@ -611,7 +611,6 @@ def parse_display_name(opts, display_name: str, cmdline=(),
         add_path()
         add_query()
         if "keydata" in desc:
-            from xpra.util.str_fn import redact_uri
             desc["display_name"] = redact_uri(display_name)
         # parse ssl options when ssl is mandatory for this protocol,
         # or when the connection may be auto-upgraded to ssl;
@@ -853,6 +852,36 @@ def get_ssh_proxy_args(desc, ssh) -> list[str]:
     elif not is_builtin:
         args += ["-o", "ProxyCommand " + " ".join(proxyline)]
     return args
+
+
+def redact_ssh_command(cmd: list[str], display_desc: dict) -> list[str]:
+    # putty only accepts passwords on the command line,
+    # the proxy's is found within the single `-proxycmd` argument:
+    redacted = ["***" if i > 0 and cmd[i - 1] == "-pw" else arg for i, arg in enumerate(cmd)]
+    if proxy_password := display_desc.get("proxy_password"):
+        redacted = [arg.replace(f"-pw {proxy_password}", "-pw ***") for arg in redacted]
+    return redacted
+
+
+def redact_desc(desc: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of a connection description suitable for error messages."""
+
+    def redact(key: str, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: redact(k, v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [redact(key, v) for v in value]
+        if isinstance(value, str) and value:
+            if "password" in key:
+                return "***"
+            if "://" in value or "password=" in value:
+                return redact_uri(value)
+        return value
+
+    redacted = redact("", desc)
+    if full_ssh := desc.get("full_ssh"):
+        redacted["full_ssh"] = redact_ssh_command(full_ssh, desc)
+    return redacted
 
 
 def has_module(name: str) -> bool:

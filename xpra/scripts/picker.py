@@ -248,7 +248,8 @@ def connect_or_fail(display_desc):
     except InitInfo:
         raise
     except Exception as e:
-        Logger("network").debug(f"failed to connect to {display_desc}", exc_info=True)
+        from xpra.scripts.parsing import redact_desc
+        Logger("network").debug("failed to connect to %s", redact_desc(display_desc), exc_info=True)
         einfo = str(e) or type(e)
         raise InitExit(ExitCode.CONNECTION_FAILED, f"connection failed: {einfo}") from None
 
