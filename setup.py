@@ -2313,6 +2313,10 @@ def build_xpra_conf(install_dir: str, runtime_dir="") -> None:
         # but this should not be included in the default config for all users!
         # (the buildbot's uid!)
         socket_dirs = [x for x in socket_dirs if x.find(str(getuid()))<0]
+    if LINUX:
+        # don't use the build environment's runtime directory,
+        # which is missing when building as root:
+        socket_dirs = ["/run/user/$UID/xpra", "/run/xpra", "~/.xpra"]
     # FIXME: we should probably get these values from the default config instead
     pdf, postscript = "", ""
     if POSIX and printing_ENABLED:
