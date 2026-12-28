@@ -160,14 +160,14 @@ def check_draw_request(request: DrawRequest) -> str:
             bpp = RGB_FORMAT_BPP.get(rgb_format, 0)
             if not bpp:
                 return f"unknown {coding} pixel format {rgb_format!r}"
-            rowstride = request.rowstride or width * bpp
+            rowstride = request.rowstride or enc_width * bpp
             if any(options.get(x) for x in ("lz4", "zstd")):
                 # the decompressed pixels are checked by the backing:
-                raw_size = rowstride * height
+                raw_size = rowstride * enc_height
                 if not 0 < data_size <= raw_size + raw_size // 255 + DATA_SLACK:
                     return f"invalid {coding} compressed data size: {data_size} bytes for {raw_size} bytes of pixels"
                 return ""
-            check_rgb_buffer(rgb_format, data_size, width, height, rowstride, coding)
+            check_rgb_buffer(rgb_format, data_size, enc_width, enc_height, rowstride, coding)
             return ""
     except ValueError as e:
         return str(e)

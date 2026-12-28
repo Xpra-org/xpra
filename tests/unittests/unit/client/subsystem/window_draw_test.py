@@ -165,6 +165,16 @@ class DrawValidationTest(unittest.TestCase):
         self.assert_draw_error(make_draw_packet(data=b"", options={"lz4": 1}), "compressed")
         self.assert_draw_error(make_draw_packet(data=bytes(100000), options={"lz4": 1}), "compressed")
 
+    def test_scaled_rgb(self):
+        # ie: a wayland surface scaled by its viewport, the server sends the pixels of its buffer:
+        scaled = {"scaled_size": (2, 2)}
+        self.assert_drawn(make_draw_packet(data=bytes(12), rowstride=6, options=scaled))
+        self.assert_drawn(make_draw_packet(data=bytes(12), rowstride=0, options=scaled))
+        self.assert_draw_error(make_draw_packet(data=bytes(11), rowstride=6, options=scaled), "not enough")
+        # the buffer can also be bigger than the update:
+        scaled = {"scaled_size": (400, 200), "lz4": 1}
+        self.assert_drawn(make_draw_packet(data=b"z" * 100000, rowstride=1200, options=scaled))
+
     def test_compressed(self):
         self.assert_drawn(make_draw_packet("h264", 64, 32, b"data", 0))
         self.assert_drawn(make_draw_packet("jpeg", 64, 32, JPEG, 0))

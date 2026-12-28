@@ -88,6 +88,15 @@ class BackingValidationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             backing.draw_region(0, 0, 10, 10, "rgb32", data, 40, typedict({"lz4": 1, "rgb_format": "BGRX"}), Callbacks())
 
+    def test_scaled_rgb(self):
+        backing = make_backing()
+        callbacks = Callbacks()
+        options = typedict({"rgb_format": "BGRX", "scaled_size": (5, 4)})
+        backing.draw_region(0, 0, 10, 8, "rgb32", bytes(5 * 4 * 4), 20, options, callbacks)
+        self.assertEqual(callbacks.results, [(True, "")])
+        # x, y, width, height, render width, render height, rowstride:
+        self.assertEqual(backing.painted_rgb[0][3:10], (0, 0, 5, 4, 10, 8, 20))
+
     def test_decoded_image(self):
         backing = make_backing()
         # YUV images go through the csc step, which we don't need here:
