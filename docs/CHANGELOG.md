@@ -8,6 +8,7 @@
     * [for audio](https://github.com/Xpra-org/xpra/issues/4745)
     * [for video](https://github.com/Xpra-org/xpra/issues/5122)
   * [QUIC congestion control](https://github.com/Xpra-org/xpra/issues/4202)
+  * [usernames and passwords in connection URIs can be percent-encoded](https://github.com/Xpra-org/xpra/issues/5260) - this may break existing URIs: a `%` followed by two hexadecimal digits must now be written as `%25`
 * 🛡️ Security:
   * [root proxy session starts no longer read the session user's config as root or launch system daemons](https://github.com/Xpra-org/xpra/commit/7e2005eac357f3770e876002a03cd7f575f07b05)
   * [authentication errors leave clients waiting until they time out](https://github.com/Xpra-org/xpra/commit/b74e8b7943376736812563144c04a5a62f813e85)
