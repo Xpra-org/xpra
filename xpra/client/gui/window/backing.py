@@ -710,8 +710,9 @@ class WindowBackingBase:
             rgb_data = compression.decompress_by_name(raw_data, algo=compressor)
         else:
             rgb_data = raw_data
+        enc_width, enc_height = options.intpair("scaled_size", (width, height))
         self.ui_paint_rgb("rgb", rgb_format, rgb_data,
-                          x, y, width, height, width, height, rowstride, options, callbacks)
+                          x, y, enc_width, enc_height, width, height, rowstride, options, callbacks)
 
     def ui_paint_rgb(self, *args) -> None:
         """ calls do_paint_rgb from the ui thread """

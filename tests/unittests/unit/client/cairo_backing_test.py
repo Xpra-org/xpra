@@ -482,6 +482,17 @@ class TestDoPaintRgb(unittest.TestCase):
         results = []
         return results, [lambda s, m: results.append((s, m))]
 
+    def test_draw_scaled_rgb(self):
+        from xpra.util.objects import typedict
+
+        b = _make_backing()
+        b.with_gfx_context = lambda function, *args: function(None, *args)
+        results, callbacks = self._callbacks()
+        options = typedict({"rgb_format": "BGRX", "scaled_size": (5, 4)})
+        b.draw_region(0, 0, 10, 8, "rgb32", bytes(5 * 4 * 4), 20, options, callbacks)
+        self.assertEqual(results, [(True, "")])
+        self.assertEqual(b._do_paint_rgb_calls[0][3:10], (0, 0, 5, 4, 10, 8, 20))
+
     def test_skip_paint_false(self):
         from xpra.util.objects import typedict
         b = _make_backing()
