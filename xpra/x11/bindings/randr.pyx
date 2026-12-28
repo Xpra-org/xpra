@@ -1310,8 +1310,8 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                 "refresh-rate"  : vrefresh_hz(m.get("refresh-rate.cooked") or m.get("refresh-rate", 0)),
                 "rotation"      : normalize_rotation(m.get("rotation", 0)),
                 "primary"       : bool(m.get("primary", primary==mi)),
-                "width-mm"      : int(m.get("width-mm", dpi96(width))),
-                "height-mm"     : int(m.get("height-mm", dpi96(height))),
+                "width-mm"      : int(m.get("width-mm", 0) or dpi96(width)),
+                "height-mm"     : int(m.get("height-mm", 0) or dpi96(height)),
             }
             mi += 1
         if wanted!=current:
@@ -1542,6 +1542,7 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
 
             all_names = output_names + monitor_names
             log("reserved names: %s", csv(all_names))
+            dummy16 = self.is_dummy16()
             active_names = []
             try:
                 mi = 0
@@ -1564,12 +1565,15 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                     monitor.name = self.str_to_atom(name)
                     monitor.primary = m.get("primary", primary==mi)
                     monitor.automatic = False    # ignore client property: m.get("automatic", True)
-                    monitor.x = x
-                    monitor.y = y
-                    monitor.width = width
-                    monitor.height = height
-                    monitor.mwidth = m.get("width-mm", dpi96(monitor.width))
-                    monitor.mheight = m.get("height-mm", dpi96(monitor.height))
+                    if not dummy16 or normalize_rotation(m.get("rotation", 0)) not in (0, 180):
+                        monitor.x = x
+                        monitor.y = y
+                        monitor.width = width
+                        monitor.height = height
+                        monitor.mwidth = m.get("width-mm", 0) or dpi96(width)
+                        monitor.mheight = m.get("height-mm", 0) or dpi96(height)
+                    # otherwise leave the geometry unset: the X11 server will use the crtc and output,
+                    # and the monitor will follow the changes made by other tools (ie: `xrandr`)
                     output = rsc.outputs[i]
                     monitor.outputs = &output
                     monitor.noutput = 1
@@ -1577,7 +1581,7 @@ cdef class RandRBindingsInstance(X11CoreBindingsInstance):
                         <uintptr_t> self.display, <uintptr_t> window, <uintptr_t> &monitor, output,
                         (monitor.x, monitor.y, monitor.width, monitor.height),
                         monitor.mwidth, monitor.mheight)
-                    log.info(f"monitor {mi} is {name!r} {monitor.width}x{monitor.height}")
+                    log.info(f"monitor {mi} is {name!r} {width}x{height}")
                     XRRSetMonitor(self.display, window, &monitor)
                     mi += 1
             finally:

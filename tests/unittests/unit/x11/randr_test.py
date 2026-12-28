@@ -80,6 +80,9 @@ class RandrTest(ServerTestUtil):
                     assert len(retrieved) == len(config), "expected %i monitors configured but got %i: %s vs %s" % (
                         len(config), len(retrieved), config, retrieved,
                     )
+                    geometries = sorted(monitor["geometry"] for monitor in config.values())
+                    actual = sorted((m["x"], m["y"], m["width"], m["height"]) for m in retrieved.values())
+                    assert actual == geometries, f"expected monitors {geometries} but got {actual}"
                     # applying the same configuration again must be recognized as a no-op:
                     assert randr.is_current_monitor_config(config), f"{config} should already be applied"
 
@@ -103,6 +106,11 @@ class RandrTest(ServerTestUtil):
 
                 test_crtc_config(790, 774, {
                     0: {'name': 'Foo', 'geometry': (0, 0, 790, 774), 'width-mm': 209, 'height-mm': 205},
+                })
+
+                # the physical size is not always known:
+                test_crtc_config(800, 600, {
+                    0: {'name': 'Foo', 'geometry': (0, 0, 800, 600), 'width-mm': 0, 'height-mm': 0},
                 })
 
                 if dummy16:
