@@ -62,6 +62,7 @@
   * [fix SQL authentication and database management tools](https://github.com/Xpra-org/xpra/commit/f05fd28e07483e89ee97fedab8815f35cecf47bc)
   * [fix Kerberos and GSS authentication command line tests and their exit status](https://github.com/Xpra-org/xpra/commit/b07662276cbef9610a839366f90933512d69bc8a)
 * Network and proxy:
+  * [usernames and passwords in connection URIs can be percent-encoded](https://github.com/Xpra-org/xpra/issues/5260) - this may break existing URIs: a `%` followed by two hexadecimal digits must now be written as `%25`
   * [send the correct permission error when refusing a proxy server registration](https://github.com/Xpra-org/xpra/commit/d5ede996bc6256543a5596d4cf25dc22b44c6bd2)
   * [adopt handed over connections before routing registration packets to the server](https://github.com/Xpra-org/xpra/commit/baaaa9b356cd8a2e8e1e8570a3719aae1b73923d)
   * [count QUIC WebSocket and WebTransport streams towards the connection limit](https://github.com/Xpra-org/xpra/commit/e2cb65530a28c98c8e432c69f8c532fb745caaa4)
