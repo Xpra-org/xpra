@@ -9,6 +9,7 @@ from typing import Any
 from xpra.os_util import gi_import
 from xpra.util.objects import typedict
 from xpra.util.env import envbool, IgnoreWarningsContext
+from xpra.util.system import is_X11
 from xpra.gtk.util import GRAB_STATUS_STRING
 from xpra.client.gtk3.window.stub_window import GtkStubWindow
 from xpra.platform.gui import pointer_grab, pointer_ungrab
@@ -56,8 +57,16 @@ class GrabWindow(GtkStubWindow):
             log("do_init_grab: skipping leave-notify-event handler")
         if GRAB_BROKEN_EVENT:
             self.connect("grab-broken-event", self.grab_broken)
+            # the pointer grab may be on the drawing area:
+            self.drawing_area.connect("grab-broken-event", self.grab_broken)
         else:
             log("do_init_grab: skipping grab-broken-event handler")
+
+    def get_pointer_grab_window(self) -> Gdk.Window:
+        # only the drawing area handles clicks delivered by the X11 pointer grab
+        if is_X11() and (window := self.drawing_area.get_window()):
+            return window
+        return self.get_window()
 
     def grab_broken(self, win, event) -> None:
         log("grab_broken%s", (win, event))

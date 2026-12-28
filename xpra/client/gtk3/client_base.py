@@ -423,8 +423,9 @@ class GTKXpraClient(GObjectClientAdapter, UIXpraClient):
         confine_to = None
         cursor = None
         etime = Gtk.get_current_event_time()
+        pointer_window = getattr(window, "get_pointer_grab_window", window.get_window)()
         with IgnoreWarningsContext():
-            r = Gdk.pointer_grab(window.get_window(), True, event_mask, confine_to, cursor, etime)
+            r = Gdk.pointer_grab(pointer_window, True, event_mask, confine_to, cursor, etime)
             grablog("pointer_grab(..)=%s", GRAB_STATUS_STRING.get(r, r))
             # also grab the keyboard so the user won't Alt-Tab away:
             r = Gdk.keyboard_grab(window.get_window(), False, etime)
@@ -435,12 +436,16 @@ class GTKXpraClient(GObjectClientAdapter, UIXpraClient):
 
     def window_ungrab(self) -> None:
         grablog("window_ungrab()")
+        window_subsystem = self.get_subsystem("window")
+        grabbed_window = window_subsystem.get_window(window_subsystem._window_with_grab) if window_subsystem else None
         etime = Gtk.get_current_event_time()
         with IgnoreWarningsContext():
             Gdk.pointer_ungrab(etime)
             Gdk.keyboard_ungrab(etime)
-        if w := self.get_subsystem("window"):
-            w._window_with_grab = 0
+        if grabbed_window and getattr(grabbed_window, "button_pressed", None):
+            grabbed_window.start_button_polling()
+        if window_subsystem:
+            window_subsystem._window_with_grab = 0
 
     def window_bell(self, window, device: int, percent: int, pitch: int, duration: int, bell_class,
                     bell_id: int, bell_name: str) -> None:
