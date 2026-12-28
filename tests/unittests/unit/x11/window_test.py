@@ -519,6 +519,31 @@ class X11WindowTest(ServerTestUtil):
         self.assertEqual(server._has_focus, 0)
         self.assertIsNone(server.get_window(1))
 
+    def test_destroyed_window_loses_focus(self):
+        """ the client can move the focus before we know that the window is gone: this is not an error """
+        from xpra.x11 import error
+        from xpra.x11.bindings.core import X11CoreBindings
+        from xpra.x11.bindings.window import X11WindowBindings
+        X11Core = X11CoreBindings()
+        other = self.manage_window(self.start_window())
+        for wid in (0, 2):
+            with self.subTest(focus=wid):
+                window = self.manage_window(self.start_window())
+                server = FocusStub(windows={1: window, 2: other})
+                server.focus(1)
+                self.assertTrue(window.get_property("focused"))
+                # get the X11 errors immediately:
+                X11Core.XSynchronize(True)
+                try:
+                    X11WindowBindings().DestroyWindow(window.xid)
+                    with patch.object(error, "log") as log:
+                        server.focus(wid)
+                finally:
+                    X11Core.XSynchronize(False)
+                log.error.assert_not_called()
+                self.assertFalse(window.get_property("focused"))
+                self.assertEqual(server._has_focus, wid)
+
     def test_focus_raises_window(self):
         from xpra.x11.bindings.core import get_root_xid
         from xpra.x11.bindings.window import X11WindowBindings
