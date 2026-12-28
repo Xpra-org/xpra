@@ -397,6 +397,9 @@ class TestAdditionalIOHelpers(unittest.TestCase):
                 patch.object(io.os.path, "exists", side_effect=lambda path: path == "/resources/libexec/xpra/test"):
             self.assertEqual(io.find_libexec_command("test"), "/resources/libexec/xpra/test")
             self.assertEqual(io.find_libexec_command("missing"), "")
+        with patch("xpra.platform.paths.get_install_prefix", return_value="/opt/xpra"), \
+                patch.object(io.os.path, "exists", side_effect=lambda path: path.endswith("/libexec/xpra/test")):
+            self.assertEqual(io.find_libexec_command("test"), "/opt/xpra/libexec/xpra/test")
 
     def test_proc_cmdline_latin1_fallback(self):
         with patch("xpra.os_util.POSIX", True), patch.object(io.os.path, "exists", return_value=True), \
