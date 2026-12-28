@@ -65,7 +65,7 @@ class XpraQuicConnection(Connection):
         config = self.connection.quic_connection.configuration
         qinfo |= {
             "alpn-protocols": config.alpn_protocols,
-            "idle-timeout": config.idle_timeout,
+            "idle-timeout": round(config.idle_timeout),
             "client": config.is_client,
             "max-data": config.max_data,
             "max-stream-data": config.max_stream_data,
