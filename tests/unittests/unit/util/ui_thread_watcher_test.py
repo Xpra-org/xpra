@@ -7,6 +7,8 @@
 import time
 import unittest
 import threading
+import warnings
+from unittest.mock import patch
 
 from xpra.os_util import gi_import
 from xpra.util.ui_thread_watcher import UIThreadWatcher
@@ -80,6 +82,25 @@ class UIThreadWatcherTest(unittest.TestCase):
         self.watcher.stop()
         self.stall_ui_thread(0.5, 1.5)
         self.assertEqual([event for event, _ in self.events], ["stall", "fail", "resume"] * 2)
+
+    def test_wakeup_before_the_timer_is_recorded(self):
+        # the UI thread can be faster than the polling thread which has just scheduled the timer:
+        timeout_add = GLib.timeout_add
+
+        def slow_timeout_add(*args) -> int:
+            timer = timeout_add(*args)
+            time.sleep(0.2)
+            return timer
+
+        self.watcher = UIThreadWatcher(10 * 1000, MAX_DELTA, 0)
+        timeout_add(500, self.loop.quit)
+        with patch.object(GLib, "timeout_add", slow_timeout_add):
+            self.watcher.start()
+            self.loop.run()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            self.watcher.stop()
+        self.assertEqual([str(warning.message) for warning in caught], [])
 
 
 def main():
