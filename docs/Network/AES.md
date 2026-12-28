@@ -29,6 +29,8 @@ Connect the client:
 ```
 xpra attach "tcp://localhost:10000/?encryption=AES&keyfile=./key.txt"
 ```
+The key must be random: a key made from a password can be guessed from a recorded connection, and xpra can't always detect it. [Use the password](#using-a-password) instead.
+
 The key only protects the connection, [authentication](../Usage/Authentication.md) is still needed to identify each user.
 
 <div class="docs-section-heading" markdown="1">
