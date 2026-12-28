@@ -54,6 +54,8 @@ NO_OPENGL_WINDOW_TYPES = os.environ.get(
 ).split(",")
 
 VREFRESH = envint("XPRA_VREFRESH", 0)
+WINDOW_ICON_SIZE = envint("XPRA_WINDOW_ICON_SIZE", 128)
+WINDOW_ICON_MAX_SIZE = envint("XPRA_WINDOW_ICON_MAX_SIZE", 256)
 
 inject_css_overrides()
 init_display_source(False)
@@ -267,8 +269,8 @@ class GTKXpraClient(GObjectClientAdapter, UIXpraClient):
         if features.encoding:
             capabilities.setdefault("encoding", {})["icons"] = {
                 "greedy": True,  # we don't set a default window icon anymore
-                "size": (64, 64),  # size we want
-                "max_size": (128, 128),  # limit
+                "size": (WINDOW_ICON_SIZE, WINDOW_ICON_SIZE),  # size we want
+                "max_size": (WINDOW_ICON_MAX_SIZE, WINDOW_ICON_MAX_SIZE),  # limit
             }
         return capabilities
 
