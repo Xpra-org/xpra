@@ -188,7 +188,9 @@ class UIThreadWatcher:
                     log("poll_ui_loop() ok, firing %s", self.alive_callbacks)
                     run_callbacks(self.alive_callbacks)
             now = monotonic()
-            self.ui_wakeup_timer = GLib.timeout_add(0, self.ui_thread_wakeup, now)
+            # `ui_thread_wakeup` also needs the lock, so it cannot clear the timer before it is set:
+            with self.state_lock:
+                self.ui_wakeup_timer = GLib.timeout_add(0, self.ui_thread_wakeup, now)
             wstart = monotonic()
             wait_time = self.polling_timeout / 1000.0  # convert to seconds
             self.exit.wait(wait_time)
