@@ -556,6 +556,9 @@ def get_xpra_defaults_dirs(username: str | None = None, uid=None, gid=None) -> l
     #   "~/.xpra/" on all Posix, including OSX
     #   "C:\Users\<user name>\AppData\Roaming" with Visa onwards
     dirs = get_default_conf_dirs() + get_system_conf_dirs() + get_user_conf_dirs(uid)
+    # `osexpand` uses negative values for "not specified":
+    uid = -1 if uid is None else uid
+    gid = -1 if gid is None else gid
     defaults_dirs = []
     for d in dirs:
         if not d:

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from xpra.scripts.config import (
-    read_xpra_conf, fixup_keyboard, fixup_options, dict_to_config, dict_to_validated_config, get_defaults,
+    read_xpra_conf, get_xpra_defaults_dirs, fixup_keyboard, fixup_options, dict_to_config, dict_to_validated_config, get_defaults,
 )
 from xpra.util.parsing import FALSE_OPTIONS, TRUE_OPTIONS
 
@@ -92,6 +92,13 @@ class LandlockConfigTest(unittest.TestCase):
 
 
 class ReadConfTest(unittest.TestCase):
+
+    def test_default_directories_of_the_current_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("xpra.platform.paths.get_default_conf_dirs", return_value=[directory]), \
+                 patch("xpra.platform.paths.get_system_conf_dirs", return_value=[]), \
+                 patch("xpra.platform.paths.get_user_conf_dirs", return_value=[]):
+                self.assertEqual(get_xpra_defaults_dirs(), [directory])
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="xpra-conf-test")
