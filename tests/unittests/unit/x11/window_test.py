@@ -37,11 +37,8 @@ class FocusStub:
 
     def focus(self, wid: int) -> None:
         """ replay a `window-focus` packet, without a server """
-        self._focus(None, wid, None)
-
-    def _focus(self, *args, **kwargs) -> None:
         from xpra.x11.subsystem.window import SeamlessWindowServer
-        SeamlessWindowServer._focus(self, *args, **kwargs)
+        SeamlessWindowServer._focus(self, None, wid, None)
 
     def _restore_iconic_on_focus(self, wid: int) -> bool:
         from xpra.x11.subsystem.window import SeamlessWindowServer
@@ -525,19 +522,24 @@ class X11WindowTest(ServerTestUtil):
         self.assertFalse(wm.get_focus_window())
 
     def test_unmanage_focused_window(self):
-        model = self.manage_window(self.start_window())
+        from xpra.x11.bindings.window import X11WindowBindings
+        from xpra.x11.error import xsync
+        xid = self.start_window()
+        model = self.manage_window(xid)
         wm = Mock()
         server = FocusStub(wm, {1: model})
         server.focus(1)
         self.assertTrue(model.get_property("focused"))
         model.managed_connect("unmanaged", lambda window, _exiting: server.lose_window(window))
 
-        with patch.object(model, "update_wm_state", wraps=model.update_wm_state) as update_wm_state:
-            model.unmanage()
-        update_wm_state.assert_not_called()
+        model.unmanage()
         wm.reset_x_focus.assert_called_once_with()
         self.assertEqual(server._has_focus, 0)
         self.assertIsNone(server.get_window(1))
+        # the window was only withdrawn, it must not come back with the focused state:
+        with xsync:
+            X11WindowBindings().MapWindow(xid)
+        self.assertFalse(self.manage_window(xid).get_property("focused"))
 
     def test_destroyed_window_loses_focus(self):
         """ the client can move the focus before we know that the window is gone: this is not an error """
