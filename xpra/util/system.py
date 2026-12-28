@@ -466,6 +466,9 @@ def platform_name(sys_platform=sys.platform, release="") -> str:
 def is_systemd_pid1() -> bool:
     if not POSIX:
         return False
+    # same test as `sd_booted()`: PID 1 may have been started as `/sbin/init`
+    if os.path.isdir("/run/systemd/system"):
+        return True
     d = load_binary_file("/proc/1/cmdline")
     return d.find(b"/systemd") >= 0
 

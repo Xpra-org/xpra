@@ -14,6 +14,7 @@ from xpra.os_util import (
 from xpra.util.env import OSEnvContext
 from xpra.util.thread import is_main_thread
 from xpra.util.io import livefds
+from xpra.util import system
 from xpra.util.system import (
     is_Ubuntu, is_Debian, is_unity,
     is_gnome, is_kde, is_WSL,
@@ -23,6 +24,26 @@ from xpra.util.str_fn import strtobytes, bytestostr, hexstr, memoryview_to_bytes
 
 
 class TestOSUtil(unittest.TestCase):
+
+    def test_is_systemd_pid1(self):
+        from unittest.mock import patch
+
+        with patch.object(system, "POSIX", False), patch.object(system.os.path, "isdir") as isdir:
+            self.assertFalse(system.is_systemd_pid1())
+            isdir.assert_not_called()
+
+        with patch.object(system, "POSIX", True), \
+             patch.object(system.os.path, "isdir", return_value=True) as isdir, \
+             patch.object(system, "load_binary_file") as load_binary_file:
+            self.assertTrue(system.is_systemd_pid1())
+            isdir.assert_called_once_with("/run/systemd/system")
+            load_binary_file.assert_not_called()
+
+        for cmdline, expected in ((b"/sbin/init\0", False), (b"/lib/systemd/systemd\0", True)):
+            with self.subTest(cmdline=cmdline), patch.object(system, "POSIX", True), \
+                 patch.object(system.os.path, "isdir", return_value=False), \
+                 patch.object(system, "load_binary_file", return_value=cmdline):
+                self.assertEqual(system.is_systemd_pid1(), expected)
 
     def check(self, str_value):
         b = strtobytes(str_value)
