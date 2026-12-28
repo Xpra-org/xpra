@@ -8,7 +8,6 @@ from collections.abc import Callable
 
 from aioquic.asyncio.server import QuicServer
 from aioquic.quic.configuration import QuicConfiguration
-from aioquic.quic.logger import QuicLogger
 from aioquic.h3.connection import H3_ALPN, H3Connection
 from aioquic.h3.events import (
     H3Event,
@@ -38,7 +37,6 @@ from xpra.log import Logger
 
 log = Logger("quic")
 
-quic_logger = QuicLogger()
 
 # how many xpra sessions (websocket or WebTransport) a single QUIC connection can have open at the same time:
 MAX_SESSIONS = envint("XPRA_QUIC_MAX_SESSIONS", 2)
@@ -270,7 +268,6 @@ async def do_listen(sock, xpra_server, cert: str, key: str | None, retry: bool, 
         is_client=False,
         congestion_control_algorithm=CONGESTION_CONTROL_ALGORITHM,
         max_datagram_frame_size=MAX_DATAGRAM_FRAME_SIZE,
-        quic_logger=quic_logger,
     )
     try:
         configuration.load_cert_chain(cert, key)
