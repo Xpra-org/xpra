@@ -807,7 +807,14 @@ class ClientWindowBase(ClientWidgetBase):
         # only register this callback if we actually need it:
         if backing.draw_needs_refresh:
             if not backing.repaint_all:
-                self.pending_refresh.append((x, y, width, height))
+                region = (x, y, width, height)
+                self.pending_refresh.append(region)
+
+                def painted(*_args) -> None:
+                    # the refresh of an earlier frame may have used up this region before it was painted:
+                    if region not in self.pending_refresh:
+                        self.pending_refresh.append(region)
+                callbacks.append(painted)
             if options.intget("flush", 0) == 0 or FORCE_FLUSH:
                 callbacks.append(self.after_draw_refresh)
         if coding == "void":
