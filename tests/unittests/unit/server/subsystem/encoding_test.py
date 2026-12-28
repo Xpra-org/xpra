@@ -6,8 +6,10 @@
 
 import unittest
 from time import monotonic
+from unittest.mock import Mock
 
-from xpra.net.common import BACKWARDS_COMPATIBLE
+from xpra.net.common import BACKWARDS_COMPATIBLE, Packet
+from xpra.net.dispatch import PacketDispatcher
 from xpra.util.objects import AdHocStruct, typedict
 from unit.server.subsystem.servermixintest_util import ServerMixinTest
 
@@ -28,6 +30,45 @@ def _make_opts():
 
 
 class EncodingMixinTest(ServerMixinTest):
+
+    def test_encoding_packets_run_on_main_thread_in_order(self):
+        from xpra.server.subsystem.encoding import EncodingServer
+
+        events = []
+
+        class DeferredDispatcher(PacketDispatcher):
+            def __init__(self):
+                super().__init__()
+                self.deferred = []
+
+            def call_in_main_thread(self, call):
+                self.deferred.append(call)
+
+        class RecordingEncodingServer(EncodingServer):
+            def _process_config(self, proto, packet):
+                events.append("config")
+
+            def _process_set(self, proto, packet):
+                events.append("set")
+
+            def _process_options(self, proto, packet):
+                events.append("options")
+
+        dispatcher = DeferredDispatcher()
+        encoding = RecordingEncodingServer(dispatcher)
+        dispatcher.subsystems[encoding.PREFIX] = encoding
+        encoding.init_packet_handlers()
+        proto = Mock()
+        proto.is_closed.return_value = False
+        for name in ("config", "set", "options"):
+            with self.subTest(name=name):
+                self.assertTrue(encoding.get_packet_handler(name)[1])
+                dispatcher.dispatch_packet(proto, Packet(f"encoding-{name}"), authenticated=True)
+        self.assertEqual(events, [])
+        self.assertEqual(len(dispatcher.deferred), 3)
+        for call in dispatcher.deferred:
+            call()
+        self.assertEqual(events, ["config", "set", "options"])
 
     def test_encoding(self):
         from xpra.server.subsystem.encoding import EncodingServer

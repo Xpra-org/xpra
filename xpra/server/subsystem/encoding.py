@@ -366,7 +366,7 @@ class EncodingServer(StubSubsystem):
     def init_packet_handlers(self) -> None:
         self.add_packets(f"{EncodingServer.PREFIX}-set",
                          f"{EncodingServer.PREFIX}-options",
-                         f"{EncodingServer.PREFIX}-config")
+                         f"{EncodingServer.PREFIX}-config", main_thread=True)
         if BACKWARDS_COMPATIBLE:
             self.add_packets(
                 "quality", "min-quality", "max-quality",
