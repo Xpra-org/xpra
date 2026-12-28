@@ -603,24 +603,22 @@ class ReadonlyClientTest(unittest.TestCase):
             self.assertEqual(dm.configure_best_screen_size(), (1920, 1080))
 
     def test_desktop_screen_size(self):
-        # a desktop server uses the size of the first client which is not readonly:
-        from unittest.mock import patch
+        # connecting to a desktop server does not resize its virtual display:
+        from unittest.mock import Mock, patch
         try:
             from xpra.x11.desktop import display
         except ImportError as e:
             raise unittest.SkipTest(f"x11 desktop display subsystem is not available: {e}") from None
         dm, sources = self.make_display(display.XpraDesktopDisplayManager, randr=True)
-        dm.set_screen_size = lambda w, h: (w, h)
-        for size, readonly, expected in (
-                ((3840, 2160), True, (1024, 768)),
-                ((1920, 1080), False, (1920, 1080)),
-                ((1280, 1024), False, (1024, 768)),
-        ):
-            ss = self.make_source(size, readonly)[0]
-            ss.desktop_mode_size = size
-            sources.append(ss)
+        dm.set_screen_size = dm.server.set_screen_size = Mock()
+        dm.get_max_screen_size = lambda: (8192, 8192)
+        for size in ((3840, 2160), (800, 600)):
+            ss = self.make_source(size, False)[0]
+            sources[:] = [ss]
             with patch.object(display, "get_root_size", return_value=(1024, 768)):
-                self.assertEqual(dm.configure_best_screen_size(), expected)
+                self.assertEqual(dm.parse_screen_info(ss), (1024, 768))
+            self.assertEqual(ss.desktop_size_server, (1024, 768))
+        dm.set_screen_size.assert_not_called()
 
     def test_desktop_client_resize(self):
         # the virtual display of a desktop server does not follow the client's display:

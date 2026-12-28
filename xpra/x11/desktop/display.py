@@ -43,31 +43,13 @@ class XpraDesktopDisplayManager(X11DisplayManager):
         # changes to the client's display do not modify the virtual one
         screenlog("%s now uses %ix%i, the virtual display is unchanged", ss, width, height)
 
-    def parse_screen_info(self, ss):
-        return self.do_parse_screen_info(ss, ss.desktop_mode_size)
+    def parse_screen_info(self, ss) -> tuple[int, int]:
+        # the size of the client's display is not used:
+        return self.do_parse_screen_info(ss, (0, 0))
 
     def configure_best_screen_size(self) -> tuple[int, int]:
-        """For the first client, honour desktop_mode_size if it is set."""
-        root_w, root_h = get_root_size()
-        if not self.randr:
-            screenlog("configure_best_screen_size() no randr")
-            return root_w, root_h
-        display_sources = self.get_session_clients()
-        if len(display_sources) != 1:
-            screenlog.info(f"screen used by {len(display_sources)} clients:")
-            return root_w, root_h
-        ss = display_sources[0]
-        requested_size = ss.desktop_mode_size
-        if requested_size == (0, 0):
-            screenlog("configure_best_screen_size() client did not request a specific desktop mode size")
-            return root_w, root_h
-        w, h = requested_size
-        screenlog("client requested desktop mode resolution is %sx%s (current server resolution is %sx%s)",
-                  w, h, root_w, root_h)
-        if w <= 0 or h <= 0 or w >= 32768 or h >= 32768:
-            screenlog("configure_best_screen_size() client requested an invalid desktop mode size: %s", requested_size)
-            return root_w, root_h
-        return self.set_screen_size(w, h)
+        # the clients can only resize the virtual display by resizing its window
+        return get_root_size()
 
     def notify_dpi_warning(self, body) -> None:
         """ ignore DPI warnings in desktop mode """

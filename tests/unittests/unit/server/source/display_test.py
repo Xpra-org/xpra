@@ -44,7 +44,6 @@ class DisplayConnectionTest(unittest.TestCase):
         big = "9" * 70
         for attrs in (
                 {"desktop_size.unscaled": (big, big)},
-                {"desktop_mode_size": (big, big)},
                 {"refresh-rate": big},
                 {"desktops": big},
         ):
@@ -54,7 +53,6 @@ class DisplayConnectionTest(unittest.TestCase):
                 dc.parse_client_caps(typedict({"display": {"desktop_size": (1920, 1080)} | attrs}))
                 self.assertEqual(dc.desktop_size, (1920, 1080))
                 self.assertEqual(dc.desktop_size_unscaled, (0, 0))
-                self.assertEqual(dc.desktop_mode_size, (0, 0))
                 self.assertEqual(dc.vrefresh, -1)
                 self.assertLessEqual(dc.desktops, MAX_DESKTOP_NAMES)
                 self.assertTrue(dumps(dc.get_info()))
@@ -65,12 +63,10 @@ class DisplayConnectionTest(unittest.TestCase):
         dc.parse_client_caps(typedict({"display": {
             "desktop_size": (1920, 1080),
             "desktop_size.unscaled": (3840, 2160),
-            "desktop_mode_size": (1280, 1024),
             "refresh-rate": 240,
             "desktops": 4,
         }}))
         self.assertEqual(dc.desktop_size_unscaled, (3840, 2160))
-        self.assertEqual(dc.desktop_mode_size, (1280, 1024))
         self.assertEqual(dc.vrefresh, 240)
         self.assertEqual(dc.desktops, 4)
 

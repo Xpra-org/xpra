@@ -55,7 +55,6 @@ class DisplayConnection(StubClientConnection):
         self.icc: dict = {}
         self.display_icc: dict = {}
         self.desktop_size: tuple[int, int] = (0, 0)
-        self.desktop_mode_size: tuple[int, int] = (0, 0)
         self.desktop_size_unscaled: tuple[int, int] = (0, 0)
         self.desktop_size_server: tuple[int, int] = (0, 0)
         self.desktop_fullscreen: bool = False
@@ -86,8 +85,6 @@ class DisplayConnection(StubClientConnection):
         }
         if area := self.display_area:
             info["area"] = (area.x, area.y, area.width, area.height)
-        if self.desktop_mode_size != (0, 0):
-            info["desktop_mode_size"] = self.desktop_mode_size
         if self.desktop_size_unscaled != (0, 0):
             info["desktop_size"] = {"unscaled": self.desktop_size_unscaled}
         return info
@@ -104,7 +101,6 @@ class DisplayConnection(StubClientConnection):
         vrefresh = c.intget("refresh-rate", -1)
         self.vrefresh = vrefresh if 0 < vrefresh <= MAX_REFRESH_RATE else -1
         self.desktop_size = get_desktop_size(c, "desktop_size")
-        self.desktop_mode_size = get_desktop_size(c, "desktop_mode_size")
         self.desktop_size_unscaled = get_desktop_size(c, "desktop_size.unscaled")
         self.desktop_fullscreen = c.boolget("desktop-fullscreen")
         self.set_monitors(c.dictget("monitors"))
