@@ -26,20 +26,6 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import xpra
 assert xpra
 
-try:
-    from distutils.core import setup
-    from distutils.command.build import build
-    from distutils.command.install_data import install_data
-except ImportError as e:
-    print(f"no distutils: {e}, trying setuptools")
-    try:
-        from setuptools import setup
-        from setuptools.command.build import build
-        from setuptools.command.install import install as install_data
-    except ImportError:
-        print("you must install setuptools to run this script")
-        sys.exit(1)
-
 
 def check_python_version() -> None:
     if sys.version_info < (3, 12):
@@ -1346,7 +1332,7 @@ def install_dev_env_command() -> "list[str]":
                 "tar", "grep", "gawk", "gcc", "gcc-c++", "pkgconfig",
                 "which", "coreutils",
                 f"{py3}-cryptography", ),
-            "cython": (f"{py3}-devel", f"{py3}-cython", f"{py3}-setuptools", "xxhash-devel", ),
+            "cython": (f"{py3}-devel", f"{py3}-cython", "xxhash-devel", ),
             "lz4": ("pkgconfig(liblz4)", ),
             "brotli": ("pkgconfig(libbrotlidec)", "pkgconfig(libbrotlienc)", ),
             "zstd": ("pkgconfig(libzstd)", ),
@@ -1385,7 +1371,7 @@ def install_dev_env_command() -> "list[str]":
         if py3 == "python3":
             # we don't have a spec file for this one, can only install the default python3 package:
             flag_to_pkgs["printing"] = (f"{py3}-cups", )
-        return add_flags(["dnf", "install"], flag_to_pkgs)
+        return add_flags(["dnf", "install", f"{py3}-setuptools"], flag_to_pkgs)
     if is_DEB():
         flag_to_pkgs = {
             "modules": (
@@ -1419,7 +1405,7 @@ def install_dev_env_command() -> "list[str]":
             "qrencode": ("libqrencode-dev", ),
             "docs": ("pandoc", ),
         }
-        return add_flags(["apt", "install"], flag_to_pkgs)
+        return add_flags(["apt", "install", "python3-setuptools"], flag_to_pkgs)
     if is_Arch():
         flag_to_pkgs = {
             "modules": (
@@ -1428,7 +1414,7 @@ def install_dev_env_command() -> "list[str]":
                 "gcc", "make", "binutils", "patch", "fakeroot", "pkgconf",
             ),
             "crypto": ("python-cryptography", ),
-            "cython": ("cython", "python-setuptools", "xxhash", ),
+            "cython": ("cython", "xxhash", ),
             "lz4": ("lz4", ),
             "brotli": ("brotli", ),
             "zstd": ("zstd", ),
@@ -1466,7 +1452,7 @@ def install_dev_env_command() -> "list[str]":
             "sd_listen": ("systemd", ),
             "pam": ("pam", ),
         }
-        return add_flags(["pacman", "-S", "--needed"], flag_to_pkgs)
+        return add_flags(["pacman", "-S", "--needed", "python-setuptools"], flag_to_pkgs)
     distro = get_linux_distribution()
     print("'dev-env' subcommand is not supported on your distribution")
     print(" %s" % " ".join(distro))
@@ -1545,6 +1531,10 @@ def install_repo(repo_variant="") -> None:
 
 
 def show_help() -> None:
+    from setuptools import setup
+    if "--help-commands" in sys.argv:
+        setup(**setup_options)
+        return
     setup()
     print("Xpra specific build and install switches:")
     for x in SWITCHES:
@@ -1560,13 +1550,8 @@ def show_help() -> None:
     print("  --rpath=PATH")
 
 
-HELP = "-h" in sys.argv or "--help" in sys.argv
-if HELP:
+if "-h" in sys.argv or "--help" in sys.argv or "--help-commands" in sys.argv:
     show_help()
-    sys.exit(0)
-
-if "--help-commands" in sys.argv:
-    setup(**setup_options)
     sys.exit(0)
 
 if "doc" in sys.argv:
@@ -1626,10 +1611,17 @@ if sys.argv[1] == "unittests":
     os.execv("./tests/unittests/run", ["run"] + sys.argv[2:])
 assert "unittests" not in sys.argv, sys.argv
 
-if not HELP and "--help-commands" not in sys.argv and "clean" not in sys.argv and "sdist" not in sys.argv:
-    check_python_version()
+# Allow dev-env to install setuptools before we need it.
+try:
+    from setuptools import setup
+except ModuleNotFoundError as e:
+    if e.name != "setuptools":
+        raise
+    sys.exit("you must install setuptools to build xpra")
 
 if "clean" not in sys.argv and "sdist" not in sys.argv:
+    check_python_version()
+
     def show_switch_info() -> None:
         switches_info = {}
         for x in SWITCHES:
@@ -1728,7 +1720,7 @@ if not tk_client_ENABLED:
 
 
 # because of differences in how we specify packages and modules
-# for distutils / py2app and cx_freeze
+# for setuptools / py2app and cx_freeze
 # use the following functions, which should get the right
 # data in the global variables "packages", "modules" and "excludes"
 
@@ -2088,8 +2080,7 @@ def exec_pkgconfig(*pkgs_options, **ekw) -> dict:
             optimize = int(optimize)*3
         add_to_keywords(kw, 'extra_compile_args', f"-O{optimize}")
 
-    # for distros that don't patch distutils,
-    # we have to add the python cflags:
+    # Add Python's compiler flags on distributions that don't supply them:
     if not (is_RPM() or is_DEB()):    # noqa: E501
         # pylint: disable=import-outside-toplevel
         import sysconfig
@@ -3086,6 +3077,9 @@ else:
 
     # here, we override build and install so we can
     # generate /etc/xpra/conf.d/*.conf
+    from setuptools.command.build import build
+    from distutils.command.install_data import install_data
+
     class build_override(build):
         def run(self) -> None:
             build.run(self)
