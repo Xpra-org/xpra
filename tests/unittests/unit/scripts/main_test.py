@@ -5,6 +5,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import io
 import os
 import shlex
 import signal
@@ -34,6 +35,7 @@ from xpra.scripts.main import (
     configure_landlock,
     make_progress_process,
     _monitors_args,
+    run_stopexit,
 )
 from xpra.scripts.picker import find_session_by_name
 from xpra.scripts.args import find_mode_pos, strip_attach_extra_positional_args
@@ -699,6 +701,59 @@ class TestMain(unittest.TestCase):
         # no `decode` subsystem to start: the encoding subsystem loads them itself
         with self.assertRaises(InitInfo):
             handle_client_encoding_option(app, "nosuchencoding")
+
+
+class TestStopMultiple(unittest.TestCase):
+
+    def run_multiple(self, expected: int, *exit_codes, mode: str = "stop", all_displays: bool = False):
+        procs = []
+        for exit_code in exit_codes:
+            proc = Mock()
+            proc.poll.return_value = proc.returncode = exit_code
+            procs.append(proc)
+        clock = [0.0]
+
+        def sleep(delay: float) -> None:
+            clock[0] += delay
+
+        displays = [f":{10 + i}" for i in range(len(procs))]
+        opts = SimpleNamespace(socket_dirs=[], socket_dir="")
+        with patch("xpra.scripts.main.no_gtk"), \
+             patch("xpra.scripts.main.Popen", side_effect=procs) as popen, \
+             patch("xpra.scripts.main.monotonic", side_effect=lambda: clock[0]), \
+             patch("xpra.scripts.main.time.sleep", side_effect=sleep) as mock_sleep, \
+             patch("xpra.scripts.main.warn") as warn, \
+             patch("xpra.scripts.main.DotXpra") as dotxpra, \
+             patch("xpra.platform.paths.get_nodock_command", return_value=["xpra"]), \
+             patch("sys.stdout", io.StringIO()):
+            dotxpra.return_value.displays.return_value = displays
+            args = ["all"] if all_displays else displays
+            self.assertEqual(run_stopexit(mode, opts, args, []), expected)
+        self.assertEqual(popen.call_count, len(procs))
+        for proc in procs:
+            proc.kill.assert_not_called()
+            proc.terminate.assert_not_called()
+        return mock_sleep, warn
+
+    def test_all_complete(self):
+        sleep, warn = self.run_multiple(ExitCode.OK, 0, 0)
+        sleep.assert_not_called()
+        warn.assert_not_called()
+
+    def test_first_failure_is_returned(self):
+        self.run_multiple(ExitCode.UNSUPPORTED, 0, ExitCode.UNSUPPORTED, ExitCode.CONNECTION_LOST)
+
+    def test_exit_all_returns_failure(self):
+        self.run_multiple(ExitCode.CONNECTION_LOST, 0, ExitCode.CONNECTION_LOST, mode="exit", all_displays=True)
+
+    def test_timeout_lists_pending_displays(self):
+        sleep, warn = self.run_multiple(ExitCode.TIMEOUT, 0, None, None)
+        self.assertLess(sleep.call_count, 110)
+        warn.assert_called_once()
+        message = warn.call_args.args[0]
+        self.assertIn(":11", message)
+        self.assertIn(":12", message)
+        self.assertNotIn(":10", message)
 
 
 def main():

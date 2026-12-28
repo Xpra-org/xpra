@@ -2891,7 +2891,7 @@ def run_stopexit(mode: str, opts, extra_args: list[str], cmdline: list[str]) -> 
     assert mode in ("stop", "exit")
     no_gtk()
 
-    def multimode(displays: list[str]) -> int:
+    def multimode(displays: list[str]) -> ExitValue:
         sys.stdout.write(f"Trying to {mode} {len(displays)} displays:\n")
         sys.stdout.write(" %s\n" % csv(displays))
         procs = []
@@ -2909,12 +2909,16 @@ def run_stopexit(mode: str, opts, extra_args: list[str], cmdline: list[str]) -> 
         for display in displays:
             dcmd = cmd + [display]
             proc = Popen(dcmd)
-            procs.append(proc)
+            procs.append((display, proc))
         start = monotonic()
-        live = procs
-        while monotonic() - start < 10 and live:
-            live = [x for x in procs if x.poll() is None]
-        return 0
+        while live := [display for display, proc in procs if proc.poll() is None]:
+            if monotonic() - start >= 10:
+                # don't kill them: they may still complete
+                warn(f"Warning: timed out waiting for {mode!r} to complete on: {csv(live)}")
+                return ExitCode.TIMEOUT
+            time.sleep(0.1)
+        # the first failure, if any:
+        return next((proc.returncode for _, proc in procs if proc.returncode), ExitCode.OK)
 
     if len(extra_args) == 1 and extra_args[0] == "all":
         # stop or exit all
