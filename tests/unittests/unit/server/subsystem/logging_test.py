@@ -75,7 +75,10 @@ class InputMixinTest(ServerMixinTest):
     def test_disconnect_stops_capture(self) -> None:
         from xpra import log
         saved = log.global_logging_handler
-        manager = logging.LoggingManager(FakeServerBase())
+        server = FakeServerBase()
+        # needed when the log messages are not silenced (`XPRA_TEST_DEBUG=1`):
+        server.get_server_source = lambda _proto: None
+        manager = logging.LoggingManager(server)
         opts = AdHocStruct()
         opts.remote_logging = "send"
         manager.init(opts)
