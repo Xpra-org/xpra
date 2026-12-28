@@ -177,7 +177,8 @@ class ReceiveChunkState(ChunkState):
 
 @dataclass
 class SendChunkState(ChunkState):
-    data: bytes
+    # what is left to send: a view, so that removing a chunk does not copy the rest
+    data: SizedBuffer
     chunk_size: int
     timer: int
     chunk: int
@@ -1365,7 +1366,7 @@ class FileTransferHandler(FileTransferAttributes):
             timer = GLib.timeout_add(CHUNK_TIMEOUT, self._check_chunk_sending, chunk_id, chunk_no)
             self.send_chunks_in_progress[chunk_id] = SendChunkState(
                 start=start, send_id=send_id, filesize=filesize,
-                data=data, chunk_size=chunk_size, timer=timer, chunk=chunk_no,
+                data=memoryview(data), chunk_size=chunk_size, timer=timer, chunk=chunk_no,
             )
             cdata = b""
             filelog("using chunks, sending initial file-chunk-id=%s, for chunk size=%s",
@@ -1453,7 +1454,7 @@ class FileTransferHandler(FileTransferAttributes):
             return
         assert chunk_size > 0
         # carve out another chunk:
-        cdata = self.compressed_wrapper("file-data", chunk_state.data[:chunk_size])
+        cdata = self.compressed_wrapper("file-data", bytes(chunk_state.data[:chunk_size]))
         chunk_state.data = chunk_state.data[chunk_size:]
         chunk += 1
         chunk_state.chunk = chunk

@@ -1739,6 +1739,26 @@ class TestProcessFileAckChunk(unittest.TestCase):
         assert any(p[0] == FILE_SEND_CHUNK for p in h.sent)
         assert state.chunk == 1
 
+    def test_the_rest_is_not_copied(self):
+        # removing a chunk from the start of `bytes` copies everything that is left,
+        # and doing this for every chunk takes minutes with files of a few hundred megabytes
+        h = _FullHandler()
+        h.file_chunks = h.remote_file_chunks = 1000
+        data = os.urandom(4500)
+        with patch("xpra.net.file_transfer.GLib") as mock_glib:
+            mock_glib.timeout_add.return_value = 1
+            self.assertTrue(h.do_send_file("payload.bin", "", data, len(data), send_id="sc5"))
+            chunk_id, state = next(iter(h.send_chunks_in_progress.items()))
+            received = b""
+            for chunk in range(5):
+                self.assertIs(state.data.obj, data)
+                h._process_ack_chunk(Packet("file-ack-chunk", chunk_id, True, "", chunk))
+                _packet_type, _chunk_id, _chunk, cdata, has_more = h.sent[-1]
+                self.assertIsInstance(cdata.data, bytes)
+                self.assertEqual(has_more, chunk < 4)
+                received += cdata.data
+        self.assertEqual(received, data)
+
 
 class _LoopbackHandler(_FullHandler):
 
