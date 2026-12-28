@@ -429,7 +429,6 @@ class TopSessionClient(InfoTimerClient):
 
     def server_connection_established(self, caps: typedict) -> bool:
         self.log(f"server_connection_established({caps!r})")
-        self.log("traceback: " + str(traceback.extract_stack()))
         # curses loads the terminal description, which the parse thread's seccomp filter does not allow:
         self.idle_add(self.setup)
         self.update_screen()
