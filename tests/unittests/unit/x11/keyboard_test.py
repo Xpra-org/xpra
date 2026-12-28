@@ -672,7 +672,8 @@ class TestX11Keyboard(ServerTestUtil):
 
     def test_modifier_client_keycodes(self):
         # the modifier definitions we send to the clients must use the client's own keycodes:
-        from xpra.x11.xkbhelper import do_set_keymap
+        from xpra.x11.xkbhelper import do_set_keymap, get_keycode_mappings
+        from xpra.x11.bindings.keyboard import X11KeyboardBindings  #@UnresolvedImport
         from xpra.x11.server.keyboard_config import KeyboardConfig
         # ie: macos keycodes
         client_keys = {
@@ -693,6 +694,18 @@ class TestX11Keyboard(ServerTestUtil):
         for modifier, keydefs in definitions.items():
             for keycode, keysym in keydefs:
                 self.assertIn(keycode, (0, client_keys.get(keysym, ("", 0))[1]), f"{keysym} for {modifier}")
+        # older versions of xkeyboard-config have `Meta_L` and `Meta_R` on the `Alt` keys:
+
+        def set_shared_keymap(*args) -> None:
+            do_set_keymap(*args)
+            for alt, meta in (("Alt_L", "Meta_L"), ("Alt_R", "Meta_R")):
+                server_keycode = next(k for k, keysyms in get_keycode_mappings().items() if keysyms[0] == alt)
+                X11KeyboardBindings().set_xmodmap([("keycode", server_keycode, [alt, meta])])
+
+        with patch("xpra.x11.server.keyboard_config.do_set_keymap", set_shared_keymap):
+            config.set_keymap()
+        for keysym, (modifier, keycode) in client_keys.items():
+            self.assertIn((keycode, keysym), config.modifier_client_keycodes[modifier])
         # native X11 clients can use the same keycodes as the server, or different ones:
         for control_keycode in (37, 97):
             config = KeyboardConfig()
