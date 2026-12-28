@@ -170,6 +170,9 @@ def encode(coding: str, image: ImageWrapper, options: typedict) -> tuple[str, Co
         # calls below will not convert and modify the data in place,
         # and we save the compressed data then discard the image
         im = Image.frombuffer(rgb, (w, h), pixels, "raw", pil_import_format, rowstride, 1)
+        if im.mode != rgb:
+            # `frombuffer` maps `RGBX` pixels as they are, in a mode which png cannot save:
+            im = im.convert(rgb)
     except Exception as e:
         log("Image.frombuffer%s", (
             rgb, (w, h), len(pixels),
