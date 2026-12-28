@@ -226,7 +226,7 @@ def collect_defaults_context() -> DefaultsContext:
         seccomp=get_default_seccomp(), uid=getuid(), gid=getgid(), audio_support=has_audio_support(),
         socket_dirs=unexpand_all(get_socket_dirs()), client_socket_dirs=unexpand_all(get_client_socket_dirs()),
         remote_xpra=get_remote_run_xpra_scripts(), key_shortcuts=get_default_key_shortcuts(),
-        start_env=get_default_env(), env=get_default_start_env(),
+        start_env=get_default_start_env(), env=get_default_env(),
     )
 
 
