@@ -10,7 +10,7 @@ from typing import Any
 from collections.abc import Callable, Sequence
 
 from xpra.common import SizedBuffer
-from xpra.util.str_fn import csv, strtobytes, hexstr, memoryview_to_bytes
+from xpra.util.str_fn import csv, strtobytes, hexstr, memoryview_to_bytes, obsc
 from xpra.util.env import envint
 from xpra.log import Logger
 
@@ -129,15 +129,13 @@ def gendigest(digest: str, password_in, salt_in: SizedBuffer) -> bytes:
 
 
 def verify_digest(digest: str, password: str, salt, challenge_response: bytes) -> bool:
-    log("verify_digest%s", (digest, "..", salt, challenge_response))
+    log("verify_digest%s", (digest, "..", salt, obsc(challenge_response)))
     if not (digest and password and salt and challenge_response):
         log("digest: missing argument")
         return False
     verify = gendigest(digest, password, salt)
     verified = hmac.compare_digest(verify, challenge_response)
-    log("verify_digest(..) %r vs %r", verify, challenge_response)
-    if not verified:
-        log(f"expected {verify!r} but got {challenge_response!r}")
+    log("verify_digest(..) %r vs %r: %s", obsc(verify), obsc(challenge_response), verified)
     return verified
 
 

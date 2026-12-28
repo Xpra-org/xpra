@@ -30,7 +30,7 @@ from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.scripts.parsing import parse_display_name
 from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.stub import StubSubsystem
-from xpra.util.str_fn import redact_uri
+from xpra.util.str_fn import obsc_caps, redact_uri
 from xpra.util.thread import start_thread
 from xpra.util.version import get_version_info
 from xpra.log import Logger
@@ -331,7 +331,7 @@ class RegisterSubsystem(StubSubsystem):
             hello["challenge_response"] = challenge_response
             if client_salt:
                 hello["challenge_client_salt"] = client_salt
-        log("register: sending hello %s", hello)
+        log("register: sending hello %s", obsc_caps(hello))
         proto.send_now(Packet(HELLO, hello))
 
     def make_proxy_hello(self) -> dict[str, Any]:

@@ -38,7 +38,7 @@ from xpra.util.io import stderr_print
 from xpra.util.objects import typedict, merge_dicts
 from xpra.util.str_fn import (
     Ellipsizer, repr_ellipsized, print_nested_dict,
-    bytestostr, hexstr,
+    bytestostr, obsc_caps,
 )
 from xpra.util.env import envbool
 from xpra.exit_codes import ExitCode, ExitValue, exit_str
@@ -348,10 +348,10 @@ class XpraClientBase(PacketDispatcher):
             hello["challenge_padding"] = get_salt(max(32, 512 - len(challenge_response)))
             if client_salt:
                 hello["challenge_client_salt"] = client_salt
-        log("send_hello(%s) packet=%s", hexstr(challenge_response or ""), hello)
+        log("send_hello(..) packet=%s", obsc_caps(hello))
         if LOG_HELLO:
             netlog.info("sending hello:")
-            print_nested_dict(hello, print_fn=netlog.info)
+            print_nested_dict(obsc_caps(hello), print_fn=netlog.info)
         self.send(HELLO, hello)
         self.cancel_verify_connected_timer()
         self.schedule_verify_connected()

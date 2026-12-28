@@ -18,7 +18,7 @@ class Authenticator(FileAuthenticatorBase):
     def authenticate_hmac(self, caps: typedict) -> bool:
         challenge_response = caps.bytesget("challenge_response")
         client_salt = caps.strget("challenge_client_salt")
-        log(f"file_auth.authenticate_hmac challenge-response={challenge_response!r}, client-salt={client_salt!r}")
+        log(f"file_auth.authenticate_hmac challenge-response={obsc(challenge_response)!r}, client-salt={client_salt!r}")
         if not self.salt:
             log.error("Error: illegal challenge response received - salt cleared or unset")
             return False

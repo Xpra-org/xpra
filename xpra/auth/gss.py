@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 from xpra.os_util import POSIX, getuid
 from xpra.util.io import stderr_print
+from xpra.util.str_fn import obsc
 from xpra.auth.sys_auth_base import SysAuthenticator, authenticate_value, log
 from xpra.auth.common import check_kerberos_principal
 from xpra.net.digest import get_salt
@@ -48,7 +49,7 @@ class Authenticator(SysAuthenticator):
         return self.salt, f"gss:{self.service}"
 
     def check(self, token: bytes) -> bool:
-        log("check(%s)", repr(token))
+        log("check(%r)", obsc(token))
         if self.is_challenge_missing():
             return False
         if POSIX and self.pw is None:

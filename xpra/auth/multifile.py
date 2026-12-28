@@ -10,6 +10,7 @@ from xpra.auth.common import SessionData, AuthLine, parse_filedata
 from xpra.auth.file_auth_base import log, FileAuthenticatorBase
 from xpra.auth.sys_auth_base import DUMMY_PASSWORD
 from xpra.util.objects import typedict
+from xpra.util.str_fn import obsc
 from xpra.net.digest import verify_digest
 
 
@@ -40,7 +41,7 @@ class Authenticator(FileAuthenticatorBase):
     def authenticate_hmac(self, caps: typedict) -> bool:
         challenge_response = caps.bytesget("challenge_response")
         client_salt = caps.bytesget("challenge_client_salt")
-        log(f"multifile_auth.authenticate_hmac challenge-response={challenge_response!r}, client-salt={client_salt!r}")
+        log(f"multifile_auth.authenticate_hmac challenge-response={obsc(challenge_response)!r}, client-salt={client_salt!r}")
         self.sessions = None
         if not self.salt:
             log.error("Error: illegal challenge response received - salt cleared or unset")

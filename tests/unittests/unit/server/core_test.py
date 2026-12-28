@@ -160,6 +160,17 @@ class TestServerCore(unittest.TestCase):
         init_connection_state(proto)
         return server, network, proto
 
+    def test_challenge_response_not_logged(self):
+        for log_hello in (False, True):
+            server = Mock(compression_level=0)
+            proto = Mock()
+            init_connection_state(proto)
+            packet = Packet("hello", {"username": "foo", "challenge_response": b"secret"})
+            with patch("xpra.server.core.LOG_HELLO", log_hello), patch("xpra.server.core.authlog") as log:
+                ServerCore._process_hello(server, proto, packet)
+            self.assertIn("foo", str(log.mock_calls))
+            self.assertNotIn("secret", str(log.mock_calls))
+
     def test_hello_flood_spawns_one_authentication_at_a_time(self):
         # a flood of `hello` packets must not spawn an unbounded number of
         # `verify_auth` threads: once one authentication is pending, further

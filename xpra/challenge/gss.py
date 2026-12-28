@@ -6,7 +6,7 @@
 import os
 
 from xpra.challenge.handler import AuthenticationHandler
-from xpra.util.str_fn import csv
+from xpra.util.str_fn import csv, obsc
 from xpra.os_util import OSX
 from xpra.log import Logger
 
@@ -60,5 +60,5 @@ class Handler(AuthenticationHandler):
             for x in str(e).split(":", 2):
                 log.error(" %s", x.lstrip(" "))
             return None
-        log("gss token=%s", repr(token))
+        log("gss token=%r", obsc(token))
         return token

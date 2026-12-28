@@ -209,7 +209,7 @@ class SysAuthenticatorBase:
     def authenticate_hmac(self, caps: typedict) -> bool:
         challenge_response = caps.bytesget("challenge_response")
         client_salt = caps.strget("challenge_client_salt")
-        log("sys_auth_base.authenticate_hmac(%r, %r)", challenge_response, client_salt)
+        log("sys_auth_base.authenticate_hmac(%r, %r)", obsc(challenge_response), client_salt)
         if not self.salt:
             log.error("Error: illegal challenge response received - salt cleared or unset")
             return False

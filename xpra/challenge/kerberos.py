@@ -6,7 +6,7 @@
 import os
 
 from xpra.challenge.handler import AuthenticationHandler
-from xpra.util.str_fn import csv
+from xpra.util.str_fn import csv, obsc
 from xpra.os_util import WIN32
 from xpra.log import Logger
 
@@ -80,5 +80,5 @@ class Handler(AuthenticationHandler):
             log_kerberos_exception(e)
             return None
         token = kerberos.authGSSClientResponse(ctx)  # @UndefinedVariable
-        log("kerberos token=%s", token)
+        log("kerberos token=%s", obsc(token))
         return token

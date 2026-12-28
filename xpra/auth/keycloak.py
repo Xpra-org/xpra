@@ -36,7 +36,7 @@ from urllib.parse import urlsplit
 from xpra.auth.sys_auth_base import SysAuthenticator, log
 from xpra.util.env import envbool, envint
 from xpra.util.parsing import TRUE_OPTIONS
-from xpra.util.str_fn import single_line
+from xpra.util.str_fn import obsc, single_line
 
 KEYCLOAK_SERVER_URL = os.environ.get("XPRA_KEYCLOAK_SERVER_URL", "https://localhost:8080/auth/")
 KEYCLOAK_REALM_NAME = os.environ.get("XPRA_KEYCLOAK_REALM_NAME", "example_realm")
@@ -192,7 +192,7 @@ class Authenticator(SysAuthenticator):
         return self.salt, "keycloak"
 
     def check(self, response_json: bytes) -> bool:
-        log(f"check({response_json!r})")
+        log(f"check({obsc(response_json)!r})")
         if self.is_challenge_missing():
             return False
         if not response_json:
@@ -205,18 +205,15 @@ class Authenticator(SysAuthenticator):
         except (json.JSONDecodeError, TypeError):
             log.error("Error: keycloak authentication failed")
             log.error(" invalid response received from authorization endpoint")
-            log("failed to parse json: %r", response_json, exc_info=True)
+            log("failed to parse json: %r", obsc(response_json), exc_info=True)
             return False
-        log(f"json.loads({response_json!r})={response!r}")
 
         if not isinstance(response, dict):
             log.error("Error: keycloak authentication failed")
             log.error(" invalid response received from authorization endpoint")
             log("response is of type %r but dict type is required", type(response))
-            log("failed to load response %r", response)
             return False
 
-        log("check(%r)", response)
         auth_code = response.get("code")
         error = response.get("error")
 

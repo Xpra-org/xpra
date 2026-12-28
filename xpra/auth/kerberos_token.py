@@ -12,6 +12,7 @@ from xpra.auth.common import check_kerberos_principal
 from xpra.net.digest import get_salt
 from xpra.os_util import POSIX, WIN32, getuid
 from xpra.util.io import stderr_print
+from xpra.util.str_fn import obsc
 
 
 class Authenticator(SysAuthenticator):
@@ -46,7 +47,7 @@ class Authenticator(SysAuthenticator):
         return self.salt, f"kerberos:{self.service}"
 
     def check_password(self, token: str) -> bool:
-        log("check(%r)", token)
+        log("check(%r)", obsc(token))
         if self.is_challenge_missing():
             return False
         if POSIX and self.pw is None:

@@ -87,6 +87,14 @@ def obsc(v) -> str:
     return v
 
 
+def obsc_caps(caps: dict) -> dict:
+    """
+    Return a copy of the `hello` capabilities which is suitable for logging:
+    with `xor`, the challenge response and the salts are enough to recover the password.
+    """
+    return {k: obsc(v) if bytestostr(k) == "challenge_response" else v for k, v in caps.items()}
+
+
 def redact_uri(uri: str) -> str:
     """
     Return a copy of `uri` which is suitable for logging, error messages and `xpra info`:

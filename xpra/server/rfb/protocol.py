@@ -6,7 +6,7 @@
 import struct
 
 from xpra.util.objects import typedict
-from xpra.util.str_fn import strtobytes, hexstr, csv
+from xpra.util.str_fn import strtobytes, hexstr, csv, obsc
 from xpra.net.rfb.protocol import RFBProtocol, READ_BUFFER_SIZE
 from xpra.net.rfb.const import RFBAuth, RFBVeNCrypt, AUTH_STR, VENCRYPT_STR, CLIENT_INIT
 from xpra.log import Logger
@@ -207,7 +207,7 @@ class RFBServerProtocol(RFBProtocol):
         self.send(self._challenge)
 
     def _parse_challenge(self, response) -> int:
-        authlog("parse_challenge(%s)", hexstr(response))
+        authlog("parse_challenge(%s)", obsc(hexstr(response)))
         if len(response) < 16:
             return 0
         assert self._authenticator

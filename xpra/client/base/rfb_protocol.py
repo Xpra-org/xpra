@@ -18,7 +18,7 @@ from xpra.net.rfb.const import (
     CLIENT_INIT, PIXEL_FORMAT, AUTH_STR, VENCRYPT_STR, SERVER_PACKET_TYPE_STR, ENCODING_STR, RFB_KEYS,
 )
 from xpra.util.objects import Scheduler, typedict
-from xpra.util.str_fn import csv, hexstr, bytestostr, Ellipsizer
+from xpra.util.str_fn import csv, hexstr, bytestostr, obsc, Ellipsizer
 from xpra.net.packet_type import CLIPBOARD_DATA, HELLO
 from xpra.log import Logger
 
@@ -480,7 +480,7 @@ class RFBClientProtocol(RFBProtocol):
         return 16
 
     def send_challenge_reply(self, challenge_response) -> None:
-        log("send_challenge_reply(%s)", challenge_response)
+        log("send_challenge_reply(%s)", obsc(challenge_response))
         self._packet_parser = self._parse_security_result
         import binascii  # pylint: disable=import-outside-toplevel
         self.send(binascii.unhexlify(challenge_response))

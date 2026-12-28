@@ -11,7 +11,7 @@ from xpra.util.screen import log_screen_sizes, MonitorLayout, combine_monitor_la
 from xpra.util.str_fn import (
     std, alnum, nonl, pver,
     single_line, clean_text, truncate, ascii_lower,
-    obsc, redact_uri, csv, is_valid_hostname,
+    obsc, obsc_caps, redact_uri, csv, is_valid_hostname,
     ellipsize, repr_ellipsized, Ellipsizer,
     decode_str,
     sort_human, sorted_nicely,
@@ -313,6 +313,13 @@ class TestObsc(unittest.TestCase):
         with OSEnvContext():
             os.environ["XPRA_OBSCURE_PASSWORDS"] = "0"
             self.assertEqual(obsc("secret"), "secret")
+
+    def test_caps(self):
+        caps = {"username": "foo", "challenge_response": b"secret", "challenge_client_salt": b"salt"}
+        self.assertEqual(obsc_caps(caps), caps | {"challenge_response": "******"})
+        self.assertEqual(caps["challenge_response"], b"secret")
+        # some peers may send the keys as bytes, and the values can be anything:
+        self.assertEqual(obsc_caps({b"challenge_response": 12}), {b"challenge_response": "**"})
 
 
 class TestRedactURI(unittest.TestCase):
