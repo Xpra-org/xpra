@@ -193,6 +193,25 @@ def redact_key(display_name: str) -> str:
     return re.sub(r"(keydata=)[^&,#;]*", r"\1***", display_name)
 
 
+def redact_args(args: Sequence[str]) -> list[str]:
+    """ A copy of the command line for bug reports: hides the passwords, the keys and the options of the URIs """
+    redacted: list[str] = []
+    is_password = False
+    for arg in args:
+        option, sep, value = arg.partition("=") if arg.startswith("--") else ("", "", arg)
+        # ie: `--ssl-key-password=secret` or `--ssl-key-password secret`
+        if value and (is_password or option.endswith("-password")):
+            value = "***"
+        elif "://" in value or "@" in value:
+            value = redact_uri(value)
+        # ie: `--bind-tcp=0.0.0.0:10000,auth=password,value=secret` or `--env=XPRA_PASSWORD=secret`
+        value = re.sub(r"(?i)((?:keydata|encryption_key|password|secret|secret_key|token|value)=)[^&,#;]*",
+                       r"\1***", value)
+        redacted.append(option + sep + value)
+        is_password = option.endswith("-password") and not sep
+    return redacted
+
+
 def redact_desc(desc: dict[str, Any]) -> dict[str, Any]:
     """ A copy of the connection description for the error messages: only the passwords are hidden """
 

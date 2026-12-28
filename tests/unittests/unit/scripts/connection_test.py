@@ -180,6 +180,31 @@ class ConnectionGrammarTest(unittest.TestCase):
         desc = {"display_name": ":10", "type": "socket", "local": True, "display": "10", "socket_path": "/run/xpra/10", "password": ""}
         self.assertEqual(connection.redact_desc(desc), desc)
 
+    def test_redact_args(self):
+        for args, expected in (
+            (("tcp://bob:hunter2@host:10000/10?quality=10", ), ["tcp://bob:***@host:10000/10?.."]),
+            (("tcp/bob:hunter2@host:10000/10", ), ["tcp/bob:***@host:10000/10"]),
+            (("tcp://host/?encryption=AES&keydata=hunter2", ), ["tcp://host/?.."]),
+            (("--proxy=ssh://bob:hunter2@gw", ), ["--proxy=ssh://bob:***@gw"]),
+            (("--ssl-key-password=hunter2", "--ssl=on"), ["--ssl-key-password=***", "--ssl=on"]),
+            (("--ssl-key-password", "hunter2", ":10"), ["--ssl-key-password", "***", ":10"]),
+            (("--env=XPRA_PASSWORD=hunter2", ), ["--env=XPRA_PASSWORD=***"]),
+            (("--env", "XPRA_ENCRYPTION_KEY=hunter2"), ["--env", "XPRA_ENCRYPTION_KEY=***"]),
+            (("--bind-tcp=0.0.0.0:10000,auth=password,value=hunter2,encryption=AES,keydata=hunter3,padding=1", ),
+             ["--bind-tcp=0.0.0.0:10000,auth=password,value=***,encryption=AES,keydata=***,padding=1"]),
+            (("--tcp-auth=otp,secret=hunter2", ), ["--tcp-auth=otp,secret=***"]),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(connection.redact_args(args), expected)
+        # everything else is preserved:
+        args = [
+            "/usr/bin/xpra", "attach", ":10", "ssh://bob@host:22/10", "session.xpra", "-d", "network,auth", "", "--",
+            "--password-file=/home/bob/password.txt", "--password-file", "/home/bob/password.txt", "--ssl-key-password=",
+            "--bind-tcp=0.0.0.0:10000,auth=file,filename=password.txt", "--speaker-codec=opus,mp3", "--quality=10",
+            "--start=xterm -e ssh bob@host", "--env=NAME=1", "--key-shortcut=Meta+Shift+F1:show_menu",
+        ]
+        self.assertEqual(connection.redact_args(args), args)
+
     def test_import_without_transports_or_cli(self):
         code = '''
 import sys

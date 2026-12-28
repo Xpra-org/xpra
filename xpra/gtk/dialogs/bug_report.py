@@ -150,8 +150,10 @@ class BugReport:
         def get_sys_info() -> dict[str, Any]:
             from xpra.platform.info import get_user_info
             from xpra.config.io import read_xpra_defaults
+            from xpra.scripts.connection import redact_args
+            from xpra.util.system import get_env_info
             return {
-                "argv": sys.argv,
+                "argv": redact_args(sys.argv),
                 "path": sys.path,
                 "exec_prefix": sys.exec_prefix,
                 "executable": sys.executable,
@@ -163,7 +165,7 @@ class BugReport:
                 "gui": get_gui_info(),
                 "display": get_display_info(),
                 "user": get_user_info(),
-                "env": os.environ,
+                "env": get_env_info(),
                 "config": read_xpra_defaults(),
             }
 
