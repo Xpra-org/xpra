@@ -63,6 +63,7 @@ class TestPillow(unittest.TestCase):
             "BGRA": 32,
             "BGR565": 16,
             "RLE8": 8,
+            "RGBX": 32,
         }.items():
             for encoding in get_encodings():
                 if encoding=="jpeg" and pixel_format!="BGRA":
