@@ -388,6 +388,11 @@ Ping timestamps use the sender's monotonic clock and are correlation values,
 not wall-clock time. Load values are scaled by 1000. A negative latency means
 unknown.
 
+Clients that advertise `events: true` receive `server-event` packets after the
+server's `hello`. The `suspend` event means the server host is going to sleep or
+its screensaver has started; `resume` means it has woken up or the screensaver
+has stopped. Both events have no values.
+
 `setting-change` is bidirectional, but asymmetric. A server MAY send any
 setting. A server MUST apply an allow-list to the settings a client is permitted
 to change, and MUST ignore any setting outside it. That allow-list holds
