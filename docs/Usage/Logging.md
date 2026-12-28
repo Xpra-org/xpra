@@ -36,6 +36,11 @@ xpra seamless :10 -d all,-window,-focus
 ```
 </details>
 
+> **Warning:** the `auth` category, which is included in `all`, logs the challenge responses, salts and tokens
+> used for authentication. With the modules that need the actual password (ie: `pam`, `ldap`, `win32`),
+> this is enough to recover it. Only use it to debug authentication problems, avoid it in production,
+> and treat the log output as a secret.
+
 ***
 
 Each logging category can also be enabled using environment variables. \

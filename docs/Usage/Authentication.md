@@ -19,6 +19,9 @@ When using [SSH](../Network/SSH.md) to connect to a server, [encryption](../Netw
 
 </div>
 
+The examples below use `-d auth` to help with debugging. This logs authentication data and should not be used
+in production, see [logging categories](Logging.md#logging-categories).
+
 Starting with version 6.5, options for individual authentication modules are specified using brackets:
 `auth=MODULE(option=value,...)`. \
 ie for starting a [seamless](Seamless.md) server with a `TCP` socket protected by a password stored in a `file`:

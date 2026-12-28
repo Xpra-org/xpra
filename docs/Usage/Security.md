@@ -122,6 +122,7 @@ Each connection can also combine any number of [authentication modules](./Authen
 Debugging tools and diagnostics can sometimes be at odds with good security practices. When that happens, we usually [err on the side of caution](https://github.com/Xpra-org/xpra/issues/1939) but not always when it affects usability: [http scripts information disclosure](https://github.com/Xpra-org/xpra/pull/3156)
 The extensive [debug logging](Logging.md) capabilities normally obfuscate sensitive information like passwords and keys,
 but it may still be possible to glean enough data to be present a real risk. A good preventative measure is to disable remote logging and turn off the server's control channel (#3573).
+The `auth` category does log authentication data, see [logging categories](Logging.md#logging-categories).
 The xpra shell is a very powerful debugging feature which allows full access to all the data structures held in the client and server. It is disabled by default.
 
 ### Malicious clients and servers
