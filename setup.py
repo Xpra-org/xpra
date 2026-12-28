@@ -3077,8 +3077,8 @@ else:
 
     # here, we override build and install so we can
     # generate /etc/xpra/conf.d/*.conf
+    from setuptools import Distribution
     from setuptools.command.build import build
-    from distutils.command.install_data import install_data
 
     class build_override(build):
         def run(self) -> None:
@@ -3093,11 +3093,11 @@ else:
                 build_base = self.build_base
             build_xpra_conf(build_base)
 
-    class install_data_override(install_data):
+    # Setuptools provides install_data through its command registry.
+    class install_data_override(Distribution().get_command_class("install_data")):
 
         def finalize_options(self) -> None:
-            self.install_base = self.install_platbase = None
-            install_data.finalize_options(self)
+            super().finalize_options()
             self.actual_install_dir = self._get_install_dir()
             self.actual_root_prefix = self._get_root_prefix()
 
@@ -3156,7 +3156,7 @@ else:
 
         def run(self) -> None:
             if not self.install_dir.endswith("egg"):
-                install_data.run(self)
+                super().run()
             print("install_data_override.run()")
 
             if printing_ENABLED and POSIX:
