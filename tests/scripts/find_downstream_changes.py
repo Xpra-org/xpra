@@ -1301,7 +1301,9 @@ def cmd_scan(args, repo: Repo, registry: Registry) -> int:
     if args.top:
         found = found[:args.top]
     out = Path(args.out).expanduser() if args.out else cache / "report"
-    write_patches(found, ctx, out)
+    out.mkdir(parents=True, exist_ok=True)
+    if not args.no_patches:
+        write_patches(found, ctx, out)
     report = write_report(found, stats, registry, state, ctx, out, new_keys, hidden)
     log("")
     log(f"{len(found)} candidates ({len(new_keys)} new) -> {report}")
@@ -1388,6 +1390,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--top", type=int, default=0, help="only report the N best candidates")
         p.add_argument("--summary", type=int, default=25, help="how many lines to print at the end")
         p.add_argument("--all", action="store_true", help="include candidates triaged away")
+        p.add_argument("--no-patches", action="store_true",
+                       help="only write the report: the patch files of a full scan can use hundreds of MB")
 
     run_parser = sub.add_parser("run", help="discover, fetch and scan (the default)")
     for add in (add_discover_args, add_fetch_args, add_scan_args):
