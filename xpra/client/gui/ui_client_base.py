@@ -66,6 +66,7 @@ SUBSYSTEM_SETTINGS = {
     "clipboard": TOGGLE_SETTING_TYPES,
     "clipboard-direction": str,
     "cursors": TOGGLE_SETTING_TYPES,
+    "keyboard-modifier-keycodes": dict,
     "menu": dict,
     "start-new-commands": TOGGLE_SETTING_TYPES,
     "webcam": TOGGLE_SETTING_TYPES,
@@ -471,7 +472,7 @@ class UIXpraClient(XpraClientBase):
             setattr(self, "server_%s" % setting.replace("-", "_"), value)
         log("_process_setting_change: %s=%s", setting, Ellipsizer(value))
         # these are too big to log
-        if setting not in ("menu", "monitors", "ibus-layouts"):
+        if setting not in ("menu", "monitors", "ibus-layouts", "keyboard-modifier-keycodes"):
             log.info("server setting changed: %s=%s", setting, repr_ellipsized(value))
         self.server_setting_changed(setting, value)
 

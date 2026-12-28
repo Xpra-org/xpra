@@ -54,6 +54,15 @@ class KeyboardClient(StubClientSubsystem):
         # win32 global low-level keyboard hook:
         self._win32_keyboard_hook = None
 
+    def init(self, opts) -> None:
+        # the server can only send these definitions once it has received our keymap,
+        # which is after the `hello` with `DELAY_KEYBOARD_DATA`:
+        self.on_server_setting_changed("keyboard-modifier-keycodes", self.modifier_keycodes_changed)
+
+    def modifier_keycodes_changed(self, _setting: str, modifier_keycodes: dict) -> None:
+        if self.helper:
+            self.helper.set_modifier_mappings(modifier_keycodes)
+
     def init_ui(self, opts) -> None:
         send_keyboard = noop
         if not self.client.readonly:

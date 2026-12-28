@@ -66,6 +66,12 @@ to which modifier, by default: `Shift_L` and `Shift_R` → `shift`, `Caps_Lock` 
 `ISO_Level3_Shift` and `Mode_switch` → `mod5`. The server makes its own modifier
 state match the list it receives with each key and pointer event.
 
+X11 servers tell the client which keys they have mapped to each modifier using `modifier_keycodes`,
+ie: `{"control": [(37, "Control_L"), ("Control_R", 0)]}`. Each key is either a `(keycode, keysym)` pair,
+using the client's own keycode or `0` if there isn't one, or a `(keysym, level)` pair without any keycode.
+This is a `hello` capability if the client's `hello` contained the full keymap,
+and the server also sends it as a `keyboard-modifier-keycodes` `setting-change` each time it applies a keymap from a `keyboard-config` packet.
+
 
 <div class="docs-section-heading" markdown="1">
 

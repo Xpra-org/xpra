@@ -120,6 +120,21 @@ class ServerSettingTest(unittest.TestCase):
         self.check_setting(TestDisplayClient, "monitors", caps, (monitors, {}), lambda s: s.server_monitors, desktop_scaling="no")
         self.check_setting(TestDisplayClient, "randr", caps, (False, True), lambda s: s.server_randr, desktop_scaling="no")
 
+    def test_modifier_keycodes(self):
+        from xpra.client.subsystem.keyboard import KeyboardClient
+        from xpra.platform.keyboard_base import KeyboardBase
+        client, subsystem = make_subsystem(KeyboardClient)
+        definitions = {"control": ((37, "Control_L"), ), "mod1": ((64, "Alt_L"), (0, "Meta_L"))}
+        # ignored without a keyboard helper:
+        client.setting_change("keyboard-modifier-keycodes", definitions)
+        keyboard = subsystem.helper = KeyboardBase()
+        # the server does not have the definitions yet when it sends its `hello`:
+        subsystem.parse_server_capabilities(typedict({"keyboard": True}))
+        self.assertEqual(keyboard.modifier_keys, {})
+        client.setting_change("keyboard-modifier-keycodes", definitions)
+        self.assertEqual(keyboard.modifier_keys, {"Control_L": "control", "Alt_L": "mod1", "Meta_L": "mod1"})
+        self.assertEqual(keyboard.modifier_keycodes, {"Control_L": [37], "Alt_L": [64]})
+
     def test_client_settings(self):
         client = FakeUIClient()
         for setting in CLIENT_SETTINGS:

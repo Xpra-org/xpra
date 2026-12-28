@@ -213,6 +213,7 @@ class KeyboardManager(StubSubsystem):
         if kc.parse(props) or force:
             ss.make_keymask_match([])
             self.set_keymap(ss, force)
+            ss.send_modifier_keycodes()
         if "modifiers" in props:
             ss.make_keymask_match(props.strtupleget("modifiers"))
 

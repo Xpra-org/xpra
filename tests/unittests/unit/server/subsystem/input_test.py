@@ -7,6 +7,7 @@
 import unittest
 from unittest.mock import Mock
 
+from xpra.net.common import Packet
 from xpra.server.source.keyboard import KeyboardConnection
 from xpra.server.subsystem.keyboard import KeyboardManager
 from xpra.util.objects import AdHocStruct, typedict
@@ -91,6 +92,41 @@ class KeyboardHelloTest(unittest.TestCase):
         manager.parse_hello_ui_keyboard(source, typedict({"key_repeat": (750, 45), "modifiers": ("shift",)}))
         manager.device.set_repeat_rate.assert_called_once_with(750, 45)
         source.make_keymask_match.assert_called_once_with(("shift",))
+
+    def test_delayed_keymap_modifier_keycodes(self):
+        # the definitions are not available until the client has sent its keymap,
+        # which can be after the `hello`:
+        definitions = {"control": [(37, "Control_L")], "mod1": [(0, "Meta_L")]}
+        source = self.make_source()
+        source.send_setting_change = Mock()
+        manager = self.make_manager([source])
+        manager.is_readonly = Mock(return_value=False)
+        manager.get_server_source = Mock(return_value=source)
+        config = manager.get_keyboard_config.return_value
+        config.modifier_client_keycodes = {}
+
+        def set_keymap(ss, _force=False) -> None:
+            ss.keyboard_config.modifier_client_keycodes = definitions
+        manager.set_keymap.side_effect = set_keymap
+
+        manager.parse_hello_ui_keyboard(source, typedict({"keymap": {"delay": True}}))
+        manager.set_keymap.assert_not_called()
+        self.assertNotIn("modifier_keycodes", source.get_caps())
+        manager._process_config("proto", Packet("keyboard-config", {"force": True}))
+        source.send_setting_change.assert_called_once_with("keyboard-modifier-keycodes", definitions)
+        # nothing to send if the keymap has not changed:
+        config.parse.return_value = False
+        manager._process_config("proto", Packet("keyboard-config", {}))
+        source.send_setting_change.assert_called_once()
+
+    def test_no_modifier_keycodes(self):
+        # only the X11 servers have these definitions:
+        source = self.make_source()
+        source.send_setting_change = Mock()
+        for config in (None, AdHocStruct()):
+            source.keyboard_config = config
+            source.send_modifier_keycodes()
+        source.send_setting_change.assert_not_called()
 
     def test_another_input_client_still_counts_when_recording(self):
         for record in (False, True):
