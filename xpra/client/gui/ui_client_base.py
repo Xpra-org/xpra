@@ -54,7 +54,7 @@ CLIENT_SETTINGS = (
 # (see `StubClientSubsystem.on_server_setting_changed`):
 SUBSYSTEM_SETTINGS = (
     "bell", "border", "bandwidth-limit", "clipboard", "clipboard-direction", "cursors",
-    "menu", "start-new-commands", "webcam",
+    "keyboard-modifier-keycodes", "menu", "start-new-commands", "webcam",
     # only used by the UI (ie: the tray menu), or not used yet:
     "clipboard-limits", "ibus-layouts", "monitors", "notifications", "randr",
 )
@@ -467,7 +467,7 @@ class UIXpraClient(XpraClientBase):
             return
         log("_process_setting_change: %s=%s", setting, Ellipsizer(value))
         # these are too big to log
-        if setting not in ("menu", "monitors", "ibus-layouts"):
+        if setting not in ("menu", "monitors", "ibus-layouts", "keyboard-modifier-keycodes"):
             log.info("server setting changed: %s=%s", setting, repr_ellipsized(value))
         self.server_setting_changed(setting, value)
 

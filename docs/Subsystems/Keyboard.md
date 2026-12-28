@@ -54,6 +54,12 @@ The client should expose the following capabilities in its `hello` packet:
 The `keymap` may also be updated by the client at any time using the `keyboard-layout` packet.\
 To save space in the initial `hello` packet, the full keymap may be sent separately afterwards.
 
+X11 servers tell the client which keys they have mapped to each modifier using `modifier_keycodes`,
+ie: `{"control": [(37, "Control_L"), ("Control_R", 0)]}`. Each key is either a `(keycode, keysym)` pair,
+using the client's own keycode or `0` if there isn't one, or a `(keysym, level)` pair without any keycode.
+This is a `hello` capability if the client's `hello` contained the full keymap,
+and the server also sends it as a `keyboard-modifier-keycodes` `setting-change` each time it applies a keymap from a `keyboard-config` packet.
+
 
 <div class="docs-section-heading" markdown="1">
 

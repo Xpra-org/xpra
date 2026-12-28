@@ -80,6 +80,11 @@ class KeyboardConnection(StubClientConnection):
             caps["modifiers-keynames"] = modifiers
         return caps
 
+    def send_modifier_keycodes(self) -> None:
+        # the same definitions as in `get_caps`, for clients that send their keymap after the `hello`:
+        if mck := getattr(self.keyboard_config, "modifier_client_keycodes", None):
+            self.send_setting_change("keyboard-modifier-keycodes", mck)
+
     def send_ibus_layouts(self, ibus_layouts: dict) -> None:
         ibuslog(f"send_ibus_layouts(%s) {self.ibus=}", Ellipsizer(ibus_layouts))
         if self.ibus and ibus_layouts:
