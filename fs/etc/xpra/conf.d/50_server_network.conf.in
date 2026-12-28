@@ -23,8 +23,11 @@ bind = %(bind)s
 #auth=fail
 #auth=reject
 #auth=allow
-#auth=file
-#auth=multifile
+#auth=file(filename=/path/to/password-file)
+#auth=multifile(filename=/path/to/multi-password-file)
+#auth=sqlite(filename=/path/to/userlist.sdb)
+#auth=peercred
+#auth=peercred(uid=username)
 #auth=sys
 #auth=none
 
@@ -46,6 +49,13 @@ min-port = 1024
 
 # Authentication module to use for TCP sockets (see 'auth'):
 #tcp-auth=none
+#tcp-auth=file(filename=/path/to/password-file)
+# Modules can be chained by repeating the option:
+# they run in the order listed and they must all pass.
+# 'ratelimit' rejects the clients that keep failing to authenticate,
+# it does not authenticate anyone: list it first, before a real module:
+#tcp-auth=ratelimit
+#tcp-auth=file(filename=/path/to/password-file)
 
 
 ########################################################################
@@ -59,6 +69,10 @@ min-port = 1024
 
 # To secure SSL sockets (see 'auth'):
 #ssl-auth=none
+#ssl-auth=sys
+# with stricter limits, and counting each IPv6 /64 subnet as a single client:
+#ssl-auth=ratelimit(max-failures=3,window=300,ipv6-prefix=64)
+#ssl-auth=sys
 
 # To support SSL on TCP sockets:
 # (requires a certificate)
