@@ -37,6 +37,7 @@ class PowerEventServer(StubSubsystem):
     def suspend_event(self, *args) -> None:
         log("suspend_event%s", args)
         log.info("suspending")
+        self.server.server_event("suspend")
         if NOTIFY_SUSPEND_EVENTS:
             try:
                 from xpra.server.source.notification import NotificationConnection
@@ -50,3 +51,4 @@ class PowerEventServer(StubSubsystem):
     def resume_event(self, *args) -> None:
         log("resume_event%s", args)
         log.info("resuming")
+        self.server.server_event("resume")

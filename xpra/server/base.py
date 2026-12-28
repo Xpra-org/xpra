@@ -105,17 +105,6 @@ class ServerBase(ServerCore):
             return X11BellServer
         return None
 
-    def suspend_event(self, *_args) -> None:
-        # if we get a `suspend_event`, we can assume that `PowerEventServer` is a superclass:
-        self.server_event("suspend")
-        for s in self.window_sources():
-            s.go_idle()
-
-    def resume_event(self, *_args) -> None:
-        self.server_event("resume")
-        for s in self.window_sources():
-            s.no_idle()
-
     def server_event(self, event_type: str, *args: PacketElement) -> None:
         eventslog("server_event%s", (event_type, *args))
         try:

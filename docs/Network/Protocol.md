@@ -573,8 +573,8 @@ notifications and MAY be ignored:
 | Event | Values | Meaning |
 |---|---|---|
 | `ready` | none | the server has finished starting up |
-| `suspend` | none | the server host is going to sleep |
-| `resume` | none | the server host has woken up |
+| `suspend` | none | the server host is going to sleep, or its screensaver has started |
+| `resume` | none | the server host has woken up, or its screensaver has stopped |
 | `exit` | none | the server is shutting down |
 | `handshake-complete` | none | a client's `hello` has been accepted |
 | `startup-complete` | `uuid:str` | a client has received its initial state; `uuid` is that client's `uuid` hello capability (Section 5.2) |
