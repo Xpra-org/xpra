@@ -1047,8 +1047,9 @@ class WindowVideoSource(WindowSource):
         ee = self.edge_encoding
         ow = w
         oh = h
-        w = w & self.width_mask
-        h = h & self.height_mask
+        if video_mode:
+            w = w & self.width_mask
+            h = h & self.height_mask
         regions = []
         if video_mode and ee:
             dw = ow - w

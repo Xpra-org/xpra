@@ -309,6 +309,25 @@ class ScrollEncodeTest(unittest.TestCase):
                 self.assertIsNone(source.scroll_data)
 
 
+class PictureUpdateTest(unittest.TestCase):
+
+    def test_updates_thinner_than_the_video_mask(self) -> None:
+        # the last video encoder used for this window needs even dimensions:
+        source = WindowVideoSource.__new__(WindowVideoSource)
+        source.wid = 1
+        source.common_video_encodings = ("h264", )
+        source.width_mask = source.height_mask = 0xFFFE
+        source.edge_encoding = "rgb24"
+        source.is_cancelled = Mock(return_value=False)
+        for w, h in ((1, 50), (50, 1), (1, 1)):
+            with self.subTest(w=w, h=h):
+                source.call_in_encode_thread = Mock()
+                image = ImageWrapper(0, 0, w, h, (bytes(w * h * 4), ), "BGRX", 24, w * 4)
+                source.do_process_damage_image(0, 0, image, "rgb24", 1, typedict())
+                source.call_in_encode_thread.assert_called_once()
+                self.assertEqual(source.call_in_encode_thread.call_args.args[1:3], (w, h))
+
+
 class VideoEncoderOptionsTest(unittest.TestCase):
 
     def test_scroll_hint_expires_after_one_second(self) -> None:
