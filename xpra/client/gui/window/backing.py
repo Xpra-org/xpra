@@ -131,10 +131,8 @@ def rgba_text(text: str, width: int = 64, height: int = 32, x: int = 20, y: int 
 
 
 def choose_decoder(decoders_for_cs: list[CodecSpec], max_setup_cost=100) -> CodecSpec:
-    # rank by setup-cost, so slow-to-initialize decoders come last,
-    # divided by the runtime factor so that decoders which are currently
-    # a poor choice are pushed back - and those which cannot be used at all
-    # right now (factor zero, ie: nvdec without a cuda context) are skipped:
+    # Rank by setup cost adjusted for current availability.
+    # Skip decoders that exceed the cost limit or cannot be used.
     scores: dict[float, list[int]] = {}
     for index, decoder_spec in enumerate(decoders_for_cs):
         cost = decoder_spec.setup_cost
@@ -144,7 +142,12 @@ def choose_decoder(decoders_for_cs: list[CodecSpec], max_setup_cost=100) -> Code
         if factor <= 0:
             videolog("choose_decoder: skipping %s, not usable at the moment", decoder_spec.codec_type)
             continue
-        scores.setdefault(cost / factor, []).append(index)
+        score = cost / factor
+        if decoder_spec.gpu_cost > decoder_spec.cpu_cost:
+            # Favor hardware for sustained decoding. This puts MF (50)
+            # ahead of libvpx (20) while still accounting for setup failures.
+            score -= 40
+        scores.setdefault(score, []).append(index)
     if not scores:
         raise RuntimeError("no decoders available!")
     best_score = sorted(scores)[0]

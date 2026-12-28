@@ -164,6 +164,22 @@ class TestVideoDecoderLoss(unittest.TestCase):
                 self.assertIsNone(backing._video_decoder)
                 decoder.clean.assert_called_once_with()
 
+    def test_choose_hardware_decoder(self):
+        from unittest.mock import Mock, patch
+        from xpra.client.gui.window.backing import choose_decoder
+        from xpra.codecs.constants import VideoSpec
+
+        mf = VideoSpec(codec_class=Mock, codec_type="mf", encoding="vp9", setup_cost=50, cpu_cost=0, gpu_cost=100)
+        vpx = VideoSpec(codec_class=Mock, codec_type="vpx", encoding="vp9", setup_cost=20)
+        candidates = [vpx, mf]
+        self.assertIs(choose_decoder(candidates), mf)
+        with patch.object(mf, "get_runtime_factor", return_value=0):
+            self.assertIs(choose_decoder(candidates), vpx)
+        mf.setup_cost += 20
+        self.assertIs(choose_decoder(candidates), vpx)
+        mf.setup_cost = 50
+        self.assertIs(choose_decoder(candidates, max_setup_cost=30), vpx)
+
     def test_video_decoder_lost(self):
         from unittest.mock import Mock, patch
         from xpra.client.gui.window import backing as backing_module
