@@ -13,13 +13,20 @@ from xpra.util.objects import typedict
 
 class PyCupsPrintingTest(unittest.TestCase):
 
-    def test_does_not_replace_existing_printers(self):
+    def test_add_printer(self):
         # a stand-in module, so this does not require pycups:
         with patch.dict(sys.modules, {"cups": MagicMock()}):
             from xpra.platform import pycups_printing
-        for name, added in (("Office", False), ("OFFICE", False), ("office", False), ("Office2", True)):
+        for prefix, name, added in (
+            # does not replace existing printers:
+            ("", "Office", False), ("", "OFFICE", False), ("", "office", False), ("", "Office2", True),
+            # the limit is 127 characters, including the prefix:
+            ("", "x" * 127, True), ("", "x" * 128, False), ("", "\\\\server\\" + "x" * 120, True),
+            ("Xpra:", "x" * 122, True), ("Xpra:", "x" * 123, False),
+        ):
             with (
-                self.subTest(name=name),
+                self.subTest(prefix=prefix, name=name),
+                patch.object(pycups_printing, "PRINTER_PREFIX", prefix),
                 patch.object(pycups_printing, "get_all_printers", return_value={"Office": {}}),
                 patch.object(pycups_printing, "get_printer_definitions", return_value={"application/pdf": ["-m", "pdf"]}),
                 patch.object(pycups_printing, "exec_lpadmin") as exec_lpadmin,

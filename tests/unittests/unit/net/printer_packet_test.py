@@ -37,11 +37,20 @@ class PrinterPacketTest(unittest.TestCase):
         self.assertLessEqual(len(info), MAX_PRINTER_INFO)
 
     def test_names(self):
-        for name in ("Office", "HP LaserJet (2nd floor)", "\\\\server\\Office", "B\xfcro", "x" * MAX_PRINTER_NAME):
+        for name in (
+            "Office", "HP LaserJet (2nd floor)", "\\\\server\\Office", "B\xfcro", "x" * MAX_PRINTER_NAME,
+            # only the cups queue name is limited to 127 characters:
+            "\\\\server\\" + "x" * 120,
+            # text direction marks:
+            "\u200fHP LaserJet\u200e", "\u202bHP LaserJet\u202c",
+        ):
             with self.subTest(name=name):
                 parse_printer(name, {})
         # the last two would be empty once sanitized for cups:
-        for name in ("", b"Office", 1, "Office\n", "Office\x1b[2J", "x" * (MAX_PRINTER_NAME + 1), "\u6253\u5370\u673a", "//"):
+        for name in (
+            "", b"Office", 1, "Office\n", "Office\u2028", "Office\x1b[2J", "Office\x85", "Office\ud800",
+            "x" * (MAX_PRINTER_NAME + 1), "\u6253\u5370\u673a", "//",
+        ):
             with self.subTest(name=name):
                 self.assertRaises(ValueError, parse_printer, name, {})
 
@@ -53,6 +62,7 @@ class PrinterPacketTest(unittest.TestCase):
             {"mimetypes": (1, )},
             {"mimetypes": ("", )},
             {"mimetypes": ("application/pdf\n", )},
+            {"mimetypes": ("application/pdf\u200e", )},
             {"mimetypes": ("x" * 128, )},
             {"mimetypes": ("application/pdf", ) * (MAX_PRINTER_MIMETYPES + 1)},
         ):

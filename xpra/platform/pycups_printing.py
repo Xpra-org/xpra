@@ -42,6 +42,9 @@ LPADMIN = "lpadmin"
 LPINFO = "lpinfo"
 ADD_OPTIONS = ["-E", "-o printer-is-shared=false", "-u allow:$USER"]
 
+# cups refuses longer queue names:
+MAX_QUEUE_NAME = 127
+
 FORWARDER_BACKEND = "xpraforwarder"
 
 SKIPPED_PRINTERS = os.environ.get("XPRA_SKIPPED_PRINTERS", "Cups-PDF").split(",")
@@ -268,6 +271,10 @@ def add_printer(name: str, options: typedict, info: str, location: str,
         log.error(f"Error: no mimetypes specified for printer {name!r}")
         return
     xpra_printer_name = PRINTER_PREFIX + sanitize_name(name)
+    if len(xpra_printer_name) > MAX_QUEUE_NAME:
+        log.warn(f"Warning: cannot add printer {name!r}")
+        log.warn(f" the queue name is longer than {MAX_QUEUE_NAME} characters")
+        return
     # cups queue names are not case-sensitive:
     if xpra_printer_name.lower() in (queue.lower() for queue in get_all_printers()):
         log.warn(f"Warning: not adding duplicate printer {name!r}")
@@ -283,7 +290,7 @@ def add_printer(name: str, options: typedict, info: str, location: str,
             attributes["mimetype"] = mimetype
             break
     if not printer_def:
-        log.error("Error: cannot add printer '%s':", name)
+        log.error("Error: cannot add printer %r:", name)
         log.error(" the printing system does not support %s", " or ".join(mimetypes))
         return
     from urllib.parse import urlencode  # pylint: disable=import-outside-toplevel

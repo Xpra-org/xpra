@@ -10,12 +10,13 @@ and the server uses it before running `lpadmin`, as it does not trust the client
 """
 
 import string
+import unicodedata
 from typing import Any
 
 from xpra.util.str_fn import bytestostr, repr_ellipsized, single_line, truncate
 
-# cups refuses longer names:
-MAX_PRINTER_NAME: int = 127
+# this is only a sanity check, the limit for cups queue names is enforced by `add_printer`:
+MAX_PRINTER_NAME: int = 512
 MAX_PRINTER_INFO: int = 128
 MAX_PRINTER_MIMETYPES: int = 16
 MAX_PRINTER_MIMETYPE: int = 127
@@ -27,17 +28,26 @@ def sanitize_name(name: str) -> str:
     return ''.join(c for c in name if c in valid_chars)
 
 
-def check_label(value, limit: int, what: str) -> str:
-    if not isinstance(value, str) or not value or len(value) > limit or single_line(value) != value:
-        raise ValueError(f"invalid {what} {repr_ellipsized(value)}")
+def check_name(name) -> None:
+    if not isinstance(name, str) or not 0 < len(name) <= MAX_PRINTER_NAME:
+        raise ValueError(f"invalid name {repr_ellipsized(name)}")
+    # control characters, lone surrogates and line breaks,
+    # the text direction marks are allowed: `sanitize_name` strips them
+    if any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in name):
+        raise ValueError(f"invalid characters in name {repr_ellipsized(name)}")
+    if not sanitize_name(name):
+        raise ValueError("the name does not contain any of the characters supported by cups")
+
+
+def check_mimetype(value) -> str:
+    if not isinstance(value, str) or not 0 < len(value) <= MAX_PRINTER_MIMETYPE or single_line(value) != value:
+        raise ValueError(f"invalid mimetype {repr_ellipsized(value)}")
     return value
 
 
 def parse_printer(name: str, attributes: dict) -> dict[str, Any]:
     """ returns only the attributes we use, raises `ValueError` if the definition is not acceptable """
-    check_label(name, MAX_PRINTER_NAME, "name")
-    if not sanitize_name(name):
-        raise ValueError("the name does not contain any of the characters supported by cups")
+    check_name(name)
     if not isinstance(attributes, dict):
         raise ValueError(f"invalid attributes: {type(attributes)}")
     props: dict[str, Any] = {}
@@ -48,7 +58,7 @@ def parse_printer(name: str, attributes: dict) -> dict[str, Any]:
     if mimetypes is not None:
         if not isinstance(mimetypes, (tuple, list)) or not 0 < len(mimetypes) <= MAX_PRINTER_MIMETYPES:
             raise ValueError("invalid mimetypes")
-        props["mimetypes"] = tuple(check_label(x, MAX_PRINTER_MIMETYPE, "mimetype") for x in mimetypes)
+        props["mimetypes"] = tuple(check_mimetype(x) for x in mimetypes)
     return props
 
 
