@@ -134,6 +134,40 @@ class X11WindowTest(ServerTestUtil):
         model.show()
         return model
 
+    def test_reopened_popup_event_mask(self):
+        # Qt maps the same popup window every time a menu is opened,
+        # if we still had `FocusChangeMask` selected from the previous time,
+        # we would forward the popup's grab and the client would take the focus away (#5197)
+        from xpra.x11.bindings.core import constants, get_root_xid
+        from xpra.x11.bindings.window import X11WindowBindings
+        from xpra.x11.error import xsync
+        from xpra.x11.models.or_window import OverrideRedirectWindowModel
+        X11Window = X11WindowBindings()
+        FocusChangeMask = constants["FocusChangeMask"]
+        with xsync:
+            xid = X11Window.CreateWindow(get_root_xid(), 0, 0, 64, 64, OR=True)
+            before = X11Window.getEventMask(xid)
+        self.assertFalse(before & FocusChangeMask)
+        for _ in range(2):
+            with xsync:
+                X11Window.MapWindow(xid)
+            model = OverrideRedirectWindowModel(xid)
+            model.call_setup()
+            with xsync:
+                self.assertTrue(X11Window.getEventMask(xid) & FocusChangeMask)
+                X11Window.Unmap(xid)
+            model.unmanage()
+            with xsync:
+                self.assertEqual(X11Window.getEventMask(xid), before)
+        # unmanaging a window which is already gone must not fail:
+        with xsync:
+            X11Window.MapWindow(xid)
+        model = OverrideRedirectWindowModel(xid)
+        model.call_setup()
+        with xsync:
+            X11Window.DestroyWindow(xid)
+        model.unmanage()
+
     def test_class_hint(self):
         from xpra.x11.bindings.classhint import XClassHintBindings
         from xpra.x11.bindings.core import get_root_xid

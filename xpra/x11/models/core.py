@@ -322,6 +322,7 @@ class CoreX11WindowModel(WindowModelStub):
         self.xid: int = xid
         self._composite = None
         self._damage_forward_handle = None
+        self._saved_event_mask = -1
         self._kill_count = 0
         self._xshape = False
         self._shape_timer = 0
@@ -419,6 +420,7 @@ class CoreX11WindowModel(WindowModelStub):
 
     def setup(self) -> None:
         # Start listening for important events.
+        self._saved_event_mask = X11Window.getEventMask(self.xid)
         X11Window.addDefaultEvents(self.xid)
         if c := self._composite:
             self._damage_forward_handle = c.connect("contents-changed", self._forward_contents_changed)
@@ -435,6 +437,11 @@ class CoreX11WindowModel(WindowModelStub):
         log("%s.do_unmanaged(%s) damage_forward_handle=%s, composite=%s",
             self._MODELTYPE, wm_exiting, self._damage_forward_handle, self._composite)
         remove_event_receiver(self.xid, self)
+        if self._saved_event_mask != -1:
+            # the application may map this window again (ie: Qt re-uses its popup menus),
+            # and we must not receive the focus events of its grabs before it is managed again:
+            with xswallow:
+                X11Window.setEventMask(self.xid, self._saved_event_mask)
         self.managed_disconnect()
         if self._composite:
             if self._damage_forward_handle:
