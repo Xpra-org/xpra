@@ -9,6 +9,7 @@ from typing import Any
 from xpra.os_util import gi_import
 from xpra.util.objects import typedict
 from xpra.util.env import envbool, IgnoreWarningsContext
+from xpra.util.system import is_X11
 from xpra.gtk.util import GRAB_STATUS_STRING
 from xpra.client.gtk3.window.stub_window import GtkStubWindow
 from xpra.platform.gui import pointer_grab, pointer_ungrab
@@ -64,15 +65,24 @@ class GrabWindow(GtkStubWindow):
             log("do_init_grab: skipping leave-notify-event handler")
         if GRAB_BROKEN_EVENT:
             self.connect("grab-broken-event", self.grab_broken)
+            # the pointer grab may be on the drawing area, see `get_pointer_grab_window`:
+            self.drawing_area.connect("grab-broken-event", self.grab_broken)
         else:
             log("do_init_grab: skipping grab-broken-event handler")
+
+    def get_pointer_grab_window(self) -> Gdk.Window:
+        # clicks outside our windows are sent to the window which has the grab,
+        # and only the drawing area handles pointer events (see `init_widget_events`):
+        if is_X11() and (window := self.drawing_area.get_window()):
+            return window
+        return self.get_window()
 
     def do_window_grab(self) -> None:
         """ the native part of the `window` subsystem's `window_grab` """
         gdkwin = self.get_window()
         etime = Gtk.get_current_event_time()
         with IgnoreWarningsContext():
-            r = Gdk.pointer_grab(gdkwin, True, WINDOW_GRAB_EVENT_MASK, None, None, etime)
+            r = Gdk.pointer_grab(self.get_pointer_grab_window(), True, WINDOW_GRAB_EVENT_MASK, None, None, etime)
             log("pointer_grab(..)=%s", GRAB_STATUS_STRING.get(r, r))
             # also grab the keyboard so the user won't Alt-Tab away:
             r = Gdk.keyboard_grab(gdkwin, False, etime)
@@ -84,6 +94,11 @@ class GrabWindow(GtkStubWindow):
         with IgnoreWarningsContext():
             Gdk.pointer_ungrab(etime)
             Gdk.keyboard_ungrab(etime)
+        # `button_pressed` is only defined if we have the `PointerWindow` mixin:
+        if getattr(self, "button_pressed", None):
+            # applications close their popups on button press, which releases the grab:
+            # if the pointer is outside our windows, we will not receive the button release event
+            self.start_button_polling()
 
     def grab_broken(self, win, event) -> None:
         log("grab_broken%s", (win, event))
