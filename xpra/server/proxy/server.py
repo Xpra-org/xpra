@@ -610,7 +610,8 @@ class ProxyServer(ServerCore):
                 # The registry can resolve one session with multiple transports.
                 display = displays[0]
             else:
-                nosession("please specify a display, more than one is available: " + csv(sorted(displays)))
+                available = csv(redact_uri(uri) for uri in sorted(displays))
+                nosession("please specify a display, more than one is available: " + available)
                 return
 
         connect = c.boolget("connect", True)

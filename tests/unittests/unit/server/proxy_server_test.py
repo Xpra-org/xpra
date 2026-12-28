@@ -37,6 +37,22 @@ class ProxySystemDirectoryTest(unittest.TestCase):
 
 class ProxyFixTest(unittest.TestCase):
 
+    def test_displays_hide_secrets(self):
+        from xpra.server.proxy.server import ProxyServer
+        from xpra.server.session_registry import Session
+
+        server = ProxyServer.__new__(ProxyServer)
+        server._start_sessions = False
+        server.send_disconnect = Mock()
+        proto = Mock(authenticators=(Mock(username="test"), ))
+        session = Session(1000, 1000, ["tcp://host2/?keydata=secret&padding=1", "tcp://bob:secret@host1:10000/10", ":100"])
+
+        server.proxy_session(proto, typedict({"connect": False}), {}, session)
+
+        message = server.send_disconnect.call_args.args[-1]
+        self.assertEqual(message, "please specify a display, more than one is available: "
+                                  ":100, tcp://bob:***@host1:10000/10, tcp://host2/?..")
+
     def test_errors_hide_passwords(self):
         from xpra.server.proxy import server as proxy_server
         from xpra.server.session_registry import Session
