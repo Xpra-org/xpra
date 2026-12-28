@@ -4,6 +4,8 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
+import shlex
 import unittest
 import signal
 import socket
@@ -12,6 +14,7 @@ import tempfile
 from base64 import b64encode
 from http.client import HTTPResponse
 from pathlib import Path
+from subprocess import run
 from threading import Event
 from time import monotonic, sleep
 from types import SimpleNamespace
@@ -26,6 +29,7 @@ from xpra.net.constants import MAX_PACKET_SIZE, ConnectionMessage
 from xpra.net.protocol.socket_handler import INITIAL_DECOMPRESSED_SIZE, SocketProtocol
 from xpra.net.common import Packet
 from xpra.net.socket_util import SocketListener
+from xpra.os_util import POSIX
 from xpra.scripts.config import InitExit
 from xpra.server import ServerExitMode, core
 from xpra.server.auth import AuthenticationManager, get_auth_modules
@@ -40,6 +44,44 @@ SAMPLE_CERT = b"-----BEGIN CERTIFICATE-----\n" + b64encode(b"certificate") + b"\
 
 
 class TestServerCore(unittest.TestCase):
+
+    @unittest.skipUnless(POSIX, "xdg-open requires POSIX")
+    def test_xdg_open_uses_the_server_command(self):
+        opts = SimpleNamespace(uid=os.getuid(), gid=os.getgid(), bind=(), socket_dirs=(), mmap_group="",
+                               socket_permissions="600", forward_xdg_open=True)
+        listener = SimpleNamespace(socktype="socket", address="/run/test-socket")
+        for argv0, expected in (
+                ("./bin/xpra", "/start dir/./bin/xpra"),
+                ("/opt/xpra/bin/xpra", "/opt/xpra/bin/xpra"),
+        ):
+            with self.subTest(argv0=argv0), \
+                    patch.dict(os.environ, {"PATH": "/bin"}), \
+                    patch.object(sys, "argv", [argv0]), \
+                    patch.object(core, "get_xpra_command", return_value=["python3", argv0]), \
+                    patch.object(core, "setup_local_sockets", return_value=[listener]), \
+                    patch.object(core, "find_libexec_command", return_value="/opt/libexec/xdg-open"):
+                ServerCore().init_local_sockets(opts, ":100", False, "/start dir")
+                self.assertEqual(shlex.split(os.environ["XPRA_SERVER_COMMAND"]), ["python3", expected])
+                self.assertEqual(os.environ["PATH"], "/opt/libexec" + os.pathsep + "/bin")
+
+    @unittest.skipUnless(POSIX, "xdg-open requires POSIX")
+    def test_xdg_open_command(self):
+        xdg_open = Path(__file__).resolve().parents[4] / "fs/libexec/xpra/xdg-open"
+        with tempfile.TemporaryDirectory(prefix="xdg open") as tmpdir:
+            xpra = Path(tmpdir) / "xpra"
+            # the output is only forwarded if the command fails:
+            xpra.write_text("#!/bin/sh\necho \"$0\" \"$@\"\nexit 1\n")
+            xpra.chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k not in ("XPRA_XDG_OPEN", "XPRA_SERVER_COMMAND")}
+            env["XPRA_SERVER_SOCKET"] = str(xpra)
+            for extra, prefix in (
+                    ({"XPRA_SERVER_COMMAND": shlex.join(["/bin/sh", str(xpra), "--test"])}, f"{xpra} --test"),
+                    ({"PATH": tmpdir + os.pathsep + env.get("PATH", "")}, str(xpra)),
+            ):
+                with self.subTest(extra=extra):
+                    proc = run([sys.executable, str(xdg_open), "http://localhost/"], env=env | extra,
+                               capture_output=True, text=True, timeout=30)
+                    self.assertEqual(proc.stdout, f"{prefix} control socket://{xpra} open-url http://localhost/ *\n")
 
     def test_fatal_subsystem_errors_propagate(self):
         for merge in (False, True):

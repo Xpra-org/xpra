@@ -8,6 +8,7 @@
 import os
 import sys
 import errno
+import shlex
 import socket
 import signal
 import threading
@@ -49,7 +50,7 @@ from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSE
 from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.net.digest import get_salt, gendigest
 from xpra.platform import set_name, threaded_server_init
-from xpra.platform.paths import get_app_dir, get_system_conf_dirs, get_user_conf_dirs
+from xpra.platform.paths import get_app_dir, get_system_conf_dirs, get_user_conf_dirs, get_xpra_command
 from xpra.platform.dotxpra import DotXpra
 from xpra.os_util import (
     force_quit, POSIX, WIN32, OSX,
@@ -682,7 +683,7 @@ class ServerCore(GLibServer):
         sockets = create_sockets(self.bind_options, retry=retry, sd_listen=POSIX and not OSX)
         self.sockets += sockets
 
-    def init_local_sockets(self, opts, display_name: str, clobber: bool) -> None:
+    def init_local_sockets(self, opts, display_name: str, clobber: bool, cwd: str = "") -> None:
         uid = int(opts.uid)
         gid = int(opts.gid)
         username = get_username_for_uid(uid)
@@ -707,6 +708,10 @@ class ServerCore(GLibServer):
                 if xdg_open:
                     libexec_dir = os.path.dirname(xdg_open)
                     os.environ["PATH"] = libexec_dir + os.pathsep + os.environ.get("PATH", "")
+                    # `xdg-open` must use the same xpra as this server, from any directory:
+                    command = [os.path.join(cwd or os.getcwd(), x) if sys.argv and x == sys.argv[0] else x
+                               for x in get_xpra_command()]
+                    os.environ["XPRA_SERVER_COMMAND"] = shlex.join(command)
         else:
             log.warn("Warning: no local server sockets,")
             if opts.forward_xdg_open:
