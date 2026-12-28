@@ -149,6 +149,23 @@ class TestMain(unittest.TestCase):
                     r = _test_parse_display_name(uri)
                     self.assertEqual((r.get("username"), r.get("password")), (username, password))
 
+    def test_regenerated_uri_escapes_the_credentials(self):
+        # `xpra start` generates a new URI when it has to reconnect
+        from xpra.net.connect import display_desc_to_uri
+        self.assertEqual(display_desc_to_uri(_test_parse_display_name("ssh://bob:secret@host/10")),
+                         "ssh://bob:secret@host/10")
+        for userinfo in (
+            "bob:a%2Fb%3Fc%23d%40e%3Af", "bob%40domain:secret", "bob%3A1:secret",
+            "bob:ab%252Fcd", "bob:100%", "bob:a+b", "bob", ":secret",
+        ):
+            for scheme in ("tcp", "ssl", "ssh"):
+                uri = f"{scheme}://{userinfo}@host/10"
+                with self.subTest(uri=uri):
+                    expected = _test_parse_display_name(uri)
+                    actual = _test_parse_display_name(display_desc_to_uri(expected))
+                    for key in ("username", "password", "host", "port", "display"):
+                        self.assertEqual(actual.get(key), expected.get(key), key)
+
     def test_display_from_query_string(self):
         # the empty path after the port does not name a display,
         # so the query string can:

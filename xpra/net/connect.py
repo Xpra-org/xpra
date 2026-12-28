@@ -8,6 +8,7 @@ import socket
 import time
 from time import monotonic
 from typing import Any
+from urllib.parse import quote
 
 from xpra.common import noop, noerr
 from xpra.exit_codes import ExitCode
@@ -394,9 +395,9 @@ def display_desc_to_uri(display_desc: dict[str, Any]) -> str:
         return wsl_target_string(props.strget("distribution"), props.strget("username"), props.strget("display"))
     uri = f"{dtype}://"
     if username := props.strget("username"):
-        uri += username
+        uri += quote(username, safe="")
     if "password" in props:
-        uri += ":" + props.strget("password")
+        uri += ":" + quote(props.strget("password"), safe="")
     if username or "password" in display_desc:
         uri += "@"
     if dtype in ("ssh", "tcp", "ssl", "ws", "wss", "quic"):
