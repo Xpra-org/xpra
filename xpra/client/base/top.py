@@ -596,13 +596,13 @@ class TopSessionClient(InfoTimerClient):
                     addstr_box(hpos + i + 1, 2, info_text, cpair)
                 hpos += 2 + nlines
 
-            windows = self.slidictget("windows")
+            # skip the "count" and "total":
+            wins = tuple(win for win in self.slidictget("windows").values() if isinstance(win, dict))
+            nwindows = len(wins)
             if hpos < height - 3:
                 hpos += 1
-                addstr_main(hpos, 0, f"{len(windows)} windows:")
+                addstr_main(hpos, 0, f"{nwindows} windows:")
                 hpos += 1
-            wins = tuple(windows.values())
-            nwindows = len(wins)
             for win_no, win in enumerate(wins):
                 wi = get_window_info(self.td(win))
                 nlines = len(wi)
