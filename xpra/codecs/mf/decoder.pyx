@@ -86,6 +86,23 @@ def init_module(options: dict = None) -> None:
         raise ImportError("MediaFoundation startup failed: %s" %
                           mf_decode_status_str(status).decode("latin-1"))
     log("mf: MediaFoundation startup ok")
+    # Inbox Windows MFTs can use DXVA without registering as hardware.
+    # Probe whether each codec accepts a D3D11 device manager before publishing its spec.
+    HARDWARE_DECODERS.clear()
+    cdef MFDecoder *dec = NULL
+    cdef bint hardware
+    for encoding, codec_id in CODECS.items():
+        status = mf_decoder_create(&dec, codec_id, 64, 64)
+        if status != MF_DEC_OK:
+            log("mf: %s probe failed: %s", encoding,
+                mf_decode_status_str(status).decode("latin-1"))
+            continue
+        hardware = mf_decoder_is_hardware(dec)
+        mf_decoder_destroy(dec)
+        dec = NULL
+        if hardware:
+            HARDWARE_DECODERS.append(encoding)
+    log("mf: hardware decoders: %s", HARDWARE_DECODERS)
 
 
 def cleanup_module() -> None:
@@ -180,8 +197,6 @@ cdef class Decoder:
                 encoding, width, height, mf_decode_status_str(status).decode("latin-1")))
         hardware = bool(mf_decoder_is_hardware(self.context))
         log("mf %s decoder created: hardware=%s", encoding, hardware)
-        if hardware:
-            HARDWARE_DECODERS.append(encoding)
 
     def get_encoding(self) -> str:
         return self.encoding
