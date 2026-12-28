@@ -239,6 +239,35 @@ class WebcamMixinTest(ServerMixinTest):
         other.window_grab.assert_called_once_with(5)
         observer.window_grab.assert_not_called()
 
+    def test_x11_popup_grab(self):
+        # the client must keep its grab on the focused window when a popup grabs (#5197)
+        from xpra.x11.subsystem import window as x11_window
+
+        def grabs(keep: bool, focused: int, *wids) -> list[int]:
+            """ the grabs forwarded when the windows grab one after the other, 5 is a toplevel and the others are popups """
+            source = Mock(uuid="driver")
+            server = AdHocStruct()
+            server.ui_driver = "driver"
+            manager = stubbable(x11_window.SeamlessWindowServer)(server)
+            manager.window_sources = lambda: (source, )
+            manager.get_wid = lambda window: window.wid
+            manager._has_focus = focused
+            with patch.object(x11_window, "KEEP_FOCUS_GRAB", keep):
+                for wid in wids:
+                    manager._window_grab(Mock(wid=wid, is_OR=Mock(return_value=wid != 5)), object())
+            # a popup which was not given the grab can still release it:
+            manager._window_ungrab(Mock(wid=wids[-1]), object())
+            source.window_ungrab.assert_called_once_with(wids[-1])
+            self.assertEqual(manager._has_grab, 0)
+            return [args.args[0] for args in source.window_grab.call_args_list]
+
+        self.assertEqual(grabs(True, 5, 5, 6, 7), [5])
+        self.assertEqual(grabs(False, 5, 5, 6, 7), [5, 6, 7])
+        # without a focused window holding the grab, the popup still needs it:
+        self.assertEqual(grabs(True, 0, 6), [6])
+        self.assertEqual(grabs(True, 5, 6), [6])
+        self.assertEqual(grabs(True, 0, 5, 6), [5, 6])
+
     def test_x11_grab_follows_ui_driver(self):
         from xpra.x11.subsystem.window import SeamlessWindowServer
 

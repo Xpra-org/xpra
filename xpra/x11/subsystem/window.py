@@ -58,6 +58,8 @@ ALWAYS_RAISE_WINDOW = envbool("XPRA_ALWAYS_RAISE_WINDOW", False)
 RESTORE_ICONIC_ON_FOCUS = envbool("XPRA_RESTORE_ICONIC_ON_FOCUS", True)
 PRE_MAP = envbool("XPRA_PRE_MAP_WINDOWS", True)
 PRE_REDIRECT_OR = envbool("XPRA_PRE_REDIRECT_OR", True)
+# don't move the client's grab from the focused window to a popup:
+KEEP_FOCUS_GRAB = envbool("XPRA_KEEP_FOCUS_GRAB", True)
 
 WINDOW_SIGNALS = os.environ.get(
     "XPRA_WINDOW_SIGNALS",
@@ -711,6 +713,12 @@ class SeamlessWindowServer(WindowServer):
         grablog("window_grab(%s, %s) has_grab=%#x, has focus=%#x, grab window=%s",
                 window, event, self._has_grab, self._has_focus, grab_id)
         if grab_id < 0 or self._has_grab == grab_id:
+            return
+        if KEEP_FOCUS_GRAB and self._has_grab and self._has_grab == self._has_focus and window.is_OR():
+            # X11 tells the focused window about every keyboard grab, whichever window it is for,
+            # so the client has already grabbed its input for the focused window.
+            # Grabbing again for the popup would make the client think that it has lost the focus (#5197)
+            grablog("the focused window already has the grab, not moving it to %s", window)
             return
         self._has_grab = grab_id
         for ss in self.grab_sources():
