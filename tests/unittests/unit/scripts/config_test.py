@@ -46,6 +46,19 @@ class ConfigReprTest(unittest.TestCase):
         self.assertNotIn("V4lue", text)
 
 
+class DefaultEnvironmentTest(unittest.TestCase):
+
+    def test_environment_defaults(self):
+        env = ["XPRA_TEST_ENV=1"]
+        start_env = ["XPRA_TEST_START_ENV=1"]
+        with patch("xpra.scripts.config.GLOBAL_DEFAULTS", None), \
+             patch("xpra.scripts.config.get_default_env", return_value=env), \
+             patch("xpra.scripts.config.get_default_start_env", return_value=start_env):
+            defaults = get_defaults()
+        self.assertEqual(defaults["env"], env)
+        self.assertEqual(defaults["start-env"], start_env)
+
+
 class UnexpandTest(unittest.TestCase):
 
     def test_unexpand_matches_directory_boundaries(self):

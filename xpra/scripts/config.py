@@ -1365,8 +1365,8 @@ def get_defaults() -> dict[str, Any]:
         "start-child-on-disconnect"    : [],
         "start-on-last-client-exit" : [],
         "start-child-on-last-client-exit"   : [],
-        "start-env"         : get_default_env(),
-        "env"               : get_default_start_env(),
+        "start-env"         : get_default_start_env(),
+        "env"               : get_default_env(),
     }
     return GLOBAL_DEFAULTS
 
