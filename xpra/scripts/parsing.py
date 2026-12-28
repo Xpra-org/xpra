@@ -863,6 +863,25 @@ def redact_ssh_command(cmd: list[str], display_desc: dict) -> list[str]:
     return redacted
 
 
+def redact_args(args: Sequence[str]) -> list[str]:
+    """Return a copy of command-line arguments suitable for bug reports."""
+    redacted: list[str] = []
+    is_password = False
+    for arg in args:
+        option, sep, value = arg.partition("=") if arg.startswith("--") else ("", "", arg)
+        # ie: `--ssl-key-password=secret` or `--ssl-key-password secret`
+        if value and (is_password or option.endswith("-password")):
+            value = "***"
+        elif "://" in value or "@" in value:
+            value = redact_uri(value)
+        # ie: `--bind-tcp=0.0.0.0:10000,auth=password,value=secret` or `--env=XPRA_PASSWORD=secret`
+        value = re.sub(r"(?i)((?:keydata|encryption_key|password|secret|secret_key|token|value)=)[^&,#;]*",
+                       r"\1***", value)
+        redacted.append(option + sep + value)
+        is_password = option.endswith("-password") and not sep
+    return redacted
+
+
 def redact_desc(desc: dict[str, Any]) -> dict[str, Any]:
     """Return a copy of a connection description suitable for error messages."""
 
