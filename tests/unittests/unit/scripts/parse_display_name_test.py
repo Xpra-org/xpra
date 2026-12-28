@@ -163,6 +163,23 @@ class TestMain(unittest.TestCase):
         self.assertEqual(_test_parse_display_name("ssh://[::1]:2222/")["host"], "::1")
         self.assertEqual(_test_parse_display_name("tcp://MixedCaseHost:10000/")["host"], "mixedcasehost")
 
+    def test_regenerated_uri_escapes_the_credentials(self):
+        # `xpra start` generates a new URI when it has to reconnect
+        from xpra.net.connect import display_desc_to_uri
+        self.assertEqual(display_desc_to_uri(_test_parse_display_name("ssh://bob:secret@host/10")),
+                         "ssh://bob:secret@host/10")
+        for userinfo in (
+            "bob:a%2Fb%3Fc%23d%40e%3Af", "bob%40domain:secret", "bob%3A1:secret",
+            "bob:ab%252Fcd", "bob:100%", "bob:a+b", "bob", ":secret",
+        ):
+            for scheme in ("tcp", "ssl", "ssh"):
+                uri = f"{scheme}://{userinfo}@host/10"
+                with self.subTest(uri=uri):
+                    expected = _test_parse_display_name(uri)
+                    actual = _test_parse_display_name(display_desc_to_uri(expected))
+                    for key in ("username", "password", "host", "port", "display"):
+                        self.assertEqual(actual.get(key), expected.get(key), key)
+
     def test_query_string_not_strict_by_default(self):
         # by default (XPRA_PARSING_STRICT off) any query option is accepted,
         # including ones that are not in the URL allow-list:
