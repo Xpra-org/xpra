@@ -52,10 +52,6 @@ class ShadowX11Server(GObject.GObject, ShadowServerBase):
         if sf := self.get_subsystem("session-files"):
             sf.session_files.append("xauthority")
 
-    def set_initial_resolution(self) -> None:
-        # shadow servers must not change the host display resolution
-        pass
-
     def cleanup(self) -> None:
         ShadowServerBase.cleanup(self)
         from xpra.x11.xroot_props import root_del

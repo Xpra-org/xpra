@@ -173,12 +173,6 @@ class DesktopWindowServer(WindowServer):
         # disconnect?
         pass
 
-    def calculate_workarea(self, w: int, h: int):
-        """
-        The workarea is managed server-side by the window manager,
-        so we don't need to apply any changes here.
-        """
-
 
 class XpraDesktopWindowServer(DesktopWindowServer):
     """

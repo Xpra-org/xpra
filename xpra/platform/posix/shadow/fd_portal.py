@@ -101,9 +101,6 @@ class PortalShadow(ShadowServerBase):
         log("makeDynamicWindowModels()")
         return []
 
-    def set_keymap(self, server_source, force=False) -> None:
-        raise NotImplementedError()
-
     def start_refresh(self, wid: int) -> None:
         log(f"start_refresh({wid:#x})")
 

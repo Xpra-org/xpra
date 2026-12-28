@@ -24,7 +24,6 @@ screenlog = Logger("screen")
 iconlog = Logger("icon")
 
 MODIFY_GSETTINGS: bool = envbool("XPRA_MODIFY_GSETTINGS", True)
-MULTI_MONITORS: bool = envbool("XPRA_DESKTOP_MULTI_MONITORS", True)
 
 # GSettings that the desktop server applies as a baseline (via the `gsettings` subsystem)
 # to suspend compositor animations for the duration of the session - {(schema, key): gvariant_text}:
@@ -97,10 +96,6 @@ class DesktopServerBase(GObject.GObject, ServerBase):
         if rpw := self.root_prop_watcher:
             self.root_prop_watcher = None
             rpw.cleanup()
-
-    def set_desktop_geometry_attributes(self, w: int, h: int):
-        # geometry is not synced with the client's for desktop servers
-        pass
 
     def get_server_features(self, source=None) -> dict[str, Any]:
         capabilities = super().get_server_features(source)

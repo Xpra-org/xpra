@@ -7,14 +7,8 @@ from typing import Any
 
 from xpra.os_util import gi_import
 from xpra.x11.desktop.base import DesktopServerBase
-from xpra.x11.bindings.randr import RandRBindings
-from xpra.log import Logger
 
-GLib = gi_import("GLib")
 GObject = gi_import("GObject")
-
-log = Logger("server")
-geomlog = Logger("server", "window", "geometry")
 
 
 class XpraDesktopServer(DesktopServerBase):
@@ -28,25 +22,10 @@ class XpraDesktopServer(DesktopServerBase):
         super().__init__()
         self.session_type = "X11 desktop"
         self.root_prop_watcher = None
-        self.resize_value = -1, -1
 
     def get_window_subsystem_class(self) -> type:
         from xpra.x11.desktop.window import XpraDesktopWindowServer
         return XpraDesktopWindowServer
-
-    def resize(self, w: int, h: int) -> None:
-        geomlog("resize(%i, %i)", w, h)
-        if not RandRBindings().has_randr():
-            geomlog.error("Error: cannot honour resize request,")
-            geomlog.error(" no RandR support on this display")
-            return
-        # find the model:
-        from xpra.x11.desktop.desktop_model import ScreenDesktopModel
-        desktop_models = [w for w in self.subsystems["window"].models() if isinstance(w, ScreenDesktopModel)]
-        if len(desktop_models) != 1:
-            raise RuntimeError(f"found {desktop_models}, expected 1")
-        geomlog(f"will resize {desktop_models}")
-        desktop_models[0].resize(w, h)
 
     def get_server_features(self, source=None) -> dict[str, Any]:
         caps = super().get_server_features(source)
