@@ -129,6 +129,8 @@ class WindowsConnection(StubClientConnection):
         self.window_frame_sizes: dict = {}
         self.window_bell = False
         self.window_enabled = True
+        # also used by `IdleConnection`, which is only present with an idle timeout:
+        self.idle = False
         self.window_min_size: tuple[int, int] = (0, 0)
         self.window_max_size: tuple[int, int] = (0, 0)
         self.window_restack = False

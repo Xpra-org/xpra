@@ -46,6 +46,23 @@ class WindowConnectionTest(unittest.TestCase):
         source.protocol = SimpleNamespace(is_closed=lambda: False, _conn=SimpleNamespace(output_bytecount=0))
         return source
 
+    def test_idle(self):
+        # must not require `IdleConnection`, which is only used with an idle timeout:
+        source = self.connection()
+        windows = tuple(source.window_sources.values())
+        for ws in windows:
+            ws.go_idle = Mock()
+            ws.no_idle = Mock()
+        source.no_idle()
+        source.go_idle()
+        source.go_idle()
+        for ws in windows:
+            ws.no_idle.assert_not_called()
+            ws.go_idle.assert_called_once_with()
+        source.no_idle()
+        for ws in windows:
+            ws.no_idle.assert_called_once_with()
+
     def test_window_filters(self):
         from xpra.server.subsystem.window import WindowServer
         from xpra.util.objects import typedict
