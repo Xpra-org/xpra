@@ -6,7 +6,9 @@
 # later version. See the file COPYING for details.
 
 import os
+import sys
 import errno
+import shlex
 import socket
 from time import monotonic
 from threading import Lock
@@ -46,6 +48,7 @@ from xpra.server.network_util import (
 )
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.platform.dotxpra import DotXpra
+from xpra.platform.paths import get_xpra_command
 from xpra.os_util import POSIX, WIN32, OSX, get_username_for_uid, gi_import
 from xpra.util.io import find_libexec_command
 from xpra.util.thread import start_thread
@@ -243,6 +246,9 @@ class NetworkServer(StubSubsystem):
                 if xdg_open := find_libexec_command("xdg-open"):
                     libexec_dir = os.path.dirname(xdg_open)
                     os.environ["PATH"] = libexec_dir + os.pathsep + os.environ.get("PATH", "")
+                    # `xdg-open` must use the same xpra as this server, from any directory:
+                    command = [os.path.join(cwd, x) if x == sys.argv[0] else x for x in get_xpra_command()]
+                    os.environ["XPRA_SERVER_COMMAND"] = shlex.join(command)
         else:
             log.warn("Warning: no local server sockets,")
             if opts.forward_xdg_open:

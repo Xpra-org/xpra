@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+import shlex
 import sys
 
 
@@ -36,7 +37,8 @@ if server_path:
     def send_control_command(*control_command_args):
         from subprocess import Popen, PIPE
         try:
-            command = ["xpra", "control", server_path] + list(control_command_args)
+            xpra_command = shlex.split(os.environ.get("XPRA_SERVER_COMMAND", "")) or ["xpra"]
+            command = xpra_command + ["control", server_path] + list(control_command_args)
             proc = Popen(command, stdout=PIPE, stderr=PIPE)
             #sys.stderr.write("Popen(%s)=%s\n" % (command, proc))
             out, err = proc.communicate(None)

@@ -4,10 +4,16 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
+import shlex
 import socket
+import sys
 import unittest
 from collections import deque
+from pathlib import Path
 from queue import Queue
+from subprocess import run
+from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from threading import Event, Timer, current_thread, main_thread
 from types import SimpleNamespace
@@ -571,6 +577,44 @@ class NetworkServerTest(unittest.TestCase):
                 release.set()
                 wait_for(lambda: server._connecting == 0)
             self.assertEqual(server._connecting, 0)
+
+    def test_xdg_open_uses_the_server_command(self):
+        opts = SimpleNamespace(uid=os.getuid(), gid=os.getgid(), bind=(), socket_dirs=(), mmap_group="",
+                               socket_permissions="600", forward_xdg_open=True)
+        listener = SimpleNamespace(socktype="socket", options={}, address="/run/test-socket")
+        for argv0, expected in (
+                ("./bin/xpra", "/start dir/./bin/xpra"),
+                ("/opt/xpra/bin/xpra", "/opt/xpra/bin/xpra"),
+        ):
+            with self.subTest(argv0=argv0), \
+                    patch.dict(os.environ, {"PATH": "/bin"}), \
+                    patch.object(sys, "argv", [argv0]), \
+                    patch("xpra.server.subsystem.network.get_xpra_command", return_value=["python3", argv0]), \
+                    patch("xpra.server.subsystem.network.setup_local_sockets", return_value=[listener]), \
+                    patch("xpra.server.subsystem.network.find_libexec_command", return_value="/opt/libexec/xdg-open"), \
+                    patch.object(NetworkServer, "verify_encryption_passwords"):
+                NetworkServer(SimpleNamespace(subsystems={})).init_local_sockets(opts, ":100", False, "/start dir")
+                self.assertEqual(shlex.split(os.environ["XPRA_SERVER_COMMAND"]), ["python3", expected])
+                self.assertEqual(os.environ["PATH"], "/opt/libexec" + os.pathsep + "/bin")
+
+    def test_xdg_open_command(self):
+        xdg_open = Path(__file__).resolve().parents[5] / "fs/libexec/xpra/xdg-open"
+        with TemporaryDirectory(prefix="xdg open") as tmpdir:
+            xpra = Path(tmpdir) / "xpra"
+            # the output is only forwarded if the command fails:
+            xpra.write_text("#!/bin/sh\necho \"$0\" \"$@\"\nexit 1\n")
+            xpra.chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k not in ("XPRA_XDG_OPEN", "XPRA_SERVER_COMMAND")}
+            env["XPRA_SERVER_SOCKET"] = str(xpra)
+            for extra, prefix in (
+                    ({"XPRA_SERVER_COMMAND": shlex.join(["/bin/sh", str(xpra), "--test"])}, f"{xpra} --test"),
+                    # started by an older server:
+                    ({"PATH": tmpdir + os.pathsep + env.get("PATH", "")}, str(xpra)),
+            ):
+                with self.subTest(extra=extra):
+                    proc = run([sys.executable, str(xdg_open), "http://localhost/"], env=env | extra,
+                               capture_output=True, text=True, timeout=30)
+                    self.assertEqual(proc.stdout, f"{prefix} control socket://{xpra} open-url http://localhost/ *\n")
 
 
 def main():
