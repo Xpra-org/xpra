@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from xpra.scripts.main import InitException, InitExit
 from xpra.scripts.args import shellquote
+from xpra.scripts.ssh_args import redact_ssh_command
 from xpra.net.connect import host_target_string
 from xpra.net.bytestreams import ConnectionClosedException
 from xpra.common import noop
@@ -110,15 +111,6 @@ def get_ssh_command(display_desc: dict) -> list[str]:
         log.warn(f"Warning: ssh command {cmd[0]!r} not found!")
         log.warn(" trying to continue anyway..")
     return cmd
-
-
-def redact_ssh_command(cmd: list[str], display_desc: dict) -> list[str]:
-    # putty only accepts passwords on the command line,
-    # the proxy's is found within the single `-proxycmd` argument, see `get_ssh_proxy_args`:
-    redacted = ["***" if i > 0 and cmd[i - 1] == "-pw" else arg for i, arg in enumerate(cmd)]
-    if proxy_password := display_desc.get("proxy_password"):
-        redacted = [arg.replace(f"-pw {proxy_password}", "-pw ***") for arg in redacted]
-    return redacted
 
 
 def get_ssh_kwargs(exit_ssh=False) -> dict:

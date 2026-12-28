@@ -17,7 +17,9 @@ from xpra.config.types import OPTION_TYPES, URL_SAFE_OPTIONS
 from xpra.config.validation import validate_config
 from xpra.net.crypto import ENCRYPTION_OPTIONS, KEYFILE_OPTIONS
 from xpra.net.constants import IP_SOCKTYPES, SOCKET_TYPES, URL_MODES
+from xpra.scripts.ssh_args import redact_ssh_command
 from xpra.util.io import warn
+from xpra.util.str_fn import redact_uri
 
 
 def parse_URL(url: str, attach_urls="yes", *, warn: Callable = warn) -> tuple[str, dict]:
@@ -189,6 +191,28 @@ def add_query(desc: dict[str, Any], parsed: parse.ParseResult, query: str, *, st
 def redact_key(display_name: str) -> str:
     """ The display name is shown to the user, logged and sent to the server """
     return re.sub(r"(keydata=)[^&,#;]*", r"\1***", display_name)
+
+
+def redact_desc(desc: dict[str, Any]) -> dict[str, Any]:
+    """ A copy of the connection description for the error messages: only the passwords are hidden """
+
+    def redact(key: str, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: redact(k, v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [redact(key, v) for v in value]
+        if isinstance(value, str) and value:
+            if "password" in key:
+                return "***"
+            # ie: `display_name`, `proxy` or an argument from `cmdline`
+            if "://" in value or "password=" in value:
+                return redact_uri(value)
+        return value
+
+    redacted = redact("", desc)
+    if full_ssh := desc.get("full_ssh"):
+        redacted["full_ssh"] = redact_ssh_command(full_ssh, desc)
+    return redacted
 
 
 def add_path(desc: dict[str, Any], path: str, process_query: Callable[[str], None]) -> None:

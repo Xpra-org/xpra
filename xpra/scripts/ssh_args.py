@@ -112,3 +112,12 @@ def get_ssh_proxy_args(desc, ssh, *, get_args: Callable = get_ssh_args) -> list[
     elif not is_builtin:
         args += ["-o", "ProxyCommand " + " ".join(proxyline)]
     return args
+
+
+def redact_ssh_command(cmd: list[str], display_desc: dict) -> list[str]:
+    # putty only accepts passwords on the command line,
+    # the proxy's is found within the single `-proxycmd` argument, see `get_ssh_proxy_args`:
+    redacted = ["***" if i > 0 and cmd[i - 1] == "-pw" else arg for i, arg in enumerate(cmd)]
+    if proxy_password := display_desc.get("proxy_password"):
+        redacted = [arg.replace(f"-pw {proxy_password}", "-pw ***") for arg in redacted]
+    return redacted

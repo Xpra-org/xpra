@@ -444,6 +444,28 @@ class ProxyControlTest(unittest.TestCase):
         self.assertIn("tcp://host2/?keydata=***&padding=1", message)
         self.assertNotIn("secret", message)
 
+    def test_errors_hide_passwords(self):
+        from xpra.server.proxy import server as proxy_server
+        for uri, expected in (
+            ("tcp://bob:hunter2@127.0.0.1:10000/10?quality=10", "tcp://bob:***@127.0.0.1:10000/10?.."),
+            ("tcp://bob:hunter2@127.0.0.1:10000/?encryption=invalid", "tcp://bob:***@127.0.0.1:10000/?.."),
+        ):
+            with self.subTest(uri=uri):
+                server = proxy_server.ProxyServer.__new__(proxy_server.ProxyServer)
+                server._start_sessions = False
+                server.subsystems = {"network": Mock()}
+                proto = Mock(authenticators=(Mock(username="test"), ))
+                error = ""
+                with patch.object(proxy_server, "connect_to", side_effect=OSError("refused")), \
+                        patch.object(proxy_server, "log") as log:
+                    try:
+                        server.proxy_session(proto, typedict(), proxy_server.Session(1000, 1000, [uri]))
+                    except ValueError as e:
+                        error = str(e)
+                messages = error + str(log.error.mock_calls + log.warn.mock_calls)
+                self.assertIn(expected, messages)
+                self.assertNotIn("hunter2", messages)
+
     def test_encryption_uses_threaded_instances(self):
         from xpra.server.proxy import server as proxy_server
         for client_channel, server_channel in ((None, None), (Mock(), None), (None, Mock()), (Mock(), Mock())):

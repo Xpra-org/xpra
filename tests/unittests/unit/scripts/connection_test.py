@@ -157,6 +157,29 @@ class ConnectionGrammarTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, message):
                 connection.parse_hyperv_serviceid(value)
 
+    def test_redact_desc(self):
+        uri = "ssh://bob:hunter2@host/10?proxy=ssh://joe:hunter3@gw&quality=10"
+        desc = {
+            "display_name": uri, "cmdline": ("xpra", "attach", uri, "--ssl=on"), "type": "ssh",
+            "username": "bob", "password": "hunter2", "host": "host", "port": 22, "local": False, "display": "10", "quality": "10",
+            "proxy": "ssh://joe:hunter3@gw", "proxy_username": "joe", "proxy_password": "hunter3",
+            "ssl-options": {"key": "/path/key.pem", "key-password": "hunter4", "ca-data": ""},
+            "full_ssh": ["plink", "-pw", "hunter2", "-l", "bob", "-T", "host", "-proxycmd", "plink -nc %host:%port -pw hunter3 -T gw"],
+        }
+        original = repr(desc)
+        redacted = connection.redact_desc(desc)
+        self.assertEqual(repr(desc), original)
+        self.assertNotIn("hunter", repr(redacted))
+        # everything else is preserved:
+        self.assertEqual(redacted, desc | {
+            "display_name": "ssh://bob:***@..", "cmdline": ["xpra", "attach", "ssh://bob:***@..", "--ssl=on"],
+            "password": "***", "proxy": "ssh://joe:***@gw", "proxy_password": "***",
+            "ssl-options": {"key": "/path/key.pem", "key-password": "***", "ca-data": ""},
+            "full_ssh": ["plink", "-pw", "***", "-l", "bob", "-T", "host", "-proxycmd", "plink -nc %host:%port -pw *** -T gw"],
+        })
+        desc = {"display_name": ":10", "type": "socket", "local": True, "display": "10", "socket_path": "/run/xpra/10", "password": ""}
+        self.assertEqual(connection.redact_desc(desc), desc)
+
     def test_import_without_transports_or_cli(self):
         code = '''
 import sys

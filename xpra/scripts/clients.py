@@ -27,7 +27,7 @@ from xpra.config.defaults import get_defaults
 from xpra.net.constants import SOCKET_TYPES, SocketState
 from xpra.log import is_debug_enabled, Logger
 from xpra.scripts.args import split_display_arg
-from xpra.scripts.connection import redact_key
+from xpra.scripts.connection import redact_desc, redact_key
 from xpra.scripts.picker import pick_display, do_pick_display, connect_or_fail
 from xpra.scripts.common import no_gi_gtk_modules
 
@@ -246,7 +246,7 @@ def connect_to_server(app, display_desc: dict[str, Any], opts) -> None:
             werr("Warning: failed to connect:", f" {e}")
             call(app.quit, ExitCode.CONNECTION_FAILED)
         except Exception as e:
-            log.error("Error: setting up connection for %r", display_desc, exc_info=True)
+            log.error("Error: setting up connection for %r", redact_desc(display_desc), exc_info=True)
             werr("Error: failed to connect:", f" {e}")
             call(app.quit, ExitCode.CONNECTION_FAILED)
 
