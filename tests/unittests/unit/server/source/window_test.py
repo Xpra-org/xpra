@@ -128,6 +128,50 @@ class WindowConnectionTest(unittest.TestCase):
                     ws.repaint.reset_mock()
                 self.assertEqual(tuple(repainted), expected)
 
+    def test_sources_share_the_draw_sequence_of_the_window(self):
+        # the client only sees one stream of draw packets for each window
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.compress import DrawSequence
+        source = self.connection()
+        source.window_sources = {}
+
+        def add(sources: dict, wid: int, parent_wid: int):
+            sources[wid] = window_source(parent_wid=parent_wid, draw_sequence=DrawSequence())
+            source.share_draw_sequence(sources[wid], parent_wid)
+            return sources[wid].draw_sequence
+
+        # the subsurfaces can be created before the source of their window:
+        sub1 = add(source.subsurface_sources, 10, 1)
+        sub2 = add(source.subsurface_sources, 11, 1)
+        window = add(source.window_sources, 1, 1)
+        sub3 = add(source.subsurface_sources, 12, 1)
+        self.assertTrue(sub1 is sub2 is window is sub3)
+        self.assertIsNot(add(source.window_sources, 2, 2), window)
+
+    def test_acknowledge_subsurface_packets(self):
+        source = self.connection()
+        source.may_recalculate = Mock()
+        source.statistics = Mock()
+
+        def painting(pending, **kwargs):
+            return window_source(statistics=SimpleNamespace(damage_ack_pending=pending), damage_packet_acked=Mock(), **kwargs)
+
+        window = source.window_sources[1] = painting({5: ()})
+        sub = source.subsurface_sources[10] = painting({6: ()}, parent_wid=1)
+        other = source.subsurface_sources[11] = painting({7: ()}, parent_wid=2)
+        for sequence, expected in {
+            5: window,
+            6: sub,
+            # this one belongs to another window:
+            7: window,
+            # may have been acknowledged already, or never sent:
+            8: window,
+        }.items():
+            source.client_ack_damage(sequence, 1, 20, 10, 1000, "")
+            for ws in (window, sub, other):
+                self.assertEqual(ws.damage_packet_acked.call_count, int(ws is expected), f"for {sequence=}")
+                ws.damage_packet_acked.reset_mock()
+
     def test_repaint_only_when_needed(self):
         # pylint: disable=import-outside-toplevel
         from xpra.server.window.subsurface_source import SubsurfaceWindowSource

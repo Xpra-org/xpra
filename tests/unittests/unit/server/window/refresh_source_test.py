@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.server.window import compress
-from xpra.server.window.compress import WindowSource
+from xpra.server.window.compress import DrawSequence, WindowSource
 from xpra.server.window.refresh import RefreshController
 from xpra.net.common import Packet
 from xpra.net.packet_type import WINDOW_DRAW
@@ -56,6 +56,7 @@ class RefreshSourceTest(unittest.TestCase):
     def make_source(self, source_type=WindowSource):
         source = object.__new__(source_type)
         WindowSource.init_vars(source)
+        source.draw_sequence = DrawSequence()
         source.encoding = "auto"
         source.image_depth = 24
         source.window_dimensions = 100, 100

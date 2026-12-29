@@ -858,6 +858,7 @@ class WindowsConnection(StubClientConnection):
             mmap_write_area, bandwidth_limit, jitter, datagram)
         self.window_sources[wid] = ws
         ws.painted = lambda *area: self.repaint_subsurfaces(wid, 0, *area)
+        self.share_draw_sequence(ws, wid)
         if len(self.window_sources) > 1:
             # re-distribute bandwidth:
             may_update_bandwidth_limits(self)
@@ -905,6 +906,7 @@ class WindowsConnection(StubClientConnection):
             logical_width=logical_width, logical_height=logical_height,
             native_width=native_width, native_height=native_height,
         )
+        self.share_draw_sequence(ws, parent_wid)
         self.subsurface_sources[wid] = ws
         ws.painted = lambda x, y, w, h: self.repaint_subsurfaces(ws.parent_wid, wid, x + ws.offset_x, y + ws.offset_y, w, h)
         if parent := self.window_sources.get(parent_wid):
@@ -912,6 +914,19 @@ class WindowsConnection(StubClientConnection):
             ws.suspended = parent.suspended
         ws.init_encoders()
         return ws
+
+    def get_painting_sources(self, wid: int) -> Sequence:
+        """ all the sources which paint into this client window: its own, and those of its subsurfaces """
+        subsurfaces = tuple(ws for ws in self.subsurface_sources.values() if ws.parent_wid == wid)
+        if ws := self.window_sources.get(wid):
+            return ws, *subsurfaces
+        return subsurfaces
+
+    def share_draw_sequence(self, source, wid: int) -> None:
+        for ws in self.get_painting_sources(wid):
+            if ws is not source:
+                source.draw_sequence = ws.draw_sequence
+                return
 
     def stack_subsurfaces(self, wids: Sequence[int]) -> None:
         """ the order of all the subsurfaces, bottom to top """
@@ -983,7 +998,13 @@ class WindowsConnection(StubClientConnection):
             return
         if decode_time > 0:
             self.statistics.client_decode_time.append((wid, monotonic(), width * height, decode_time))
-        if ws := self.window_sources.get(wid):
+        ws = self.window_sources.get(wid)
+        # the client only knows about the window, the packet may have come from one of its subsurfaces:
+        for source in self.get_painting_sources(wid):
+            if damage_packet_sequence in source.statistics.damage_ack_pending:
+                ws = source
+                break
+        if ws:
             ws.damage_packet_acked(damage_packet_sequence, width, height, decode_time, message, extra)
             self.may_recalculate(wid, width * height)
 

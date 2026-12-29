@@ -224,11 +224,12 @@ class Fragments(Draw):
 
 
 def make_fragments(data: bytes, nals, datagram=100, frame_type="", stream_sequence=6, last_frame_loss=0):
-    from xpra.server.window.compress import WindowSource
+    from xpra.server.window.compress import DrawSequence, WindowSource
     source = object.__new__(WindowSource)
     source.wid = 1
     source.datagram = datagram
-    source.last_stream_sequence = stream_sequence
+    source.draw_sequence = DrawSequence()
+    source.draw_sequence.last_stream = stream_sequence
     source.last_frame_loss = last_frame_loss
     source.parity_fragments = 0
     options = {"frame": 5, "nals": list(nals)}

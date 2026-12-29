@@ -621,7 +621,7 @@ class QuicDatagramProtocolTest(unittest.TestCase):
         from xpra.net.common import Packet
         from xpra.net.quic.connection import XpraQuicConnection
         from xpra.server.source.window import get_video_datagram_size
-        from xpra.server.window.compress import WindowSource
+        from xpra.server.window.compress import DrawSequence, WindowSource
         fragment_type = "window-draw-fragment"
         pair = QuicPair(self.cert, self.key)
         with patch("xpra.net.quic.connection.DATAGRAM_PACKET_TYPES", (fragment_type, )):
@@ -639,7 +639,8 @@ class QuicDatagramProtocolTest(unittest.TestCase):
             source = object.__new__(WindowSource)
             source.wid = 0x7fffffff
             source.datagram = datagram
-            source.last_stream_sequence = 2 ** 48 - 1
+            source.draw_sequence = DrawSequence()
+            source.draw_sequence.last_stream = 2 ** 48 - 1
             source.last_frame_loss = 0
             source.parity_fragments = 0
             # a frame made of NALs of varying sizes, some larger than a datagram:

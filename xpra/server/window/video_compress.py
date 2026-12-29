@@ -2034,7 +2034,7 @@ class WindowVideoSource(WindowSource):
             compresslog(COMPRESS_SCROLL_FMT,
                         (end-start) * 1000, w, h, x, y, self.wid, coding,
                         len(scrolls), w * h * 4 / 1024,
-                        self._damage_packet_sequence, client_options, options)
+                        self.draw_sequence.next, client_options, options)
         del scrolls
         # send the rest as rectangles:
         if non_scroll:
@@ -2084,7 +2084,7 @@ class WindowVideoSource(WindowSource):
                 compresslog(COMPRESS_FMT,
                             (monotonic() - substart) * 1000, w, sh, x+0, y+sy, self.wid, coding,
                             100 * csize / psize, ceil(psize / 1024), ceil(csize / 1024),
-                            self._damage_packet_sequence, client_options, options)
+                            self.draw_sequence.next, client_options, options)
             scrolllog("non-scroll (quality=%i, speed=%i) took %ims for %i rectangles",
                       self._current_quality, self._current_speed, (monotonic() - nsstart) * 1000, len(non_scroll))
         else:

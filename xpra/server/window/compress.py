@@ -231,6 +231,20 @@ def free_image_wrapper(image: ImageWrapper) -> None:
     GLib.idle_add(do_free_image)
 
 
+class DrawSequence:
+    """
+    Numbers the draw packets of a client window.
+    The clients use it to acknowledge the packets, and to paint them in order,
+    so all the sources which paint into the same client window must share it.
+    """
+    __slots__ = ("next", "last_stream")
+
+    def __init__(self):
+        self.next: int = 1
+        # the last packet sent whole, on the stream:
+        self.last_stream: int = 0
+
+
 class WindowSource(WindowIconSource):
     """
     We create a Window Source for each window we send pixels for.
@@ -379,8 +393,7 @@ class WindowSource(WindowIconSource):
         self.bandwidth_limit = bandwidth_limit
         self.jitter = jitter
         self.datagram = datagram
-        # the sequence of the last draw packet sent whole, on the stream:
-        self.last_stream_sequence = 0
+        self.draw_sequence = DrawSequence()
         # frames sent as fragments that the client lost entirely, or only received in part:
         self.frame_losses: dict[str, int] = {"lost": 0, "partial": 0}
         self.last_frame_loss: float = 0
@@ -580,7 +593,6 @@ class WindowSource(WindowIconSource):
         # called with each area we have just queued for encoding:
         self.painted: Callable[[int, int, int, int], None] = noop
         self._damage_cancelled = MAX_SEQUENCE
-        self._damage_packet_sequence: int = 1
 
     def cleanup(self) -> None:
         # `WindowIconSource.cleanup` cancels the window icon timer:
@@ -1759,7 +1771,7 @@ class WindowSource(WindowIconSource):
         if not s or not gs:
             return 0
         elapsed = monotonic()-gs.last_congestion_time
-        latency_tolerance_pct = int(min(self._damage_packet_sequence, 10) * min(elapsed, 10))
+        latency_tolerance_pct = int(min(self.draw_sequence.next, 10) * min(elapsed, 10))
         latency = s.target_latency + ACK_JITTER/1000*(1+latency_tolerance_pct/100)
         # log("get_packets_backlog() latency=%s (target=%i, tolerance=%i)",
         #         1000*latency, 1000*s.target_latency, latency_tolerance_pct)
@@ -2443,7 +2455,7 @@ class WindowSource(WindowIconSource):
             this is also where the auto-refresh is scheduled,
             since this is where every draw packet ends up
         """
-        # packet = ["draw", wid, x, y, w, h, coding, data, self._damage_packet_sequence, rowstride, client_options]
+        # packet = ["draw", wid, x, y, w, h, coding, data, self.draw_sequence.next, rowstride, client_options]
         width = packet.get_u16(4)
         height = packet.get_u16(5)
         coding = packet.get_str(6)
@@ -2473,7 +2485,7 @@ class WindowSource(WindowIconSource):
                 last = i == len(fragments) - 1
                 self.queue_packet(fragment, self.wid, pixcount if last else 0, flush or not last)
             return
-        self.last_stream_sequence = damage_packet_sequence
+        self.draw_sequence.last_stream = damage_packet_sequence
         self.queue_packet(packet, self.wid, pixcount, flush)
 
     def make_draw_fragments(self, packet: Packet) -> list[Packet]:
@@ -2509,7 +2521,7 @@ class WindowSource(WindowIconSource):
         self.parity_fragments += len(parity)
         return [
             Packet(WINDOW_DRAW_FRAGMENT, *head, fragment_data, *tail, index, count, group_start, group_size,
-                   self.last_stream_sequence)
+                   self.draw_sequence.last_stream)
             for index, (fragment_data, group_start, group_size) in enumerate(fragments + parity)
         ]
 
@@ -2868,7 +2880,7 @@ class WindowSource(WindowIconSource):
         compresslog(COMPRESS_FMT,
                     (end-start) * 1000.0, outw, outh, x, y, self.wid, coding,
                     100.0 * csize / psize, ceil(psize/1024), ceil(csize/1024),
-                    self._damage_packet_sequence, client_options, options)
+                    self.draw_sequence.next, client_options, options)
         self.statistics.encoding_stats.append((end, coding, w*h, bpp, csize, end-start))
         return self.make_draw_packet(x, y, outw, outh, coding, data, outstride, client_options, options)
 
@@ -2899,10 +2911,10 @@ class WindowSource(WindowIconSource):
         outw, outh = self.scaled_damage_packet_size(outw, outh, client_options, options)
         pwid, px, py = self._draw_packet_target(x, y)
         packet = Packet(WINDOW_DRAW, pwid, px, py, outw, outh, coding, data,
-                        self._damage_packet_sequence, outstride, client_options)
+                        self.draw_sequence.next, outstride, client_options)
         self.global_statistics.packet_count += 1
         self.statistics.packet_count += 1
-        self._damage_packet_sequence += 1
+        self.draw_sequence.next += 1
         # record number of frames and pixels:
         totals = self.statistics.encoding_totals.setdefault(coding, [0, 0])
         totals[0] = totals[0] + 1
@@ -2927,7 +2939,7 @@ class WindowSource(WindowIconSource):
         compresslog(COMPRESS_FMT_DIRECT,
                     w, h, x, y, self.wid, coding,
                     100.0 * csize / psize, ceil(psize/1024), ceil(csize/1024),
-                    self._damage_packet_sequence, client_info, options)
+                    self.draw_sequence.next, client_info, options)
         self.queue_damage_packet(packet, damage_time, process_damage_time, options)
 
     def mmap_encode(self, coding: str, image: ImageWrapper, _options) -> tuple:
