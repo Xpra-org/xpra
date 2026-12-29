@@ -126,6 +126,13 @@ class KeyboardConfigTest(unittest.TestCase):
         # a layout with no variant of its own gets an empty one:
         self.assertEqual(kc.get_layout_groups(), (("us", ""), ("fr", "")))
 
+    def test_layout_groups_of_x11_client(self):
+        # `layout` is the whole xkb layout list, which is also the first of the `layouts`:
+        kc = KeyboardConfig()
+        kc.parse(typedict({"layout": "us,de", "layouts": ["us,de", "us", "de"],
+                           "variant": ",nodeadkeys", "variants": [",nodeadkeys"]}))
+        self.assertEqual(kc.get_layout_groups(), (("us", ""), ("de", "nodeadkeys")))
+
     def test_no_layout_has_no_groups(self):
         self.assertEqual(KeyboardConfig().get_layout_groups(), ())
 
@@ -217,6 +224,14 @@ class WaylandKeymapInstallTest(unittest.TestCase):
         self.connect(manager, "client-2", {"layout": "es"})
         self.assertEqual(device.installed[-1], ("es,de", "pc105", ",", ""))
 
+    def test_union_of_x11_client_layouts(self):
+        # two clients with two layouts each fill the keymap, none is dropped:
+        manager, device = self.make_manager(layout="")
+        self.connect(manager, "client-1", {"layout": "us,ru", "layouts": ["us,ru", "us", "ru"], "variants": [""]})
+        self.assertEqual(device.installed[-1], ("us,ru", "pc105", ",", ""))
+        self.connect(manager, "client-2", {"layout": "de,fr", "layouts": ["de,fr", "de", "fr"], "variants": [""]})
+        self.assertEqual(device.installed[-1], ("de,fr,us,ru", "pc105", ",,,", ""))
+
     def test_union_keeps_variants_positional(self):
         # xkb pairs layouts and variants by position and refuses a mismatched list:
         manager, device = self.make_manager(layout="")
@@ -258,6 +273,12 @@ class WaylandKeymapInstallTest(unittest.TestCase):
         self.assertFalse(ss.keyboard_config.enabled)
         manager.set_keymap(ss)
         self.assertEqual(device.installed, [])
+
+    def test_unusable_layout_keeps_every_layout_of_x11_client(self):
+        manager, device = self.make_manager(refused=("fr,es,de", ))
+        self.connect(manager, "client-1", {"layout": "de"})
+        self.connect(manager, "client-2", {"layout": "fr,es"})
+        self.assertEqual([x[0] for x in device.installed], ["de", "fr,es"])
 
     def test_unusable_layout_falls_back(self):
         # one layout xkb cannot compile stops the whole keymap from compiling,
