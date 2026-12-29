@@ -194,6 +194,20 @@ class TestNewHttpHandler(unittest.TestCase):
         p.transmit.assert_called_once()
         p._xpra_server.make_protocol.assert_not_called()
 
+    def test_webtransport_cross_origin(self):
+        p = self._make_protocol_with_http()
+        event = self._make_headers_event(
+            "CONNECT", "/", protocol="webtransport",
+            extra=[(b"origin", b"https://evil.example")],
+        )
+        assert p.new_http_handler(event) is None
+        p._http.send_headers.assert_called_once_with(
+            stream_id=event.stream_id,
+            headers=[(b":status", b"403")],
+            end_stream=True,
+        )
+        p._xpra_server.make_protocol.assert_not_called()
+
     def test_webtransport_handler(self):
         from xpra.net.quic.webtransport import ServerWebTransportConnection
         p = self._make_protocol_with_http()

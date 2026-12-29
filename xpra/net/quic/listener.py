@@ -195,7 +195,7 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
             "raw_path": raw_path,
             "transport-info": einfo,
         }
-        if method == "CONNECT" and protocol == "websocket":
+        if method == "CONNECT" and protocol in ("websocket", "webtransport"):
             subprotocols: list[str] = []
             origin = ""
             for header, value in event.headers:
@@ -204,12 +204,14 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
                 elif header == b"origin":
                     origin = value.decode("latin1")
             if not check_origin(origin, host, self.http_origin):
-                log.warn("Warning: rejected websocket connection")
+                log.warn(f"Warning: rejected {protocol} connection")
                 log.warn(" from origin %r", std(origin))
                 log.warn(" the 'http-origin' option is set to %r", std(self.http_origin))
                 log.warn(" add this origin to the 'http-origin' option to allow it")
                 self.refuse(event.stream_id, 403)
                 return None
+
+        if method == "CONNECT" and protocol == "websocket":
             # refuse it before creating a protocol for it:
             if "xpra" not in subprotocols:
                 log.warn(f"Warning: unsupported websocket subprotocols {subprotocols}")
