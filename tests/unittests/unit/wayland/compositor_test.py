@@ -448,6 +448,19 @@ class CompositorTest(unittest.TestCase):
         client.flush()
         self.assertEqual(list(shown.values()), [(popups[0].wid, 5, 6, 16, 8)])
 
+    def test_subsurface_position_is_relative_to_the_window(self):
+        # the window geometry excludes the shadows, and so does the image we send
+        shown = self.track_subsurfaces()
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.request(t.xdg_surface, 3, "iiii", 10, 12, 40, 30)
+        client.map(t)
+        client.subsurface(t.surface, 15, 18, 16, 8)
+        client.commit(t.surface)
+        client.flush()
+        self.assertEqual(list(shown.values()), [(self.surfaces[0].wid, 5, 6, 16, 8)])
+
     def test_output_size_limit(self):
         # the output has a buffer, so its size has to be limited, ie: 4GB for 32767x32767
         output = self.outputs[0]

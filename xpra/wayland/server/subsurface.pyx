@@ -14,6 +14,7 @@ from xpra.wayland.server.wlroots cimport (
     wl_listener,
     wlr_subsurface, wlr_subsurface_try_from_wlr_surface,
     wlr_surface, wlr_surface_for_each_surface,
+    wlr_xdg_surface, wlr_xdg_surface_try_from_wlr_surface,
 )
 from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_damage_areas
 
@@ -152,6 +153,8 @@ cdef void add_subsurfaces(WaylandSurface parent, wl_list *subsurfaces):
 
 cdef struct collect_ctx:
     wlr_surface *root
+    int x
+    int y
     void *result_list
 
 
@@ -168,7 +171,7 @@ cdef void collect_surface_callback(wlr_surface *surface, int sx, int sy, void *u
     cdef WaylandSurface sub = surfaces.get(<uintptr_t> surface)
     if sub is None:
         return
-    (<object> ctx.result_list).append((sub.wid, sx, sy) + sub.get_surface_size() + sub.get_buffer_source_size())
+    (<object> ctx.result_list).append((sub.wid, sx - ctx.x, sy - ctx.y) + sub.get_surface_size() + sub.get_buffer_source_size())
 
 
 cdef list collect_subsurfaces(wlr_surface *root):
@@ -176,12 +179,19 @@ cdef list collect_subsurfaces(wlr_surface *root):
     Collect all the subsurfaces of the given toplevel or popup surface, at every level.
 
     Returns a list of `(wid, sx, sy, logical_w, logical_h, native_w, native_h)`
-    tuples - `(sx, sy)` is the offset relative to `root`.
+    tuples - `(sx, sy)` is the offset relative to the window geometry,
+    which is where the images of the window start.
     """
     result = []
     cdef collect_ctx ctx
     ctx.root = root
+    ctx.x = 0
+    ctx.y = 0
     ctx.result_list = <void*> result
+    cdef wlr_xdg_surface *xdg_surface = wlr_xdg_surface_try_from_wlr_surface(root)
+    if xdg_surface != NULL:
+        ctx.x = xdg_surface.geometry.x
+        ctx.y = xdg_surface.geometry.y
     wlr_surface_for_each_surface(root, collect_surface_callback, <void*> &ctx)
     return result
 

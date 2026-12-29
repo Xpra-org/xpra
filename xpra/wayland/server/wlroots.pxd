@@ -1181,6 +1181,7 @@ cdef extern from "wlr/types/wlr_xdg_shell.h":
     uint32_t wlr_xdg_toplevel_set_resizing(wlr_xdg_toplevel *toplevel, bint resizing) nogil
     uint32_t wlr_xdg_toplevel_set_tiled(wlr_xdg_toplevel *toplevel, uint32_t tiled_edges) nogil
     uint32_t wlr_xdg_surface_schedule_configure(wlr_xdg_surface *surface) nogil
+    wlr_xdg_surface *wlr_xdg_surface_try_from_wlr_surface(wlr_surface *surface) nogil
     void wlr_xdg_popup_get_position(wlr_xdg_popup *popup, double *popup_sx, double *popup_sy) nogil
     void wlr_xdg_popup_get_toplevel_coords(wlr_xdg_popup *popup, int popup_sx, int popup_sy,
                                            int *toplevel_sx, int *toplevel_sy) nogil
