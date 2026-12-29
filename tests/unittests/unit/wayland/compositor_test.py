@@ -240,6 +240,30 @@ class CompositorTest(unittest.TestCase):
         display.flush_clients()
         self.compositor.flush()
 
+    def test_clipboard_pipe_is_only_closed_once(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server.clipboard import WaylandClipboard
+        helper = WaylandClipboard(lambda *_packet: None, compositor=self.compositor)
+        self.addCleanup(helper.cleanup)
+        client = self.client()
+        manager = client.globals["zwlr_data_control_manager_v1"]
+        source = client.request(manager, 0, "n")
+        client.request(source, 0, "s", "text/plain")
+        device = client.request(manager, 1, "nu", client.globals["wl_seat"])
+        client.request(device, 0, "u", source)
+        client.flush()
+        proxy = helper._clipboard_proxies["CLIPBOARD"]
+        self.assertEqual(proxy.targets, ("text/plain", ))
+        pipe = os.pipe()
+        closed = []
+        with patch.object(os, "pipe", return_value=pipe), patch.object(os, "close", side_effect=closed.append):
+            proxy.get_contents("text/plain", lambda *_args: None)
+        # sending the request closes our end of the pipe:
+        with self.assertRaises(OSError):
+            os.fstat(pipe[1])
+        # so by now this file descriptor may belong to another thread, and we must not close it:
+        self.assertEqual(closed, [])
+
 
 def main():
     unittest.main()

@@ -60,9 +60,8 @@ class FakeSelectionAPI:
         return (ORIGIN, ) + targets if self.origin else targets
 
     def send_source(self, source_ptr: int, target: str, fd: int) -> None:
-        # the proxy closes its own end as soon as this returns,
-        # so hold a copy to answer whenever the test wants to:
-        self.reads.append((source_ptr, target, os.dup(fd)))
+        # the file descriptor is ours to close, which is what `complete` does:
+        self.reads.append((source_ptr, target, fd))
 
     def complete(self, index: int, data: bytes) -> None:
         _, _, fd = self.reads[index]

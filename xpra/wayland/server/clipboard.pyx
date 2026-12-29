@@ -494,11 +494,9 @@ class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
 
         source_id = GLib.io_add_watch(rfd, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, io_callback)
         self.pending_reads[rfd] = (data, source_id, got_contents)
+        # this closes `wfd`: we must not do it again,
+        # another thread may already be using the same file descriptor number
         self.selection_api.send_source(source_ptr, target, wfd)
-        try:
-            os.close(wfd)
-        except OSError:
-            pass
 
     def got_token(self, targets, target_data=None, claim=True, _synchronous_client=False) -> None:
         self.cancel_emit_token()
