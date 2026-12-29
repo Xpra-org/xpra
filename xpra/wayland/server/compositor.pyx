@@ -670,6 +670,10 @@ cdef class WaylandCompositor(ListenerObject):
         """Clean up compositor resources"""
         if not self.display_ptr:
             return
+        # the window models and the clipboard hold on to this object,
+        # so it must stop using the display before we destroy it:
+        self.display.display = NULL
+        self.event_loop = NULL
         wl_display_destroy_clients(self.display_ptr)
 
         self._detach_all()

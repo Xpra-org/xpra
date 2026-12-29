@@ -189,6 +189,8 @@ cdef class Output(ListenerObject):
         cdef wlr_output_state state
         if width <= 0 or height <= 0:
             raise ValueError(f"invalid output size {width}x{height}")
+        if self.wlr_output == NULL:
+            raise RuntimeError(f"output {self.name!r} has been destroyed")
         if self.wlr_output.width == width and self.wlr_output.height == height:
             return width, height
 
@@ -208,6 +210,8 @@ cdef class Output(ListenerObject):
         return self.wlr_output.width, self.wlr_output.height
 
     def get_description(self):
+        if self.wlr_output == NULL:
+            return f"{self.name!r} : destroyed"
         name = istr(self.wlr_output.name)
         width = self.wlr_output.width
         height = self.wlr_output.height
@@ -235,6 +239,13 @@ cdef class Output(ListenerObject):
             with gil:
                 log("output_destroy_handler()")
         self._detach_all()
+        # wlroots frees the output when we return,
+        # but the display subsystem still has a reference to this object:
+        self.wlr_output = NULL
+        self.scene_output = NULL
+        self.output_layout = NULL
 
     def get_info(self) -> dict[str, str | int | bool | float]:
+        if self.wlr_output == NULL:
+            return {}
         return get_output_info(self.wlr_output, self.output_layout)
