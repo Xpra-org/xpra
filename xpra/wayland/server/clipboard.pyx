@@ -270,14 +270,15 @@ cdef class WaylandSelection:
 
     def source_targets(self, uintptr_t source_ptr) -> tuple:
         cdef wlr_data_source *source = <wlr_data_source*> source_ptr
-        if source == NULL:
+        if source == NULL or self.display.display == NULL:
             return ()
         return source_mime_types(&source.mime_types)
 
     def send_source(self, uintptr_t source_ptr, str target, int fd) -> None:
         cdef bytes mime = bstr(target)
         cdef wlr_data_source *source = <wlr_data_source*> source_ptr
-        if source == NULL:
+        # the sources are freed with the compositor:
+        if source == NULL or self.display.display == NULL:
             os.close(fd)
             return
         wlr_data_source_send(source, <const char*> mime, fd)
@@ -319,14 +320,15 @@ cdef class WaylandPrimarySelection:
 
     def source_targets(self, uintptr_t source_ptr) -> tuple:
         cdef wlr_primary_selection_source *source = <wlr_primary_selection_source*> source_ptr
-        if source == NULL:
+        if source == NULL or self.display.display == NULL:
             return ()
         return source_mime_types(&source.mime_types)
 
     def send_source(self, uintptr_t source_ptr, str target, int fd) -> None:
         cdef bytes mime = bstr(target)
         cdef wlr_primary_selection_source *source = <wlr_primary_selection_source*> source_ptr
-        if source == NULL:
+        # the sources are freed with the compositor:
+        if source == NULL or self.display.display == NULL:
             os.close(fd)
             return
         wlr_primary_selection_source_send(source, <const char*> mime, fd)

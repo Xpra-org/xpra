@@ -348,6 +348,27 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual(destroyed, [(surface.wid, )])
         surface.frame_done()
 
+    def test_clipboard_after_cleanup(self):
+        # the clipboard's own sources are freed with the compositor
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server.clipboard import WaylandClipboard
+        helper = WaylandClipboard(lambda *_packet: None, compositor=self.compositor,
+                                  **{"can-send": True, "can-receive": True})
+        self.addCleanup(helper.cleanup)
+        helper.enable_selections(("CLIPBOARD", "PRIMARY"))
+        proxies = tuple(helper._clipboard_proxies.values())
+        for proxy in proxies:
+            proxy.got_token(("text/plain", ), {"text/plain": ("text/plain", 8, b"data")})
+            self.assertNotEqual(proxy.local_source_ptr, 0)
+        self.compositor.cleanup()
+        for proxy in proxies:
+            self.assertEqual(proxy.selection_api.source_targets(proxy.local_source_ptr), ())
+            rfd, wfd = os.pipe()
+            self.addCleanup(os.close, rfd)
+            proxy.selection_api.send_source(proxy.local_source_ptr, "text/html", wfd)
+            with self.assertRaises(OSError):
+                os.fstat(wfd)
+
 
 def main():
     unittest.main()
