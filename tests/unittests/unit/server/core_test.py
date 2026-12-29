@@ -573,8 +573,8 @@ class TestServerCore(unittest.TestCase):
             server.cleanup()
             server.late_cleanup(stop=False)
         self.assertEqual(calls.mock_calls, [
-            call.emit("running"), call.server_event("ready"), call.network.cleanup(),
-            call.network.cancel_touch_timer(), call.network.cleanup_all_protocols(), call.server_event("exit"),
+            call.emit("running"), call.server_event("ready"), call.server_event("exit"), call.network.cleanup(),
+            call.network.cancel_touch_timer(), call.network.cleanup_all_protocols(),
             call.network.cleanup_sockets(), call.network.late_cleanup(False), call.network.cleanup_all_protocols(force=True),
         ])
         self.assertEqual(network._potential_protocols, [])

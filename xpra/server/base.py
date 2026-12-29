@@ -131,12 +131,10 @@ class ServerBase(ServerCore):
         super().server_is_ready()
         self.server_event("ready")
 
-    def do_cleanup(self) -> None:
-        # ServerCore.cleanup has already dispatched `cleanup` to all subsystems
-        # before invoking do_cleanup; we just emit the server event here.
+    def cleanup(self) -> None:
+        # the clients and the dbus service are gone once the subsystems and protocols have been cleaned up:
         self.server_event("exit")
-        log("do_cleanup()")
-        super().do_cleanup()
+        super().cleanup()
 
     # Display-subsystem hooks that variant servers may override. The
     # DisplayManager subsystem calls these via `self.server.X(...)` so
