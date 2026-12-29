@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from xpra.codecs.image import ImageWrapper
 from xpra.codecs.constants import EncodingNotSupported
 from xpra.codecs.loader import load_codec
-from xpra.server.window.compress import WindowSource
+from xpra.server.window.compress import DrawSequence, WindowSource
 from xpra.server.window.video_compress import WindowVideoSource
 from xpra.util.objects import typedict
 
@@ -375,6 +375,39 @@ class NonVideoEncodingsTest(unittest.TestCase):
             source.do_set_client_properties(properties)
 
         self.assertEqual(source.non_video_encodings, ("jpeg",))
+
+    def test_one_video_stream_per_client_window(self) -> None:
+        def make_source(draw_sequence) -> WindowVideoSource:
+            source = WindowVideoSource.__new__(WindowVideoSource)
+            source.wid = 1
+            source.draw_sequence = draw_sequence
+            source.common_video_encodings = ("h264", )
+            source._video_encoder = None
+            source.is_cancelled = lambda: False
+            source.video_fallback = Mock(return_value=("picture", ))
+
+            def do_video_encode(*_args) -> tuple:
+                source._video_encoder = Mock()
+                return ("video", )
+            source.do_video_encode = do_video_encode
+            return source
+
+        def encode(source) -> str:
+            return source.video_encode("auto", Mock(get_depth=lambda: 24), typedict())[0]
+
+        shared = DrawSequence()
+        first, second = make_source(shared), make_source(shared)
+        other_window = make_source(DrawSequence())
+        for _ in range(2):
+            self.assertEqual(encode(first), "video")
+            self.assertEqual(encode(second), "picture")
+            self.assertIsNone(second._video_encoder)
+            self.assertEqual(encode(other_window), "video")
+        # the encoder is closed when the subsurface is removed, or when it is idle:
+        first._video_encoder = None
+        for _ in range(2):
+            self.assertEqual(encode(second), "video")
+            self.assertEqual(encode(first), "picture")
 
     def test_missing_csc_modes_keeps_picture_encoders(self) -> None:
         source = WindowVideoSource.__new__(WindowVideoSource)

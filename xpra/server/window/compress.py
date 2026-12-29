@@ -236,13 +236,16 @@ class DrawSequence:
     Numbers the draw packets of a client window.
     The clients use it to acknowledge the packets, and to paint them in order,
     so all the sources which paint into the same client window must share it.
+    They also share the only video decoder that the client has for this window.
     """
-    __slots__ = ("next", "last_stream")
+    __slots__ = ("next", "last_stream", "video_source")
 
     def __init__(self):
         self.next: int = 1
         # the last packet sent whole, on the stream:
         self.last_stream: int = 0
+        # the last source to use the client's video decoder:
+        self.video_source: WindowSource | None = None
 
 
 class WindowSource(WindowIconSource):

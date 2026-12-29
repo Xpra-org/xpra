@@ -2192,10 +2192,26 @@ class WindowVideoSource(WindowSource):
             if not self.common_video_encodings:
                 # we have to send using a non-video encoding as that's all we have!
                 return self.video_fallback(image, options, info="no common video encodings")
+            if not self.claim_video_decoder():
+                return self.video_fallback(image, options, info="the client is decoding another subsurface")
 
             return self.do_video_encode(encoding, image, options)
         finally:
             free_image_wrapper(image)
+
+    def claim_video_decoder(self) -> bool:
+        """
+        The client has a single video decoder for each window, subsurfaces included,
+        so only one of the sources can have a video encoder at any time:
+        the first one keeps it until its encoder is closed, ie: subsurface removed, or idle.
+
+        Runs in the 'encode' thread, which is the only one that creates the encoders.
+        """
+        source = self.draw_sequence.video_source
+        if source and source is not self and source._video_encoder:
+            return False
+        self.draw_sequence.video_source = self
+        return True
 
     def do_video_encode(self, encoding: str, image: ImageWrapper, options: typedict) -> tuple:
         """
