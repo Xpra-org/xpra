@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+# This file is part of Xpra.
+# Copyright (C) 2026 Antoine Martin <antoine@xpra.org>
+# Xpra is released under the terms of the GNU GPL v2, or, at your option, any
+# later version. See the file COPYING for details.
+
+import unittest
+from unittest.mock import MagicMock
+
+try:
+    from aioquic.h3.events import DataReceived, WebTransportStreamDataReceived
+    from xpra.net.quic.webtransport import ServerWebTransportConnection
+    HAVE_AIOQUIC = True
+except ImportError:
+    HAVE_AIOQUIC = False
+
+SESSION = 0
+STREAM = 4
+HELLO = b"P\0\0\0\0\0\0\5hello"
+# a reserved capsule type, a length and a value, like the ones Chrome sends:
+GREASE = b"\xc2\x90\xc5\x8a\x1b\x39\x6f\x41\x02PP"
+
+
+@unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
+class WebTransportTest(unittest.TestCase):
+
+    def setUp(self):
+        self.h3 = MagicMock()
+        self.conn = ServerWebTransportConnection(self.h3, {"client": ("127.0.0.1", 9999)}, SESSION, MagicMock(), {})
+        self.conn.accepted = True
+
+    def session_data(self, data: bytes) -> None:
+        self.conn.http_event_received(DataReceived(data=data, stream_id=SESSION, stream_ended=False))
+
+    def received(self) -> list[bytes]:
+        return [self.conn.read_queue.get_nowait() for _ in range(self.conn.read_queue.qsize())]
+
+    def test_xpra_client(self):
+        # the packets use the session stream, and only the first chunk has to start with a packet header:
+        for data in (HELLO, b"\xc2more"):
+            self.session_data(data)
+        assert self.received() == [HELLO, b"\xc2more"]
+        self.conn.do_write(self.conn.stream_id, b"reply")
+        self.h3.send_data.assert_called_once_with(stream_id=SESSION, data=b"reply", end_stream=False)
+
+    def test_browser(self):
+        # capsules can be split anywhere, so the chunks that follow may look like packets:
+        for data in (b"", GREASE[:9], GREASE[9:]):
+            self.session_data(data)
+        assert self.received() == []
+        self.conn.http_event_received(WebTransportStreamDataReceived(
+            data=HELLO, stream_id=STREAM, stream_ended=False, session_id=SESSION))
+        self.session_data(GREASE)
+        assert self.received() == [HELLO]
+        # the replies are raw bytes on the same stream:
+        self.conn.do_write(self.conn.stream_id, b"reply")
+        self.h3.quic_connection.send_stream_data.assert_called_once_with(STREAM, b"reply", end_stream=False)
+        self.h3.send_data.assert_not_called()
+
+
+def main():
+    unittest.main()
+
+
+if __name__ == '__main__':
+    main()

@@ -35,6 +35,11 @@ class ServerWebTransportConnection(XpraQuicConnection):
         self.scope = scope
         # the client's address, ie: for the `ratelimit` authentication module
         self.remote = scope["client"]
+        # xpra clients send their packets on the session (`CONNECT`) stream,
+        # browsers only send capsules there (RFC 9297) and open another stream for the packets:
+        self.session_id = stream_id
+        # unknown until some data is received:
+        self.session_packets: bool | None = None
 
     def __repr__(self):
         try:
@@ -51,7 +56,13 @@ class ServerWebTransportConnection(XpraQuicConnection):
                 # self.read_datagram_queue.put(event.data)
                 log("datagram ignored")
             elif isinstance(event, DataReceived):
-                self.read_queue.put(event.data)
+                if self.session_packets is None and event.data:
+                    # every xpra packet starts with "P":
+                    self.session_packets = event.data.startswith(b"P")
+                if self.session_packets:
+                    self.read_queue.put(event.data)
+                else:
+                    log("ignoring %i bytes of capsule data", len(event.data))
             elif isinstance(event, WebTransportStreamDataReceived):
                 if event.stream_id != self.stream_id:
                     log(f"switching to stream_id={event.stream_id}")
@@ -61,6 +72,15 @@ class ServerWebTransportConnection(XpraQuicConnection):
             self.accepted = True
             self.send_accept()
             self.transmit()
+
+    def do_write(self, stream_id: int, data: bytes) -> None:
+        if stream_id == self.session_id:
+            super().do_write(stream_id, data)
+            return
+        # the streams opened by browsers carry raw bytes, not HTTP/3 DATA frames:
+        self.connection.quic_connection.send_stream_data(stream_id, data, end_stream=self.closed)
+        self.output_bytecount += len(data)
+        self.output_writecount += 1
 
     def send_accept(self) -> None:
         headers: dict[str, Any] = {
