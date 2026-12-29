@@ -6,12 +6,13 @@
 
 import gc
 import unittest
+from importlib.util import find_spec
 from unittest.mock import MagicMock, patch
 
 from cairo import RectangleInt, Region  # pylint: disable=no-name-in-module
 
 from xpra.os_util import OSX, POSIX, gi_import
-from xpra.client.gtk3.window.shape import ShapeWindow
+from xpra.client.gtk3.window.shape import ShapeWindow, bit_to_rectangles
 
 # the shape data a server sends for a window which only has a bounding shape:
 # the X server reports `Clip` as the full window rectangle when it isn't shaped,
@@ -67,6 +68,9 @@ class ShapeTestWindow(ShapeWindow):
 
     def srect(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
         return self.sx(x), self.sy(y), self.sx(w), self.sy(h)
+
+    def cp(self, x: int, y: int) -> tuple[int, int]:
+        return round(x / self._xscale), round(y / self._yscale)
 
 
 class ShapeWindowTest(unittest.TestCase):
@@ -125,6 +129,19 @@ class ShapeWindowTest(unittest.TestCase):
             self.assertEqual(call_args[0][1:], (20, 40))
         region = gdk_window.shape_combine_region.call_args[0][0]
         self.assertTrue(region.equal(make_region([(0, 0, 300, 200)])))
+
+    @unittest.skipUnless(callable(bit_to_rectangles) and find_spec("PIL"), "bitmap shape scaling needs ARGB and Pillow")
+    @patch("xpra.client.gtk3.window.shape.LAZY_SHAPE", False)
+    def test_scaled_rectangles_keep_their_size(self) -> None:
+        # two rectangles with a one pixel gap, a single pixel, and an empty rectangle:
+        rectangles = [(0, 0, 10, 20), (11, 0, 10, 20), (30, 5, 1, 1), (40, 5, 0, 10)]
+        for scale in (2, 3):
+            with self.subTest(scale=scale), no_x11_bindings():
+                window = ShapeTestWindow(scale=scale)
+                window.set_shape({"Bounding.rectangles": rectangles})
+                region = window.gdk_window.shape_combine_region.call_args[0][0]
+                expected = [tuple(v * scale for v in rect) for rect in rectangles]
+                self.assertTrue(region.equal(make_region(expected)))
 
 
 class GDKShapeDisplayTest(unittest.TestCase):
