@@ -45,8 +45,10 @@ def check_mimetype(value) -> str:
     return value
 
 
-def parse_printer(name: str, attributes: dict) -> dict[str, Any]:
+def parse_printer(name, attributes) -> dict[str, Any]:
     """ returns only the attributes we use, raises `ValueError` if the definition is not acceptable """
+    # the arguments are deliberately not annotated, as with `check_name`:
+    # cython would reject invalid types before the validation below runs
     check_name(name)
     if not isinstance(attributes, dict):
         raise ValueError(f"invalid attributes: {type(attributes)}")
@@ -62,8 +64,10 @@ def parse_printer(name: str, attributes: dict) -> dict[str, Any]:
     return props
 
 
-def parse_printers(printers: dict) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+def parse_printers(printers) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     """ returns the valid printer definitions, and the reason why each of the other ones was rejected """
+    if not isinstance(printers, dict):
+        raise ValueError(f"invalid printers: {type(printers)}")
     valid: dict[str, dict[str, Any]] = {}
     rejected: dict[str, str] = {}
     queues: set[str] = set()

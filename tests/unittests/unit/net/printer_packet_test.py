@@ -69,6 +69,15 @@ class PrinterPacketTest(unittest.TestCase):
             with self.subTest(attributes=attributes):
                 self.assertRaises(ValueError, parse_printer, "Office", attributes)
 
+    def test_invalid_printers(self):
+        for printers in (None, "Office", [("Office", {})]):
+            with self.subTest(printers=printers):
+                self.assertRaises(ValueError, parse_printers, printers)
+        # invalid names and definitions are rejected, not fatal:
+        valid, rejected = parse_printers({1: {}, "Office": "not-a-dict", "Other": {}})
+        self.assertEqual(tuple(valid), ("Other", ))
+        self.assertEqual(tuple(rejected), (1, "Office"))
+
     def test_rejects_colliding_names(self):
         # these would all use the same cups queue:
         valid, rejected = parse_printers({"My Office": {}, "my-office": {}, "My/ Office": {}, "Other": {}, "": {}})
