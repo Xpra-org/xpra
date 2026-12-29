@@ -3,12 +3,14 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import asyncio
 import os.path
 from collections.abc import Callable
 
 from aioquic.asyncio import QuicConnectionProtocol
 from aioquic.h3.connection import H3Connection
 from aioquic.h3.events import DataReceived, H3Event
+from aioquic.h3.exceptions import H3Error
 from aioquic.quic.packet import QuicErrorCode
 
 from xpra.net.quic.common import SERVER_NAME, http_date, binary_headers
@@ -67,13 +69,14 @@ class HttpRequestHandler:
         req_path = self.scope.get("path", "")
         log.info(f"HTTP request {method} {req_path}")
         scripts = self.xpra_server.get_http_scripts()
-        # script is a: Callable[[str], HttpResponse]
-        script = scripts.get(req_path)
+        # strip the path after the second slash, ie: `/MenuIcon/category/app`
+        script = scripts.get("/" + req_path[1:].split("/", 1)[0])
         log(f"req_path={req_path}, scripts={scripts}")
         if script:
             log(f"request for {req_path} handled using {script}")
-            script_response: HttpResponse = script(req_path)
-            self.send_http3_response(*script_response)
+            # scripts can block, so they must not run in the asyncio thread:
+            future = asyncio.get_running_loop().run_in_executor(None, self.run_script, script, req_path)
+            future.add_done_callback(self.script_done)
             return
         if method != "GET":
             message = f"http {method} requests are not supported"
@@ -81,6 +84,20 @@ class HttpRequestHandler:
             self.protocol.close(QuicErrorCode.APPLICATION_ERROR, message)
             return
         self.handle_get_request(req_path)
+
+    @staticmethod
+    def run_script(script: Callable[[str, bytes], HttpResponse], req_path: str) -> HttpResponse:
+        try:
+            return script(req_path, b"")
+        except Exception:
+            log.error(f"Error calling script {script}", exc_info=True)
+            return 500, {}, b"Server error"
+
+    def script_done(self, future: asyncio.Future) -> None:
+        try:
+            self.send_http3_response(*future.result())
+        except H3Error as e:
+            log("script_done(%s) client is gone: %s", future, e)
 
     def handle_get_request(self, req_path: str) -> None:
         web_root = self.xpra_server._www_dir

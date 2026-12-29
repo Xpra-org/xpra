@@ -4,13 +4,17 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import asyncio
 import os
 import tempfile
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
+from unit.test_util import silence_error
+
 try:
-    from xpra.net.quic import common
+    from xpra.net.quic import common, http
     from aioquic.h3.events import DataReceived
     HAVE_AIOQUIC = bool(common)
 except ImportError:
@@ -137,18 +141,34 @@ class TestHttpEventReceived(unittest.TestCase):
         h.http_event_received(MagicMock())
         assert h.protocol.close.called
 
-    def test_script_handler_called(self):
-        scope = {
-            "http_version": "3",
-            "method": "GET",
-            "path": "/info",
-            "headers": {},
-            "query_string": b"",
-        }
-        script = MagicMock(return_value=(200, {}, b"script response"))
-        h = _make_handler(scope=scope, scripts={"/info": script})
-        h.http_event_received(MagicMock())
-        assert script.called
+    def call_script(self, path: str, script) -> tuple[bytes, bytes]:
+        h = _make_handler(scope={"method": "GET", "path": path, "headers": []}, scripts={"/info": script})
+
+        async def request() -> None:
+            h.http_event_received(MagicMock())
+            while not h.transmit.called:
+                await asyncio.sleep(0.01)
+
+        asyncio.run(asyncio.wait_for(request(), 10))
+        headers = dict(h.connection.send_headers.call_args[1]["headers"])
+        return headers[b":status"], h.connection.send_data.call_args[1]["data"]
+
+    def test_script(self):
+        threads = []
+
+        def script(uri: str, post_data: bytes):
+            threads.append(threading.current_thread())
+            return 200, {}, f"{uri} {post_data!r}".encode()
+
+        for path in ("/info", "/info/a/b"):
+            with self.subTest(path=path):
+                assert self.call_script(path, script) == (b"200", f"{path} b''".encode())
+        assert threading.current_thread() not in threads
+
+    def test_script_error(self):
+        script = MagicMock(side_effect=ValueError("test"), __name__="script")
+        with silence_error(http):
+            assert self.call_script("/info", script) == (b"500", b"Server error")
 
     def test_get_with_missing_path_sends_404(self):
         scope = {
