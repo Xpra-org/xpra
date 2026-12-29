@@ -131,6 +131,20 @@ class IsolatedTest(unittest.TestCase):
                     self.assertEqual(get_script_command(script), python + [script])
                     self.assertEqual(get_script_command("xpra"), python + [script] if prefix else ["xpra"])
             self.assertEqual(get_script_command("/nonexistent/xpra"), ["/nonexistent/xpra"])
+        # only use the interpreter if the shebang is missing some of our flags:
+        for flags, shebang, prefix in (
+            (["-s", "-P"], "#!/usr/bin/python3 -sP\n", False),
+            (["-s", "-P"], "#!/usr/bin/python3 -I\n", False),
+            (["-s"], "#!/usr/bin/python3 -sP\n", False),
+            (["-s", "-P"], "#!/usr/bin/python3 -s\n", True),
+            (["-s", "-P"], "#!/usr/bin/env python3\n", True),
+            (["-s"], "#!/usr/bin/env -S python3\n", True),
+        ):
+            with self.subTest(flags=flags, shebang=shebang), \
+                    patch("xpra.platform.paths.get_python_flags", return_value=flags):
+                script = self.make_script("xpra", shebang)
+                python = [sys.executable] + flags if prefix else []
+                self.assertEqual(get_script_command(script), python + [script])
 
 
 def main():

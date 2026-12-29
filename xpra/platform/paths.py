@@ -402,9 +402,23 @@ def do_get_audio_command() -> list[str]:
 
 
 def get_python_flags() -> list[str]:
-    # an isolated interpreter ignores the python environment variables and the packages of the user,
-    # so the interpreters that it starts must also ignore them:
-    return ["-I"] if sys.flags.isolated else []
+    # the flags which restrict where python modules are loaded from,
+    # the interpreters that we start must use the same restrictions:
+    if sys.flags.isolated:
+        return ["-I"]
+    flags = []
+    if sys.flags.ignore_environment:
+        flags.append("-E")
+
+    def from_env(name: str) -> bool:
+        # the interpreters that we start will inherit this variable:
+        return not sys.flags.ignore_environment and bool(os.environ.get(name))
+
+    if sys.flags.no_user_site and not from_env("PYTHONNOUSERSITE"):
+        flags.append("-s")
+    if sys.flags.safe_path and not from_env("PYTHONSAFEPATH"):
+        flags.append("-P")
+    return flags
 
 
 def get_python_exec_command() -> list[str]:
@@ -442,7 +456,8 @@ def get_script_command(script: str) -> list[str]:
     Scripts must be executed directly whenever possible:
     the SELinux policy relies on it to change domain.
     """
-    if not get_python_flags():
+    flags = get_python_flags()
+    if not flags:
         return [script]
     from shutil import which
     path = which(script)
@@ -456,8 +471,9 @@ def get_script_command(script: str) -> list[str]:
     if not shebang or not shebang[0].startswith(b"#!") or not any(b"python" in arg for arg in shebang):
         # ie: a binary launcher or a shell wrapper
         return [script]
-    if any(arg.startswith(b"-") and b"I" in arg for arg in shebang):
-        # already isolated
+    shebang_flags = b"".join(arg for arg in shebang if arg.startswith(b"-")).decode("latin1")
+    if "I" in shebang_flags or all(flag[1:] in shebang_flags for flag in flags):
+        # the script already uses the same flags, or it is isolated - which includes all the others
         return [script]
     return get_python_execfile_command() + [path]
 

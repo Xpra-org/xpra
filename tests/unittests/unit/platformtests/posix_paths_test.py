@@ -38,7 +38,7 @@ class PosixPathsTest(unittest.TestCase):
         with patch.dict(os.environ, {"PATH": "/nonexistent"}):
             assert get_python_execfile_command() == [sys.executable]
 
-    def test_isolated_interpreter_starts_isolated_ones(self):
+    def test_interpreter_flags_are_preserved(self):
         code = ("import sys; sys.path[:] = sys.argv[1:]; sys.argv[0] = '/nonexistent/xpra'; "
                 "from xpra.platform.paths import get_python_exec_command; "
                 "from xpra.platform.posix.paths import do_get_xpra_command; "
@@ -46,9 +46,22 @@ class PosixPathsTest(unittest.TestCase):
                 "sys.executable = ''; "
                 "print(get_python_exec_command()[1:], do_get_xpra_command()[1:])")
         python = sys.executable
-        for options in ([], ["-I"]):
-            with self.subTest(options=options):
-                out = check_output([python, *options, "-c", code, *sys.path], text=True)
+        no_flags = {k: v for k, v in os.environ.items() if k not in ("PYTHONNOUSERSITE", "PYTHONSAFEPATH")}
+        for args, env, options in (
+            ([], {}, []),
+            (["-I"], {}, ["-I"]),
+            (["-s"], {}, ["-s"]),
+            (["-P"], {}, ["-P"]),
+            (["-sP"], {}, ["-s", "-P"]),
+            (["-E"], {}, ["-E"]),
+            (["-B"], {}, []),
+            # the environment is inherited, there is no need for the flags:
+            ([], {"PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"}, []),
+            # unless it is ignored:
+            (["-EsP"], {"PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"}, ["-E", "-s", "-P"]),
+        ):
+            with self.subTest(args=args, env=env):
+                out = check_output([python, *args, "-c", code, *sys.path], text=True, env=no_flags | env)
                 assert out.splitlines() == [
                     f"{[python, *options, '-P', '-c']} {[python, *options, '/nonexistent/xpra']}",
                     f"{[*options, '-P', '-c']} {[*options, '/nonexistent/xpra']}",
