@@ -11,7 +11,7 @@ from xpra.constants import MoveResize
 
 from libc.stdint cimport uintptr_t, uint32_t, int32_t
 
-from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_damage_areas
+from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid
 from xpra.wayland.server.subsurface cimport Subsurface
 # `surfaces` is the shared registry (Python dict) defined in wayland_surface.pyx
 from xpra.wayland.server.wayland_surface import surfaces
@@ -325,9 +325,9 @@ cdef class Surface(WaylandSurface):
         if xdg_surface == NULL or self.wlr_surface == NULL:
             return ()
         cdef wlr_box *geometry = &xdg_surface.geometry
-        return get_clipped_opaque_region(&self.wlr_surface.opaque_region,
-                                         geometry.x, geometry.y,
-                                         geometry.width, geometry.height)
+        return get_clipped_region(&self.wlr_surface.opaque_region,
+                                  geometry.x, geometry.y,
+                                  geometry.width, geometry.height)
 
     cdef void request_show_window_menu(self, uint32_t serial, int32_t x, int32_t y) noexcept:
         # Client asked the compositor to pop up a window-management context
@@ -380,7 +380,14 @@ cdef class Surface(WaylandSurface):
         wlr_surf = xdg_surface.surface
         rects = []
         if wlr_surf.mapped:
-            rects = get_damage_areas(&wlr_surf.buffer_damage)
+            # the image we capture starts at the window geometry, not at the edge of the buffer:
+            source_geometry = self.get_buffer_source_geometry_for_surface_rect(xdg_surface.geometry.x,
+                                                                               xdg_surface.geometry.y,
+                                                                               xdg_surface.geometry.width,
+                                                                               xdg_surface.geometry.height)
+            rects = get_clipped_region(&wlr_surf.buffer_damage,
+                                       source_geometry[0], source_geometry[1],
+                                       source_geometry[2], source_geometry[3])
             self.capture_surface_pixels()
         else:
             self.update_source_format(NULL)
@@ -463,8 +470,8 @@ cdef class Surface(WaylandSurface):
     # __dealloc__ inherited from ListenerObject: detach + free the listeners array.
 
 
-cdef tuple get_clipped_opaque_region(pixman_region32_t *region,
-                                     int x, int y, int width, int height):
+cdef tuple get_clipped_region(pixman_region32_t *region,
+                              int x, int y, int width, int height):
     """Translate a surface-local pixman region into a clipped window region."""
     if width <= 0 or height <= 0:
         return ()

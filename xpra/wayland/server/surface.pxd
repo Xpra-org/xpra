@@ -16,8 +16,8 @@ from xpra.wayland.server.wayland_surface cimport WaylandSurface
 from xpra.wayland.server.pixman cimport pixman_region32_t
 
 
-cdef tuple get_clipped_opaque_region(pixman_region32_t *region,
-                                     int x, int y, int width, int height)
+cdef tuple get_clipped_region(pixman_region32_t *region,
+                              int x, int y, int width, int height)
 
 
 cdef class Surface(WaylandSurface):

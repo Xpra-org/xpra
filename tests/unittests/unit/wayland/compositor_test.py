@@ -375,6 +375,32 @@ class CompositorTest(unittest.TestCase):
         client.flush()
         self.assertEqual(second.xdg_surface_ptr, 0)
 
+    def test_damage_is_relative_to_the_window(self):
+        # with client side decorations, the window starts inside the buffer, after the shadows
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t, 64, 48)
+        surface = self.surfaces[0]
+        commits = self.record(surface, "commit")
+        images = self.record(surface, "surface-image")
+        client.request(t.xdg_surface, 3, "iiii", 10, 12, 40, 30)
+
+        def damage(*rect) -> list:
+            client.request(t.surface, 1, "uii", client.buffer(64, 48), 0, 0)
+            client.request(t.surface, 2, "iiii", *rect)
+            client.commit(t.surface)
+            client.flush()
+            return list(commits[-1][3])
+
+        self.assertEqual(damage(20, 20, 5, 6), [(10, 8, 5, 6)])
+        self.assertEqual(commits[-1][2], (40, 30))
+        self.assertEqual((images[-1][1].get_width(), images[-1][1].get_height()), (40, 30))
+        # clipped to the window:
+        self.assertEqual(damage(0, 0, 64, 48), [(0, 0, 40, 30)])
+        # just the shadows:
+        self.assertEqual(damage(0, 0, 64, 5), [])
+
     def test_clipboard_after_cleanup(self):
         # the clipboard's own sources are freed with the compositor
         # pylint: disable=import-outside-toplevel
