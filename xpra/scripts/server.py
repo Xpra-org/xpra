@@ -596,7 +596,6 @@ def do_run_server(script_file: str, cmdline: list[str], opts,
         # there should already be one running
         # so change None ('auto') to False
         opts.pulseaudio = False
-    # daemonize will chdir to "/", so try to use an absolute path:
     if opts.password_file:
         opts.password_file = tuple(os.path.abspath(x) for x in opts.password_file)
 
