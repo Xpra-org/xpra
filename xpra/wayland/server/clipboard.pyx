@@ -366,6 +366,7 @@ class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
         self.target_data = {}
         self.pending_reads = {}
         self.pending_writes = defaultdict(list)
+        self.pending_sends = {}
         compositor.connect(self.SELECTION_SIGNAL, self.selection_changed)
 
     def __repr__(self):
@@ -387,6 +388,10 @@ class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
                 except OSError:
                     pass
         self.pending_writes.clear()
+        for fd, source_id in tuple(self.pending_sends.items()):
+            GLib.source_remove(source_id)
+            os.close(fd)
+        self.pending_sends.clear()
         if self.remote_source:
             self.remote_source.destroy()
             self.remote_source = None
@@ -544,21 +549,33 @@ class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
         for fd in fds:
             self.write_fd(fd, data or b"")
 
-    @staticmethod
-    def write_fd(fd: int, data) -> None:
+    def write_fd(self, fd: int, data) -> None:
+        """
+        Send the data to the application, then close the file descriptor.
+        The application may be slow to read it, or never do, and we must not wait for it.
+        """
         try:
-            if isinstance(data, str):
-                data = data.encode("utf8")
-            elif isinstance(data, memoryview):
-                data = bytes(data)
-            os.write(fd, data or b"")
-        except OSError:
-            pass
-        finally:
+            buf = memoryview(data.encode("utf8") if isinstance(data, str) else bytes(data or b""))
+        except (TypeError, ValueError):
+            log.error("Error: cannot send %s as %s contents", type(data), self._selection)
+            buf = memoryview(b"")
+
+        def write(*_args) -> bool:
+            nonlocal buf
             try:
-                os.close(fd)
-            except OSError:
-                pass
+                while buf:
+                    buf = buf[os.write(fd, buf):]
+            except BlockingIOError:
+                return True
+            except OSError as e:
+                log("write_fd(%i, ..) %i bytes not sent: %s", fd, len(buf), e)
+            self.pending_sends.pop(fd, None)
+            os.close(fd)
+            return False
+
+        os.set_blocking(fd, False)
+        if write():
+            self.pending_sends[fd] = GLib.io_add_watch(fd, GLib.IO_OUT | GLib.IO_HUP | GLib.IO_ERR, write)
 
 
 class WaylandClipboardProxy(WaylandPrimaryClipboardProxy):

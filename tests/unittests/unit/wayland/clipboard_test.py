@@ -159,6 +159,40 @@ class WaylandClipboardTokenTest(unittest.TestCase):
             self.assertEqual(tokens[selection], [])
             self.assertEqual(proxy._emit_token_timer, 0)
 
+    def test_slow_reader_does_not_block(self):
+        helper, _ = self.make_helper()
+        contents = os.urandom(1024 * 1024)
+        for proxy in helper._clipboard_proxies.values():
+            rfd, wfd = os.pipe()
+            self.addCleanup(os.close, rfd)
+            # this is a lot more than what fits in the pipe:
+            proxy.write_fd(wfd, contents)
+            os.set_blocking(rfd, False)
+            received = bytearray()
+
+            def read_all() -> bool:
+                try:
+                    while chunk := os.read(rfd, 65536):
+                        received.extend(chunk)
+                except BlockingIOError:
+                    return False
+                return True
+
+            # we only get to the end of the file once the other end is closed:
+            self.assertTrue(spin_until(read_all))
+            self.assertEqual(received, contents)
+
+    def test_cleanup_with_a_stuck_reader(self):
+        helper, _ = self.make_helper()
+        for proxy in helper._clipboard_proxies.values():
+            rfd, wfd = os.pipe()
+            self.addCleanup(os.close, rfd)
+            proxy.write_fd(wfd, b"0" * 1024 * 1024)
+            os.fstat(wfd)
+            proxy.cleanup()
+            with self.assertRaises(OSError):
+                os.fstat(wfd)
+
 
 if __name__ == "__main__":
     unittest.main()
