@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from xpra.util.objects import AdHocStruct
+from unit.test_util import silence_error
 
 COMPOSITOR = "xpra.wayland.server.compositor"
 
@@ -320,6 +321,32 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual(configure(), 0)
         client.map(t)
         self.assertGreater(configure(), 0)
+
+    def test_destroy_callback_error(self):
+        # an error in a callback must not prevent us from forgetting the surface,
+        # which is about to be freed
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server import wayland_surface
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        surface = self.surfaces[0]
+
+        def fail(*_args) -> None:
+            raise RuntimeError("test error")
+
+        surface.connect("destroy", fail)
+        destroyed = self.record(surface, "destroy")
+        with silence_error(wayland_surface):
+            client.close()
+            self.compositor.process_events()
+        self.assertEqual(surface.wl_surface_ptr, 0)
+        self.assertEqual(surface.xdg_surface_ptr, 0)
+        self.assertNotIn(surface, wayland_surface.surfaces.values())
+        # the other callbacks must still be called:
+        self.assertEqual(destroyed, [(surface.wid, )])
+        surface.frame_done()
 
 
 def main():

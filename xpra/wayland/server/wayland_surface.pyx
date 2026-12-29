@@ -149,7 +149,12 @@ cdef class WaylandSurface(ListenerObject):
         if debug:
             log("%s._emit(%s, %s) callbacks=%s", self, event, Ellipsizer(args), cbs)
         for cb in cbs:
-            cb(*args)
+            # the callers must always run to completion,
+            # ie: `destroy` has to clear the pointers to the memory wlroots is about to free
+            try:
+                cb(*args)
+            except Exception:
+                log.error("Error on %r event handler %s", event, cb, exc_info=True)
 
     # ---- common wl_surface plumbing ----
 
