@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import os
+import socket
 import time
 import unittest
 from threading import Event, Thread, current_thread, main_thread
@@ -18,7 +19,7 @@ from xpra.common import noop, SizedBuffer
 from xpra.net import compression
 from xpra.net.protocol import socket_handler, check
 from xpra.net.packet_type import CONNECTION_CLOSE, CONNECTION_LOST, INFO_RESPONSE
-from xpra.net.bytestreams import Connection
+from xpra.net.bytestreams import Connection, SocketConnection
 from xpra.net.compression import Compressed
 from xpra.net.common import Packet, BACKWARDS_COMPATIBLE
 from xpra.net.constants import MAX_PACKET_SIZE
@@ -218,6 +219,22 @@ class ProtocolTest(unittest.TestCase):
                         ("close", main_thread() if filtered else worker),
                         ("connection-lost", main_thread()),
                     ])
+
+    def test_write_error_after_disconnect(self) -> None:
+        local, peer = socket.socketpair()
+        self.addCleanup(local.close)
+        packets = []
+        conn = SocketConnection(local, "local", "peer", "test", "socket")
+        p = self.protocol_class(conn, lambda _proto, packet: packets.append(packet))
+        p.enable_default_encoder()
+        peer.sendall(b"".join(p.format_chunks(CONNECTION_CLOSE, p.encode(Packet(CONNECTION_CLOSE, "done")))))
+        peer.close()
+        with patch.object(p, "idle_add", side_effect=lambda fn, *args: fn(*args)), \
+                patch.object(p, "timeout_add"), patch.object(p, "start_write_thread"):
+            p.raw_write((b"too late", ))
+            p._write_thread_loop()
+            p.do_read_parse_thread_loop()
+        self.assertEqual([packet.get_type() for packet in packets], [CONNECTION_CLOSE, CONNECTION_LOST])
 
     def test_flush_completes_once(self) -> None:
         for completion in ("drained", "deadline", "direct-close"):

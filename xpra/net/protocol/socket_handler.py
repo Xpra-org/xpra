@@ -855,7 +855,8 @@ class SocketProtocol:
             log(f"{self._conn} closed in {name} loop", exc_info=True)
             if not self._closed:
                 # ConnectionClosedException means the warning has been logged already
-                self._connection_lost(str(e))
+                # the peer may have told us why it is hanging up, give the parse thread time to read it:
+                self.timeout_add(1000, self._connection_lost, str(e))
         except OSError as e:
             if not self._closed:
                 self._internal_error(f"{name} connection {e} reset", exc_info=e.args[0] not in ABORT)
