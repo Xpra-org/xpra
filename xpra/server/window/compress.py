@@ -577,6 +577,8 @@ class WindowSource(WindowIconSource):
         #
         self._damage_delayed: DelayedRegions | None = None
         self._sequence: int = 1
+        # called with each area we have just queued for encoding:
+        self.painted: Callable[[int, int, int, int], None] = noop
         self._damage_cancelled = MAX_SEQUENCE
         self._damage_packet_sequence: int = 1
 
@@ -2196,6 +2198,7 @@ class WindowSource(WindowIconSource):
 
         def process_damage_image(img: ImageWrapper) -> None:
             self.process_damage_image(damage_time, rgb_request_time, img, coding, sequence, options, flush)
+            self.painted(x, y, w, h)
 
         self.image_filter.process_image(image, process_damage_image)
 

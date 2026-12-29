@@ -3,7 +3,10 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+from time import monotonic
+
 from xpra.server.window.video_compress import WindowVideoSource
+from xpra.util.rectangle import rectangle
 
 
 class SubsurfaceWindowSource(WindowVideoSource):
@@ -37,6 +40,14 @@ class SubsurfaceWindowSource(WindowVideoSource):
         if native_width > 0 and native_height > 0:
             self.native_width = native_width
             self.native_height = native_height
+
+    def repaint(self) -> None:
+        """ the window was painted over this subsurface: send the same pixels again """
+        if self.suspended or self._damage_delayed:
+            # not shown, or already about to be sent
+            return
+        w, h = self.window.get_dimensions()
+        self.do_send_regions(monotonic(), (rectangle(0, 0, w, h), ), self.encoding, {})
 
     def _draw_packet_target(self, x: int, y: int) -> tuple[int, int, int]:
         return self.parent_wid, x + self.offset_x, y + self.offset_y

@@ -308,12 +308,16 @@ class WaylandWindowServer(WindowServer):
 
     def update_subsurfaces(self, wid: int, subsurfaces: list[tuple[int, int, int, int, int, int, int]]) -> None:
         for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h in subsurfaces:
+            # keep them in stacking order:
+            self.subsurface_info.pop(sub_wid, None)
             self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h)
             if facade := self.subsurface_facades.get(sub_wid):
                 facade.update_dimensions(logical_w, logical_h)
             for ss in self.window_sources():
                 if sub_ws := ss.subsurface_sources.get(sub_wid):
                     sub_ws.update_geometry(wid, sx, sy, logical_w, logical_h, native_w, native_h)
+        for ss in self.window_sources():
+            ss.stack_subsurfaces(tuple(self.subsurface_info))
 
     def subsurface_image(self, wid: int, image: ImageWrapper,
                          logical_w: int, logical_h: int, native_w: int, native_h: int) -> None:
@@ -342,6 +346,8 @@ class WaylandWindowServer(WindowServer):
             self.subsurface_facades[wid] = facade
         else:
             facade.update_dimensions(logical_w, logical_h)
+        # it may have to be sent more than once:
+        image.free = noop
         facade.set_image(image)
         # this damage has to reach a client before the child's frame callback can be
         # answered - marking it before the damage, which can be sent synchronously:
@@ -349,6 +355,7 @@ class WaylandWindowServer(WindowServer):
         for ss in self.window_sources():
             sub_ws = ss.make_subsurface_source(wid, parent_wid, ox, oy, facade,
                                                logical_w, logical_h, native_w, native_h)
+            ss.stack_subsurfaces(tuple(self.subsurface_info))
             sub_ws.damage(0, 0, logical_w, logical_h, {})
 
     def subsurface_empty_commit(self, wid: int) -> None:

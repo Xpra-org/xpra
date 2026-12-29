@@ -88,6 +88,66 @@ class WindowConnectionTest(unittest.TestCase):
                 self.assertIs(ws, source_class.return_value)
                 self.assertEqual(ws.suspended, suspended)
 
+    @staticmethod
+    def subsurface_source(connection, wid: int, parent_wid: int, x: int, y: int, w: int, h: int):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
+        ws = object.__new__(SubsurfaceWindowSource)
+        ws.update_geometry(parent_wid, x, y, w, h)
+        # sending the pixels again paints over the subsurfaces found above this one:
+        ws.repaint = Mock(side_effect=lambda: connection.repaint_subsurfaces(parent_wid, wid, x, y, w, h))
+        return ws
+
+    def test_repaint_subsurfaces(self):
+        source = self.connection()
+        for args in (
+                (12, 1, 0, 0, 20, 20),      # at the bottom, but was created last
+                (10, 1, 10, 10, 20, 20),    # overlaps the one above and the one below
+                (11, 1, 25, 25, 20, 20),    # at the top
+                (13, 1, 100, 100, 20, 20),  # somewhere else in the window
+                (14, 2, 0, 0, 20, 20),      # in another window
+        ):
+            source.subsurface_sources[args[0]] = self.subsurface_source(source, *args)
+        source.stack_subsurfaces((14, 12, 10, 11, 13))
+        for area, expected in {
+            (1, 0, 0, 0, 200, 200): (12, 10, 11, 13),
+            # 10 is in this area, so 11 will be painted over too:
+            (1, 0, 21, 21, 2, 2): (10, 11),
+            (1, 0, 50, 50, 10, 10): (),
+            (1, 10, 10, 10, 20, 20): (11, ),
+            (1, 11, 25, 25, 20, 20): (),
+            (2, 0, 0, 0, 200, 200): (14, ),
+        }.items():
+            with self.subTest(area=area):
+                source.repaint_subsurfaces(*area)
+                repainted = []
+                for wid, ws in source.subsurface_sources.items():
+                    if ws.repaint.call_count:
+                        ws.repaint.assert_called_once_with()
+                        repainted.append(wid)
+                    ws.repaint.reset_mock()
+                self.assertEqual(tuple(repainted), expected)
+
+    def test_repaint_only_when_needed(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
+        ws = object.__new__(SubsurfaceWindowSource)
+        ws.window = SimpleNamespace(get_dimensions=lambda: (20, 10))
+        ws.encoding = "auto"
+        ws.do_send_regions = Mock()
+        for suspended, delayed, sent in (
+            (False, None, 1),
+            # the client does not show this window:
+            (True, None, 0),
+            # the new contents will be sent instead:
+            (False, Mock(), 0),
+        ):
+            ws.suspended = suspended
+            ws._damage_delayed = delayed
+            ws.repaint()
+            self.assertEqual(ws.do_send_regions.call_count, sent)
+            ws.do_send_regions.reset_mock()
+
     def test_window_filters(self):
         from xpra.server.subsystem.window import WindowServer
         from xpra.util.objects import typedict

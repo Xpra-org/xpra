@@ -21,6 +21,7 @@ from xpra.server.source.stub import StubClientConnection, is_recording_allowed, 
 from xpra.server.window.metadata import make_window_metadata, DEFAULT_VALUES
 from xpra.server.window.filters import get_window_filter
 from xpra.util.objects import typedict
+from xpra.util.rectangle import rectangle
 from xpra.util.env import envint
 from xpra.common import may_notify_client, force_size_constraint
 from xpra.constants import NotificationID, DEFAULT_METADATA_SUPPORTED
@@ -125,7 +126,9 @@ class WindowsConnection(StubClientConnection):
         self.window_sources: dict[int, Any] = {}
         # Per-subsurface WindowSource, kept separate so they're not treated
         # as toplevels by bandwidth/cancel/info logic.
+        # They are in stacking order, bottom to top - see `stack_subsurfaces`
         self.subsurface_sources: dict[int, Any] = {}
+        self.repainting_subsurfaces = False
         self.window_frame_sizes: dict = {}
         self.window_bell = False
         self.window_enabled = True
@@ -854,6 +857,7 @@ class WindowsConnection(StubClientConnection):
             self.default_encoding_options,
             mmap_write_area, bandwidth_limit, jitter, datagram)
         self.window_sources[wid] = ws
+        ws.painted = lambda *area: self.repaint_subsurfaces(wid, 0, *area)
         if len(self.window_sources) > 1:
             # re-distribute bandwidth:
             may_update_bandwidth_limits(self)
@@ -902,11 +906,42 @@ class WindowsConnection(StubClientConnection):
             native_width=native_width, native_height=native_height,
         )
         self.subsurface_sources[wid] = ws
+        ws.painted = lambda x, y, w, h: self.repaint_subsurfaces(ws.parent_wid, wid, x + ws.offset_x, y + ws.offset_y, w, h)
         if parent := self.window_sources.get(parent_wid):
             # ie: the client has minimized the window
             ws.suspended = parent.suspended
         ws.init_encoders()
         return ws
+
+    def stack_subsurfaces(self, wids: Sequence[int]) -> None:
+        """ the order of all the subsurfaces, bottom to top """
+        self.subsurface_sources = {wid: self.subsurface_sources[wid] for wid in wids if wid in self.subsurface_sources}
+
+    def repaint_subsurfaces(self, parent_wid: int, wid: int, x: int, y: int, w: int, h: int) -> None:
+        """
+        The window `parent_wid` was painted, or its subsurface `wid` if there is one:
+        the client has a single image for the whole window,
+        so we have to send the subsurfaces found above this area again.
+        """
+        if self.repainting_subsurfaces or not self.subsurface_sources:
+            return
+        painted = [rectangle(x, y, w, h)]
+        # skip the ones below this subsurface:
+        wids = tuple(self.subsurface_sources)
+        if wid in wids:
+            wids = wids[wids.index(wid) + 1:]
+        self.repainting_subsurfaces = True
+        try:
+            for sub_wid in wids:
+                ws = self.subsurface_sources[sub_wid]
+                if ws.parent_wid != parent_wid:
+                    continue
+                area = rectangle(ws.offset_x, ws.offset_y, ws.logical_width, ws.logical_height)
+                if any(area.intersects_rect(rect) for rect in painted):
+                    ws.repaint()
+                    painted.append(area)
+        finally:
+            self.repainting_subsurfaces = False
 
     def cleanup_subsurface_source(self, wid: int) -> None:
         if ws := self.subsurface_sources.pop(wid, None):
