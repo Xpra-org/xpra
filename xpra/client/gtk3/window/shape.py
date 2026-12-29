@@ -138,7 +138,9 @@ class ShapeWindow(GtkStubWindow):
         log("drawing %s on bitmap(%s,%s)=%s", kind_name, sw, sh, img)
         d = ImageDraw.Draw(img)
         for x, y, w, h in rectangles:
-            d.rectangle((x, y, x + w, y + h), fill=1)
+            if w > 0 and h > 0:
+                # pillow includes the end point:
+                d.rectangle((x, y, x + w - 1, y + h - 1), fill=1)
         log("drawing complete")
         img = img.resize((ww, wh), resample=Image.BICUBIC)
         log("resized %s bitmap to window size %sx%s: %s", kind_name, ww, wh, img)
