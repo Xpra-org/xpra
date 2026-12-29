@@ -49,6 +49,11 @@ class SubsurfaceWindowSource(WindowVideoSource):
         w, h = self.window.get_dimensions()
         self.do_send_regions(monotonic(), (rectangle(0, 0, w, h), ), self.encoding, {})
 
+    def update_encoding_selection(self, encoding="", exclude=None, init=False) -> None:
+        # `scroll` moves the pixels that the client is showing in the parent window,
+        # which can also come from the window itself or from the other subsurfaces:
+        super().update_encoding_selection(encoding, [*(exclude or ()), "scroll"], init)
+
     def _draw_packet_target(self, x: int, y: int) -> tuple[int, int, int]:
         return self.parent_wid, x + self.offset_x, y + self.offset_y
 

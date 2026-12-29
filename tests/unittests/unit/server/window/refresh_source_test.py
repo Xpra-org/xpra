@@ -133,6 +133,24 @@ class RefreshSourceTest(unittest.TestCase):
                     source.video_subregion.add_video_refresh.assert_not_called()
                     source.video_subregion.remove_refresh_region.assert_called_once_with(region)
 
+    def test_subsurfaces_do_not_scroll(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
+        source = self.make_source(SubsurfaceWindowSource)
+        source._mmap = None
+        source.supports_transparency = False
+        source.client_refresh_encodings = ()
+        source._encoders = source.core_encodings = ("scroll", "webp", "png")
+        source.content_types = ()
+        source.video_helper = source._csc_encoder = source._video_encoder = None
+        source.video_encodings = source.common_video_encodings = ()
+        source.update_quality = source.update_speed = source.update_encoding_options = source.update_refresh_attributes = Mock()
+        for encoding in ("auto", "scroll", "webp"):
+            source.update_encoding_selection(encoding)
+            self.assertFalse(source.supports_scrolling)
+            self.assertNotIn("scroll", source.common_encodings)
+            self.assertNotEqual(source.encoding, "scroll")
+
     def test_downscaled_webp_refreshes_and_resets_scroll_data(self):
         try:
             from xpra.codecs.webp.encoder import encode
