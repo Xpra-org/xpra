@@ -6,8 +6,11 @@
 # later version. See the file COPYING for details.
 
 import os
+import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from xpra.os_util import WIN32, POSIX
 from xpra.util.objects import AdHocStruct
@@ -225,6 +228,19 @@ class TestMain(unittest.TestCase):
                     actual = _test_parse_display_name(display_desc_to_uri(expected))
                     for key in ("username", "password", "host", "port", "display"):
                         self.assertEqual(actual.get(key), expected.get(key), key)
+
+    def test_auto_proxy_credentials(self):
+        factory = Mock()
+        module = SimpleNamespace(ProxyFactory=lambda: factory)
+        for url, username, password in (
+            ("http://bob:secret@proxy:8080", "bob", "secret"),
+            ("http://b%40b:p%40ss%3Aword@proxy:8080", "b@b", "p@ss:word"),
+        ):
+            with self.subTest(url=url), patch.dict(sys.modules, {"xpra.net.libproxy": module}):
+                factory.getProxies.return_value = [url]
+                _test_parse_display_name("tcp://host/?proxy=auto", {
+                    "proxy-host": "proxy", "proxy-port": 8080, "proxy-username": username, "proxy-password": password,
+                })
 
     def test_query_string_not_strict_by_default(self):
         # by default (XPRA_PARSING_STRICT off) any query option is accepted,
