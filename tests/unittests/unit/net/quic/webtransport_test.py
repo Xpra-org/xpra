@@ -69,6 +69,27 @@ class WebTransportTest(unittest.TestCase):
         self.h3.quic_connection.close.assert_not_called()
         assert self.received() == [b""]
 
+    def test_close_capsule(self):
+        # the capsule's value looks like the start of a close capsule:
+        grease = GREASE[:8] + b"\x02\x68\x43"
+        close = b"\x68\x43\x04\0\0\0\0"
+        for size in (1, 5, 100):
+            with self.subTest(size=size):
+                self.setUp()
+                for i in range(0, len(grease), size):
+                    self.session_data(grease[i:i + size])
+                assert not self.conn.closed
+                for i in range(0, len(close), size):
+                    self.session_data(close[i:i + size])
+                assert self.conn.closed
+
+    def test_endless_capsule(self):
+        self.session_data(GREASE[:8] + b"\xff" * 8)
+        for _ in range(100):
+            self.session_data(b"\x68\x43\0" * 1000)
+        assert not self.conn.closed
+        assert self.conn.capsule_header == b""
+
 
 def main():
     unittest.main()

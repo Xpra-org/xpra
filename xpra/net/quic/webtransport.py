@@ -7,6 +7,7 @@ from queue import SimpleQueue
 from typing import Any
 from collections.abc import Callable
 
+from aioquic.buffer import Buffer, BufferReadError
 from aioquic.h3.connection import H3Connection
 from aioquic.h3.events import (
     DatagramReceived,
@@ -25,6 +26,9 @@ from xpra.log import Logger
 
 log = Logger("quic")
 
+# the capsule type used for closing a session:
+CLOSE_WEBTRANSPORT_SESSION = 0x2843
+
 
 class ServerWebTransportConnection(XpraQuicConnection):
     def __init__(self, connection: H3Connection, scope: dict, stream_id: int, transmit: Callable[[], None],
@@ -42,6 +46,9 @@ class ServerWebTransportConnection(XpraQuicConnection):
         self.session_id = stream_id
         # unknown until some data is received:
         self.session_packets: bool | None = None
+        # an incomplete capsule header, and how much of the current capsule's value is still to come:
+        self.capsule_header = b""
+        self.capsule_remaining = 0
 
     def __repr__(self):
         try:
@@ -64,7 +71,7 @@ class ServerWebTransportConnection(XpraQuicConnection):
                 if self.session_packets:
                     self.read_queue.put(event.data)
                 else:
-                    log("ignoring %i bytes of capsule data", len(event.data))
+                    self.capsule_data_received(event.data)
             elif isinstance(event, WebTransportStreamDataReceived):
                 if event.stream_id != self.stream_id:
                     log(f"switching to stream_id={event.stream_id}")
@@ -74,6 +81,28 @@ class ServerWebTransportConnection(XpraQuicConnection):
             self.accepted = True
             self.send_accept()
             self.transmit()
+
+    def capsule_data_received(self, data: bytes) -> None:
+        # the values are skipped, so at most one header is kept: less than 16 bytes
+        buf = Buffer(data=self.capsule_header + data)
+        self.capsule_header = b""
+        while not buf.eof():
+            pos = buf.tell()
+            if self.capsule_remaining:
+                skip = min(self.capsule_remaining, buf.capacity - pos)
+                self.capsule_remaining -= skip
+                buf.seek(pos + skip)
+                continue
+            try:
+                capsule_type = buf.pull_uint_var()
+                self.capsule_remaining = buf.pull_uint_var()
+            except BufferReadError:
+                self.capsule_header = buf.data_slice(pos, buf.capacity)
+                return
+            log("capsule type %#x: %i bytes", capsule_type, self.capsule_remaining)
+            if capsule_type == CLOSE_WEBTRANSPORT_SESSION:
+                self.close(reason="session closed by the client")
+                return
 
     def do_write(self, stream_id: int, data: bytes) -> None:
         if stream_id == self.session_id:
