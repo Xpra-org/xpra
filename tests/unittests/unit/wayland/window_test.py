@@ -643,7 +643,8 @@ class WaylandWindowServerMapTest(unittest.TestCase):
 
     def test_map_size(self):
         surface = Mock()
-        manager = WaylandWindowServer(Mock())
+        connection = Mock(effective_readonly=lambda: False)
+        manager = WaylandWindowServer(Mock(readonly=False, get_server_source=Mock(return_value=connection)))
         manager._id_to_window[7] = Mock(_gproperties={"surface": surface})
         for size, expected in (((800, 600), (800, 600)), ((65535, 600), (MAX_WINDOW_SIZE, 600))):
             with patch.object(WaylandWindowServer, "refresh_window"):
@@ -659,8 +660,8 @@ class WaylandWindowServerMapTest(unittest.TestCase):
     def test_map_refreshes_only_a_live_window(self):
         for destroyed in (False, True):
             with self.subTest(destroyed=destroyed):
-                connection = Mock()
-                server = Mock()
+                connection = Mock(effective_readonly=lambda: False)
+                server = Mock(readonly=False)
                 server.get_server_source.return_value = connection
                 manager = WaylandWindowServer(server)
                 surface = Mock()
@@ -681,6 +682,77 @@ class WaylandWindowServerMapTest(unittest.TestCase):
                     connection.damage.assert_not_called()
                 else:
                     connection.damage.assert_called_once_with(7, window, 0, 0, 160, 120, None)
+
+
+class WaylandWindowStateTest(unittest.TestCase):
+
+    def setUp(self):
+        self.window = window_model.Window({"surface": Mock(), "geometry": (0, 0, 160, 120), "iconic": False})
+        self.window.setup()
+        self.addCleanup(self.window.unmanage)
+        self.server = Mock(ui_driver=None, readonly=False)
+        self.manager = WaylandWindowServer(self.server)
+        patcher = patch.multiple(
+            WaylandWindowServer, get_window=Mock(return_value=self.window),
+            get_server_source=Mock(return_value=Mock(uuid="client", effective_readonly=lambda: False)),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_application_is_told_what_the_user_does(self):
+        def configure(**state) -> tuple:
+            self.manager.do_process_window_configure(None, 7, typedict({"state": state}))
+            return self.window.get_property("maximized"), self.window.get_property("fullscreen")
+        self.assertEqual(configure(maximized=True), (True, False))
+        self.server.compositor.flush.assert_called_once_with()
+        self.assertEqual(configure(fullscreen=True), (True, True))
+        # the user of this client is only watching:
+        self.server.ui_driver = "another"
+        self.assertEqual(configure(maximized=False, fullscreen=False), (True, True))
+        # this client has already gone:
+        with patch.object(WaylandWindowServer, "get_server_source", return_value=None):
+            self.assertEqual(configure(maximized=False, fullscreen=False), (True, True))
+        told = self.window.get_property("surface").set_state.call_args_list
+        self.assertEqual([tuple(args) for args, _ in told], [(True, False), (True, True)])
+
+    def test_other_states_do_not_configure_the_application(self):
+        # ie: the html5 client sends this every time the focus changes
+        for state in ({}, {"focused": True}):
+            self.manager.do_process_window_configure(None, 7, typedict({"state": state}))
+        self.window.get_property("surface").set_state.assert_not_called()
+        self.server.compositor.flush.assert_not_called()
+
+    def test_state_of_mapped_windows(self):
+        # clients include the state in the `window-map` packet
+        surface = self.window.get_property("surface")
+        packet = Packet("window-map", 7, 0, 0, 800, 600, {}, {"maximized": True})
+        with patch.multiple(WaylandWindowServer, _set_client_properties=Mock(), refresh_window=Mock(), suspend_window=Mock()):
+            for attrs in ({"ui_driver": "another"}, {"readonly": True}):
+                with self.subTest(**attrs), patch.multiple(self.server, **attrs):
+                    self.manager._process_map(Mock(), packet)
+                    self.assertFalse(self.window.get_property("maximized"))
+                    surface.set_state.assert_not_called()
+            self.manager._process_map(Mock(), packet)
+        self.assertTrue(self.window.get_property("maximized"))
+        surface.set_state.assert_called_once_with(True, False)
+
+    def test_each_application_request_is_answered(self):
+        surface = self.window.get_property("surface")
+        for maximized in (True, True, False):
+            surface.set_state.reset_mock()
+            self.manager.maximize(7, maximized)
+            self.assertEqual(self.window.get_property("maximized"), maximized)
+            surface.set_state.assert_called_once_with(maximized, False)
+        self.manager.fullscreen(7, True)
+        surface.set_state.assert_called_with(False, True)
+
+    def test_each_request_to_minimize_is_sent(self):
+        # ie: a double click on its minimize button, before the window is gone
+        changes = []
+        self.window.connect("notify::iconic", lambda window, _pspec: changes.append(window.get_property("iconic")))
+        self.manager.minimize(7)
+        self.manager.minimize(7)
+        self.assertEqual(changes, [True, True])
 
 
 def main():
