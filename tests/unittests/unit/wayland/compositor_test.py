@@ -449,6 +449,42 @@ class CompositorTest(unittest.TestCase):
         client.flush()
         self.assertEqual(list(shown.values()), [(popups[0].wid, 5, 6, 16, 8)])
 
+    def test_shm_pool_changes(self):
+        # the pixels are read from the memory of the application,
+        # which can move it or truncate it at any time
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        images = self.record(self.surfaces[0], "surface-image")
+        size = 64 * 48 * 4
+        fd = os.memfd_create("buffer")
+        self.addCleanup(os.close, fd)
+        os.write(fd, b"\x55" * size * 64)
+        pool = client.request(client.globals["wl_shm"], 0, "nu", size)
+        client.flush([fd])
+        buffer = client.request(pool, 0, "niiiiu", 0, 64, 48, 64 * 4, 0)
+
+        def capture() -> set[int]:
+            images.clear()
+            client.request(t.surface, 1, "uii", buffer, 0, 0)
+            client.request(t.surface, 2, "iiii", 0, 0, 64, 48)
+            client.commit(t.surface)
+            client.flush()
+            return set(bytes(images[-1][1].get_pixels()))
+        self.assertEqual(capture(), {0x55})
+        client.request(pool, 2, "i", size * 64)
+        client.flush()
+        images.clear()
+        # the buffer has not changed:
+        client.commit(t.surface)
+        client.flush()
+        self.assertEqual(set(bytes(images[-1][1].get_pixels())), {0x55})
+        self.assertEqual(capture(), {0x55})
+        os.ftruncate(fd, 0)
+        # wlroots replaces the missing memory with zeroes:
+        self.assertEqual(capture(), {0})
+
     def test_subsurface_position_is_relative_to_the_window(self):
         # the window geometry excludes the shadows, and so does the image we send
         shown = self.track_subsurfaces()

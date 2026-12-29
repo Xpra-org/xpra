@@ -27,6 +27,8 @@ from xpra.wayland.server.pixman cimport pixman_region32_t, pixman_box32_t, pixma
 from xpra.wayland.server.wlroots cimport (
     wlr_surface, wlr_buffer, wlr_texture, wlr_client_buffer, wlr_box, wlr_fbox,
     wlr_texture_read_pixels_options, wlr_texture_read_pixels, wlr_texture_preferred_read_format,
+    wlr_texture_is_pixman, wlr_texture_from_buffer, wlr_texture_destroy,
+    wlr_buffer_begin_data_ptr_access, wlr_buffer_end_data_ptr_access, WLR_BUFFER_DATA_PTR_ACCESS_READ,
     wlr_dmabuf_attributes, wlr_shm_attributes, wlr_buffer_get_dmabuf, wlr_buffer_get_shm,
     wl_client, wl_resource_get_client, wl_client_get_credentials,
     wlr_surface_send_frame_done, wlr_surface_get_buffer_source_box,
@@ -102,6 +104,40 @@ cdef unsigned long next_wid() noexcept:
     global _wid_counter
     _wid_counter += 1
     return _wid_counter
+
+
+cdef bint read_texture_pixels(wlr_texture *texture, wlr_buffer *source,
+                              wlr_texture_read_pixels_options *options) noexcept:
+    """
+    Same as `wlr_texture_read_pixels`, but safe to use with the pixman renderer.
+
+    Its textures point to the memory of the application, and wlroots does not protect this read:
+    * the pointer is no longer valid once the application has resized its `wl_shm_pool`,
+      so we need a new texture (this does not copy the pixels)
+    * the application can truncate the file, which would kill us with a `SIGBUS`:
+      wlroots handles this signal, but only whilst we are accessing the buffer
+    """
+    cdef bint success
+    if not wlr_texture_is_pixman(texture):
+        with nogil:
+            success = wlr_texture_read_pixels(texture, options)
+        return success
+    if source == NULL:
+        return False
+    cdef void *data = NULL
+    cdef uint32_t data_format = 0
+    cdef size_t data_stride = 0
+    cdef wlr_texture *current = wlr_texture_from_buffer(texture.renderer, source)
+    if current == NULL:
+        return False
+    success = wlr_buffer_begin_data_ptr_access(source, WLR_BUFFER_DATA_PTR_ACCESS_READ,
+                                               &data, &data_format, &data_stride)
+    if success:
+        with nogil:
+            success = wlr_texture_read_pixels(current, options)
+        wlr_buffer_end_data_ptr_access(source)
+    wlr_texture_destroy(current)
+    return success
 
 
 cdef class WaylandSurface(ListenerObject):
@@ -415,10 +451,7 @@ cdef class WaylandSurface(ListenerObject):
         iptr = <int*> &opts.src_box.height
         iptr[0] = read_height
 
-        cdef bint success
-        with nogil:
-            success = wlr_texture_read_pixels(texture, &opts)
-        if not success:
+        if not read_texture_pixels(texture, client_buffer.source, &opts):
             log.error("Error: failed to read texture pixels for %s", self)
             return None
 
