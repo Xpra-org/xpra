@@ -15,7 +15,7 @@ from xpra.os_util import POSIX, LINUX, OSX, WIN32, force_quit
 
 if TYPE_CHECKING:
     from subprocess import Popen
-from xpra.util.env import get_saved_env, envbool
+from xpra.util.env import get_saved_env, envbool, redact_env
 from xpra.util.io import load_binary_file, get_util_logger, info
 
 SIGNAMES: dict[int, str] = {}
@@ -399,12 +399,7 @@ def nn(x) -> str:
 
 
 def get_env_info() -> dict[str, str]:
-    filtered_env = os.environ.copy()
-    if filtered_env.get('XPRA_PASSWORD'):
-        filtered_env['XPRA_PASSWORD'] = "*****"
-    if filtered_env.get('XPRA_ENCRYPTION_KEY'):
-        filtered_env['XPRA_ENCRYPTION_KEY'] = "*****"
-    return filtered_env
+    return redact_env(os.environ)
 
 
 def getloadavg() -> tuple[int, int, int]:

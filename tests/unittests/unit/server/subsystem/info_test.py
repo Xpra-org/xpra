@@ -6,9 +6,10 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from xpra.client.base import clientinfo
+from xpra.server.subsystem.command import ChildCommandServer
 from xpra.server.subsystem.info import get_server_exec_info
 
 ARGV = [
@@ -34,6 +35,17 @@ class InfoTest(unittest.TestCase):
     def test_server_argv(self) -> None:
         with patch("sys.argv", ARGV):
             self.check_argv(get_server_exec_info()["argv"])
+
+    def test_command_env(self) -> None:
+        command = ChildCommandServer(Mock())
+        command.source_env = {"API_TOKEN": "hunter2", "LANG": "C"}
+        command.start_env = {"SSHPASS": "hunter2", "NAME": "value"}
+        info = command.get_info(None)["command"]
+        self.assertEqual(info["source-env"], {"API_TOKEN": "*****", "LANG": "C"})
+        self.assertEqual(info["start-env"], {"SSHPASS": "*****", "NAME": "value"})
+        # the commands still get the real values:
+        env = command.get_child_env()
+        self.assertEqual((env["API_TOKEN"], env["SSHPASS"]), ("hunter2", "hunter2"))
 
     def test_client_argv(self) -> None:
         info = clientinfo.ClientInfo()

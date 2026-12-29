@@ -232,6 +232,15 @@ class SystemProbeTest(unittest.TestCase):
         with patch("platform.system", return_value="Windows"), patch("platform.processor", return_value="Windows CPU"):
             self.assertEqual(system.get_processor_name(), "Windows CPU")
 
+    def test_env_info(self):
+        secrets = dict.fromkeys(("XPRA_PASSWORD", "XPRA_ENCRYPTION_KEY", "AWS_SECRET_ACCESS_KEY", "SSHPASS",
+                                 "GITHUB_TOKEN", "my_password"), "hunter2")
+        others = {"DISPLAY": ":10", "PATH": "/bin", "EMPTY_PASSWORD": ""}
+        with patch.dict(os.environ, secrets | others, clear=True):
+            self.assertEqual(system.get_env_info(), dict.fromkeys(secrets, "*****") | others)
+            # this must be a copy:
+            self.assertEqual(os.environ["XPRA_PASSWORD"], "hunter2")
+
     def test_process_liveness_and_termination_failure(self):
         system.stop_proc(None)
         self.assertFalse(system.is_child_alive(None))

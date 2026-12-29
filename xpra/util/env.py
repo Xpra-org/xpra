@@ -9,7 +9,7 @@ import shlex
 import sys
 import warnings
 from contextlib import AbstractContextManager, nullcontext
-from collections.abc import Sequence, Callable
+from collections.abc import Sequence, Callable, Mapping
 from subprocess import Popen, PIPE
 from threading import RLock
 from typing import Any
@@ -33,6 +33,11 @@ def set_environ(env: dict[str, str]) -> None:
     for k, v in env.items():
         if os.environ.get(k) != v:
             os.environ[k] = v
+
+
+def redact_env(env: Mapping[str, str]) -> dict[str, str]:
+    """ A copy of the environment for `xpra info` and bug reports: hides the values which look like secrets """
+    return {k: "*****" if v and re.search("PASS|SECRET|TOKEN|KEY", k.upper()) else v for k, v in env.items()}
 
 
 def hasenv(name: str) -> bool:

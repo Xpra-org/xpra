@@ -18,7 +18,7 @@ from xpra.common import noop
 from xpra.os_util import OSX, WIN32, POSIX
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
-from xpra.util.env import envint, envbool, source_env
+from xpra.util.env import envint, envbool, redact_env, source_env
 from xpra.net.common import Packet, packet_handler
 from xpra.util.system import stop_proc, is_child_alive
 from xpra.util.thread import start_thread
@@ -301,8 +301,8 @@ class ChildCommandServer(StubSubsystem):
             "exit-with-children": self.exit_with_children,
             "start-after-connect-done": self.start_after_connect_done,
             "start-new": self.start_new_commands,
-            "source-env": self.source_env,
-            "start-env": self.start_env,
+            "source-env": redact_env(self.source_env),
+            "start-env": redact_env(self.start_env),
         }
         for i, procinfo in enumerate(self.children_started):
             info[i] = procinfo.get_info()
