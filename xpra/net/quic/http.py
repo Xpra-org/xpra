@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from aioquic.asyncio import QuicConnectionProtocol
 from aioquic.h3.connection import H3Connection
-from aioquic.h3.events import H3Event
+from aioquic.h3.events import DataReceived, H3Event
 from aioquic.quic.packet import QuicErrorCode
 
 from xpra.net.quic.common import SERVER_NAME, http_date, binary_headers
@@ -39,25 +39,30 @@ class HttpRequestHandler:
         self.transmit = transmit
 
     def send_http3_response(self, code, headers: dict, body: bytes = b"") -> None:
-        self.send_response_header(code, headers)
+        # the stream must always be ended, or the client keeps on waiting:
+        self.send_response_header(code, headers, end_stream=not body)
         if body:
             self.send_response_body(body)
         self.transmit()
 
-    def send_response_header(self, status: int, headers: dict) -> None:
+    def send_response_header(self, status: int, headers: dict, end_stream: bool = False) -> None:
         full_headers = {
             ":status": str(status),
             "server": SERVER_NAME.encode(),
             "date": http_date().encode(),
         }
         full_headers.update(headers)
-        self.connection.send_headers(stream_id=self.stream_id, headers=binary_headers(full_headers))
+        self.connection.send_headers(stream_id=self.stream_id, headers=binary_headers(full_headers),
+                                     end_stream=end_stream)
 
     def send_response_body(self, body: bytes = b"", more_body: bool = False) -> None:
         self.connection.send_data(stream_id=self.stream_id, data=body, end_stream=not more_body)
 
     def http_event_received(self, event: H3Event) -> None:
         log(f"http_event_received(%s) scope={self.scope}", Ellipsizer(event))
+        if isinstance(event, DataReceived):
+            # the request has already been answered, ie: when the stream is ended separately from the headers
+            return
         method = self.scope.get("method", "")
         req_path = self.scope.get("path", "")
         log.info(f"HTTP request {method} {req_path}")
@@ -105,7 +110,8 @@ class HttpRequestHandler:
                 headers.update(extra_headers)
                 self.send_http3_response(code, headers, body)
                 return
-        accept_encoding = self.scope.get("headers", {}).get("accept-encoding", "").split(",")
+        # the headers are a list of `(name, value)` tuples, as bytes:
+        accept_encoding = dict(self.scope["headers"]).get(b"accept-encoding", b"").decode("latin1").split(",")
         try:
             code, path_headers, body = load_path(accept_encoding, path)
         except OSError as e:

@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 try:
     from xpra.net.quic import common
+    from aioquic.h3.events import DataReceived
     HAVE_AIOQUIC = bool(common)
 except ImportError:
     HAVE_AIOQUIC = False
@@ -116,6 +117,8 @@ class TestSendHttp3Response(unittest.TestCase):
         h.send_http3_response(204, {})
         assert h.connection.send_headers.called
         assert not h.connection.send_data.called
+        # nothing else will end the stream:
+        assert h.connection.send_headers.call_args[1]["end_stream"] is True
         assert h.transmit.called
 
 
@@ -189,6 +192,25 @@ class TestHandleGetRequest(unittest.TestCase):
             assert all(name == name.lower() for name in headers)
         finally:
             os.unlink(path)
+
+    def test_accept_encoding(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "test.txt"), "wb") as f:
+                f.write(b"x" * 1000)
+            for headers, encoding in (
+                    ([(b"accept", b"*/*")], None),
+                    ([(b"accept", b"*/*"), (b"accept-encoding", b"deflate, gzip;q=0.5")], b"gzip"),
+            ):
+                with self.subTest(headers=headers):
+                    # the same format as the listener:
+                    h = _make_handler(scope={"method": "GET", "path": "/test.txt", "headers": headers}, www_dir=d)
+                    h.http_event_received(MagicMock())
+                    # the client may end the stream separately:
+                    h.http_event_received(DataReceived(data=b"", stream_id=4, stream_ended=True))
+                    h.connection.send_headers.assert_called_once()
+                    response = dict(h.connection.send_headers.call_args[1]["headers"])
+                    assert response[b":status"] == b"200"
+                    assert response.get(b"content-encoding") == encoding
 
     @patch("xpra.net.quic.http.load_path", side_effect=PermissionError("permission denied"))
     def test_unreadable_file_404(self, _load_path):
