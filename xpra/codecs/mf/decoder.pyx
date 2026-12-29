@@ -58,8 +58,8 @@ cdef extern from "mf_decode.h":
 
     MFDecodeStatus mf_decode_startup()
     void           mf_decode_shutdown()
-    MFDecodeStatus mf_decoder_create(MFDecoder **out, int codec, int width, int height)
-    void           mf_decoder_destroy(MFDecoder *dec)
+    MFDecodeStatus mf_decoder_create(MFDecoder **out, int codec, int width, int height) nogil
+    void           mf_decoder_destroy(MFDecoder *dec) nogil
     MFDecodeStatus mf_decoder_decode(MFDecoder *dec,
                                       const uint8_t *data, int data_len,
                                       MFDecodedFrame *frame, int wait_ms) nogil
@@ -91,14 +91,18 @@ def init_module(options: dict = None) -> None:
     HARDWARE_DECODERS.clear()
     cdef MFDecoder *dec = NULL
     cdef bint hardware
+    cdef int codec
     for encoding, codec_id in CODECS.items():
-        status = mf_decoder_create(&dec, codec_id, 64, 64)
+        codec = codec_id
+        with nogil:
+            status = mf_decoder_create(&dec, codec, 64, 64)
         if status != MF_DEC_OK:
             log("mf: %s probe failed: %s", encoding,
                 mf_decode_status_str(status).decode("latin-1"))
             continue
         hardware = mf_decoder_is_hardware(dec)
-        mf_decoder_destroy(dec)
+        with nogil:
+            mf_decoder_destroy(dec)
         dec = NULL
         if hardware:
             HARDWARE_DECODERS.append(encoding)
@@ -188,7 +192,9 @@ cdef class Decoder:
         self.height = height
         self.frames = 0
         cdef int codec = CODECS[encoding]
-        cdef MFDecodeStatus status = mf_decoder_create(&self.context, codec, width, height)
+        cdef MFDecodeStatus status
+        with nogil:
+            status = mf_decoder_create(&self.context, codec, width, height)
         if status != MF_DEC_OK:
             if status == MF_DEC_NOT_AVAILABLE:
                 raise EncodingNotSupported("failed to create MF %s decoder (%dx%d): %s" % (
@@ -224,7 +230,8 @@ cdef class Decoder:
         cdef MFDecoder *context = self.context
         if context:
             self.context = NULL
-            mf_decoder_destroy(context)
+            with nogil:
+                mf_decoder_destroy(context)
         self.frames = 0
         self.width = 0
         self.height = 0
