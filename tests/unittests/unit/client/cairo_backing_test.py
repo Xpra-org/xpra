@@ -382,6 +382,32 @@ class TestCairoPaintFromSource(unittest.TestCase):
             src, 0, 0, 20, 20, 40, 40, {}
         )
 
+    def test_replaces_alpha(self):
+        # translucent pixels must replace the previous contents, not blend with them:
+        from cairo import ImageSurface, Context, Format
+        translucent = bytes((10, 20, 30, 40))
+        opaque = bytes((255, 255, 255, 255))
+        src = ImageSurface.create_for_data(bytearray(translucent * 20 * 20), Format.ARGB32, 20, 20, 20 * 4)
+        for size in (20, 40):
+            with self.subTest(size=size):
+                b = _make_backing()
+                gc = Context(b._backing)
+                gc.set_source_rgba(1, 1, 1, 1)
+                gc.paint()
+                b.cairo_paint_from_source(
+                    lambda gc, s, sx, sy: gc.set_source_surface(s, sx, sy),
+                    src, 10, 10, 20, 20, size, size, {}
+                )
+                b._backing.flush()
+                data = bytes(b._backing.get_data())
+                stride = b._backing.get_stride()
+
+                def pixel(x: int, y: int) -> bytes:
+                    return data[y * stride + x * 4:][:4]
+                self.assertEqual(pixel(10 + size // 2, 10 + size // 2), translucent)
+                self.assertEqual(pixel(9, 9), opaque)
+                self.assertEqual(pixel(10 + size, 10 + size), opaque)
+
     def test_paint_with_paint_box(self):
         from cairo import ImageSurface, Format
         from xpra.util.objects import typedict

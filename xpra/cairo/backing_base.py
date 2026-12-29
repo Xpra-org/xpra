@@ -227,10 +227,7 @@ class CairoBackingBase(WindowBackingBase):
         gc.rectangle(x, y, width, height)
         gc.clip()
 
-        gc.set_operator(Operator.CLEAR)
-        gc.rectangle(x, y, width, height)
-        gc.fill()
-
+        # `SOURCE` replaces all the pixels in the clip area, including the alpha channel:
         gc.set_operator(Operator.SOURCE)
         gc.translate(x, y)
         if iw != width or ih != height:
