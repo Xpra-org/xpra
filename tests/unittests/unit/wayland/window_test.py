@@ -209,6 +209,95 @@ class WaylandSubsurfaceFrameTest(unittest.TestCase):
         self.assertFalse(self.facade.is_managed())
 
 
+class FakeWindowSource:
+    """ enough of WindowSource to see if the pixels would be sent """
+
+    def __init__(self, window=None, parent_wid=0):
+        self.window = window
+        self.parent_wid = parent_wid
+        self.suspended = False
+        self.sent = 0
+
+    def suspend(self) -> None:
+        self.suspended = True
+
+    def resume(self) -> None:
+        self.suspended = False
+
+    def damage(self, *_args) -> None:
+        self.sent += int(not self.suspended)
+
+
+class WaylandUnmapTest(unittest.TestCase):
+
+    def setUp(self):
+        self.window = window_model.Window({"surface": Mock(), "geometry": (0, 0, 100, 80), "iconic": False})
+        self.window.setup()
+        self.addCleanup(self.window.unmanage)
+        self.ws = FakeWindowSource(self.window)
+        self.sub_ws = FakeWindowSource(parent_wid=7)
+        self.other_sub_ws = FakeWindowSource(parent_wid=8)
+        self.source = Mock(
+            window_sources={7: self.ws},
+            subsurface_sources={9: self.sub_ws, 10: self.other_sub_ws},
+            effective_readonly=lambda: False,
+        )
+        self.source.damage = lambda wid, _window, *args: self.source.window_sources[wid].damage(*args)
+        self.manager = WaylandWindowServer(Mock(readonly=False))
+        patcher = patch.multiple(
+            WaylandWindowServer, _set_client_properties=Mock(),
+            get_server_source=Mock(return_value=self.source),
+            window_sources=Mock(return_value=(self.source, )),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.manager._id_to_window[7] = self.window
+        self.manager._window_to_id[self.window] = 7
+
+    def map(self) -> None:
+        self.manager._process_map(Mock(), Packet("window-map", 7, 0, 0, 100, 80, {}))
+
+    def unmap(self, wid=7) -> None:
+        self.manager._process_unmap(Mock(), Packet("window-unmap", wid, True, {}))
+
+    def suspended(self) -> tuple[bool, ...]:
+        return tuple(ws.suspended for ws in (self.ws, self.sub_ws, self.other_sub_ws))
+
+    def test_unmapped_windows_are_not_sent(self):
+        # ie: minimized by the client, the application keeps drawing them
+        for readonly in (False, True):
+            with self.subTest(readonly=readonly):
+                self.source.effective_readonly = lambda readonly=readonly: readonly
+                self.unmap()
+                self.assertEqual(self.suspended(), (True, True, False))
+                sent = self.ws.sent
+                self.manager.refresh_window(self.window)
+                self.assertEqual(self.ws.sent, sent)
+                self.map()
+                self.assertEqual(self.suspended(), (False, False, False))
+                self.assertGreater(self.ws.sent, sent)
+
+    def test_unmapping_a_destroyed_window(self):
+        self.unmap(11)
+        self.assertEqual(self.suspended(), (False, False, False))
+
+    def test_restoring_a_window_which_its_application_has_minimized(self):
+        self.manager.minimize(7)
+        # the client has sent this one before it was told:
+        self.map()
+        self.assertTrue(self.window.get_property("iconic"))
+        self.unmap()
+        self.map()
+        self.assertFalse(self.window.get_property("iconic"))
+
+    def test_readonly_clients_do_not_restore_the_window(self):
+        self.source.effective_readonly = lambda: True
+        self.manager.minimize(7)
+        self.unmap()
+        self.map()
+        self.assertTrue(self.window.get_property("iconic"))
+
+
 class WaylandWindowServerCommitTest(unittest.TestCase):
 
     @staticmethod

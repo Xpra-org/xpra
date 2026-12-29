@@ -63,6 +63,31 @@ class WindowConnectionTest(unittest.TestCase):
         for ws in windows:
             ws.no_idle.assert_called_once_with()
 
+    def test_suspend_includes_the_subsurfaces(self):
+        source = self.connection()
+        source.subsurface_sources = {3: window_source()}
+        sources = (*source.window_sources.values(), *source.subsurface_sources.values())
+        for ws in sources:
+            ws.suspend = Mock()
+            ws.resume = Mock()
+        source.suspend_window_sources()
+        for ws in sources:
+            ws.suspend.assert_called_once_with()
+            ws.resume.assert_not_called()
+        source.resume_window_sources()
+        for ws in sources:
+            ws.resume.assert_called_once_with()
+
+    def test_new_subsurface_of_a_suspended_window(self):
+        for suspended in (True, False):
+            with self.subTest(suspended=suspended):
+                source = Mock(protocol=None, window_sources={1: window_source(suspended=suspended)}, subsurface_sources={})
+                subsurface = Mock(get_dimensions=lambda: (20, 10))
+                with patch("xpra.server.window.subsurface_source.SubsurfaceWindowSource") as source_class:
+                    ws = WindowsConnection.make_subsurface_source(source, 3, 1, 0, 0, subsurface, 20, 10, 20, 10)
+                self.assertIs(ws, source_class.return_value)
+                self.assertEqual(ws.suspended, suspended)
+
     def test_window_filters(self):
         from xpra.server.subsystem.window import WindowServer
         from xpra.util.objects import typedict
