@@ -307,6 +307,7 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         server.get_surface.return_value = Mock()
         server.subsurface_info = {}
         server.subsurface_facades = {}
+        server.update_subsurfaces = lambda *args: WaylandWindowServer.update_subsurfaces(server, *args)
         server.window_sources.return_value = ()
         return server
 

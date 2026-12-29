@@ -10,7 +10,6 @@ from xpra.wayland.server.wlroots cimport (
     wlr_xdg_toplevel_decoration_v1,
     wlr_scene_tree,
     wl_listener,
-    wlr_subsurface,
 )
 from xpra.wayland.server.wayland_surface cimport WaylandSurface
 from xpra.wayland.server.pixman cimport pixman_region32_t
@@ -51,4 +50,3 @@ cdef class Surface(WaylandSurface):
     cdef void set_parent(self) noexcept
     cdef void commit(self) noexcept
     cdef void capture_surface_pixels(self) noexcept
-    cdef void new_subsurface(self, wlr_subsurface *subsurface) noexcept

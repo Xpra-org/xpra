@@ -5,11 +5,15 @@
 
 # cython: language_level=3
 
+from libc.stdint cimport uintptr_t
+
 from xpra.log import Logger
+from xpra.wayland.server.wayland_surface import surfaces
 from xpra.wayland.server.wlroots cimport (
+    wl_list, wl_list_empty,
     wl_listener,
-    wlr_subsurface,
-    wlr_surface,
+    wlr_subsurface, wlr_subsurface_try_from_wlr_surface,
+    wlr_surface, wlr_surface_for_each_surface,
 )
 from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_damage_areas
 
@@ -17,13 +21,12 @@ from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_d
 log = Logger("wayland")
 
 
-# Listener slots for Subsurface. Tracking the wl_surface (commit/destroy) is
-# enough to drive damage forwarding and lifecycle. We can grow this as new
-# needs come up (e.g. nested subsurface tracking via wl_surface.events.new_subsurface).
+# Listener slots for Subsurface.
 cdef enum SubsurfaceListener:
     L_COMMIT
     L_DESTROY            # underlying wl_surface destroy
     L_SUB_DESTROY        # subsurface-role destroy (role unassigned but wl_surface may live on)
+    L_NEW_SUBSURFACE
     N_LISTENERS
 
 
@@ -55,6 +58,7 @@ cdef class Subsurface(WaylandSurface):
         self.add_listener(L_COMMIT, &subsurface.surface.events.commit)
         self.add_listener(L_DESTROY, &subsurface.surface.events.destroy)
         self.add_listener(L_SUB_DESTROY, &subsurface.events.destroy)
+        self.add_listener(L_NEW_SUBSURFACE, &subsurface.surface.events.new_subsurface)
 
     cdef void dispatch(self, wl_listener *listener, void *data) noexcept:
         cdef int slot = self.slot_of(listener)
@@ -62,6 +66,8 @@ cdef class Subsurface(WaylandSurface):
             self.commit()
         elif slot == L_DESTROY or slot == L_SUB_DESTROY:
             self.destroy()
+        elif slot == L_NEW_SUBSURFACE:
+            add_subsurface(self, <wlr_subsurface*> data)
         else:
             log.error("Error: unknown subsurface listener slot %i", slot)
 
@@ -72,7 +78,16 @@ cdef class Subsurface(WaylandSurface):
         if self.wlr_surface == NULL:
             return
         if not self.wlr_surface.mapped:
+            self.positioned = False
             self.update_source_format(NULL)
+            return
+        cdef bint positioned = self.positioned
+        if not positioned or not (wl_list_empty(&self.wlr_surface.current.subsurfaces_below)
+                                  and wl_list_empty(&self.wlr_surface.current.subsurfaces_above)):
+            # the window may not be committed again
+            update_subsurfaces(self)
+        if not positioned:
+            # already captured, or this will be done when the window is committed
             return
         if not get_damage_areas(&self.wlr_surface.buffer_damage):
             # The client committed without damaging anything, just to get another
@@ -81,6 +96,9 @@ cdef class Subsurface(WaylandSurface):
             # answer the callback instead, if we do not owe one for real damage.
             self._emit("subsurface-empty-commit", self.wid)
             return
+        self.capture()
+
+    cdef void capture(self):
         image = self.capture_pixels()
         if image is None:
             return
@@ -106,3 +124,92 @@ cdef class Subsurface(WaylandSurface):
         self.wlr_surface = NULL
         self.wlr_subsurface = NULL
         self.parent = None
+
+
+cdef void add_subsurface(WaylandSurface parent, wlr_subsurface *subsurface):
+    if parent is None or subsurface == NULL or subsurface.surface == NULL:
+        return
+    if <uintptr_t> subsurface.surface in surfaces:
+        return
+    log("new subsurface of %s: wlr_surface=%#x", parent, <uintptr_t> subsurface.surface)
+    cdef Subsurface sub = Subsurface()
+    sub.attach(parent, subsurface)
+    cdef tuple size = sub.get_surface_size()
+    cdef tuple source_size = sub.get_buffer_source_size()
+    parent._emit("new-subsurface", parent.wid, sub, size[0], size[1], source_size[0], source_size[1])
+    # it may have its own subsurfaces already, which were added before we started listening:
+    add_subsurfaces(sub, &subsurface.surface.current.subsurfaces_below)
+    add_subsurfaces(sub, &subsurface.surface.current.subsurfaces_above)
+
+
+cdef void add_subsurfaces(WaylandSurface parent, wl_list *subsurfaces):
+    cdef size_t offset = <size_t> &(<wlr_subsurface*> NULL).current.link
+    cdef wl_list *link = subsurfaces.next
+    while link != subsurfaces:
+        add_subsurface(parent, <wlr_subsurface*> (<char*> link - offset))
+        link = link.next
+
+
+cdef struct collect_ctx:
+    wlr_surface *root
+    void *result_list
+
+
+cdef void collect_surface_callback(wlr_surface *surface, int sx, int sy, void *user_data) noexcept:
+    cdef collect_ctx *ctx = <collect_ctx*> user_data
+    if surface == ctx.root:
+        return
+    cdef wlr_subsurface *subsurface
+    if <uintptr_t> surface not in surfaces:
+        # it was added before its parent became a toplevel or a popup
+        subsurface = wlr_subsurface_try_from_wlr_surface(surface)
+        if subsurface != NULL:
+            add_subsurface(surfaces.get(<uintptr_t> subsurface.parent), subsurface)
+    cdef WaylandSurface sub = surfaces.get(<uintptr_t> surface)
+    if sub is None:
+        return
+    (<object> ctx.result_list).append((sub.wid, sx, sy) + sub.get_surface_size() + sub.get_buffer_source_size())
+
+
+cdef list collect_subsurfaces(wlr_surface *root):
+    """
+    Collect all the subsurfaces of the given toplevel or popup surface, at every level.
+
+    Returns a list of `(wid, sx, sy, logical_w, logical_h, native_w, native_h)`
+    tuples - `(sx, sy)` is the offset relative to `root`.
+    """
+    result = []
+    cdef collect_ctx ctx
+    ctx.root = root
+    ctx.result_list = <void*> result
+    wlr_surface_for_each_surface(root, collect_surface_callback, <void*> &ctx)
+    return result
+
+
+cdef void capture_new_subsurfaces(list subsurfaces):
+    """
+    A subsurface can be drawn before we know about it, or where it goes,
+    and the application may never draw it again.
+    """
+    if not subsurfaces:
+        return
+    cdef Subsurface sub
+    wids = {info[0] for info in subsurfaces}
+    for surface in tuple(surfaces.values()):
+        if surface.wid in wids:
+            sub = surface
+            if not sub.positioned:
+                sub.positioned = True
+                sub.capture()
+
+
+cdef void update_subsurfaces(WaylandSurface surface):
+    """ Report the position of all the subsurfaces found in the same window """
+    while isinstance(surface, Subsurface):
+        surface = (<Subsurface> surface).parent
+    if surface is None or surface.wlr_surface == NULL:
+        return
+    subsurfaces = collect_subsurfaces(surface.wlr_surface)
+    if subsurfaces:
+        surface._emit("update-subsurfaces", surface.wid, subsurfaces)
+        capture_new_subsurfaces(subsurfaces)

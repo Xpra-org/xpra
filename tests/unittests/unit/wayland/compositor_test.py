@@ -10,12 +10,23 @@ import socket
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from xpra.util.objects import AdHocStruct
 from unit.test_util import silence_error
 
 COMPOSITOR = "xpra.wayland.server.compositor"
+
+
+def add_window(manager, wid: int, window) -> None:
+    # pylint: disable=protected-access
+    manager._id_to_window[wid] = window
+    manager._window_to_id[window] = wid
+
+
+def remove_window(manager, wid: int) -> None:
+    # pylint: disable=protected-access
+    del manager._window_to_id[manager._id_to_window.pop(wid)]
 
 
 def string(value: str) -> bytes:
@@ -152,6 +163,31 @@ class WireClient:
         self.commit(t.surface)
         self.flush()
 
+    def draw(self, surface: int, width: int, height: int) -> None:
+        self.request(surface, 1, "uii", self.buffer(width, height), 0, 0)
+        self.request(surface, 2, "iiii", 0, 0, width, height)
+        self.commit(surface)
+
+    def subsurface(self, parent: int, x: int, y: int, width: int, height: int) -> AdHocStruct:
+        """ a subsurface with some contents, it is only shown once its parent is committed """
+        sub = AdHocStruct()
+        sub.surface = self.request(self.globals["wl_compositor"], 0, "n")
+        sub.subsurface = self.request(self.globals["wl_subcompositor"], 1, "nuu", sub.surface, parent)
+        self.request(sub.subsurface, 1, "ii", x, y)
+        self.draw(sub.surface, width, height)
+        return sub
+
+    def popup(self, parent: AdHocStruct, width=30, height=20) -> AdHocStruct:
+        wm_base = self.globals["xdg_wm_base"]
+        positioner = self.request(wm_base, 1, "n")
+        self.request(positioner, 1, "ii", width, height)
+        self.request(positioner, 2, "iiii", 1, 1, 5, 5)
+        p = AdHocStruct()
+        p.surface = self.request(self.globals["wl_compositor"], 0, "n")
+        p.xdg_surface = self.request(wm_base, 2, "nu", p.surface)
+        p.popup = self.request(p.xdg_surface, 2, "nuu", parent.xdg_surface, positioner)
+        return p
+
     def unmap(self, t: AdHocStruct) -> None:
         self.request(t.surface, 1, "uii", 0, 0, 0)
         self.commit(t.surface)
@@ -285,6 +321,132 @@ class CompositorTest(unittest.TestCase):
         client.map(t)
         add_subsurface()
         self.assertEqual(len(subsurfaces), 2)
+
+    def track_subsurfaces(self) -> dict[int, tuple]:
+        """
+        Use the real window subsystem to find out what is shown, and where:
+        returns the parent window, offset and size of the last image of each subsurface
+        """
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server.subsystem.window import WaylandWindowServer
+        shown: dict[int, tuple] = {}
+
+        def make_subsurface_source(wid, parent_wid, x, y, _facade, width, height, *_native):
+            def update_geometry(*args) -> None:
+                shown[wid] = args[:5]
+            update_geometry(parent_wid, x, y, width, height)
+            source.subsurface_sources[wid] = Mock(update_geometry=update_geometry)
+            return source.subsurface_sources[wid]
+
+        def cleanup_subsurface_source(wid: int) -> None:
+            source.subsurface_sources.pop(wid, None)
+            shown.pop(wid, None)
+
+        source = Mock(
+            subsurface_sources={},
+            make_subsurface_source=make_subsurface_source,
+            cleanup_subsurface_source=cleanup_subsurface_source,
+        )
+
+        server = AdHocStruct()
+        server.compositor = self.compositor
+        manager = WaylandWindowServer(server)
+        patcher = patch.multiple(
+            WaylandWindowServer, window_sources=lambda _self: (source, ),
+            _do_send_new_window_packet=lambda *_args: None, do_add_new_window_common=add_window, _remove_wid=remove_window,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        manager.connect_compositor(self.compositor)
+        return shown
+
+    def test_subsurface_drawn_once(self):
+        # the application may never draw it again, ie: a logo or a title bar
+        shown = self.track_subsurfaces()
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        sub = client.subsurface(t.surface, 5, 6, 16, 8)
+        client.flush()
+        self.assertEqual(shown, {})
+        client.commit(t.surface)
+        client.flush()
+        self.assertEqual(list(shown.values()), [(self.surfaces[0].wid, 5, 6, 16, 8)])
+        client.request(sub.subsurface, 0)
+        client.flush()
+        self.assertEqual(shown, {})
+
+    def test_nested_subsurfaces(self):
+        shown = self.track_subsurfaces()
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        wid = self.surfaces[0].wid
+        parent = client.subsurface(t.surface, 5, 6, 16, 8)
+        child = client.subsurface(parent.surface, 1, 2, 4, 3)
+        client.commit(parent.surface)
+        client.commit(t.surface)
+        client.flush()
+        # the position is relative to the window:
+        self.assertEqual(sorted(shown.values()), [(wid, 5, 6, 16, 8), (wid, 6, 8, 4, 3)])
+        # from now on, `parent` does not wait for the window to be committed:
+        client.request(parent.subsurface, 5)
+        client.request(child.subsurface, 1, "ii", 3, 3)
+        client.draw(child.surface, 5, 5)
+        client.subsurface(parent.surface, 7, 7, 2, 2)
+        client.commit(parent.surface)
+        client.flush()
+        self.assertEqual(sorted(shown.values()), [(wid, 5, 6, 16, 8), (wid, 8, 9, 5, 5), (wid, 12, 13, 2, 2)])
+        client.close()
+        self.compositor.process_events()
+        self.assertEqual(shown, {})
+
+    def test_nested_subsurface_without_contents(self):
+        # the application creates all its surfaces first, and only draws them later:
+        shown = self.track_subsurfaces()
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+
+        def empty_subsurface(parent: int, x: int, y: int) -> int:
+            surface = client.request(client.globals["wl_compositor"], 0, "n")
+            subsurface = client.request(client.globals["wl_subcompositor"], 1, "nuu", surface, parent)
+            client.request(subsurface, 1, "ii", x, y)
+            client.request(subsurface, 5)
+            return surface
+
+        parent = empty_subsurface(t.surface, 5, 6)
+        child = empty_subsurface(parent, 1, 2)
+        client.commit(parent)
+        client.commit(t.surface)
+        client.flush()
+        self.assertEqual(shown, {})
+        client.draw(parent, 16, 8)
+        client.flush()
+        # this one is drawn on its own, none of its parents are committed again:
+        client.draw(child, 4, 3)
+        client.flush()
+        wid = self.surfaces[0].wid
+        self.assertEqual(sorted(shown.values()), [(wid, 5, 6, 16, 8), (wid, 6, 8, 4, 3)])
+
+    def test_popup_subsurface(self):
+        shown = self.track_subsurfaces()
+        popups = []
+        self.compositor.connect("new-popup", lambda _parent_wid, popup, *_args: popups.append(popup))
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        p = client.popup(t)
+        client.flush()
+        client.map(p, 30, 20)
+        client.subsurface(p.surface, 5, 6, 16, 8)
+        client.commit(p.surface)
+        client.flush()
+        self.assertEqual(list(shown.values()), [(popups[0].wid, 5, 6, 16, 8)])
 
     def test_output_size_limit(self):
         # the output has a buffer, so its size has to be limited, ie: 4GB for 32767x32767

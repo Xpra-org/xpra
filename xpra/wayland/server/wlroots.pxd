@@ -199,6 +199,7 @@ cdef extern from "wayland-server-core.h":
     const char *wl_display_add_socket_auto(wl_display *display)
     void wl_signal_add(wl_signal *signal, wl_listener *listener) nogil
     void wl_list_remove(wl_list *elm) nogil
+    int wl_list_empty(const wl_list *list) nogil
     wl_event_loop *wl_event_loop_create()
     void wl_event_loop_destroy(wl_event_loop *loop)
     int wl_event_loop_get_fd(wl_event_loop *loop)
@@ -1491,6 +1492,7 @@ cdef extern from "wlr/types/wlr_subcompositor.h":
         wlr_subcompositor_events events
 
     wlr_subcompositor *wlr_subcompositor_create(wl_display *display)
+    wlr_subsurface *wlr_subsurface_try_from_wlr_surface(wlr_surface *surface) nogil
 
 
 cdef extern from "wlr/types/wlr_data_device.h":

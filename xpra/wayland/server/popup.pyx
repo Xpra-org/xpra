@@ -10,8 +10,10 @@ from libc.stdint cimport uintptr_t
 from xpra.log import Logger
 from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid
 from xpra.wayland.server.surface cimport get_clipped_region
+from xpra.wayland.server.subsurface cimport add_subsurface, update_subsurfaces
 from xpra.wayland.server.wlroots cimport (
     wl_listener, wlr_box,
+    wlr_subsurface,
     wlr_xdg_popup,
     wlr_xdg_popup_get_position,
     wlr_xdg_surface_schedule_configure,
@@ -28,6 +30,7 @@ cdef enum PopupListener:
     L_DESTROY
     L_POPUP_DESTROY
     L_REPOSITION
+    L_NEW_SUBSURFACE
     N_LISTENERS
 
 
@@ -99,6 +102,7 @@ cdef class Popup(WaylandSurface):
         self.add_listener(L_DESTROY, &self.wlr_surface.events.destroy)
         self.add_listener(L_POPUP_DESTROY, &popup.events.destroy)
         self.add_listener(L_REPOSITION, &popup.events.reposition)
+        self.add_listener(L_NEW_SUBSURFACE, &self.wlr_surface.events.new_subsurface)
 
     cdef void dispatch(self, wl_listener *listener, void *data) noexcept:
         cdef int slot = self.slot_of(listener)
@@ -112,6 +116,8 @@ cdef class Popup(WaylandSurface):
             self.destroy()
         elif slot == L_REPOSITION:
             self.reposition()
+        elif slot == L_NEW_SUBSURFACE:
+            add_subsurface(self, <wlr_subsurface*> data)
         else:
             log.error("Error: unknown popup listener slot %i", slot)
 
@@ -151,6 +157,7 @@ cdef class Popup(WaylandSurface):
                    (self.x, self.y), (width, height), image is not None)
         if image is not None:
             self._emit("surface-image", self.wid, image)
+        update_subsurfaces(self)
 
     cdef void reposition(self) noexcept:
         cdef tuple old_pos = (self.x, self.y)

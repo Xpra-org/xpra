@@ -34,10 +34,11 @@ PER_SURFACE_EVENTS: Final[Sequence[str]] = (
     "move", "resize",
     "surface-image",
     "set-parent",
-    "new-subsurface",
+    "new-subsurface", "update-subsurfaces",
 )
 PER_SUBSURFACE_EVENTS: Final[Sequence[str]] = (
-    "commit", "destroy", "subsurface-image", "subsurface-empty-commit",
+    "destroy", "subsurface-image", "subsurface-empty-commit",
+    "new-subsurface",
 )
 
 
@@ -118,6 +119,8 @@ class WaylandWindowServer(WindowServer):
         popup.connect("surface-image", self.surface_image)
         popup.connect("reposition", self.popup_reposition)
         popup.connect("destroy", self.popup_destroy)
+        popup.connect("new-subsurface", self.new_subsurface)
+        popup.connect("update-subsurfaces", self.update_subsurfaces)
         self.pending_popups[popup.wid] = (parent_wid, popup)
         self._ensure_popup_window(parent_wid, popup, position, size)
 
@@ -287,13 +290,7 @@ class WaylandWindowServer(WindowServer):
         self.update_content_types(window, surface)
         self.update_size(window, size)
         self.update_opaque_region(window, surface)
-        for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h in subsurfaces:
-            self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h)
-            if facade := self.subsurface_facades.get(sub_wid):
-                facade.update_dimensions(logical_w, logical_h)
-            for ss in self.window_sources():
-                if sub_ws := ss.subsurface_sources.get(sub_wid):
-                    sub_ws.update_geometry(wid, sx, sy, logical_w, logical_h, native_w, native_h)
+        self.update_subsurfaces(wid, subsurfaces)
         if mapped and not rects:
             window.schedule_empty_acknowledgement()
             return
@@ -307,6 +304,15 @@ class WaylandWindowServer(WindowServer):
         for i, (x, y, w, h) in enumerate(rects):
             options["more"] = i != last
             self.refresh_window_area(window, x, y, w, h, options=options)
+
+    def update_subsurfaces(self, wid: int, subsurfaces: list[tuple[int, int, int, int, int, int, int]]) -> None:
+        for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h in subsurfaces:
+            self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h)
+            if facade := self.subsurface_facades.get(sub_wid):
+                facade.update_dimensions(logical_w, logical_h)
+            for ss in self.window_sources():
+                if sub_ws := ss.subsurface_sources.get(sub_wid):
+                    sub_ws.update_geometry(wid, sx, sy, logical_w, logical_h, native_w, native_h)
 
     def subsurface_image(self, wid: int, image: ImageWrapper,
                          logical_w: int, logical_h: int, native_w: int, native_h: int) -> None:

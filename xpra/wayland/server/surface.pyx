@@ -12,7 +12,7 @@ from xpra.constants import MoveResize
 from libc.stdint cimport uintptr_t, uint32_t, int32_t
 
 from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid
-from xpra.wayland.server.subsurface cimport Subsurface
+from xpra.wayland.server.subsurface cimport add_subsurface, collect_subsurfaces, capture_new_subsurfaces
 # `surfaces` is the shared registry (Python dict) defined in wayland_surface.pyx
 from xpra.wayland.server.wayland_surface import surfaces
 
@@ -20,9 +20,9 @@ from xpra.wayland.server.wayland_surface import surfaces
 # Import definitions from .pxd file
 from xpra.wayland.server.wlroots cimport (
     wl_listener,
-    wlr_subsurface, wlr_surface_for_each_surface,
+    wlr_subsurface,
     wlr_surface,
-    wlr_box, wlr_fbox, wlr_surface_get_buffer_source_box,
+    wlr_box,
     wlr_xdg_toplevel, wlr_xdg_surface,
     wlr_xdg_toplevel_decoration_v1,
     wlr_xdg_toplevel_move_event, wlr_xdg_toplevel_resize_event, wlr_xdg_toplevel_show_window_menu_event,
@@ -150,7 +150,7 @@ cdef class Surface(WaylandSurface):
         elif slot == L_COMMIT:
             self.commit()
         elif slot == L_NEW_SUBSURFACE:
-            self.new_subsurface(<wlr_subsurface*>data)
+            add_subsurface(self, <wlr_subsurface*>data)
         elif slot == L_TOPLEVEL_DESTROY:
             self.toplevel_destroy()
         elif slot == L_REQUEST_MOVE:
@@ -392,8 +392,9 @@ cdef class Surface(WaylandSurface):
         else:
             self.update_source_format(NULL)
 
-        subsurfaces = collect_surfaces(wlr_surf)
+        subsurfaces = collect_subsurfaces(wlr_surf)
         self._emit("commit", self.wid, bool(wlr_surf.mapped), size, rects, subsurfaces)
+        capture_new_subsurfaces(subsurfaces)
 
     cdef void capture_surface_pixels(self) noexcept:
         # xdg-surfaces have a `geometry` rect that's the visible area in
@@ -410,19 +411,6 @@ cdef class Surface(WaylandSurface):
         if image is None:
             return
         self._emit("surface-image", self.wid, image)
-
-    cdef void new_subsurface(self, wlr_subsurface *subsurface) noexcept:
-        if subsurface == NULL or subsurface.surface == NULL:
-            return
-        log("New SUBSURFACE created, parent wid=%i", self.wid)
-        log(" subsurface wlr_surface=%#x, parent wlr_surface=%#x",
-            <uintptr_t> subsurface.surface, <uintptr_t> subsurface.parent)
-        cdef Subsurface sub = Subsurface()
-        sub.attach(self, subsurface)
-        cdef int width = subsurface.surface.current.width
-        cdef int height = subsurface.surface.current.height
-        cdef tuple source_size = sub.get_buffer_source_size()
-        self._emit("new-subsurface", self.wid, sub, width, height, source_size[0], source_size[1])
 
     def resize(self, width: int, height: int) -> None:
         cdef wlr_xdg_surface *surface = <wlr_xdg_surface*> self.wlr_xdg_surface
@@ -498,62 +486,3 @@ cdef tuple get_clipped_region(pixman_region32_t *region,
         if rx2 > rx1 and ry2 > ry1:
             rectangles.append((rx1 - x, ry1 - y, rx2 - rx1, ry2 - ry1))
     return tuple(rectangles)
-
-
-cdef struct collect_ctx:
-    wlr_surface *root
-    void *result_list
-
-
-cdef void get_surface_source_size(wlr_surface *surface, int *width, int *height) noexcept:
-    """Return the native buffer source size for a surface.
-
-    This can differ from `surface.current.width/height` when `wp_viewport`
-    scales a native-size buffer to a smaller surface-local destination.
-    """
-    width[0] = 0
-    height[0] = 0
-    if surface == NULL:
-        return
-    cdef wlr_fbox source_box
-    wlr_surface_get_buffer_source_box(surface, &source_box)
-    cdef int x = int(source_box.x)
-    cdef int y = int(source_box.y)
-    width[0] = max(0, int(source_box.x + source_box.width + 0.999999) - x)
-    height[0] = max(0, int(source_box.y + source_box.height + 0.999999) - y)
-
-
-cdef void collect_surface_callback(wlr_surface *surface, int sx, int sy, void *user_data) noexcept:
-    """Callback for each surface in the tree. Resolves the wl_surface
-    pointer to the registered WaylandSurface wid and skips the root
-    (which is the parent toplevel itself, not a child)."""
-    cdef collect_ctx *ctx = <collect_ctx*> user_data
-    if surface == ctx.root:
-        return
-    result = <object> ctx.result_list
-    sub = surfaces.get(<uintptr_t> surface)
-    if sub is None:
-        # subsurface not yet registered (shouldn't happen in steady state)
-        return
-    cdef int source_width = 0
-    cdef int source_height = 0
-    get_surface_source_size(surface, &source_width, &source_height)
-    result.append((sub.wid, sx, sy,
-                   surface.current.width, surface.current.height,
-                   source_width, source_height))
-
-
-cdef list collect_surfaces(wlr_surface *surface):
-    """
-    Collect all subsurfaces of the given root surface (excluding the root).
-
-    Returns a list of `(wid, sx, sy, logical_w, logical_h, native_w, native_h)`
-    tuples — `wid` is the registered `WaylandSurface` wid for the subsurface,
-    `(sx, sy)` is its offset relative to `surface`.
-    """
-    result = []
-    cdef collect_ctx ctx
-    ctx.root = surface
-    ctx.result_list = <void*> result
-    wlr_surface_for_each_surface(surface, collect_surface_callback, <void*> &ctx)
-    return result
