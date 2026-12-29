@@ -510,9 +510,9 @@ cdef inline void YUV444P_to_RGBX_copy(uintptr_t rgbxdata,
                     V = Vrow[x] - Vc
                     rgbxrow[x] = (
                         (<unsigned int> 0xff<<24) |
-                        (clamp(BY * Y + GU * U + GV * V)<<8) |
-                        (clamp(GY * Y + RU * U + RV * V)<<16) |
-                        (clamp(RY * Y + BU * U + BV * V))
+                        (clamp(BY * Y + BU * U + BV * V)<<16) |
+                        (clamp(GY * Y + GU * U + GV * V)<<8) |
+                        (clamp(RY * Y + RU * U + RV * V))
                     )
         else:
             for y in range(height):
@@ -526,9 +526,9 @@ cdef inline void YUV444P_to_RGBX_copy(uintptr_t rgbxdata,
                     V = Vrow[x] - SVc
                     rgbxrow[x] = (
                         (<unsigned int> 0xff<<24) |
-                        (clamp(SBY * Y + SGU * U + SGV * V)<<8) |
-                        (clamp(SGY * Y + SRU * U + SRV * V)<<16) |
-                        (clamp(SRY * Y + SBU * U + SBV * V))
+                        (clamp(SBY * Y + SBU * U + SBV * V)<<16) |
+                        (clamp(SGY * Y + SGU * U + SGV * V)<<8) |
+                        (clamp(SRY * Y + SRU * U + SRV * V))
                     )
 
 
@@ -848,13 +848,13 @@ cdef class Converter:
         return self.do_RGB_to_YUV420P(image, 3, BGR_R, BGR_G, BGR_B)
 
     def RGB_to_YUV420P(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_RGB_to_YUV420P(image, 3, RGB_B, RGB_G, RGB_R)
+        return self.do_RGB_to_YUV420P(image, 3, RGB_R, RGB_G, RGB_B)
 
     def BGRX_to_YUV420P(self, image: ImageWrapper) -> CythonImageWrapper:
         return self.do_RGB_to_YUV420P(image, 4, BGRX_R, BGRX_G, BGRX_B)
 
     def RGBX_to_YUV420P(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_RGB_to_YUV420P(image, 4, RGBX_B, RGBX_G, RGBX_R)
+        return self.do_RGB_to_YUV420P(image, 4, RGBX_R, RGBX_G, RGBX_B)
 
     cdef do_RGB_to_YUV420P(self,
                            image: ImageWrapper,
@@ -990,13 +990,13 @@ cdef class Converter:
         return self.do_RGB_to_YUV420P16(image, 3, BGR_R, BGR_G, BGR_B)
 
     def RGB_to_YUV420P16(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_RGB_to_YUV420P16(image, 3, RGB_B, RGB_G, RGB_R)
+        return self.do_RGB_to_YUV420P16(image, 3, RGB_R, RGB_G, RGB_B)
 
     def BGRX_to_YUV420P16(self, image: ImageWrapper) -> CythonImageWrapper:
         return self.do_RGB_to_YUV420P16(image, 4, BGRX_R, BGRX_G, BGRX_B)
 
     def RGBX_to_YUV420P16(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_RGB_to_YUV420P16(image, 4, RGBX_B, RGBX_G, RGBX_R)
+        return self.do_RGB_to_YUV420P16(image, 4, RGBX_R, RGBX_G, RGBX_B)
 
     cdef do_RGB_to_YUV420P16(self,
                              image: ImageWrapper,
@@ -1096,13 +1096,13 @@ cdef class Converter:
         return self.do_RGB_to_YUV444P(image, 3, BGR_R, BGR_G, BGR_B)
 
     def RGB_to_YUV444P(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_RGB_to_YUV444P(image, 3, RGB_B, RGB_G, RGB_R)
+        return self.do_RGB_to_YUV444P(image, 3, RGB_R, RGB_G, RGB_B)
 
     def BGRX_to_YUV444P(self, image: ImageWrapper) -> CythonImageWrapper:
         return self.do_RGB_to_YUV444P(image, 4, BGRX_R, BGRX_G, BGRX_B)
 
     def RGBX_to_YUV444P(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_RGB_to_YUV444P(image, 4, RGBX_B, RGBX_G, RGBX_R)
+        return self.do_RGB_to_YUV444P(image, 4, RGBX_R, RGBX_G, RGBX_B)
 
     cdef do_RGB_to_YUV444P(self,
                            image: ImageWrapper,
@@ -1513,10 +1513,10 @@ cdef class Converter:
         return out_image
 
     def YUV420P_to_RGBX(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_YUV420P_to_RGB(image, 4, RGBX_B, RGBX_G, RGBX_R, RGBX_X)
+        return self.do_YUV420P_to_RGB(image, 4, RGBX_R, RGBX_G, RGBX_B, RGBX_X)
 
     def YUV420P_to_RGB(self, image: ImageWrapper) -> CythonImageWrapper:
-        return self.do_YUV420P_to_RGB(image, 3, RGB_B, RGB_G, RGB_R, 0)
+        return self.do_YUV420P_to_RGB(image, 3, RGB_R, RGB_G, RGB_B, 0)
 
     def YUV420P_to_BGRX(self, image: ImageWrapper) -> CythonImageWrapper:
         return self.do_YUV420P_to_RGB(image, 4, BGRX_R, BGRX_G, BGRX_B, BGRX_X)
