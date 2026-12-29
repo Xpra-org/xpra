@@ -450,6 +450,60 @@ class CompositorTest(unittest.TestCase):
         client.flush()
         self.assertEqual(list(shown.values()), [(popups[0].wid, 5, 6, 16, 8)])
 
+    def test_popup_damage(self):
+        popups = []
+        self.compositor.connect("new-popup", lambda _parent_wid, popup, *_args: popups.append(popup))
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        p = client.popup(t)
+        client.flush()
+        commits = self.record(popups[0], "commit")
+        images = self.record(popups[0], "surface-image")
+
+        def commit() -> tuple:
+            """ returns the size, the damage and the size of the new image - if there is one """
+            commits.clear()
+            images.clear()
+            client.commit(p.surface)
+            client.flush()
+            size, rects = commits[-1][-2:]
+            return size, rects, tuple((image.get_width(), image.get_height()) for _wid, image in images)
+
+        def damage(*rect) -> None:
+            client.request(p.surface, 2, "iiii", *rect)
+
+        def geometry(*rect) -> None:
+            client.request(p.xdg_surface, 3, "iiii", *rect)
+        client.map(p, 30, 20)
+        full = ((0, 0, 30, 20), )
+        self.assertEqual(commits[-1][-2:], ((30, 20), full))
+        # nothing to capture or to send:
+        self.assertEqual(commit(), ((30, 20), (), ()))
+        damage(5, 6, 7, 8)
+        self.assertEqual(commit(), ((30, 20), ((5, 6, 7, 8), ), ((30, 20), )))
+        # hide the shadows, this does not damage the surface:
+        geometry(2, 3, 20, 10)
+        self.assertEqual(commit(), ((20, 10), ((0, 0, 20, 10), ), ((20, 10), )))
+        self.assertEqual(commit(), ((20, 10), (), ()))
+        # same size, but showing something else:
+        geometry(4, 3, 20, 10)
+        self.assertEqual(commit(), ((20, 10), ((0, 0, 20, 10), ), ((20, 10), )))
+        damage(0, 0, 30, 5)
+        self.assertEqual(commit(), ((20, 10), ((0, 0, 20, 2), ), ((20, 10), )))
+        # only the shadows:
+        damage(0, 0, 30, 3)
+        self.assertEqual(commit(), ((20, 10), (), ()))
+        # a new buffer without any damage, but with a different size:
+        geometry(0, 0, 40, 40)
+        client.request(p.surface, 1, "uii", client.buffer(40, 40), 0, 0)
+        self.assertEqual(commit(), ((40, 40), ((0, 0, 40, 40), ), ((40, 40), )))
+        # it is shown again in full after being hidden:
+        client.unmap(p)
+        client.map(p, 40, 40)
+        self.assertEqual(commits[-1][-2:], ((40, 40), ((0, 0, 40, 40), )))
+
     def test_popup_frame_callbacks(self):
         # pylint: disable=import-outside-toplevel
         from xpra.wayland.server.models import frame

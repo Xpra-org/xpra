@@ -14,12 +14,14 @@ cdef class Popup(WaylandSurface):
     cdef WaylandSurface parent
     cdef int x
     cdef int y
+    cdef tuple captured
 
     cdef void attach(self, WaylandSurface parent, wlr_xdg_popup *popup)
     cdef void dispatch(self, wl_listener *listener, void *data) noexcept
     cdef void map(self) noexcept
     cdef void unmap(self) noexcept
     cdef void commit(self) noexcept
+    cdef tuple capture(self)
     cdef void reposition(self) noexcept
     cdef void destroy(self) noexcept
     cdef tuple position(self)

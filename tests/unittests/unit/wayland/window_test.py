@@ -309,6 +309,7 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         server.subsurface_facades = {}
         server.subsurfaces = {}
         server.get_subsurface_facade = lambda *args: WaylandWindowServer.get_subsurface_facade(server, *args)
+        server.commit_damage = lambda *args: WaylandWindowServer.commit_damage(server, *args)
         server.update_subsurfaces = lambda *args: WaylandWindowServer.update_subsurfaces(server, *args)
         server.window_sources.return_value = ()
         return server
@@ -584,7 +585,7 @@ class WaylandPopupOpaqueRegionTest(unittest.TestCase):
         # then an opaque menu commits its opaque region:
         server.get_window.return_value = window
         server.get_surface.return_value.get_opaque_region.return_value = ((0, 0, 120, 90),)
-        WaylandWindowServer.popup_commit(server, 9, True, (10, 20), (120, 90), True)
+        WaylandWindowServer.popup_commit(server, 9, True, (10, 20), (120, 90), ((0, 0, 120, 90), ))
         self.assertTrue(is_covered_by_opaque_region(window.get("opaque-region", ()), 120, 90))
 
 

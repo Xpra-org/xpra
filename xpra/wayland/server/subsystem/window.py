@@ -292,14 +292,18 @@ class WaylandWindowServer(WindowServer):
         self.update_size(window, size)
         self.update_opaque_region(window, surface)
         self.update_subsurfaces(wid, subsurfaces)
-        if mapped and not rects:
+        if mapped:
+            self.commit_damage(window, rects)
+
+    def commit_damage(self, window, rects: Sequence[tuple[int, int, int, int]]) -> None:
+        if not rects:
+            # there is nothing to send, but the application may be waiting for its frame callback:
             window.schedule_empty_acknowledgement()
             return
-        if rects:
-            # this damage has to reach a client before the frame callback can be answered.
-            # marking it must happen before the first `refresh_window_area`, which can send
-            # the delayed regions synchronously - and would then have nothing left to clear:
-            window.mark_damage_frame_pending()
+        # this damage has to reach a client before the frame callback can be answered.
+        # marking it must happen before the first `refresh_window_area`, which can send
+        # the delayed regions synchronously - and would then have nothing left to clear:
+        window.mark_damage_frame_pending()
         options = {"damage": True}
         last = len(rects) - 1
         for i, (x, y, w, h) in enumerate(rects):
@@ -433,8 +437,8 @@ class WaylandWindowServer(WindowServer):
 
     def popup_commit(self, wid: int, mapped: bool,
                      position: tuple[int, int], size: tuple[int, int],
-                     has_image: bool) -> None:
-        log(f"popup commit wid {wid} {mapped=}, {position=}, {size=}, {has_image=}")
+                     rects: Sequence[tuple[int, int, int, int]]) -> None:
+        log(f"popup commit wid {wid} {mapped=}, {position=}, {size=}, {rects=}")
         window = self.get_window(wid)
         if not window:
             popup_info = self.pending_popups.get(wid)
@@ -450,16 +454,8 @@ class WaylandWindowServer(WindowServer):
         self.update_frame_scaled(window, surface)
         self.update_geometry(window, position, size)
         self.update_opaque_region(window, surface)
-        if not mapped:
-            return
-        w, h = size
-        if not has_image or w <= 0 or h <= 0:
-            # there is nothing to send, but the application may be waiting for its frame callback:
-            window.schedule_empty_acknowledgement()
-            return
-        # as for toplevels, this must happen before the damage, which can be sent synchronously:
-        window.mark_damage_frame_pending()
-        self.refresh_window_area(window, 0, 0, w, h, options={"damage": True})
+        if mapped:
+            self.commit_damage(window, rects)
 
     def popup_reposition(self, wid: int, position: tuple[int, int]) -> None:
         if window := self.get_window(wid):
