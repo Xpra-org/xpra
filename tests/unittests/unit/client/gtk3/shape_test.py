@@ -68,6 +68,9 @@ class ShapeTestWindow(ShapeWindow):
     def srect(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
         return self.sx(x), self.sy(y), self.sx(w), self.sy(h)
 
+    def cp(self, x: int, y: int) -> tuple[int, int]:
+        return round(x / self._xscale), round(y / self._yscale)
+
 
 class ShapeWindowTest(unittest.TestCase):
 
@@ -125,6 +128,15 @@ class ShapeWindowTest(unittest.TestCase):
             self.assertEqual(call_args[0][1:], (20, 40))
         region = gdk_window.shape_combine_region.call_args[0][0]
         self.assertTrue(region.equal(make_region([(0, 0, 300, 200)])))
+
+    def test_scaled_rectangles_keep_their_size(self) -> None:
+        # two rectangles with a one pixel gap, a single pixel, and an empty rectangle:
+        rectangles = [(0, 0, 10, 20), (11, 0, 10, 20), (30, 5, 1, 1), (40, 5, 0, 10)]
+        for scale in (2, 3):
+            window = ShapeTestWindow(scale=scale)
+            scaled = window.scale_shape_rectangles("Bounding", rectangles)
+            expected = [tuple(v * scale for v in rect) for rect in rectangles]
+            self.assertTrue(make_region(scaled).equal(make_region(expected)), f"{scale=}")
 
 
 class GDKShapeDisplayTest(unittest.TestCase):
