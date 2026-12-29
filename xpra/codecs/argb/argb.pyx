@@ -874,6 +874,8 @@ cdef list bitdata_to_rectangles(const unsigned char* bitdata, const int bitdata_
                 break
             start = x
             end = 0
+            #clear this bit so that `b` only has the pixels we have not dealt with yet:
+            b &= ~(1<<(7-x%8))
             x += 1
             #find the next white pixel,
             #first, continue searching in the current byte:
@@ -902,10 +904,11 @@ cdef list bitdata_to_rectangles(const unsigned char* bitdata, const int bitdata_
                     if x>w:
                         x = w
                     end = x
-                    if b==0:
-                        x = round8up(x)
             if start<end:
                 rectangles.append((start, y, end-start, 1))
+            if b==0:
+                #nothing left in this byte, continue with the next one:
+                x = round8up(x)
     return rectangles
 
 
