@@ -10,7 +10,7 @@ from typing import Any
 from xpra.net.common import FULL_INFO
 from xpra.platform.info import get_name, get_username
 from xpra.os_util import get_machine_id, BITS
-from xpra.scripts.connection import redact_key
+from xpra.scripts.connection import redact_args
 from xpra.client.base.stub import StubClientSubsystem
 
 
@@ -29,7 +29,7 @@ class ClientInfo(StubClientSubsystem):
                 "python.bits": BITS,
                 "user": get_username(),
                 "name": get_name(),
-                "argv": tuple(redact_key(arg) for arg in sys.argv),
+                "argv": redact_args(sys.argv),
             }
             try:
                 caps["hostname"] = socket.gethostname()
