@@ -114,19 +114,20 @@ class BandwidthConnection(StubClientConnection):
         # we use the window size,
         # (we should use the number of bytes actually sent: framerate, compression, etc..)
         window_weight = {}
-        for wid, ws in self.window_sources.items():
+        window_sources = self.all_window_sources()
+        for ws in window_sources:
             weight = 0
             if not ws.suspended:
                 ww, wh = ws.window_dimensions
                 # try to reserve bandwidth for at least one screen update,
                 # and add the number of pixels damaged:
                 weight = ww * wh + ws.statistics.get_damage_pixels()
-            window_weight[wid] = weight
+            window_weight[ws.wid] = weight
         log("update_bandwidth_limits() window weights=%s", window_weight)
         total_weight = max(1, sum(window_weight.values()))
-        for wid, ws in self.window_sources.items():
+        for ws in window_sources:
             if bandwidth_limit == 0:
                 ws.bandwidth_limit = 0
             else:
-                weight = window_weight.get(wid, 0)
+                weight = window_weight.get(ws.wid, 0)
                 ws.bandwidth_limit = max(MIN_BANDWIDTH // 10, bandwidth_limit * weight // total_weight)

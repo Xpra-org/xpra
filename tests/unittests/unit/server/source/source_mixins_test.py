@@ -973,7 +973,7 @@ class SourceMixinsTest(unittest.TestCase):
         for e in (True, False):
             av = AVSyncConnection()
             av.av_sync = False
-            av.window_sources = {}
+            av.all_window_sources = lambda: ()
             av.init_state()
             caps = typedict({"av-sync" : e})
             av.parse_client_caps(caps)
@@ -988,7 +988,7 @@ class SourceMixinsTest(unittest.TestCase):
         for e in (True, False):
             av = AVSyncConnection()
             av.av_sync = True
-            av.window_sources = {}
+            av.all_window_sources = lambda: ()
             av.init_state()
             av.get_audio_source_latency = get_audio_source_latency
             caps = typedict({"av-sync" : e})

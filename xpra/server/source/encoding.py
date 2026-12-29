@@ -218,16 +218,15 @@ class EncodingsConnection(StubClientConnection):
             # this is safe because we only add to this set from other threads:
             self.calculate_window_ids.remove(wid)
             self.calculate_window_pixels.pop(wid, None)
-            ws = self.window_sources.get(wid)
-            if ws is None:
-                continue
-            with log.trap_error("Error calculating delays for window %s", wid):
-                ws.statistics.update_averages()
-                ws.calculate_batch_delay(wid == focus,
-                                         len(fullscreen_wids) > 0 and wid not in fullscreen_wids,
-                                         len(maximized_wids) > 0 and wid not in maximized_wids,
-                                         get_coverage(wid))
-                ws.reconfigure()
+            # the subsurfaces use the focus, state and coverage of their window:
+            for ws in self.get_painting_sources(wid):
+                with log.trap_error("Error calculating delays for window %s", ws.wid):
+                    ws.statistics.update_averages()
+                    ws.calculate_batch_delay(wid == focus,
+                                             len(fullscreen_wids) > 0 and wid not in fullscreen_wids,
+                                             len(maximized_wids) > 0 and wid not in maximized_wids,
+                                             get_coverage(wid))
+                    ws.reconfigure()
             if self.is_closed():
                 return
             # allow other threads to run
@@ -235,7 +234,7 @@ class EncodingsConnection(StubClientConnection):
             sleep(0)
         # calculate weighted average as new global default delay:
         wdimsum, wdelay, tsize, tcount = 0, 0, 0, 0
-        for ws in tuple(self.window_sources.values()):
+        for ws in self.all_window_sources():
             if ws.batch_config.last_updated <= 0:
                 continue
             w, h = ws.window_dimensions

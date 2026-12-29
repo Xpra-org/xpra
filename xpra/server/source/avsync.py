@@ -91,7 +91,7 @@ class AVSyncConnection(StubClientConnection):
         else:
             log("av-sync support is disabled, setting it to 0")
             self.av_sync_delay_total = 0
-        for ws in self.window_sources.values():
+        for ws in self.all_window_sources():
             ws.set_av_sync(enabled)
             ws.set_av_sync_delay(self.av_sync_delay_total)
             ws.may_update_av_sync_delay()

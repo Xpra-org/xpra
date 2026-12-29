@@ -13,7 +13,7 @@ from xpra.server.source.window import WindowsConnection
 
 
 def window_source(geometry=(0, 0, 800, 600), **overrides):
-    values = dict(mapped_at=geometry, suspended=False, iconic=False, has_alpha=False, has_shape=False, opacity=-1,
+    values = dict(wid=0, mapped_at=geometry, suspended=False, iconic=False, has_alpha=False, has_shape=False, opacity=-1,
                   fullscreen=False, maximized=False, batch_config=SimpleNamespace(last_updated=0),
                   statistics=Mock(), calculate_batch_delay=Mock(), reconfigure=Mock(), cleanup=Mock())
     values.update(overrides)
@@ -77,6 +77,68 @@ class WindowConnectionTest(unittest.TestCase):
         source.resume_window_sources()
         for ws in sources:
             ws.resume.assert_called_once_with()
+
+    def test_recalculate_includes_the_subsurfaces(self):
+        source = self.encoding_connection()
+        source.window_sources = {1: window_source(wid=1), 2: window_source(wid=2)}
+        source.subsurface_sources = {3: window_source(wid=3, parent_wid=1), 4: window_source(wid=4, parent_wid=2)}
+        source.get_focus = lambda: 1
+        # the clients only know about the windows:
+        source.calculate_window_ids.add(1)
+        source.recalculate_delays()
+        for ws in source.all_window_sources():
+            expected = int(ws.wid in (1, 3))
+            for method in (ws.statistics.update_averages, ws.calculate_batch_delay, ws.reconfigure):
+                self.assertEqual(method.call_count, expected, f"for window {ws.wid}")
+            if expected:
+                # focused, like its window:
+                self.assertTrue(ws.calculate_batch_delay.call_args.args[0])
+
+    def test_settings_include_the_subsurfaces(self):
+        source = self.encoding_connection()
+        source.subsurface_sources = {3: window_source(parent_wid=1)}
+        for setting in ("min_quality", "max_quality", "quality", "min_speed", "max_speed", "speed"):
+            for ws in source.all_window_sources():
+                setattr(ws, f"set_{setting}", Mock())
+            getattr(source, f"set_{setting}")(50)
+            for ws in source.all_window_sources():
+                getattr(ws, f"set_{setting}").assert_called_once_with(50)
+
+    def test_bandwidth_includes_the_subsurfaces(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.source.bandwidth import BandwidthConnection
+
+        class Connection(WindowsConnection, BandwidthConnection):
+            pass
+
+        def sized(wid: int, w: int, h: int, **kwargs):
+            ws = window_source(wid=wid, window_dimensions=(w, h), bandwidth_limit=0, **kwargs)
+            ws.statistics.get_damage_pixels.return_value = 0
+            return ws
+
+        source = Connection()
+        WindowsConnection.init_state(source)
+        source.bandwidth_server_limit = 0
+        source.bandwidth_detection = True
+        BandwidthConnection.init_state(source)
+        source.statistics = SimpleNamespace(avg_congestion_send_speed=8000000)
+        source.bandwidth_limit = 0
+        source.window_sources = {1: sized(1, 100, 100)}
+        source.subsurface_sources = {3: sized(3, 100, 300, parent_wid=1)}
+        with patch("xpra.server.source.bandwidth.BANDWIDTH_DETECTION", True):
+            source.update_bandwidth_limits()
+        self.assertEqual(source.window_sources[1].bandwidth_limit, 2000000)
+        self.assertEqual(source.subsurface_sources[3].bandwidth_limit, 6000000)
+
+    def test_cleanup_includes_the_subsurfaces(self):
+        source = self.connection()
+        source.subsurface_sources = {3: window_source(parent_wid=1)}
+        sources = source.all_window_sources()
+        self.assertEqual(len(sources), 3)
+        source.cleanup()
+        for ws in sources:
+            ws.cleanup.assert_called_once_with()
+        self.assertEqual(source.all_window_sources(), ())
 
     def test_new_subsurface_of_a_suspended_window(self):
         for suspended in (True, False):

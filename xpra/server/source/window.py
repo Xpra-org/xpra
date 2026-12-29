@@ -168,25 +168,22 @@ class WindowsConnection(StubClientConnection):
         self.window_resize_counters = {}
         self.window_size_revisions = {}
         self.window_pending_moves = {}
-        for ws in tuple(self.subsurface_sources.values()):
-            ws.cleanup()
         self.subsurface_sources = {}
 
     def all_window_sources(self) -> tuple:
-        return tuple(self.window_sources.values())
+        """ includes the subsurfaces, this can be called from any thread """
+        return *tuple(self.window_sources.values()), *tuple(self.subsurface_sources.values())
 
     def cleanup_video_encoders(self) -> None:
         for ws in self.all_window_sources():
             ws.video_context_clean()
-        for ws in tuple(self.subsurface_sources.values()):
-            ws.video_context_clean()
 
     def suspend_window_sources(self) -> None:
-        for ws in (*self.window_sources.values(), *self.subsurface_sources.values()):
+        for ws in self.all_window_sources():
             ws.suspend()
 
     def resume_window_sources(self) -> None:
-        for ws in (*self.window_sources.values(), *self.subsurface_sources.values()):
+        for ws in self.all_window_sources():
             ws.resume()
 
     def go_idle(self) -> None:
@@ -912,12 +909,17 @@ class WindowsConnection(StubClientConnection):
         if parent := self.window_sources.get(parent_wid):
             # ie: the client has minimized the window
             ws.suspended = parent.suspended
+        # re-distribute bandwidth:
+        may_update_bandwidth_limits(self)
         ws.init_encoders()
         return ws
 
     def get_painting_sources(self, wid: int) -> Sequence:
-        """ all the sources which paint into this client window: its own, and those of its subsurfaces """
-        subsurfaces = tuple(ws for ws in self.subsurface_sources.values() if ws.parent_wid == wid)
+        """
+        All the sources which paint into this client window: its own, and those of its subsurfaces.
+        (this can be called from any thread)
+        """
+        subsurfaces = tuple(ws for ws in tuple(self.subsurface_sources.values()) if ws.parent_wid == wid)
         if ws := self.window_sources.get(wid):
             return ws, *subsurfaces
         return subsurfaces
