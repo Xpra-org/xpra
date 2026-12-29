@@ -285,6 +285,17 @@ class CompositorTest(unittest.TestCase):
         add_subsurface()
         self.assertEqual(len(subsurfaces), 2)
 
+    def test_parent(self):
+        client = self.client()
+        parent = client.toplevel()
+        child = client.toplevel()
+        client.flush()
+        client.map(parent)
+        parents = self.record(self.surfaces[1], "set-parent")
+        client.request(child.toplevel, 1, "u", parent.toplevel)
+        client.flush()
+        self.assertEqual(parents, [(self.surfaces[1].wid, self.surfaces[0].wid)])
+
 
 def main():
     unittest.main()

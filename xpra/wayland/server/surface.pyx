@@ -342,7 +342,7 @@ cdef class Surface(WaylandSurface):
     cdef void set_parent(self) noexcept:
         # Fired after wlroots has updated wlr_xdg_toplevel.parent. NULL means
         # "no parent" (cleared). The parent itself is a wlr_xdg_toplevel*; we
-        # map it to our Surface via its .base wlr_xdg_surface, which is what
+        # map it to our Surface via its wl_surface, which is what
         # we keyed the `surfaces` registry with.
         if self.wlr_xdg_surface == NULL or self.wlr_xdg_surface.toplevel == NULL:
             return
@@ -350,7 +350,7 @@ cdef class Surface(WaylandSurface):
         cdef unsigned long parent_wid = 0
         cdef Surface parent_surface
         if parent != NULL and parent.base != NULL:
-            parent_surface = surfaces.get(<uintptr_t> parent.base)
+            parent_surface = surfaces.get(<uintptr_t> parent.base.surface)
             if parent_surface is not None:
                 parent_wid = parent_surface.wid
         log("Surface %i SET PARENT: parent_wid=%i", self.wid, parent_wid)
