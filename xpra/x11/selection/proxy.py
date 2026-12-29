@@ -30,7 +30,9 @@ GLib = gi_import("GLib")
 
 log = Logger("x11", "clipboard")
 
-CONVERT_TIMEOUT = env_timeout("CONVERT", 100)
+# some applications only encode the data when it is requested,
+# which can take hundreds of milliseconds with large images:
+CONVERT_TIMEOUT = env_timeout("CONVERT", 500)
 # once the owner has started an incremental transfer, the whole of it must complete within:
 INCR_TIMEOUT = env_timeout("INCR", 1000, max_time=60000)
 

@@ -28,8 +28,7 @@ BLOCK_DELAY = envint("XPRA_CLIPBOARD_BLOCK_DELAY", 5)
 # how long the application which owns the selection is given to answer:
 # the blocking `wait_for_*` calls this backend used to make relied on GTK's own
 # backstop, which only gives up after 30 seconds - twelve times longer than the
-# peer waits for us. A Wayland selection is read from a pipe rather than in a
-# single round trip, so this is not as tight as the X11 backend's `CONVERT_TIMEOUT`:
+# peer waits for us. This is the same as the X11 backend's `CONVERT_TIMEOUT`:
 REQUEST_TIMEOUT = env_timeout("GTK_REQUEST", 500)
 
 

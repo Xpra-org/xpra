@@ -210,8 +210,9 @@ elapsed = 1000 * (monotonic() - start)
 check("refusal", bool(owner.requests), "the owner was never asked to convert anything")
 if results:
     check("refusal", results[0] == ("ATOM", 32, b""), "got %r instead of an empty target list" % (results[0], ))
-# `CONVERT_TIMEOUT` is 100ms, and the whole point is not to wait for it:
-check("refusal", elapsed < 100, "the refusal took %ims, which is the conversion timeout" % elapsed)
+# the whole point is not to wait for the timeout:
+from xpra.x11.selection.proxy import CONVERT_TIMEOUT
+check("refusal", elapsed < CONVERT_TIMEOUT, "the refusal took %ims, which is the conversion timeout" % elapsed)
 
 # a second conversion for the same target must not be completed by the first answer:
 results.clear()
