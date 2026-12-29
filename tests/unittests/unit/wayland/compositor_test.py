@@ -49,6 +49,7 @@ class WireClient:
         "xdg_activation_v1": 1,
         "zxdg_decoration_manager_v1": 1,
         "zwlr_data_control_manager_v1": 1,
+        "wp_viewporter": 1,
     }
 
     def __init__(self, compositor, path: str):
@@ -460,6 +461,26 @@ class CompositorTest(unittest.TestCase):
         client.commit(t.surface)
         client.flush()
         self.assertEqual(list(shown.values()), [(self.surfaces[0].wid, 5, 6, 16, 8)])
+
+    def test_scaled_surface(self):
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        surface = self.surfaces[0]
+        self.assertFalse(surface.is_scaled())
+        viewport = client.request(client.globals["wp_viewporter"], 1, "nu", t.surface)
+        client.request(viewport, 2, "ii", 128, 96)
+        client.commit(t.surface)
+        client.flush()
+        self.assertTrue(surface.is_scaled())
+        client.request(viewport, 0)
+        client.commit(t.surface)
+        client.flush()
+        self.assertFalse(surface.is_scaled())
+        client.close()
+        self.compositor.process_events()
+        self.assertFalse(surface.is_scaled())
 
     def test_output_size_limit(self):
         # the output has a buffer, so its size has to be limited, ie: 4GB for 32767x32767

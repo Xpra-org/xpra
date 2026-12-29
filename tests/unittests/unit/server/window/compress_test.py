@@ -10,6 +10,7 @@ from threading import current_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from xpra.codecs.image import ImageWrapper
 from xpra.server.window import compress
 from xpra.server.window.compress import WindowSource
 from xpra.server.window.refresh import RefreshController
@@ -385,7 +386,8 @@ class CompressTest(unittest.TestCase):
         source = self.make_source()
         source.update_encoding_selection = Mock()
         for k, v in {
-            "client_refresh_encodings": (), "full_frames_only": False,
+            "client_refresh_encodings": (), "client_full_frames": False,
+            "window": SimpleNamespace(get=lambda _name, default: default),
             "encodings": ("rgb24", ), "core_encodings": ("rgb24", ), "rgb_formats": ("BGRX", ),
             "decoder_speed": typedict(), "full_csc_modes": typedict(), "_all_encoders": {}, "_encoders": {},
         }.items():
@@ -396,6 +398,37 @@ class CompressTest(unittest.TestCase):
         self.assertEqual(source.client_render_size, (640, 480))
         source.do_set_client_properties(typedict({"encoding.render-size": (800, 600)}))
         self.assertEqual(source.client_render_size, (800, 600))
+
+    def test_scaled_windows_use_full_frames(self) -> None:
+        # an area of the window does not match the same area of an image which will be scaled
+        source = self.make_source()
+        props = {"frame-scaled": True}
+        source.window = SimpleNamespace(get=props.get)
+        source.client_full_frames = False
+        source.update_encoding_options = Mock()
+        for scaled in (True, False):
+            props["frame-scaled"] = scaled
+            source.frame_scaled_changed(source.window)
+            self.assertEqual(source.full_frames_only, scaled)
+        self.assertEqual(source.update_encoding_options.call_count, 2)
+        # the client's own setting is preserved:
+        source.client_full_frames = True
+        source.frame_scaled_changed(source.window)
+        self.assertTrue(source.full_frames_only)
+
+    def test_opaque_region_of_a_scaled_image(self) -> None:
+        for opaque, pixel_format in {((0, 0, 32, 32), ): "BGRA", ((0, 0, 64, 64), ): "BGRX"}.items():
+            source = self.make_source()
+            source.has_alpha = True
+            source.discard_alpha = False
+            source.is_cancelled = lambda _sequence: False
+            source.window_dimensions = 64, 64
+            source._opaque_region = opaque
+            source.do_process_damage_image = Mock()
+            # the image is smaller than the window:
+            image = ImageWrapper(0, 0, 32, 32, (b"0" * 32 * 32 * 4, ), "BGRA", 32, 32 * 4)
+            source.process_damage_image(0, 0, image, "rgb32", 1, {"scaled-damage-size": (64, 64)})
+            self.assertEqual(image.get_pixel_format(), pixel_format)
 
     def test_maximized_follows_window(self) -> None:
         source = self.make_source()

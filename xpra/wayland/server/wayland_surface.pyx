@@ -298,6 +298,10 @@ cdef class WaylandSurface(ListenerObject):
     def get_buffer_source_size(self) -> tuple[int, int]:
         return self.get_buffer_source_geometry()[2:4]
 
+    def is_scaled(self) -> bool:
+        """ True if the size of the pixels we capture differs from the size of the surface """
+        return self.get_buffer_source_size() != self.get_surface_size()
+
     def capture_pixels(self, int x=-1, int y=-1, int width=0, int height=0):
         """Copy the current buffer's pixels out as an ImageWrapper.
         Returns None if the surface is destroyed or has no committed buffer."""

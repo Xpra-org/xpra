@@ -288,6 +288,7 @@ class WaylandWindowServer(WindowServer):
         self.track_toplevel(surface)
         self.update_colourspace(window, surface)
         self.update_content_types(window, surface)
+        self.update_frame_scaled(window, surface)
         self.update_size(window, size)
         self.update_opaque_region(window, surface)
         self.update_subsurfaces(wid, subsurfaces)
@@ -376,6 +377,12 @@ class WaylandWindowServer(WindowServer):
         if surface:
             window._updateprop("opaque-region", surface.get_opaque_region())
 
+    @staticmethod
+    def update_frame_scaled(window, surface) -> None:
+        # ie: `wp_viewport`, the damage is in buffer coordinates and not in window coordinates
+        if surface:
+            window._updateprop("frame-scaled", surface.is_scaled())
+
     def update_size(self, window, size: tuple[int, int]) -> None:
         old_geom = window.get_property("geometry")
         w, h = size
@@ -429,6 +436,7 @@ class WaylandWindowServer(WindowServer):
         surface = self.get_surface(wid)
         self.update_colourspace(window, surface)
         self.update_content_types(window, surface)
+        self.update_frame_scaled(window, surface)
         self.update_geometry(window, position, size)
         self.update_opaque_region(window, surface)
         if mapped and has_image:

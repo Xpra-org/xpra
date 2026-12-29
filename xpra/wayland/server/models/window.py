@@ -67,6 +67,12 @@ class Window(FrameCallbackModel):
             True,
             GObject.ParamFlags.READABLE,
         ),
+        "frame-scaled": (
+            GObject.TYPE_BOOLEAN,
+            "Is the size of the image different from the size of the window", "",
+            False,
+            GObject.ParamFlags.READABLE,
+        ),
         "opaque-region": (
             GObject.TYPE_PYOBJECT,
             "Compositor can assume that there is no transparency for this region", "",
@@ -186,7 +192,7 @@ class Window(FrameCallbackModel):
     # `has-alpha` is the capability the client creates its visual and backing from,
     # so it must not follow the buffers: a surface can commit an opaque one and still
     # gain a translucent subsurface later, which the client paints into that backing
-    _internal_property_names = ["frame-has-alpha"]
+    _internal_property_names = ["frame-has-alpha", "frame-scaled"]
     _MODELTYPE = "Wayland"
 
     def __init__(self, props: dict[str, Any]):

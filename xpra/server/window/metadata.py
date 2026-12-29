@@ -74,6 +74,7 @@ DEFAULT_VALUES: dict[str, int | str | bool | tuple | dict] = {
     "desktop": False,
     "set-initial-position": False,
     "frame-has-alpha": False,
+    "frame-scaled": False,
     "allowed-actions": (),
     "protocols": (),
     "state": (),

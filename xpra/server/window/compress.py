@@ -299,7 +299,8 @@ class WindowSource(WindowIconSource):
         self.client_render_size = get_client_size(encoding_options, "render-size")
         self.client_bit_depth: int = max(0, min(MAX_BIT_DEPTH, encoding_options.intget("bit-depth", 24)))
         self.supports_transparency: bool = HAS_ALPHA and encoding_options.boolget("transparency", True)
-        self.full_frames_only: bool = self.is_tray or encoding_options.boolget("full_frames_only", FULL_FRAMES_ONLY)
+        self.client_full_frames: bool = encoding_options.boolget("full_frames_only", FULL_FRAMES_ONLY)
+        self.update_full_frames_only()
         self.client_refresh_encodings: Sequence[str] = encoding_options.strtupleget("auto_refresh_encodings")
         self.max_soft_expired: int = max(0, min(100, encoding_options.intget("max-soft-expired", MAX_SOFT_EXPIRED)))
         self.send_timetamps: bool = encoding_options.boolget("send-timestamps", SEND_TIMESTAMPS)
@@ -428,6 +429,9 @@ class WindowSource(WindowIconSource):
             self.window_signal_handlers.append(sid)
         if "frame-has-alpha" in window.get_internal_property_names():
             sid = window.connect("notify::frame-has-alpha", self.frame_has_alpha_changed)
+            self.window_signal_handlers.append(sid)
+        if "frame-scaled" in window.get_internal_property_names():
+            sid = window.connect("notify::frame-scaled", self.frame_scaled_changed)
             self.window_signal_handlers.append(sid)
 
         self.update_has_alpha()
@@ -905,6 +909,18 @@ class WindowSource(WindowIconSource):
         self.update_encoding_options()
         return True
 
+    def update_full_frames_only(self) -> None:
+        # when the image is scaled to fit the window (ie: by a wayland viewport),
+        # an area of the window is not the same area of the image:
+        scaled = bool(self.window.get("frame-scaled", False))
+        self.full_frames_only = self.is_tray or self.client_full_frames or scaled
+
+    def frame_scaled_changed(self, window, *args) -> bool:
+        self.update_full_frames_only()
+        log("frame_scaled_changed(%s, %s) full_frames_only=%s", window, args, self.full_frames_only)
+        self.update_encoding_options()
+        return True
+
     def window_opaque_region_changed(self, window, *args) -> bool:
         self._opaque_region = window.get_property("opaque-region") or ()
         log("window_opaque_region_changed(%s, %s) opaque-region=%s", window, args, self._opaque_region)
@@ -941,7 +957,8 @@ class WindowSource(WindowIconSource):
         self.client_render_size = get_client_size(properties, "encoding.render-size", self.client_render_size)
         self.client_bit_depth = max(0, min(MAX_BIT_DEPTH, properties.intget("bit-depth", self.client_bit_depth)))
         self.client_refresh_encodings = properties.strtupleget("encoding.auto_refresh_encodings", self.client_refresh_encodings)
-        self.full_frames_only = self.is_tray or properties.boolget("encoding.full_frames_only", self.full_frames_only)
+        self.client_full_frames = properties.boolget("encoding.full_frames_only", self.client_full_frames)
+        self.update_full_frames_only()
         self.supports_transparency = HAS_ALPHA and properties.boolget("encoding.transparency", self.supports_transparency)
         self.encodings = properties.strtupleget("encodings", self.encodings)
         self.core_encodings = properties.strtupleget("encodings.core", self.core_encodings)
@@ -2212,7 +2229,8 @@ class WindowSource(WindowIconSource):
             else:
                 x = image.get_target_x()
                 y = image.get_target_y()
-                if self.opaque_contains(x, y, w, h):
+                # the opaque region uses window coordinates, but the image may be scaled:
+                if self.opaque_contains(x, y, *options.get("scaled-damage-size", (w, h))):
                     # only this image can be stripped of alpha, the global pixel_format still has it
                     image.set_pixel_format(pixel_format.replace("A", "X"))
                     image_depth = 24
