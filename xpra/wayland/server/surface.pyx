@@ -76,6 +76,7 @@ cdef enum SurfaceListener:
     L_SET_APP_ID
     L_SET_PARENT
     L_REQUEST_SHOW_WINDOW_MENU
+    L_DECORATION_DESTROY
     N_LISTENERS
 
 
@@ -178,6 +179,8 @@ cdef class Surface(WaylandSurface):
             show_menu_event = <wlr_xdg_toplevel_show_window_menu_event*>data
             self.request_show_window_menu(show_menu_event.serial,
                                           show_menu_event.x, show_menu_event.y)
+        elif slot == L_DECORATION_DESTROY:
+            self.clear_decoration()
         else:
             log.error("Error: unknown surface listener slot %i", slot)
 
@@ -204,8 +207,16 @@ cdef class Surface(WaylandSurface):
         self.add_listener(L_REQUEST_SHOW_WINDOW_MENU, &t.events.request_show_window_menu)
 
     cdef void set_decoration(self, wlr_xdg_toplevel_decoration_v1 *decoration) noexcept:
+        self.clear_decoration()
         self.decoration = decoration
+        # we may have to hold on to it until the surface is initialized,
+        # and the client can destroy it before that:
+        self.add_listener(L_DECORATION_DESTROY, &decoration.events.destroy)
         self.apply_decoration_mode()
+
+    cdef void clear_decoration(self) noexcept:
+        self._detach_slot(L_DECORATION_DESTROY)
+        self.decoration = NULL
 
     cdef void apply_decoration_mode(self) noexcept:
         cdef wlr_xdg_toplevel_decoration_v1 *decoration = self.decoration
@@ -216,7 +227,7 @@ cdef class Surface(WaylandSurface):
             return
         log("setting server-side decoration mode for surface %i", self.wid)
         wlr_xdg_toplevel_decoration_v1_set_mode(decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE)
-        self.decoration = NULL
+        self.clear_decoration()
 
     cdef void map(self) noexcept:
         toplevel = self.wlr_xdg_surface.toplevel
@@ -263,6 +274,7 @@ cdef class Surface(WaylandSurface):
         # wlroots free.
         self.wlr_xdg_surface = NULL
         self.wlr_surface = NULL
+        self.decoration = NULL
 
     cdef void request_move(self, uint32_t serial) noexcept:
         log("Surface REQUEST MOVE")

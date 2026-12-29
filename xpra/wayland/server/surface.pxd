@@ -34,6 +34,7 @@ cdef class Surface(WaylandSurface):
     cdef void dispatch(self, wl_listener *listener, void *data) noexcept
     cdef void register_toplevel_handlers(self) noexcept
     cdef void set_decoration(self, wlr_xdg_toplevel_decoration_v1 *decoration) noexcept
+    cdef void clear_decoration(self) noexcept
     cdef void apply_decoration_mode(self) noexcept
     cdef void map(self) noexcept
     cdef void unmap(self) noexcept

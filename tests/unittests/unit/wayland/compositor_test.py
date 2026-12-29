@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# This file is part of Xpra.
+# Copyright (C) 2026 Antoine Martin <antoine@xpra.org>
+# Xpra is released under the terms of the GNU GPL v2, or, at your option, any
+# later version. See the file COPYING for details.
+
+import importlib.util
+import os
+import socket
+import struct
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from xpra.util.objects import AdHocStruct
+
+COMPOSITOR = "xpra.wayland.server.compositor"
+
+
+def string(value: str) -> bytes:
+    data = value.encode() + b"\0"
+    return struct.pack("=I", len(data)) + data + b"\0" * (-len(data) % 4)
+
+
+class WireClient:
+    """
+    A minimal wayland client which writes the requests itself:
+    the toolkits do not let us choose which requests are sent, or when.
+    """
+    # (interface, version) of the globals we bind:
+    GLOBALS = {
+        "wl_compositor": 4,
+        "wl_subcompositor": 1,
+        "wl_shm": 1,
+        "wl_seat": 1,
+        "xdg_wm_base": 1,
+        "xdg_activation_v1": 1,
+        "zxdg_decoration_manager_v1": 1,
+        "zwlr_data_control_manager_v1": 1,
+    }
+
+    def __init__(self, compositor, path: str):
+        self.compositor = compositor
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.socket.connect(path)
+        self.socket.setblocking(False)
+        self.last_id = 1
+        self.pending = b""
+        self.events: list[tuple[int, int, bytes]] = []
+        self.globals: dict[str, int] = {}
+        registry = self.request(1, 1, "n")
+        self.flush()
+        names = {}
+        for obj, _opcode, data in self.events:
+            if obj == registry:
+                name, size = struct.unpack_from("=II", data)
+                names[data[8:8 + size - 1].decode()] = name
+        for interface, version in self.GLOBALS.items():
+            if interface in names:
+                self.globals[interface] = self.request(registry, 0, "Isun", names[interface], interface, version)
+        self.flush()
+
+    def request(self, obj: int, opcode: int, signature="", *args) -> int:
+        """ queue a request, returns the id of the object it creates - if any """
+        values = list(args)
+        body = b""
+        new_id = 0
+        for t in signature:
+            if t == "n":
+                self.last_id += 1
+                new_id = self.last_id
+                body += struct.pack("=I", new_id)
+            elif t == "s":
+                body += string(values.pop(0))
+            else:
+                body += struct.pack("=i" if t == "i" else "=I", values.pop(0))
+        self.pending += struct.pack("=II", obj, (len(body) + 8) << 16 | opcode) + body
+        return new_id
+
+    def send(self, fds=()) -> None:
+        """ write the requests to the socket, without letting the compositor process them """
+        data, self.pending = self.pending, b""
+        if data:
+            socket.send_fds(self.socket, [data], fds)
+
+    def flush(self, fds=()) -> None:
+        """ send all the requests and wait for them to be processed """
+        callback = self.request(1, 0, "n")
+        self.send(fds)
+        for _ in range(10):
+            self.compositor.process_events()
+            self.read()
+            if any(event[0] == callback for event in self.events):
+                return
+        raise RuntimeError("the compositor has not processed our requests")
+
+    def read(self) -> None:
+        data = b""
+        while True:
+            try:
+                chunk = self.socket.recv(65536)
+            except BlockingIOError:
+                break
+            if not chunk:
+                break
+            data += chunk
+        while data:
+            obj, header = struct.unpack_from("=II", data)
+            size = header >> 16
+            self.events.append((obj, header & 0xffff, data[8:size]))
+            data = data[size:]
+        for obj, opcode, data in self.events:
+            if obj == 1 and opcode == 0:
+                raise RuntimeError(f"protocol error: {data!r}")
+
+    def close(self) -> None:
+        self.socket.close()
+
+    def toplevel(self) -> AdHocStruct:
+        t = AdHocStruct()
+        t.surface = self.request(self.globals["wl_compositor"], 0, "n")
+        t.xdg_surface = self.request(self.globals["xdg_wm_base"], 2, "nu", t.surface)
+        t.toplevel = self.request(t.xdg_surface, 1, "n")
+        return t
+
+    def commit(self, surface: int) -> None:
+        self.request(surface, 6)
+
+    def buffer(self, width: int, height: int) -> int:
+        size = width * height * 4
+        fd = os.memfd_create("buffer")
+        try:
+            os.ftruncate(fd, size)
+            pool = self.request(self.globals["wl_shm"], 0, "nu", size)
+            self.flush([fd])
+        finally:
+            os.close(fd)
+        return self.request(pool, 0, "niiiiu", 0, width, height, width * 4, 0)
+
+    def ack_configure(self, xdg_surface: int) -> None:
+        serials = [struct.unpack("=I", data)[0] for obj, _opcode, data in self.events if obj == xdg_surface]
+        self.request(xdg_surface, 4, "u", serials[-1])
+
+    def map(self, t: AdHocStruct, width=64, height=48) -> None:
+        # the first commit has no buffer, it asks to be configured:
+        self.commit(t.surface)
+        self.flush()
+        self.ack_configure(t.xdg_surface)
+        self.request(t.surface, 1, "uii", self.buffer(width, height), 0, 0)
+        self.request(t.surface, 2, "iiii", 0, 0, width, height)
+        self.commit(t.surface)
+        self.flush()
+
+    def unmap(self, t: AdHocStruct) -> None:
+        self.request(t.surface, 1, "uii", 0, 0, 0)
+        self.commit(t.surface)
+        self.flush()
+
+
+@unittest.skipUnless(importlib.util.find_spec(COMPOSITOR), "the wayland compositor is not built")
+class CompositorTest(unittest.TestCase):
+
+    def setUp(self):
+        # pylint: disable=import-outside-toplevel
+        self.runtime_dir = tempfile.TemporaryDirectory(prefix="xpra-wayland-")
+        self.addCleanup(self.runtime_dir.cleanup)
+        env = patch.dict(os.environ, {
+            "XDG_RUNTIME_DIR": self.runtime_dir.name,
+            "XPRA_WAYLAND_GPU": "no",
+            "WLR_RENDERER": "pixman",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        from xpra.wayland.server.compositor import WaylandCompositor
+        self.compositor = WaylandCompositor()
+        self.addCleanup(self.compositor.cleanup)
+        self.outputs = []
+        self.compositor.connect("new-output", self.outputs.append)
+        self.path = os.path.join(self.runtime_dir.name, self.compositor.initialize())
+        self.surfaces = []
+        self.compositor.connect("new-surface", lambda surface, *_args: self.surfaces.append(surface))
+
+    def client(self) -> WireClient:
+        client = WireClient(self.compositor, self.path)
+        self.addCleanup(client.close)
+        return client
+
+    def record(self, surface, event: str) -> list[tuple]:
+        events = []
+        surface.connect(event, lambda *args: events.append(args))
+        return events
+
+    def test_decoration_destroyed_before_the_first_commit(self):
+        # we can only set the decoration mode once the surface has been committed,
+        # by then, the application may have destroyed the decoration object
+        client = self.client()
+        t = client.toplevel()
+        decoration = client.request(client.globals["zxdg_decoration_manager_v1"], 1, "nu", t.toplevel)
+        client.flush()
+        client.request(decoration, 0)
+        client.commit(t.surface)
+        client.flush()
+        # the surface must still be configured:
+        self.assertIn(t.xdg_surface, [event[0] for event in client.events])
+        self.assertNotIn(decoration, [event[0] for event in client.events])
+
+
+def main():
+    unittest.main()
+
+
+if __name__ == '__main__':
+    main()
