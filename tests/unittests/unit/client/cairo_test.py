@@ -40,6 +40,16 @@ class CairoColorsTest(unittest.TestCase):
             with self.subTest(width=width, height=height, stride=stride), self.assertRaises(ValueError):
                 make_image_surface(cairo.Format.ARGB32, "BGRA", pixels, width, height, stride)
 
+    def test_undefined_alpha(self):
+        # the `X` byte must not be used as alpha, not even when the pixel buffer is writable
+        # and could be used in place:
+        pixels = bytes((10, 20, 30, 0)) * 8 * 8
+        for buffer_type in (bytes, bytearray):
+            with self.subTest(buffer_type=buffer_type):
+                img = make_image_surface(cairo.Format.ARGB32, "BGRX", buffer_type(pixels), 8, 8, 8 * 4)
+                img.flush()
+                self.assertEqual(bytes(img.get_data()[:4]), bytes((10, 20, 30, 0xff)))
+
     def test_compare(self):
         for color_name, hex_pixel in TEST_COLORS.items():
             # color components as integers:
