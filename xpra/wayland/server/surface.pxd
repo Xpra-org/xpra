@@ -52,4 +52,3 @@ cdef class Surface(WaylandSurface):
     cdef void commit(self) noexcept
     cdef void capture_surface_pixels(self) noexcept
     cdef void new_subsurface(self, wlr_subsurface *subsurface) noexcept
-    cdef void unregister_toplevel_handlers(self) noexcept nogil

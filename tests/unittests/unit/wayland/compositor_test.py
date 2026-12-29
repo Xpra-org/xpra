@@ -348,6 +348,33 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual(destroyed, [(surface.wid, )])
         surface.frame_done()
 
+    def test_reuse_xdg_surface(self):
+        # an application can destroy its toplevel and create another one from the same `xdg_surface`,
+        # the first window must go away
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        first = self.surfaces[0]
+        destroyed = self.record(first, "destroy")
+        client.request(t.toplevel, 0)
+        client.flush()
+        self.assertEqual(destroyed, [(first.wid, )])
+        self.assertEqual(first.xdg_surface_ptr, 0)
+        t.toplevel = client.request(t.xdg_surface, 1, "n")
+        client.request(t.surface, 1, "uii", 0, 0, 0)
+        client.flush()
+        second = self.surfaces[1]
+        commits = [self.record(surface, "commit") for surface in (first, second)]
+        client.events = []
+        client.map(t)
+        self.assertEqual(commits[0], [])
+        self.assertTrue(commits[1][-1][1])
+        client.request(t.toplevel, 0)
+        client.request(t.xdg_surface, 0)
+        client.flush()
+        self.assertEqual(second.xdg_surface_ptr, 0)
+
     def test_clipboard_after_cleanup(self):
         # the clipboard's own sources are freed with the compositor
         # pylint: disable=import-outside-toplevel

@@ -56,9 +56,6 @@ EDGES_MAP: dict[int, MoveResize] = {
 
 
 # Listener slot indices for Surface; N_LISTENERS sizes the listeners array.
-# Toplevel slots are kept contiguous so unregister_toplevel_handlers can use
-# a simple range loop — when adding a new toplevel-only slot, place it in the
-# block bounded by L_TOPLEVEL_DESTROY..L_REQUEST_SHOW_WINDOW_MENU (inclusive).
 cdef enum SurfaceListener:
     L_MAP
     L_UNMAP
@@ -240,14 +237,17 @@ cdef class Surface(WaylandSurface):
         self._emit("map", self.wid, title, app_id, size)
 
     cdef void unmap(self) noexcept:
-        self.unregister_toplevel_handlers()
+        # stay connected to the toplevel: it can be mapped again,
+        # and when it is being destroyed, `toplevel_destroy` comes after this event
         self.update_source_format(NULL)
         log("XDG surface UNMAPPED")
         self._emit("unmap", self.wid)
 
     cdef void toplevel_destroy(self) noexcept:
         log("XDG toplevel DESTROYED")
-        self.unregister_toplevel_handlers()
+        # the application can keep the `xdg_surface` and use it for another toplevel,
+        # which will get its own `Surface`:
+        self.destroy()
 
     cdef void destroy(self) noexcept:
         if self.wlr_xdg_surface == NULL:
@@ -416,14 +416,6 @@ cdef class Surface(WaylandSurface):
         cdef int height = subsurface.surface.current.height
         cdef tuple source_size = sub.get_buffer_source_size()
         self._emit("new-subsurface", self.wid, sub, width, height, source_size[0], source_size[1])
-
-    cdef void unregister_toplevel_handlers(self) noexcept nogil:
-        # Toplevel slots are contiguous: L_TOPLEVEL_DESTROY..L_REQUEST_SHOW_WINDOW_MENU.
-        # The other ones must stay connected for as long as the surface exists:
-        # it can be mapped again, and only the toplevel handlers are registered again.
-        cdef int i
-        for i in range(L_TOPLEVEL_DESTROY, L_REQUEST_SHOW_WINDOW_MENU + 1):
-            self._detach_slot(i)
 
     def resize(self, width: int, height: int) -> None:
         cdef wlr_xdg_surface *surface = <wlr_xdg_surface*> self.wlr_xdg_surface
