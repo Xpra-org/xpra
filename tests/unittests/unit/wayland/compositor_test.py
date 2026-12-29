@@ -264,6 +264,27 @@ class CompositorTest(unittest.TestCase):
         # so by now this file descriptor may belong to another thread, and we must not close it:
         self.assertEqual(closed, [])
 
+    def test_new_subsurface_after_remapping(self):
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        subsurfaces = self.record(self.surfaces[0], "new-subsurface")
+
+        def add_subsurface() -> None:
+            surface = client.request(client.globals["wl_compositor"], 0, "n")
+            client.request(client.globals["wl_subcompositor"], 1, "nuu", surface, t.surface)
+            # this takes effect when the parent is committed:
+            client.commit(t.surface)
+            client.flush()
+
+        client.map(t)
+        add_subsurface()
+        self.assertEqual(len(subsurfaces), 1)
+        client.unmap(t)
+        client.map(t)
+        add_subsurface()
+        self.assertEqual(len(subsurfaces), 2)
+
 
 def main():
     unittest.main()
