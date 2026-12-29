@@ -23,9 +23,10 @@ from xpra.util.gobject import n_arg_signal, one_arg_signal
 from xpra.util.str_fn import Ellipsizer, bytestostr
 from xpra.log import Logger
 
+from xpra.wayland.server.display cimport Display
 from xpra.wayland.server.wlroots cimport (
     wl_array_add,
-    wl_display, wl_display_next_serial, wl_display_flush_clients,
+    wl_display_next_serial,
     wl_array,
     wlr_data_source, wlr_data_source_impl,
     wlr_data_source_init, wlr_data_source_destroy, wlr_data_source_send,
@@ -245,25 +246,25 @@ cdef class WaylandPrimarySource:
 
 cdef class WaylandSelection:
     cdef wlr_seat *seat
-    cdef wl_display *display
+    cdef Display display
 
-    def __init__(self, uintptr_t display_ptr, uintptr_t seat_ptr):
-        self.display = <wl_display*> display_ptr
+    def __init__(self, Display display not None, uintptr_t seat_ptr):
+        self.display = display
         self.seat = <wlr_seat*> seat_ptr
 
     def set_source(self, WaylandSelectionSource source) -> None:
         cdef uint32_t serial
-        if self.display == NULL or self.seat == NULL:
+        if self.display.display == NULL or self.seat == NULL:
             return
-        serial = wl_display_next_serial(self.display)
+        serial = wl_display_next_serial(self.display.display)
         wlr_seat_set_selection(self.seat, source.source, serial)
         self.flush()
 
     def clear(self) -> None:
         cdef uint32_t serial
-        if self.display == NULL or self.seat == NULL:
+        if self.display.display == NULL or self.seat == NULL:
             return
-        serial = wl_display_next_serial(self.display)
+        serial = wl_display_next_serial(self.display.display)
         wlr_seat_set_selection(self.seat, NULL, serial)
         self.flush()
 
@@ -284,36 +285,35 @@ cdef class WaylandSelection:
 
     cdef void flush(self) noexcept:
         # the wlroots calls above only queue events on the native clients' connections.
-        # We get here from xpra packet handlers and GLib callbacks, so the compositor's
+        # We usually get here from xpra packet handlers and GLib callbacks, so the compositor's
         # own dispatch is not about to run and flush them for us:
         # an unflushed `selection` event leaves the client unaware that the clipboard
         # changed, and an unflushed `send` event leaves it waiting on a pipe
         # that nobody told it to write to.
-        if self.display != NULL:
-            wl_display_flush_clients(self.display)
+        self.display.flush_clients()
 
 
 cdef class WaylandPrimarySelection:
     cdef wlr_seat *seat
-    cdef wl_display *display
+    cdef Display display
 
-    def __init__(self, uintptr_t display_ptr, uintptr_t seat_ptr):
-        self.display = <wl_display*> display_ptr
+    def __init__(self, Display display not None, uintptr_t seat_ptr):
+        self.display = display
         self.seat = <wlr_seat*> seat_ptr
 
     def set_source(self, WaylandPrimarySource source) -> None:
         cdef uint32_t serial
-        if self.display == NULL or self.seat == NULL:
+        if self.display.display == NULL or self.seat == NULL:
             return
-        serial = wl_display_next_serial(self.display)
+        serial = wl_display_next_serial(self.display.display)
         wlr_seat_set_primary_selection(self.seat, source.source, serial)
         self.flush()
 
     def clear(self) -> None:
         cdef uint32_t serial
-        if self.display == NULL or self.seat == NULL:
+        if self.display.display == NULL or self.seat == NULL:
             return
-        serial = wl_display_next_serial(self.display)
+        serial = wl_display_next_serial(self.display.display)
         wlr_seat_set_primary_selection(self.seat, NULL, serial)
         self.flush()
 
@@ -334,13 +334,12 @@ cdef class WaylandPrimarySelection:
 
     cdef void flush(self) noexcept:
         # the wlroots calls above only queue events on the native clients' connections.
-        # We get here from xpra packet handlers and GLib callbacks, so the compositor's
+        # We usually get here from xpra packet handlers and GLib callbacks, so the compositor's
         # own dispatch is not about to run and flush them for us:
         # an unflushed `selection` event leaves the client unaware that the clipboard
         # changed, and an unflushed `send` event leaves it waiting on a pipe
         # that nobody told it to write to.
-        if self.display != NULL:
-            wl_display_flush_clients(self.display)
+        self.display.flush_clients()
 
 
 class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
@@ -358,7 +357,7 @@ class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
         ClipboardProxyCore.__init__(self, selection)
         GObject.GObject.__init__(self)
         self.compositor = compositor
-        self.selection_api = self.SELECTION_API(compositor.get_display_ptr(), compositor.get_seat_ptr())
+        self.selection_api = self.SELECTION_API(compositor.get_display(), compositor.get_seat_ptr())
         self.local_source_ptr = 0
         self.source_generation = 0
         self.remote_source = None

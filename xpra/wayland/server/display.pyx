@@ -20,7 +20,14 @@ cdef class Display:
         return "Display(%#x)" % (<uintptr_t> self.display)
 
     def flush_clients(self) -> None:
-        if display := self.display:
-            wl_display_flush_clients(display)
+        # libwayland destroys the clients it fails to write to, with all their resources.
+        # This must not happen to the client whose request is being dispatched,
+        # or to the ones a flush already in progress has yet to visit.
+        # (the compositor always flushes the clients after dispatching events)
+        if self.display == NULL or self.busy:
+            return
+        self.busy = True
+        wl_display_flush_clients(self.display)
+        self.busy = False
 
 

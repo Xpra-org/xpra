@@ -171,7 +171,6 @@ cdef class WaylandCompositor(ListenerObject):
     cdef str drm_device
     cdef wl_event_loop *event_loop
     cdef dict event_listeners
-    cdef bint processing_events
 
     def __cinit__(self):
         # All cdef pointer fields are zero-initialised by Cython's tp_alloc.
@@ -545,9 +544,6 @@ cdef class WaylandCompositor(ListenerObject):
         token_name = name.decode("utf8") if name != NULL else ""
         log("new_activation_token(%#x)=%s", <uintptr_t> token, token_name)
 
-    def get_display_ptr(self) -> int:
-        return <uintptr_t> self.display_ptr
-
     def get_seat_ptr(self) -> int:
         return <uintptr_t> self.seat
 
@@ -642,13 +638,13 @@ cdef class WaylandCompositor(ListenerObject):
         return self.display
 
     cdef void dispatch_pending(self):
-        if self.event_loop == NULL or self.processing_events:
+        if self.event_loop == NULL or self.display.busy:
             return
-        self.processing_events = True
+        self.display.busy = True
         try:
             wl_event_loop_dispatch(self.event_loop, 0)
         finally:
-            self.processing_events = False
+            self.display.busy = False
 
     def process_events(self) -> None:
         self.dispatch_pending()

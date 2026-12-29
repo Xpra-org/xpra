@@ -7,3 +7,5 @@ from xpra.wayland.server.wlroots cimport wl_display
 
 cdef class Display:
     cdef wl_display *display
+    # set whilst dispatching events or flushing the clients:
+    cdef bint busy

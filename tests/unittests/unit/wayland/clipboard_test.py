@@ -39,8 +39,9 @@ class FakeCompositor:
     def disconnect(self, _signal, _callback) -> None:
         pass
 
-    def get_display_ptr(self) -> int:
-        return 0
+    def get_display(self):
+        from xpra.wayland.server.display import Display
+        return Display()
 
     def get_seat_ptr(self) -> int:
         return 0
