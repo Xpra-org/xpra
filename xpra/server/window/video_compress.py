@@ -197,6 +197,7 @@ class WindowVideoSource(WindowSource):
 
     def __init__(self, *args):
         self.supports_scrolling: bool = False
+        self.scrolling_disabled: bool = False
         # this will call init_vars():
         super().__init__(*args)
         self.scroll_min_percent: int = capr(self.encoding_options.intget("scrolling.min-percent", SCROLL_MIN_PERCENT))
@@ -451,11 +452,26 @@ class WindowVideoSource(WindowSource):
         if encoder_name != "enc_nvjpeg" and encoding in EDGE_ENCODING_ORDER:
             self.video_fallback_encodings.setdefault(encoding, []).insert(0, encode_fn)
 
+    def disable_scrolling(self) -> None:
+        """
+        For the windows which have subsurfaces: `scroll` moves the pixels that the client is showing,
+        which would include those of the subsurfaces.
+        This is permanent, as the client can still be showing the subsurfaces after they have been removed.
+        """
+        if self.scrolling_disabled:
+            return
+        scrolllog("disable_scrolling() wid=%#x, supports_scrolling=%s", self.wid, self.supports_scrolling)
+        self.scrolling_disabled = True
+        if self.supports_scrolling:
+            self.update_encoding_selection(self.encoding)
+
     def update_encoding_selection(self, encoding="", exclude=None, init=False) -> None:
         # override so we don't use encodings that don't have valid csc modes:
         log("wvs.update_encoding_selection(%s, %s, %s) full_csc_modes=%s", encoding, exclude, init, self.full_csc_modes)
         if exclude is None:
             exclude = []
+        if self.scrolling_disabled:
+            exclude.append("scroll")
         videolog(f"encoding={encoding}, video_encodings={self.video_encodings}, core_encodings={self.core_encodings}")
         # a client that does not supply csc modes for any encoding does not handle video at all,
         # so there is no need to warn about each encoding:

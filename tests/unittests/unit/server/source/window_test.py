@@ -15,7 +15,8 @@ from xpra.server.source.window import WindowsConnection
 def window_source(geometry=(0, 0, 800, 600), **overrides):
     values = dict(wid=0, mapped_at=geometry, suspended=False, iconic=False, has_alpha=False, has_shape=False, opacity=-1,
                   fullscreen=False, maximized=False, batch_config=SimpleNamespace(last_updated=0),
-                  statistics=Mock(), calculate_batch_delay=Mock(), reconfigure=Mock(), cleanup=Mock())
+                  statistics=Mock(), calculate_batch_delay=Mock(), reconfigure=Mock(), cleanup=Mock(),
+                  disable_scrolling=Mock())
     values.update(overrides)
     source = SimpleNamespace(**values)
     source.map = lambda coords: setattr(source, "mapped_at", coords)
@@ -149,6 +150,8 @@ class WindowConnectionTest(unittest.TestCase):
                     ws = WindowsConnection.make_subsurface_source(source, 3, 1, 0, 0, subsurface, 20, 10, 20, 10)
                 self.assertIs(ws, source_class.return_value)
                 self.assertEqual(ws.suspended, suspended)
+                # `scroll` would also move the pixels of the subsurface:
+                source.window_sources[1].disable_scrolling.assert_called_once_with()
 
     @staticmethod
     def subsurface_source(connection, wid: int, parent_wid: int, x: int, y: int, w: int, h: int):

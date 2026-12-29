@@ -163,10 +163,9 @@ class RefreshSourceTest(unittest.TestCase):
         sent(100, {})
         self.assertFalse(source.refresh_controller.timer)
 
-    def test_subsurfaces_do_not_scroll(self):
-        # pylint: disable=import-outside-toplevel
-        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
-        source = self.make_source(SubsurfaceWindowSource)
+    def make_scrolling_source(self, source_type):
+        source = self.make_source(source_type)
+        source.scrolling_disabled = source.supports_scrolling = False
         source._mmap = None
         source.supports_transparency = False
         source.client_refresh_encodings = ()
@@ -175,6 +174,28 @@ class RefreshSourceTest(unittest.TestCase):
         source.video_helper = source._csc_encoder = source._video_encoder = None
         source.video_encodings = source.common_video_encodings = ()
         source.update_quality = source.update_speed = source.update_encoding_options = source.update_refresh_attributes = Mock()
+        return source
+
+    def test_windows_with_subsurfaces_do_not_scroll(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.video_compress import WindowVideoSource
+        for selected, expected in (("auto", "auto"), ("webp", "webp"), ("scroll", "webp")):
+            source = self.make_scrolling_source(WindowVideoSource)
+            source.update_encoding_selection(selected)
+            self.assertTrue(source.supports_scrolling)
+            self.assertEqual(source.encoding, selected)
+            source.disable_scrolling()
+            # ie: the client sends new properties:
+            for _ in range(2):
+                self.assertFalse(source.supports_scrolling)
+                self.assertNotIn("scroll", source.common_encodings)
+                self.assertEqual(source.encoding, expected)
+                source.update_encoding_selection(source.encoding)
+
+    def test_subsurfaces_do_not_scroll(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
+        source = self.make_scrolling_source(SubsurfaceWindowSource)
         for encoding in ("auto", "scroll", "webp"):
             source.update_encoding_selection(encoding)
             self.assertFalse(source.supports_scrolling)
