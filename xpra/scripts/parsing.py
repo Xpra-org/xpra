@@ -171,17 +171,18 @@ def auto_proxy(scheme, host: str) -> dict[str, Any]:
     if not proxies or proxies[0] == "direct://":
         return {}
     # for the time being, just try the first one:
-    from urllib.parse import urlparse
+    from urllib.parse import unquote, urlparse
     url = urlparse(proxies[0])
     if not url.scheme or not url.netloc:
         return {}
     options = {"proxy-host": url.hostname}
     if url.port:
         options["proxy-port"] = url.port
+    # the values from the URL may be percent-encoded, see #5260
     if url.username:
-        options["proxy-username"] = url.username
+        options["proxy-username"] = unquote(url.username)
     if url.password:
-        options["proxy-password"] = url.password
+        options["proxy-password"] = unquote(url.password)
     return options
 
 
