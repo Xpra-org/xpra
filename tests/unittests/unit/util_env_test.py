@@ -6,6 +6,7 @@
 
 import os
 import sys
+import shlex
 import tempfile
 import contextlib
 from pathlib import Path
@@ -443,6 +444,12 @@ class TestEnvironmentRestoration(unittest.TestCase):
 
 class TestSourceEnvironment(unittest.TestCase):
 
+    def setUp(self):
+        # shell scripts are rejected on MS Windows:
+        posix = patch.object(env, "WIN32", False)
+        posix.start()
+        self.addCleanup(posix.stop)
+
     def test_shell_and_binary_output_decoding(self):
         cases = (
             (b"#!/bin/sh\n", b'{"EXPORTED":"value","":"discard"}', {"EXPORTED": "value", "STDERR_FLAG": "ok"}),
@@ -476,6 +483,43 @@ class TestSourceEnvironment(unittest.TestCase):
                 values = env.env_from_sourcing(str(filename))
         self.assertEqual(values.get("EXPORTED"), "value")
         self.assertNotIn("PLANTED", values)
+
+    @unittest.skipIf(WIN32, "requires a posix shell")
+    def test_sourcing_quotes_the_paths(self):
+        with tempfile.TemporaryDirectory(prefix="with space;$(false)'") as directory:
+            filename = Path(directory) / "source-env"
+            filename.write_text("export EXPORTED=value\n")
+            python = Path(directory) / "python3"
+            python.symlink_to(sys.executable)
+            with patch("xpra.platform.paths.get_python_exec_command", return_value=[str(python), "-c"]):
+                # the option is parsed as a command line, so the path must be quoted there:
+                values = env.env_from_sourcing(shlex.quote(str(filename)))
+        self.assertEqual(values.get("EXPORTED"), "value")
+
+    @unittest.skipIf(WIN32, "requires a posix shell")
+    def test_sourcing_expands_the_path(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"HOME": directory}), \
+                patch("xpra.log.Logger") as logger:
+            Path(directory, "source-env").write_text("export EXPORTED=value\n")
+            for path in ("~/source-env", "$HOME/source-env"):
+                with self.subTest(path=path):
+                    self.assertEqual(env.env_from_sourcing(path).get("EXPORTED"), "value")
+            logger.return_value.error.assert_not_called()
+
+    def test_sourcing_shell_scripts_is_rejected_on_win32(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(env, "WIN32", True), \
+                patch("xpra.log.Logger") as logger, patch.object(env, "Popen") as popen:
+            filename = Path(directory) / "source-env"
+            filename.write_text("export EXPORTED=value\n")
+            self.assertEqual(env.env_from_sourcing(shlex.quote(str(filename))), {})
+            popen.assert_not_called()
+            logger.return_value.error.assert_called()
+            # but native executables can still be used:
+            filename.write_bytes(b"MZ\x90\0")
+            proc = Mock(returncode=0)
+            proc.communicate.return_value = b"EXPORTED=value\n", b""
+            popen.return_value = proc
+            self.assertEqual(env.env_from_sourcing(shlex.quote(str(filename))), {"EXPORTED": "value"})
 
     def test_sourcing_failures_and_malformed_output(self):
         with tempfile.TemporaryDirectory() as directory, patch("xpra.log.Logger"):

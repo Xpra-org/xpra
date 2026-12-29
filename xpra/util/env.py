@@ -14,6 +14,8 @@ from subprocess import Popen, PIPE
 from threading import RLock
 from typing import Any
 
+from xpra.os_util import WIN32
+
 
 def unsetenv(*varnames) -> None:
     for x in varnames:
@@ -227,7 +229,8 @@ def env_from_sourcing(file_to_source_path: str, include_unexported_variables: bo
             return c
         return os.path.abspath(c)
 
-    filename = abscmd(cmd[0])
+    # ie: `~/env.sh` or `$HOME/env.sh`
+    filename = abscmd(osexpand(cmd[0]))
     cmd[0] = filename
     # figure out if this is a script to source,
     # or if we're meant to execute it directly
@@ -242,12 +245,15 @@ def env_from_sourcing(file_to_source_path: str, include_unexported_variables: bo
         log(f"first line of {filename!r}: {first_line!r}")
     if first_line.startswith(b"\x7fELF") or b"\x00" in first_line:
         decode = decode_dict
+    elif WIN32:
+        log.error(f"Error: cannot source {filename!r}")
+        log.error(" shell scripts are not supported on MS Windows")
+        return {}
     else:
         source = "set -a && " if include_unexported_variables else ""
-        source += f". {filename}"
-        # ie: this is "python3.9 -c" on Posix
-        # (but our 'Python_exec_cmd.exe' wrapper on MS Windows):
-        python_cmd = " ".join(get_python_exec_command())
+        source += f". {shlex.quote(filename)}"
+        # ie: "python3.14 -P -c"
+        python_cmd = shlex.join(get_python_exec_command())
         dump = f'{python_cmd} "import os, json;print(json.dumps(dict(os.environ)))"'
         sh = which("bash") or "/bin/sh"
         cmd = [sh, "-c", f"{source} 1>&2 && {dump}"]
