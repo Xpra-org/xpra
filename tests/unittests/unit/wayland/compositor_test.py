@@ -296,6 +296,31 @@ class CompositorTest(unittest.TestCase):
         client.flush()
         self.assertEqual(parents, [(self.surfaces[1].wid, self.surfaces[0].wid)])
 
+    def test_configure_uninitialized_surface(self):
+        # the clients can resize or focus a window at any time,
+        # including when the application has not committed it yet, or once it is hidden:
+        # wlroots aborts if we try to configure those
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        surface = self.surfaces[0]
+
+        def configure() -> int:
+            client.events = []
+            surface.resize(300, 200)
+            surface.focus(True)
+            surface.focus(False)
+            client.flush()
+            return len([event for event in client.events if event[0] == t.toplevel])
+
+        self.assertEqual(configure(), 0)
+        client.map(t)
+        self.assertGreater(configure(), 0)
+        client.unmap(t)
+        self.assertEqual(configure(), 0)
+        client.map(t)
+        self.assertGreater(configure(), 0)
+
 
 def main():
     unittest.main()

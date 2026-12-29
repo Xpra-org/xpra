@@ -437,8 +437,9 @@ cdef class Surface(WaylandSurface):
             log.warn("Warning: %s.resize(%i, %i) role=%d, not a toplevel; skipping", self, width, height, surface.role)
             return
         cdef wlr_xdg_toplevel *toplevel = surface.toplevel
-        if toplevel == NULL:
-            log("%s.resize(%i, %i): no toplevel yet, skipping", self, width, height)
+        # wlroots aborts if we configure a surface before its first commit, or once it is unmapped:
+        if toplevel == NULL or not surface.initialized:
+            log("%s.resize(%i, %i): no initialized toplevel, skipping", self, width, height)
             return
         log("wlr_xdg_toplevel_set_size(%#x, %i, %i)", <uintptr_t> toplevel, width, height)
         wlr_xdg_toplevel_set_size(toplevel, width, height)
@@ -452,8 +453,8 @@ cdef class Surface(WaylandSurface):
             log.warn("Warning: %s.focus(%s): role=%d, not a toplevel; skipping", self, focused, surface.role)
             return
         cdef wlr_xdg_toplevel *toplevel = surface.toplevel
-        if toplevel == NULL:
-            log("%s.focus(%s): no toplevel yet, skipping", self, focused)
+        if toplevel == NULL or not surface.initialized:
+            log("%s.focus(%s): no initialized toplevel, skipping", self, focused)
             return
         log("wlr_xdg_toplevel_set_activated(%#x, %s)", <uintptr_t> toplevel, focused)
         wlr_xdg_toplevel_set_activated(toplevel, focused)
