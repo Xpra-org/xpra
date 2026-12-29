@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from threading import Thread
 from types import SimpleNamespace
 
 from xpra.common import noop
@@ -52,6 +53,29 @@ class MixinsTest(ClientMixinTest):
         with silence_info(logging):
             logger.info("foo")
         assert len(self.packets) == 0
+
+    def test_messages_from_other_threads(self) -> None:
+        sent = []
+
+        def log_message(message: str) -> None:
+            client.remote_logging_handler(None, 20, message)
+
+        def send(_packet_type: str, _level: int, data, _dtime: int) -> None:
+            sent.append(data)
+            if data == b"first":
+                # this would cause a loop:
+                log_message("nested")
+                # but messages from other threads must not be lost:
+                thread = Thread(target=log_message, args=("other",))
+                thread.start()
+                thread.join()
+
+        client = logging.LoggingClient(SimpleNamespace(
+            send=send, exit_code=None, idle_add=noop, timeout_add=noop, source_remove=noop,
+        ))
+        log_message("first")
+        log_message("last")
+        self.assertEqual(sent, [b"first", b"other", b"last"])
 
     def test_receive_strips_control_characters(self) -> None:
         lines = []

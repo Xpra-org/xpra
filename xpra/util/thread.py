@@ -23,6 +23,13 @@ from xpra.util.env import envbool
 UI_THREAD_CHECK = envbool("XPRA_UI_THREAD_CHECK", True)
 
 
+class ThreadFlag(threading.local):
+    """
+    A flag which each thread sets and sees independently of the others
+    """
+    active = False
+
+
 def make_thread(target: Callable, name: str, daemon: bool = False, args=()) -> Thread:
     t = Thread(target=target, name=name, args=args)
     t.daemon = daemon
