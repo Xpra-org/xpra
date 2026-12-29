@@ -66,6 +66,12 @@ class PrinterConnection(StubClientConnection):
         # the new printers have to wait for the old ones to be removed, as they may use the same cups queue:
         self.printers_removing: set[str] = set()
         self.printers_pending: dict[str, tuple[dict, dict]] = {}
+        # printers whose `lpadmin` add is still in flight, by name:
+        # a newer definition for the same cups queue has to wait for the
+        # add to complete, then reconcile against `printers_wanted`
+        # (the latest definition the client asked for):
+        self.printers_adding: dict[str, dict] = {}
+        self.printers_wanted: dict[str, dict] = {}
         # duplicated from clientinfo mixin
         self.machine_id = ""
 
@@ -113,6 +119,7 @@ class PrinterConnection(StubClientConnection):
         for name, reason in rejected.items():
             log.warn("Warning: ignoring client printer %s", repr_ellipsized(name))
             log.warn(" %s", reason)
+        self.printers_wanted = dict(printers)
         if self.machine_id == get_machine_id() and not ADD_LOCAL_PRINTERS:
             self.printers = printers
             log("local client with identical machine id,")
@@ -165,10 +172,25 @@ class PrinterConnection(StubClientConnection):
         if self.printers_removing:
             log("add_pending_printers() waiting for %s", self.printers_removing)
             return
-        pending, self.printers_pending = self.printers_pending, {}
-        for printer, (props, attributes) in pending.items():
-            if printer not in self.printers:
-                self.setup_printer(printer, props, attributes)
+        for printer, (props, attributes) in tuple(self.printers_pending.items()):
+            if printer in self.printers:
+                self.printers_pending.pop(printer, None)
+                continue
+            # cups queue names are not case-sensitive, so a printer cannot
+            # be added while another definition for the same queue is
+            # still being added: it would be skipped as a duplicate
+            # and never registered. Wait for the add to complete,
+            # it reconciles against the latest wanted definition:
+            adding = next((name for name in self.printers_adding if name.lower() == printer.lower()), None)
+            if adding is not None:
+                if adding == printer and self.printers_adding[adding] == props:
+                    # this exact definition is already being added:
+                    self.printers_pending.pop(printer, None)
+                else:
+                    log("add_pending_printers() %s waiting for %s to be added", printer, adding)
+                continue
+            self.printers_pending.pop(printer, None)
+            self.setup_printer(printer, props, attributes)
 
     def choose_socket_path(self) -> str:
         assert self.unix_socket_paths
@@ -190,25 +212,48 @@ class PrinterConnection(StubClientConnection):
             if PRINTER_LOCATION_STRING:
                 # ie: on FOO (via xpra)
                 location = f"on {self.hostname} ({PRINTER_LOCATION_STRING})"
+        self.printers_adding[printer] = props_dict
         try:
             def printer_added() -> None:
+                self.printers_adding.pop(printer, None)
+                if self.printers_wanted.get(printer) != props_dict:
+                    # the client changed its mind while this add was in
+                    # flight (renamed, modified or removed the printer):
+                    # don't register the stale definition, remove the
+                    # queue and let the pending printers be added:
+                    log.info(f"the remote printer {printer!r} was superseded while it was being added")
+                    self.printers_added.add(printer)
+                    self.printers_removing.add(printer)
+                    self.remove_printer(printer)
+                    return
                 # once the printer has been added, register it in the list
                 # (so it will be removed on exit)
                 log.info(f"the remote printer {printer!r} has been configured")
                 self.printers[printer] = props_dict
                 self.printers_added.add(printer)
 
-            add_printer(printer, props, info, location, attrs, success_cb=printer_added)
+            def printer_add_exit() -> None:
+                # `lpadmin` has finished, successfully or not:
+                self.printers_adding.pop(printer, None)
+                self.add_pending_printers()
+
+            add_printer(printer, props, info, location, attrs,
+                        success_cb=printer_added, exit_cb=printer_add_exit)
         except Exception as e:
+            self.printers_adding.pop(printer, None)
             log.warn(f"Warning: failed to add virtual printer {printer!r}")
             log.warn(" %s", e)
             log("setup_printer(%s, %s, %s)", printer, props, attributes, exc_info=True)
+            self.add_pending_printers()
 
     def remove_printers(self) -> None:
         if self.machine_id == get_machine_id() and not ADD_LOCAL_PRINTERS:
             return
         self.printers = {}
         self.printers_pending = {}
+        # any add still in flight is now superseded and will be
+        # removed when it completes, see `printer_added`:
+        self.printers_wanted = {}
         for k in tuple(self.printers_added):
             self.remove_printer(k)
 

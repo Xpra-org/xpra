@@ -31,8 +31,16 @@ class PyCupsPrintingTest(unittest.TestCase):
                 patch.object(pycups_printing, "get_printer_definitions", return_value={"application/pdf": ["-m", "pdf"]}),
                 patch.object(pycups_printing, "exec_lpadmin") as exec_lpadmin,
             ):
-                pycups_printing.add_printer(name, typedict(), "info", "location", {})
+                exit_cb = MagicMock()
+                pycups_printing.add_printer(name, typedict(), "info", "location", {}, exit_cb=exit_cb)
                 self.assertEqual(exec_lpadmin.called, added)
+                if added:
+                    # `exec_lpadmin` calls it when `lpadmin` exits:
+                    self.assertEqual(exec_lpadmin.call_args.kwargs["exit_cb"], exit_cb)
+                    exit_cb.assert_not_called()
+                else:
+                    # not added, but the caller must not wait forever:
+                    exit_cb.assert_called_once_with()
 
     def test_remove_printer_callback(self):
         with patch.dict(sys.modules, {"cups": MagicMock()}):

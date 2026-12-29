@@ -142,7 +142,8 @@ class Printer(StubClientSubsystem):
             local_printers = {}
             for k, v in printers.items():
                 # this is specific to the `cups` backend:
-                if v.get("device-uri", "").startswith("xpraforwarder"):
+                # (the uri can be `None`, only check it when there is one)
+                if (device_uri := v.get("device-uri", "")) and device_uri.startswith("xpraforwarder"):
                     printlog("do_send_printers() skipping xpra forwarded printer=%s", k)
                     continue
                 state = v.get("printer-state")

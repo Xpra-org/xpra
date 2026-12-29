@@ -101,6 +101,61 @@ class PrinterConnectionTest(unittest.TestCase):
                     expected = [] if removal == "is interrupted" else ["OFFICE"]
                     self.assertEqual([call.args[0] for call in add_printer.call_args_list], expected)
 
+    def test_changed_while_adding(self):
+        # the client renames, modifies or removes a printer while its
+        # `lpadmin` add is still in flight: cups already lists the queue,
+        # so the new definition cannot be added until the first add
+        # completes, and the stale definition must not be registered:
+        for change, expected in (
+            ({"OFFICE": {"printer-info": "new"}}, {"OFFICE": {"printer-info": "new"}}),
+            ({"Office": {"printer-info": "new"}}, {"Office": {"printer-info": "new"}}),
+            ({}, {}),
+        ):
+            with self.subTest(change=change):
+                pc = PrinterConnection()
+                pc.init_state()
+                pc.machine_id = "not-this-machine"
+                pc.uuid = "client-uuid"
+                pc.hostname = "host"
+                pc.unix_socket_paths = ()
+                pycups_printing = MagicMock()
+                queues = {}
+                adds = []
+
+                def add_printer(name, _props, _info, _location, _attrs, success_cb=None, exit_cb=None):
+                    # like `pycups_printing.add_printer`: a queue that cups
+                    # already lists (case-insensitively) is skipped
+                    # without calling `success_cb`:
+                    if name.lower() in queues:
+                        if exit_cb:
+                            exit_cb()
+                        return
+                    queues[name.lower()] = name
+                    adds.append((name, success_cb, exit_cb))
+
+                def remove_printer(name, exit_cb=None):
+                    queues.pop(name.lower(), None)
+                    if exit_cb:
+                        exit_cb()
+
+                pycups_printing.add_printer.side_effect = add_printer
+                pycups_printing.remove_printer.side_effect = remove_printer
+                with patch.dict(sys.modules, {"xpra.platform.pycups_printing": pycups_printing}):
+                    pc.set_printers({"Office": {"printer-info": "old"}}, (), ())
+                    self.assertEqual(queues, {"office": "Office"})
+                    # the add callback has not run yet:
+                    pc.set_printers(change, (), ())
+                    self.assertEqual(pc.printers, {})
+                    # now the first add completes, and any reconciled add after it:
+                    while adds:
+                        _name, success_cb, exit_cb = adds.pop(0)
+                        if success_cb:
+                            success_cb()
+                        if exit_cb:
+                            exit_cb()
+                self.assertEqual(pc.printers, expected)
+                self.assertEqual(queues, {name.lower(): name for name in expected})
+
     def test_choose_socket_path(self):
         pc = PrinterConnection()
         pc.unix_socket_paths = ["/runtime/xpra", "/variant/xpra", "/tmp-other/xpra", "/tmp/xpra"]

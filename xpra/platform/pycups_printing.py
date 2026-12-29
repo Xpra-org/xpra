@@ -265,20 +265,25 @@ def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop, exit_cb: Call
 
 
 def add_printer(name: str, options: typedict, info: str, location: str,
-                attributes: dict, success_cb: Callable = noop) -> None:
+                attributes: dict, success_cb: Callable = noop, exit_cb: Callable = noop) -> None:
+    # `exit_cb` is always called, even when the printer is not added,
+    # so the caller does not wait forever for an add that never happened:
     log("add_printer%s", (name, options, info, location, attributes, success_cb))
     mimetypes = options.strtupleget("mimetypes", (DEFAULT_MIMETYPE,))
     if not mimetypes:
         log.error(f"Error: no mimetypes specified for printer {name!r}")
+        exit_cb()
         return
     xpra_printer_name = PRINTER_PREFIX + sanitize_name(name)
     if len(xpra_printer_name) > MAX_QUEUE_NAME:
         log.warn(f"Warning: cannot add printer {name!r}")
         log.warn(f" the queue name is longer than {MAX_QUEUE_NAME} characters")
+        exit_cb()
         return
     # cups queue names are not case-sensitive:
     if xpra_printer_name.lower() in (queue.lower() for queue in get_all_printers()):
         log.warn(f"Warning: not adding duplicate printer {name!r}")
+        exit_cb()
         return
     # find a matching definition:
     mimetype, printer_def = None, None
@@ -293,6 +298,7 @@ def add_printer(name: str, options: typedict, info: str, location: str,
     if not printer_def:
         log.error("Error: cannot add printer %r:", name)
         log.error(" the printing system does not support %s", " or ".join(mimetypes))
+        exit_cb()
         return
     from urllib.parse import urlencode  # pylint: disable=import-outside-toplevel
     command = [
@@ -310,7 +316,7 @@ def add_printer(name: str, options: typedict, info: str, location: str,
     command += printer_def
     # add attributes:
     log("pycups_printing adding printer: %s", command)
-    exec_lpadmin(command, success_cb=success_cb)
+    exec_lpadmin(command, success_cb=success_cb, exit_cb=exit_cb)
 
 
 def remove_printer(name: str, exit_cb: Callable = noop) -> None:
