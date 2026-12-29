@@ -286,6 +286,15 @@ class CompositorTest(unittest.TestCase):
         add_subsurface()
         self.assertEqual(len(subsurfaces), 2)
 
+    def test_output_size_limit(self):
+        # the output has a buffer, so its size has to be limited, ie: 4GB for 32767x32767
+        output = self.outputs[0]
+        self.assertEqual(output.resize(7680, 4320), (7680, 4320))
+        for size in ((32767, 32767), (8193, 8192), (2**31 - 1, 2**31 - 1)):
+            with self.assertRaises(ValueError):
+                output.resize(*size)
+        self.assertEqual(output.get_info().get("width"), 7680)
+
     def test_parent(self):
         client = self.client()
         parent = client.toplevel()

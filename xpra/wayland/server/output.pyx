@@ -32,10 +32,14 @@ from xpra.wayland.server.wlroots cimport (
     DRM_FORMAT_XBGR16161616, DRM_FORMAT_ARGB16161616, DRM_FORMAT_ABGR16161616,
 )
 
+from xpra.util.env import envint
 from xpra.log import Logger
 
 log = Logger("wayland", "display")
 cdef bint debug = log.is_debug_enabled()
+
+# changing the size of an output allocates a buffer for it, using 4 bytes per pixel:
+MAX_OUTPUT_PIXELS = envint("XPRA_WAYLAND_MAX_OUTPUT_PIXELS", 8192 * 8192)
 
 
 SUBPIXEL_STR: dict[int, str] = {
@@ -189,6 +193,8 @@ cdef class Output(ListenerObject):
         cdef wlr_output_state state
         if width <= 0 or height <= 0:
             raise ValueError(f"invalid output size {width}x{height}")
+        if <long long> width * height > MAX_OUTPUT_PIXELS:
+            raise ValueError(f"output size {width}x{height} exceeds the maximum of {MAX_OUTPUT_PIXELS} pixels")
         if self.wlr_output == NULL:
             raise RuntimeError(f"output {self.name!r} has been destroyed")
         if self.wlr_output.width == width and self.wlr_output.height == height:
