@@ -333,6 +333,46 @@ class Test_CSC_Colorspace(unittest.TestCase):
                 finally:
                     converter.clean()
 
+    def test_csc_cython_rgb_order(self):
+        csc = loader.load_codec("csc_cython")
+        if not csc:
+            self.skipTest("csc_cython is not available")
+
+        def convert(image: ImageWrapper, out_csc: str) -> ImageWrapper:
+            w, h = image.get_width(), image.get_height()
+            converter = csc.Converter()
+            converter.init_context(w, h, image.get_pixel_format(), w, h, out_csc, typedict())
+            try:
+                return converter.convert_image(image)
+            finally:
+                converter.clean()
+
+        w = h = 2
+        # full range BT.601:
+        for color, rgb, yuv in (
+            ("red", (255, 0, 0), (76, 85, 255)),
+            ("blue", (0, 0, 255), (29, 255, 107)),
+        ):
+            channels = dict(zip("RGBX", rgb + (255, )))
+            for rgb_format in ("RGB", "RGBX", "BGR", "BGRX"):
+                pixel = bytes(channels[c] for c in rgb_format)
+                Bpp = len(rgb_format)
+                for yuv_format in ("YUV420P", "YUV444P", "YUV420P16"):
+                    with self.subTest(color=color, rgb_format=rgb_format, yuv_format=yuv_format):
+                        image = make_test_image(rgb_format, w, h, pixel.hex())
+                        out = convert(image, yuv_format)
+                        # the 16-bit formats are little endian, just check the most significant byte:
+                        msb = int(yuv_format.endswith("16"))
+                        values = [memoryview_to_bytes(plane)[msb] for plane in out.get_pixels()]
+                        cmpe(f"{color} {rgb_format} to {yuv_format}: {values}", values, yuv, 1)
+                for yuv_format in ("YUV420P", "YUV444P"):
+                    if rgb_format not in csc.COLORSPACES[yuv_format]:
+                        continue
+                    with self.subTest(color=color, yuv_format=yuv_format, rgb_format=rgb_format):
+                        out = convert(make_test_image(yuv_format, w, h, yuv), rgb_format)
+                        value = memoryview_to_bytes(out.get_pixels())[:Bpp]
+                        cmpe(f"{color} {yuv_format} to {rgb_format}: {value!r}", value, pixel, 2)
+
     def test_libyuv_downscale_thin_lines(self):
         # 1-pixel lines every 5 pixels must come out as the same grey when downscaling by 5,
         # wherever they fall: a bilinear filter only samples 2x2 source pixels per output pixel,
