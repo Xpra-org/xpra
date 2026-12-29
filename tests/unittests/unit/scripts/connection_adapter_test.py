@@ -223,7 +223,9 @@ class ConnectionAdapterTest(unittest.TestCase):
         module = SimpleNamespace(ProxyFactory=lambda: factory)
         for proxies, expected in (([], {}), (["direct://"], {}), (["invalid"], {}),
                                   (["http://bob:secret@proxy:8080", "http://unused"],
-                                   {"proxy-host": "proxy", "proxy-port": 8080, "proxy-username": "bob", "proxy-password": "secret"})):
+                                   {"proxy-host": "proxy", "proxy-port": 8080, "proxy-username": "bob", "proxy-password": "secret"}),
+                                  (["http://b%40b:p%40ss%3Aword@proxy:8080"],
+                                   {"proxy-host": "proxy", "proxy-port": 8080, "proxy-username": "b@b", "proxy-password": "p@ss:word"})):
             factory.getProxies.return_value = proxies
             with self.subTest(proxies=proxies), patch.dict(sys.modules, {"xpra.net.libproxy": module}):
                 self.assertEqual(parsing.auto_proxy("tcp", "host"), expected)
