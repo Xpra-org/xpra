@@ -243,6 +243,9 @@ cdef class WaylandKeyboard:
         return 1 << mod_index
 
     def focus(self, uintptr_t xdg_surface_ptr) -> None:
+        if self.keyboard == NULL:
+            # `cleanup` has run: the seat may have been destroyed too
+            return
         if not xdg_surface_ptr:
             wlr_seat_keyboard_clear_focus(self.seat)
             log("focus(%#x) cleared focus", xdg_surface_ptr)

@@ -16,12 +16,16 @@ from xpra.wayland.server.subsystem.keyboard import WaylandKeyboardManager
 
 class FakeDevice(NoKeyboardDevice):
     """ records the keymaps installed on it - the real one is a `wlr_keyboard` """
-    __slots__ = ("installed", "refused")
+    __slots__ = ("cleaned", "installed", "refused")
 
     def __init__(self, refused=()):
+        self.cleaned = False
         self.installed: list[tuple[str, str, str, str]] = []
         # layout strings that xkb would fail to compile:
         self.refused = tuple(refused)
+
+    def cleanup(self) -> None:
+        self.cleaned = True
 
     def set_layout(self, layout="us", model="pc105", variant="", options="") -> bool:
         if layout in self.refused:
@@ -282,6 +286,13 @@ class WaylandKeymapInstallTest(unittest.TestCase):
         manager, _ = self.make_manager(layout="")
         manager.device = None
         self.connect(manager, "client-1", {"layout": "de"})
+
+    def test_cleanup(self):
+        # the device must not use the compositor's seat after this:
+        manager, device = self.make_manager()
+        self.assertFalse(device.cleaned)
+        manager.cleanup()
+        self.assertTrue(device.cleaned)
 
 
 def main():
