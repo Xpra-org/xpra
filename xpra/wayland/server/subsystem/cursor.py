@@ -6,7 +6,7 @@
 from typing import Any
 
 from xpra.codecs.image import ImageWrapper
-from xpra.codecs.argb.argb import unpremultiply_argb
+from xpra.codecs.argb.argb import bgra_to_rgba, rgbx_to_rgba, unpremultiply_argb
 from xpra.server.source.cursor import CursorsConnection
 from xpra.server.subsystem.cursor import CursorManager
 from xpra.log import Logger
@@ -109,27 +109,17 @@ class WaylandCursorManager(CursorManager):
             rowstride = rowstride[0]
         rowstride = int(rowstride)
         pixels = memoryview(image.get_plane(0)).cast("B")
-        if pixel_format == "RGBA" and rowstride == width * 4:
-            rgba = pixels
-        else:
-            rgba_buffer = bytearray(width * height * 4)
-            for y in range(height):
-                src = y * rowstride
-                dst = y * width * 4
-                for x in range(width):
-                    si = src + x * 4
-                    di = dst + x * 4
-                    if pixel_format == "BGRA":
-                        rgba_buffer[di] = pixels[si + 2]
-                        rgba_buffer[di + 1] = pixels[si + 1]
-                        rgba_buffer[di + 2] = pixels[si]
-                        rgba_buffer[di + 3] = pixels[si + 3]
-                    else:
-                        rgba_buffer[di:di + 4] = pixels[si:si + 4]
-            rgba = rgba_buffer
+        if rowstride != width * 4:
+            pixels = b"".join(pixels[y * rowstride:y * rowstride + width * 4] for y in range(height))
+        # this must be fast: applications can use large cursors, and animate them
+        if pixel_format in ("BGRA", "BGRX"):
+            pixels = bgra_to_rgba(pixels)
+        if pixel_format in ("BGRX", "RGBX"):
+            # the `X` byte is undefined, these cursors are opaque:
+            pixels = rgbx_to_rgba(pixels)
         # wayland buffers use premultiplied alpha, we send straight alpha
         # (this gives us a writable memoryview, which cannot be hashed)
-        rgba = unpremultiply_argb(rgba)
+        rgba = unpremultiply_argb(pixels)
         hotspot_x = max(0, min(hotspot_x, width - 1))
         hotspot_y = max(0, min(hotspot_y, height - 1))
         return 0, 0, width, height, hotspot_x, hotspot_y, serial, rgba, "wayland"
