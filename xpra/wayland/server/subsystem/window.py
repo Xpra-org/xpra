@@ -505,6 +505,11 @@ class WaylandWindowServer(WindowServer):
         surface = self.get_surface(wid)
         if not (window and surface):
             return
+        if self.is_readonly(proto):
+            # don't resize the window, but this client still needs to be sent its contents:
+            self.suspend_window(proto, wid, False)
+            self.refresh_window(window)
+            return
         w, h = check_geometry((0, 0, packet.get_u16(4), packet.get_u16(5)))[2:]
         cp = packet.get_dict(6) if len(packet) >= 7 else {}
         cp["event"] = "map"
@@ -513,7 +518,34 @@ class WaylandWindowServer(WindowServer):
         self.server.compositor.flush()
         # Flushing dispatches Wayland events, including this window's destruction.
         if self.get_window(wid) is window:
+            self.suspend_window(proto, wid, False)
             self.refresh_window(window)
+
+    def _process_unmap(self, proto, packet: Packet) -> None:
+        # nothing hides a toplevel here: the application keeps drawing it,
+        # but there is no point in sending the pixels to a client which does not show them.
+        # (the frame timeout still answers the application, see `FrameCallbackModel`)
+        self.suspend_window(proto, packet.get_wid(), True)
+
+    def suspend_window(self, proto, wid: int, suspend: bool) -> None:
+        ss = self.get_server_source(proto)
+        if not isinstance(ss, WindowsConnection):
+            return
+        # clients also unmap the windows which have already been destroyed:
+        ws = ss.window_sources.get(wid)
+        if ws and ws.suspended and not suspend and not self.is_readonly(proto):
+            # its application may have minimized it, and iconic windows are only updated once per second.
+            # (when the client had not unmapped it, this may be an older `window-map`
+            # sent before the client was told to minimize it)
+            ws.window._updateprop("iconic", False)
+        # the subsurfaces have their own sources, which paint into this window:
+        subsurfaces = tuple(sub_ws for sub_ws in ss.subsurface_sources.values() if sub_ws.parent_wid == wid)
+        for source in ((ws, ) if ws else ()) + subsurfaces:
+            if source.suspended != suspend:
+                if suspend:
+                    source.suspend()
+                else:
+                    source.resume()
 
     def do_process_window_configure(self, proto, wid, config: typedict) -> None:
         window = self.get_window(wid)

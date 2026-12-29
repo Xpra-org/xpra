@@ -139,11 +139,11 @@ class WindowsConnection(StubClientConnection):
             ws.video_context_clean()
 
     def suspend_window_sources(self) -> None:
-        for ws in self.window_sources.values():
+        for ws in (*self.window_sources.values(), *self.subsurface_sources.values()):
             ws.suspend()
 
     def resume_window_sources(self) -> None:
-        for ws in self.window_sources.values():
+        for ws in (*self.window_sources.values(), *self.subsurface_sources.values()):
             ws.resume()
 
     def go_idle(self) -> None:
@@ -769,6 +769,9 @@ class WindowsConnection(StubClientConnection):
             native_width=native_width, native_height=native_height,
         )
         self.subsurface_sources[wid] = ws
+        if parent := self.window_sources.get(parent_wid):
+            # ie: the client has minimized the window
+            ws.suspended = parent.suspended
         ws.init_encoders()
         return ws
 
