@@ -299,7 +299,9 @@ def do_get_xpra_command() -> list[str]:
     # try to use the same "xpra" executable that launched this server,
     # whilst also preserving the python interpreter version:
     if sys.argv and sys.argv[0].lower().endswith("/xpra"):
+        from xpra.platform.paths import get_python_flags
+        python = "python%i.%i" % (sys.version_info.major, sys.version_info.minor)
         if sys.executable and sys.executable.find("python") >= 0:
-            return [sys.executable, sys.argv[0]]
-        return ["python%i.%i" % (sys.version_info.major, sys.version_info.minor), sys.argv[0]]
+            python = sys.executable
+        return [python] + get_python_flags() + [sys.argv[0]]
     return ["xpra"]
