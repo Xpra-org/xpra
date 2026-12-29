@@ -16,6 +16,7 @@ from xpra.util.str_fn import csv, repr_ellipsized, hexstr
 from xpra.util.env import envint, envbool, get_exec_env
 from xpra.net.bytestreams import TwoFileConnection
 from xpra.net.common import ConnectionClosedException, Packet, PacketElement
+from xpra.net.constants import MAX_PACKET_SIZE
 from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.packet_type import CONNECTION_LOST, GIBBERISH
 from xpra.common import noop
@@ -175,6 +176,8 @@ class SubprocessCallee:
         conn.timeout = 0
         protocol = SocketProtocol(conn, self.process_packet, get_packet_cb=self.get_packet)
         setup_fastencoder_nocompression(protocol)
+        # there is no `hello` to raise this limit later:
+        protocol.max_packet_size = MAX_PACKET_SIZE
         protocol.large_packets = self.large_packets
         return protocol
 
@@ -352,6 +355,8 @@ class SubprocessCaller(SignalEmitter):
         conn.timeout = 0
         protocol = SocketProtocol(conn, self.process_packet, get_packet_cb=self.get_packet)
         setup_fastencoder_nocompression(protocol)
+        # there is no `hello` to raise this limit later:
+        protocol.max_packet_size = MAX_PACKET_SIZE
         protocol.large_packets = self.large_packets
         return protocol
 

@@ -4,8 +4,12 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
+import tempfile
 import unittest
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 from queue import SimpleQueue
 from collections.abc import Callable
 
@@ -14,6 +18,7 @@ from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.subprocess_wrapper import SubprocessCaller, SubprocessCallee
 from xpra.net.bytestreams import Connection
 from xpra.net.common import Packet
+from xpra.net.constants import MAX_PACKET_SIZE
 from xpra.os_util import gi_import
 from xpra.log import Logger
 
@@ -188,6 +193,23 @@ class SubprocessWrapperTest(unittest.TestCase):
         log("rss=%s, timeout=%s", rss, self.timeout)
         assert rss == signal_string, "expected signal string '%s' but got '%s'" % (signal_string, rss)
         assert self.timeout is False, "the test did not exit cleanly (not received the 'end' packet?)"
+
+    def test_large_packets(self) -> None:
+        # there is no `hello` to raise the initial limits, which are lower without backwards compatibility:
+        with patch("xpra.net.protocol.socket_handler.BACKWARDS_COMPATIBLE", False), \
+                tempfile.TemporaryDirectory() as tmpdir, \
+                open(os.devnull, "rb") as stdout, open(os.devnull, "wb") as stdin:
+            caller = SubprocessCaller()
+            caller.process = SimpleNamespace(stdin=stdin, stdout=stdout)
+            input_filename = os.path.join(tmpdir, "input")
+            with open(input_filename, "wb"):
+                pass
+            callee = SubprocessCallee(input_filename, os.path.join(tmpdir, "output"))
+            for wrapper in (caller, callee):
+                with self.subTest(wrapper=type(wrapper).__name__):
+                    self.assertEqual(wrapper.make_protocol().max_packet_size, MAX_PACKET_SIZE)
+            callee._input.close()
+            callee._output.close()
 
 
 def main():
