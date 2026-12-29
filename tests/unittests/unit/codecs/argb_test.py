@@ -4,6 +4,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import re
 import unittest
 from struct import pack
 from time import monotonic
@@ -84,6 +85,25 @@ class ARGBTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             get_plane_range(b"\0", 2, 2, 1)
         self.assertEqual(get_plane_range(b"\x02\xfe", 2, 2, 1), (2, 254))
+
+    def test_bit_to_rectangles(self):
+        def check(*rows: str) -> None:
+            w = len(rows[0])
+            stride = (w + 7) // 8
+            data = b"".join(int(row.ljust(stride * 8, "0"), 2).to_bytes(stride, "big") for row in rows)
+            # one rectangle for each run of pixels:
+            expected = [(run.start(), y, len(run.group()), 1) for y, row in enumerate(rows) for run in re.finditer("1+", row)]
+            with self.subTest(rows=rows):
+                self.assertEqual(bit_to_rectangles(data, w, len(rows)), expected)
+
+        # a single pixel must not be repeated in the bytes that follow:
+        check("100000000000000000000000")
+        check("0111111111111110", "0000000111111111")
+        for value in range(256):
+            row = f"{value:08b}"
+            check(row + "00000000", row + "00000001", row + "11000011")
+            check(row + "1")
+            check(row[:5])
 
     def test_r210data_to_rgbx(self):
         cmp((0xff, 0xfe, 0x7f, 0x7e),
