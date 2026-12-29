@@ -268,6 +268,12 @@ class Encodings(StubClientSubsystem):
         vh = getVideoHelper()
         vh.set_modules(video_decoders=video_decoders, csc_modules=self.csc_modules)
         vh.init()
+        # not requested with `--video=no`, or when only using picture encodings:
+        video_requested = self.video_decoders and "none" not in self.video_decoders and set(STREAM_ENCODINGS) & set(ae)
+        if video_requested and not vh.get_decodings():
+            log.warn("Warning: video is enabled but no video decoders could be loaded")
+            log.warn(" the server will only be able to use picture encodings")
+            log.warn(" use `-d codec,video` for more details")
 
     def cleanup(self) -> None:
         with log.trap_error("Error during video helper cleanup"):

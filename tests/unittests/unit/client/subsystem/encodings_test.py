@@ -5,8 +5,10 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from xpra.common import noop
 from xpra.util.objects import AdHocStruct
 from xpra.client.subsystem import encoding
 from unit.test_util import silence_error
@@ -95,6 +97,26 @@ class EncodingClientTest(ClientMixinTest):
         for s in (-2, 101):
             m.min_speed = s
             f(m.send_min_speed, "should not be able to send invalid min-speed %i" % s)
+
+    def test_missing_video_decoders_warning(self):
+        def get_warnings(video_decoders=("all", ), encodings=("h264", "png"), decodings=()) -> int:
+            client = encoding.Encodings()
+            client.allowed_encodings = encodings
+            client.video_decoders = video_decoders
+            helper = SimpleNamespace(set_modules=lambda **kwargs: None, init=noop, get_decodings=lambda: decodings)
+            with patch.object(encoding, "load_codec"), \
+                 patch.object(encoding, "getVideoHelper", return_value=helper), \
+                 patch.object(encoding, "log") as log:
+                client.do_load_all_codecs()
+            return log.warn.call_count
+
+        self.assertGreater(get_warnings(), 0)
+        self.assertGreater(get_warnings(video_decoders=("vpx", )), 0)
+        self.assertEqual(get_warnings(decodings=("h264", )), 0)
+        # video is not enabled:
+        self.assertEqual(get_warnings(video_decoders=("none", )), 0)
+        self.assertEqual(get_warnings(video_decoders=()), 0)
+        self.assertEqual(get_warnings(encodings=("png", "jpeg", "rgb24")), 0)
 
 
 def main():
