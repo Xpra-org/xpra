@@ -136,6 +136,7 @@ class ServerBase(ServerCore):
         # before invoking do_cleanup; we just emit the server event here.
         self.server_event("exit")
         log("do_cleanup()")
+        super().do_cleanup()
 
     # Display-subsystem hooks that variant servers may override. The
     # DisplayManager subsystem calls these via `self.server.X(...)` so

@@ -581,6 +581,22 @@ class TestServerCore(unittest.TestCase):
         stop_asyncio_loop.assert_called_once_with()
         reaper_cleanup.assert_called_once_with()
 
+    def test_cleanup_waits_for_disconnect_packets(self):
+        for server_class in (ServerCore, ServerBase):
+            with self.subTest(server_class=server_class.__name__):
+                server = server_class.__new__(server_class)
+                calls = Mock()
+                network = Mock(spec=("cleanup", "cancel_touch_timer", "cleanup_all_protocols", "cleanup_sockets"))
+                calls.attach_mock(network, "network")
+                server.subsystems = {"network": network}
+                server.server_event = Mock()
+                # the write threads run while the main thread sleeps:
+                with patch("xpra.server.core.sleep", calls.sleep), patch("xpra.server.core.stop_asyncio_loop"):
+                    server.cleanup()
+                self.assertEqual(calls.mock_calls[-3:], [
+                    call.network.cleanup_all_protocols(), call.sleep(0.1), call.network.cleanup_sockets(),
+                ])
+
     def test_client_lifecycle_hooks_without_subsystems(self):
         server = ServerCore.__new__(ServerCore)
         server.subsystems = {}
