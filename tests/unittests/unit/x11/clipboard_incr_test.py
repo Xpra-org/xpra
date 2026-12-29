@@ -49,6 +49,12 @@ SELECTION = sys.argv[1]
 BIG = "BIGTARGET"
 SMALL = "SMALLTARGET"
 CHUNKS = [b"first-half-", b"second-half"]
+# bigger than the 4MB we used to read from each property:
+LARGE = "LARGETARGET"
+LARGE_DATA = bytes(range(256)) * (5 * 4096)
+LARGE_INCR = "LARGEINCRTARGET"
+LARGE_CHUNKS = [LARGE_DATA, LARGE_DATA[::-1]]
+INCR_CHUNKS = {BIG: CHUNKS, LARGE_INCR: LARGE_CHUNKS}
 X11Window = X11WindowBindings()
 failures = []
 
@@ -76,11 +82,13 @@ class Owner(GObject.GObject):
         with xsync:
             if target == "TARGETS":
                 X11Window.XChangeProperty(event.requestor, prop, *targets_reply)
-            elif target == BIG:
-                total = sum(len(chunk) for chunk in CHUNKS)
+            elif chunks := INCR_CHUNKS.get(target):
+                total = sum(len(chunk) for chunk in chunks)
                 # an empty chunk terminates the transfer:
-                self.incr[prop] = list(CHUNKS) + [b""]
+                self.incr[prop] = list(chunks) + [b""]
                 X11Window.XChangeProperty(event.requestor, prop, "INCR", 32, struct.pack("@L", total))
+            elif target == LARGE:
+                X11Window.XChangeProperty(event.requestor, prop, "STRING", 8, LARGE_DATA)
             else:
                 X11Window.XChangeProperty(event.requestor, prop, "STRING", 8, b"small-value")
             X11Window.sendSelectionNotify(event.requestor, event.selection, target, prop, event.time)
@@ -90,7 +98,7 @@ class Owner(GObject.GObject):
         if not chunks:
             return
         with xswallow:
-            X11Window.GetWindowPropertyType(event.window, event.atom, False)
+            X11Window.GetWindowPropertyType(event.window, event.atom, True)
             # still there: this notification is our own write, not the acknowledgement
             return
         with xsync:
@@ -138,6 +146,28 @@ check("small", small == [("STRING", 8, b"small-value")],
       "the single-property conversion got %r" % (small, ))
 check("big", big == [("STRING", 8, b"".join(CHUNKS))],
       "the incremental conversion got %r" % (big, ))
+
+# large properties must not be truncated,
+# and the ones which are too big must be refused without waiting for the timeout:
+from xpra.x11.selection import proxy as proxy_module
+proxy_module.CONVERT_TIMEOUT = proxy_module.INCR_TIMEOUT = 10 * 1000
+max_size = proxy_module.MAX_CLIPBOARD_PACKET_SIZE
+for limit, large, large_incr in (
+    (max_size, ("STRING", 8, LARGE_DATA), ("STRING", 8, b"".join(LARGE_CHUNKS))),
+    (len(LARGE_DATA), ("STRING", 8, LARGE_DATA), ("STRING", 8, b"".join(LARGE_CHUNKS))),
+    (len(LARGE_DATA) - 4, ("", 0, b""), ("", 0, b"")),
+):
+    proxy_module.MAX_CLIPBOARD_PACKET_SIZE = limit
+    for target, expected in ((LARGE, large), (LARGE_INCR, large_incr)):
+        replies = []
+        proxy.get_contents(target, lambda *args: replies.append(args))
+        pump(lambda: bool(replies))
+        summary = [(dtype, dformat, len(data)) for dtype, dformat, data in replies]
+        check("large", replies == [expected], "limit %i: %s gave %s" % (limit, target, summary))
+        check("large", not proxy.incr_transfers, "limit %i: %s left a transfer behind" % (limit, target))
+        # don't let the rest of an abandoned transfer interfere:
+        owner.incr.clear()
+proxy_module.MAX_CLIPBOARD_PACKET_SIZE = max_size
 
 # targets lists with the right and the wrong types, 31 is `XA_STRING`:
 for reply, expected in (

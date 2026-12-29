@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from xpra.util.env import envbool
 from xpra.os_util import gi_import
 from xpra.clipboard.common import ClipboardCallback, env_timeout
+from xpra.clipboard.core import MAX_CLIPBOARD_PACKET_SIZE
 from xpra.clipboard.targets import must_discard_extra, must_discard, TEXT_TARGETS
 from xpra.clipboard.proxy import ClipboardProxyCore, filter_data
 from xpra.util.env import first_time
@@ -18,7 +19,7 @@ from xpra.util.gobject import one_arg_signal, n_arg_signal
 from xpra.util.str_fn import Ellipsizer, bytestostr, csv, memoryview_to_bytes
 from xpra.x11.selection.common import xatoms_to_strings, strings_to_xatoms
 from xpra.x11.bindings.core import constants
-from xpra.x11.bindings.window import PropertyError, X11WindowBindings
+from xpra.x11.bindings.window import PropertyError, PropertyOverflow, X11WindowBindings
 from xpra.x11.common import X11Event
 from xpra.x11.error import xsync, XError
 from xpra.x11.info import get_wininfo, WinInfo
@@ -37,7 +38,6 @@ X11Window = X11WindowBindings()
 CurrentTime: Final[int] = constants["CurrentTime"]
 StructureNotifyMask: Final[int] = constants["StructureNotifyMask"]
 
-MAX_DATA_SIZE: int = 4 * 1024 * 1024
 RECLAIM = envbool("XPRA_CLIPBOARD_RECLAIM", True)
 BLOCKLISTED_CLIPBOARD_CLIENTS: list[str] = os.environ.get(
     "XPRA_BLOCKLISTED_CLIPBOARD_CLIENTS",
@@ -607,7 +607,10 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
         try:
             with xsync:
                 dtype, dformat = X11Window.GetWindowPropertyType(self.xid, atom, True)
-                data = X11Window.XGetWindowProperty(self.xid, atom, dtype, buffer_size=MAX_DATA_SIZE, incr=True)
+                # owners can place many megabytes in a single property, or in each incremental chunk,
+                # there is no point in reading more than we can send to the peer,
+                # and this raises `PropertyOverflow` rather than returning truncated data:
+                data = X11Window.XGetWindowProperty(self.xid, atom, dtype, buffer_size=MAX_CLIPBOARD_PACKET_SIZE)
                 # all the code below deals with INCRemental transfers:
                 if dtype == "INCR" and incr is None:
                     # start of an incremental transfer, extract the size
@@ -641,6 +644,13 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
                     self.cancel_incr_transfer(atom)
                     self.got_local_contents(target, dtype, dformat, data)
                     return
+        except PropertyOverflow as e:
+            log("do_property_notify() property %r is too big", atom, exc_info=True)
+            log.warn("Warning: %s selection data for %r is too big", self._selection, target)
+            log.warn(" %s", e)
+            self.cancel_incr_transfer(atom)
+            self.fail_local_requests(target)
+            return
         except PropertyError:
             log("do_property_notify() property '%s' is gone?", atom, exc_info=True)
             return
@@ -687,7 +697,9 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
         if incr := self.incr_transfers.pop(atom, None):
             incr.timer = 0
         # the data is never going to arrive, so don't leave the requests waiting for it:
-        target = atom.split("-", 1)[1]
+        self.fail_local_requests(atom.split("-", 1)[1])
+
+    def fail_local_requests(self, target: str) -> None:
         for timer, got_contents, _request_time in self.local_requests.pop(target, {}).values():
             GLib.source_remove(timer)
             self.no_contents(target, got_contents)
