@@ -15,7 +15,8 @@ from libc.stdlib cimport calloc, free, malloc
 from libc.string cimport memcpy
 from cpython.ref cimport Py_INCREF, Py_DECREF
 
-from xpra.clipboard.common import ClipboardCallback
+from xpra.clipboard.common import ClipboardCallback, env_timeout
+from xpra.clipboard.core import MAX_CLIPBOARD_PACKET_SIZE
 from xpra.clipboard.proxy import ClipboardProxyCore
 from xpra.clipboard.timeout import ClipboardTimeoutHelper
 from xpra.os_util import gi_import
@@ -46,6 +47,8 @@ log = Logger("wayland", "clipboard")
 WAYLAND_CLIPBOARDS = ("CLIPBOARD", "PRIMARY")
 ORIGIN_MIME_TYPE = "application/x-xpra-clipboard-origin"
 MAX_ORIGIN_SIZE = 64
+# how long to wait for the application to send us more data:
+READ_TIMEOUT = env_timeout("READ", 1000)
 
 
 cdef wlr_data_source_impl DATA_SOURCE_IMPL
@@ -376,13 +379,8 @@ class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
 
     def cleanup(self) -> None:
         super().cleanup()
-        for rfd, (_, source_id, _) in tuple(self.pending_reads.items()):
-            self.pending_reads.pop(rfd, None)
-            GLib.source_remove(source_id)
-            try:
-                os.close(rfd)
-            except OSError:
-                pass
+        for rfd in tuple(self.pending_reads):
+            self.stop_reading(rfd)
         for fds in tuple(self.pending_writes.values()):
             for fd in fds:
                 try:
@@ -490,20 +488,38 @@ class WaylandPrimaryClipboardProxy(ClipboardProxyCore, GObject.GObject):
                     return True
                 if chunk:
                     data.extend(chunk)
+                    if len(data) > MAX_CLIPBOARD_PACKET_SIZE:
+                        return failed("more than %i bytes" % MAX_CLIPBOARD_PACKET_SIZE)
+                    watch, timer = self.pending_reads[fd]
+                    GLib.source_remove(timer)
+                    self.pending_reads[fd] = (watch, GLib.timeout_add(READ_TIMEOUT, timeout))
                     return True
-            self.pending_reads.pop(fd, None)
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+            self.stop_reading(fd)
             got_contents(target, 8, bytes(data))
             return False
 
-        source_id = GLib.io_add_watch(rfd, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, io_callback)
-        self.pending_reads[rfd] = (data, source_id, got_contents)
+        def timeout():
+            return failed("no data for %ims" % READ_TIMEOUT)
+
+        def failed(reason: str):
+            log.warn("Warning: failed to read the %s contents", self._selection)
+            log.warn(" as %r: %s", target, reason)
+            self.stop_reading(rfd)
+            got_contents(target, 0, b"")
+            return False
+
+        self.pending_reads[rfd] = (
+            GLib.io_add_watch(rfd, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, io_callback),
+            GLib.timeout_add(READ_TIMEOUT, timeout),
+        )
         # this closes `wfd`: we must not do it again,
         # another thread may already be using the same file descriptor number
         self.selection_api.send_source(source_ptr, target, wfd)
+
+    def stop_reading(self, rfd: int) -> None:
+        for source_id in self.pending_reads.pop(rfd):
+            GLib.source_remove(source_id)
+        os.close(rfd)
 
     def got_token(self, targets, target_data=None, claim=True, _synchronous_client=False) -> None:
         self.cancel_emit_token()

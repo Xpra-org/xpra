@@ -7,6 +7,7 @@
 import os
 import unittest
 from time import monotonic, sleep
+from unittest.mock import patch
 
 from xpra.os_util import gi_import
 
@@ -181,6 +182,63 @@ class WaylandClipboardTokenTest(unittest.TestCase):
             # we only get to the end of the file once the other end is closed:
             self.assertTrue(spin_until(read_all))
             self.assertEqual(received, contents)
+
+    def get_contents(self, write) -> list[tuple]:
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server import clipboard
+        helper, _ = self.make_helper()
+        proxy = helper._clipboard_proxies["CLIPBOARD"]
+        proxy.selection_changed(1)
+        contents = []
+        with patch.object(clipboard, "READ_TIMEOUT", 100), patch.object(clipboard, "MAX_CLIPBOARD_PACKET_SIZE", 200000):
+            proxy.get_contents("text/plain", lambda *args: contents.append(args))
+            _, _, fd = proxy.selection_api.reads[0]
+            write(fd, contents)
+        self.assertEqual(proxy.pending_reads, {})
+        # our end of the pipe is closed:
+        with self.assertRaises(BrokenPipeError):
+            os.write(fd, b"1")
+        os.close(fd)
+        return contents
+
+    def test_application_which_does_not_answer(self):
+        def write(fd: int, contents: list) -> None:
+            os.write(fd, b"partial")
+            self.assertTrue(spin_until(lambda: contents))
+        self.assertEqual(self.get_contents(write), [("text/plain", 0, b"")])
+
+    def test_application_which_sends_too_much(self):
+        def write(fd: int, contents: list) -> None:
+            os.set_blocking(fd, False)
+
+            def full() -> bool:
+                try:
+                    os.write(fd, b"0" * 65536)
+                except BlockingIOError:
+                    pass
+                except BrokenPipeError:
+                    self.assertTrue(contents)
+                return bool(contents)
+            self.assertTrue(spin_until(full))
+        self.assertEqual(self.get_contents(write), [("text/plain", 0, b"")])
+
+    def test_slow_application(self):
+        # each chunk of data gives it more time:
+        helper, _ = self.make_helper()
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server import clipboard
+        proxy = helper._clipboard_proxies["CLIPBOARD"]
+        proxy.selection_changed(1)
+        contents = []
+        with patch.object(clipboard, "READ_TIMEOUT", 300):
+            proxy.get_contents("text/plain", lambda *args: contents.append(args))
+            _, _, fd = proxy.selection_api.reads[0]
+            for _ in range(5):
+                os.write(fd, b"1")
+                self.assertFalse(spin_until(lambda: contents, 0.1))
+            os.close(fd)
+            self.assertTrue(spin_until(lambda: contents))
+        self.assertEqual(contents, [("text/plain", 8, b"1" * 5)])
 
     def test_cleanup_with_a_stuck_reader(self):
         helper, _ = self.make_helper()
