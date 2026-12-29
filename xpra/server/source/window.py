@@ -858,7 +858,7 @@ class WindowsConnection(StubClientConnection):
         self.share_draw_sequence(ws, wid)
         if len(self.get_painting_sources(wid)) > 1:
             # the subsurfaces were created first
-            ws.disable_scrolling()
+            ws.subsurface_added()
         if len(self.window_sources) > 1:
             # re-distribute bandwidth:
             may_update_bandwidth_limits(self)
@@ -912,7 +912,7 @@ class WindowsConnection(StubClientConnection):
         if parent := self.window_sources.get(parent_wid):
             # ie: the client has minimized the window
             ws.suspended = parent.suspended
-            parent.disable_scrolling()
+            parent.subsurface_added()
         # re-distribute bandwidth:
         may_update_bandwidth_limits(self)
         ws.init_encoders()

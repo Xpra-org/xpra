@@ -384,7 +384,7 @@ class NonVideoEncodingsTest(unittest.TestCase):
         source._encoders = {"h264": source.video_encode, "webp": Mock(), "rgb24": Mock()}
         source.full_csc_modes = typedict()
         source.supports_transparency = True
-        source.scrolling_disabled = False
+        source.has_subsurfaces = False
         source._csc_encoder = source._video_encoder = None
         source.common_encodings = ()
         excluded = []

@@ -197,7 +197,7 @@ class WindowVideoSource(WindowSource):
 
     def __init__(self, *args):
         self.supports_scrolling: bool = False
-        self.scrolling_disabled: bool = False
+        self.has_subsurfaces: bool = False
         # this will call init_vars():
         super().__init__(*args)
         self.scroll_min_percent: int = capr(self.encoding_options.intget("scrolling.min-percent", SCROLL_MIN_PERCENT))
@@ -452,25 +452,28 @@ class WindowVideoSource(WindowSource):
         if encoder_name != "enc_nvjpeg" and encoding in EDGE_ENCODING_ORDER:
             self.video_fallback_encodings.setdefault(encoding, []).insert(0, encode_fn)
 
-    def disable_scrolling(self) -> None:
+    def subsurface_added(self) -> None:
         """
-        For the windows which have subsurfaces: `scroll` moves the pixels that the client is showing,
-        which would include those of the subsurfaces.
+        The client has a single image and a single video decoder for each window, which the subsurfaces also use:
+        * `scroll` would also move the pixels of the subsurfaces
+        * the video decoder is left to the subsurfaces, it cannot decode more than one stream
         This is permanent, as the client can still be showing the subsurfaces after they have been removed.
         """
-        if self.scrolling_disabled:
+        if self.has_subsurfaces:
             return
-        scrolllog("disable_scrolling() wid=%#x, supports_scrolling=%s", self.wid, self.supports_scrolling)
-        self.scrolling_disabled = True
-        if self.supports_scrolling:
+        log("subsurface_added() wid=%#x, encoding=%s, supports_scrolling=%s, common_video_encodings=%s",
+            self.wid, self.encoding, self.supports_scrolling, self.common_video_encodings)
+        self.has_subsurfaces = True
+        if self.common_encodings:
             self.update_encoding_selection(self.encoding)
+            self.video_context_clean()
 
     def update_encoding_selection(self, encoding="", exclude=None, init=False) -> None:
         # override so we don't use encodings that don't have valid csc modes:
         log("wvs.update_encoding_selection(%s, %s, %s) full_csc_modes=%s", encoding, exclude, init, self.full_csc_modes)
         if exclude is None:
             exclude = []
-        if self.scrolling_disabled:
+        if self.has_subsurfaces:
             exclude.append("scroll")
         videolog(f"encoding={encoding}, video_encodings={self.video_encodings}, core_encodings={self.core_encodings}")
         # a client that does not supply csc modes for any encoding does not handle video at all,
@@ -481,6 +484,11 @@ class WindowVideoSource(WindowSource):
             if x not in self.core_encodings:
                 log("video encoding %s not in core encodings", x)
                 exclude.append(x)
+                continue
+            if self.has_subsurfaces:
+                # "jpeg" or "webp" can still be used with the picture encoders:
+                if self._encoders.get(x) in (None, self.video_encode):
+                    exclude.append(x)
                 continue
             csc_modes = self.full_csc_modes.strtupleget(x)
             if not csc_modes and not init:
@@ -506,6 +514,8 @@ class WindowVideoSource(WindowSource):
         self.common_video_encodings = preforder(common_video)
         videolog("update_encoding_selection: common_video_encodings=%s, csc_encoder=%s, video_encoder=%s",
                  self.common_video_encodings, self._csc_encoder, self._video_encoder)
+        if self.has_subsurfaces and (encoding == "stream" or encoding in exclude):
+            encoding = "auto"
         if encoding in ("stream", "auto", "grayscale"):
             vh = self.video_helper
             if encoding in ("auto", "stream") and (set(self.content_types) & set(STREAM_CONTENT_TYPES)) and vh:

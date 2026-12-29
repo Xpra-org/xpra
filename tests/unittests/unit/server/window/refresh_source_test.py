@@ -165,7 +165,7 @@ class RefreshSourceTest(unittest.TestCase):
 
     def make_scrolling_source(self, source_type):
         source = self.make_source(source_type)
-        source.scrolling_disabled = source.supports_scrolling = False
+        source.has_subsurfaces = source.supports_scrolling = False
         source._mmap = None
         source.supports_transparency = False
         source.client_refresh_encodings = ()
@@ -179,18 +179,49 @@ class RefreshSourceTest(unittest.TestCase):
     def test_windows_with_subsurfaces_do_not_scroll(self):
         # pylint: disable=import-outside-toplevel
         from xpra.server.window.video_compress import WindowVideoSource
-        for selected, expected in (("auto", "auto"), ("webp", "webp"), ("scroll", "webp")):
+        for selected, expected in (("auto", "auto"), ("webp", "webp"), ("scroll", "auto")):
             source = self.make_scrolling_source(WindowVideoSource)
+            source.video_context_clean = Mock()
             source.update_encoding_selection(selected)
             self.assertTrue(source.supports_scrolling)
             self.assertEqual(source.encoding, selected)
-            source.disable_scrolling()
+            source.subsurface_added()
             # ie: the client sends new properties:
             for _ in range(2):
                 self.assertFalse(source.supports_scrolling)
                 self.assertNotIn("scroll", source.common_encodings)
                 self.assertEqual(source.encoding, expected)
                 source.update_encoding_selection(source.encoding)
+
+    def test_windows_with_subsurfaces_do_not_use_video(self):
+        # the client has a single video decoder for the window and its subsurfaces
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
+        from xpra.server.window.video_compress import WindowVideoSource
+        picture = Mock()
+        for source_type in (WindowVideoSource, SubsurfaceWindowSource):
+            for selected, expected in (
+                ("auto", "auto"), ("webp", "webp"), ("grayscale", "grayscale"), ("h264", "auto"), ("stream", "auto"),
+            ):
+                source = self.make_scrolling_source(source_type)
+                source.video_context_clean = Mock()
+                source.video_encodings = ("h264", "webp")
+                source.core_encodings = ("h264", "webp", "png")
+                source._encoders = {"h264": source.video_encode, "webp": picture, "png": picture}
+                source.full_csc_modes = typedict({"h264": ("YUV420P", ), "webp": ("BGRX", )})
+                source.update_encoding_selection(selected)
+                self.assertEqual(source.encoding, selected)
+                self.assertIn("h264", source.common_video_encodings)
+                if source_type == SubsurfaceWindowSource:
+                    # these are still allowed to use it
+                    continue
+                source.subsurface_added()
+                source.video_context_clean.assert_called_once_with()
+                self.assertEqual(source.encoding, expected)
+                self.assertFalse(source.common_video_encodings)
+                self.assertEqual(set(source.common_encodings), {"webp", "png"})
+                source.subsurface_added()
+                source.video_context_clean.assert_called_once_with()
 
     def test_subsurfaces_do_not_scroll(self):
         # pylint: disable=import-outside-toplevel
