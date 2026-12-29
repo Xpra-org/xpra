@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from threading import Thread
 from time import monotonic
 
 from xpra.net.common import Packet
@@ -91,6 +92,32 @@ class InputMixinTest(ServerMixinTest):
             self.assertEqual(log.global_logging_handler, saved)
         finally:
             log.set_global_logging_handler(saved)
+
+    def test_messages_from_other_threads(self) -> None:
+        sent = []
+        server = FakeServerBase()
+        manager = logging.LoggingManager(server)
+        manager.clients = {"client1": 0}
+
+        def log_message(message: str) -> None:
+            manager.remote_logging_handler(None, 20, message)
+
+        def send(_packet_type: str, _level: int, data, _dtime: int) -> None:
+            sent.append(data)
+            if data == "first":
+                # this would cause a loop:
+                log_message("nested")
+                # but messages from other threads must not be lost:
+                thread = Thread(target=log_message, args=("other",))
+                thread.start()
+                thread.join()
+
+        source = AdHocStruct()
+        source.send = send
+        server.get_server_source = lambda _proto: source
+        log_message("first")
+        log_message("last")
+        self.assertEqual(sent, ["first", "other", "last"])
 
     def test_invalid(self) -> None:
         class FakeServer(FakeServerBase):

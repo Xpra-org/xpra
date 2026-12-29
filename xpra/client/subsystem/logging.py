@@ -14,6 +14,7 @@ from xpra.common import noop
 from xpra.net.packet_type import LOGGING_CONTROL, LOGGING_EVENT
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, repr_ellipsized, single_line
+from xpra.util.thread import ThreadFlag
 from xpra.client.base.stub import StubClientSubsystem
 from xpra.net.common import Packet, LOG_PACKET_TYPE, FULL_INFO, packet_handler
 from xpra.log import Logger, set_global_logging_handler, get_info
@@ -36,7 +37,8 @@ class LoggingClient(StubClientSubsystem):
     def __init__(self, client=None):
         StubClientSubsystem.__init__(self, client)
         self.remote_logging = "no"
-        self.in_remote_logging = False
+        # per thread, so that we don't lose the messages from the other threads:
+        self.in_remote_logging = ThreadFlag()
         self.local_logging = noop
         self.logging_lock = Lock()
         self.log_both = False
@@ -121,9 +123,9 @@ class LoggingClient(StubClientSubsystem):
 
     def remote_logging_handler(self, logger_log, level: int, msg: str, *args, **kwargs) -> None:
         # prevent loops (if our send call ends up firing another logging call):
-        if self.in_remote_logging:
+        if self.in_remote_logging.active:
             return
-        self.in_remote_logging = True
+        self.in_remote_logging.active = True
         ll = self.local_logging
 
         def local_warn(*warn_args) -> None:
@@ -193,4 +195,4 @@ class LoggingClient(StubClientSubsystem):
             except Exception:
                 pass
         finally:
-            self.in_remote_logging = False
+            self.in_remote_logging.active = False

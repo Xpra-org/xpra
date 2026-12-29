@@ -26,6 +26,13 @@ UI_THREAD_CHECK = envbool("XPRA_UI_THREAD_CHECK", True)
 THREAD_START_HOOKS: list[Callable[[], None]] = []
 
 
+class ThreadFlag(threading.local):
+    """
+    A flag which each thread sets and sees independently of the others
+    """
+    active = False
+
+
 def add_thread_start_hook(hook: Callable[[], None]) -> None:
     if hook not in THREAD_START_HOOKS:
         THREAD_START_HOOKS.append(hook)

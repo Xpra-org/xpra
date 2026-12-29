@@ -17,6 +17,7 @@ from xpra.net.packet_type import LOGGING_EVENT, LOGGING_CONTROL
 from xpra.util.str_fn import repr_ellipsized, memoryview_to_bytes, single_line
 from xpra.net.common import Packet, packet_handler
 from xpra.util.parsing import TRUE_OPTIONS, FALSE_OPTIONS
+from xpra.util.thread import ThreadFlag
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.log import Logger, set_global_logging_handler, get_info as get_log_info
 
@@ -46,7 +47,8 @@ class LoggingManager(StubSubsystem):
         self.receive: bool = False
         self.lock: Lock = Lock()
         self.both: bool = False
-        self.in_handler: bool = False
+        # per thread, so that we don't lose the messages from the other threads:
+        self.in_handler = ThreadFlag()
         self.local_handler: Callable = noop
         self.clients: dict[Any, float] = {}
 
@@ -146,10 +148,10 @@ class LoggingManager(StubSubsystem):
 
     def remote_logging_handler(self, log, level: int, msg, *args, **kwargs) -> None:
         # prevent loops (if our send call ends up firing another logging call):
-        if self.in_handler:
+        if self.in_handler.active:
             return
         ll = self.local_handler
-        self.in_handler = True
+        self.in_handler.active = True
 
         def local_warn(message: str, *args) -> None:
             ll(log, logging.WARNING, message, *args)
@@ -207,7 +209,7 @@ class LoggingManager(StubSubsystem):
                 except Exception:
                     pass
         finally:
-            self.in_handler = False
+            self.in_handler.active = False
 
     @packet_handler(LOGGING_CONTROL, enabled=lambda self: self.send)
     def _process_control(self, proto, packet: Packet) -> None:
