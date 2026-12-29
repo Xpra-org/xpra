@@ -102,6 +102,8 @@ cdef class Subsurface(WaylandSurface):
     cdef void capture(self):
         image = self.capture_pixels()
         if image is None:
+            # there is nothing to send, but the application may be waiting for its frame callback:
+            self._emit("subsurface-empty-commit", self.wid)
             return
         log("%s commit: %s", self, image)
         size = self.get_surface_size()

@@ -307,6 +307,8 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         server.get_surface.return_value = Mock()
         server.subsurface_info = {}
         server.subsurface_facades = {}
+        server.subsurfaces = {}
+        server.get_subsurface_facade = lambda *args: WaylandWindowServer.get_subsurface_facade(server, *args)
         server.update_subsurfaces = lambda *args: WaylandWindowServer.update_subsurfaces(server, *args)
         server.window_sources.return_value = ()
         return server
@@ -487,13 +489,26 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         # the child committed without damaging anything: no damage will come through
         # to answer its frame callback, so the handler has to do it
         window = Mock()
-        server = self.make_server(window)
-        facade = Mock()
-        server.subsurface_facades[2] = facade
+        # its pixels may never have been captured successfully:
+        for captured in (True, False):
+            with self.subTest(captured=captured):
+                server = self.make_server(window)
+                server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6)
+                surface = server.subsurfaces[2] = Mock()
+                if captured:
+                    image = Mock()
+                    image.get_pixel_format.return_value = "BGRA"
+                    WaylandWindowServer.subsurface_image(server, 2, image, 5, 6, 5, 6)
+                    server.subsurface_facades[2].acknowledge_changes()
+                    surface.frame_done.reset_mock()
 
-        WaylandWindowServer.subsurface_empty_commit(server, 2)
+                WaylandWindowServer.subsurface_empty_commit(server, 2)
 
-        facade.schedule_empty_acknowledgement.assert_called_once_with()
+                facade = server.subsurface_facades[2]
+                self.addCleanup(facade.unmanage)
+                surface.frame_done.assert_not_called()
+                facade.empty_ack_timeout()
+                surface.frame_done.assert_called_once_with()
 
     def test_a_subsurface_empty_commit_for_an_unknown_child_is_ignored(self):
         window = Mock()

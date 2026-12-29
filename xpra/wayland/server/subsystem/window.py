@@ -338,14 +338,8 @@ class WaylandWindowServer(WindowServer):
         logical_w = logical_w or old_logical_w or native_w
         logical_h = logical_h or old_logical_h or native_h
         self.subsurface_info[wid] = (parent_wid, ox, oy, logical_w, logical_h, native_w, native_h)
-        facade = self.subsurface_facades.get(wid)
-        if facade is None:
-            facade = SubsurfaceWindow(logical_w, logical_h, has_alpha=True, depth=32,
-                                      surface=self.subsurfaces.get(wid),
-                                      display=self.server.compositor.get_display())
-            self.subsurface_facades[wid] = facade
-        else:
-            facade.update_dimensions(logical_w, logical_h)
+        facade = self.get_subsurface_facade(wid, logical_w, logical_h)
+        facade.update_dimensions(logical_w, logical_h)
         # it may have to be sent more than once:
         image.free = noop
         facade.set_image(image)
@@ -358,13 +352,23 @@ class WaylandWindowServer(WindowServer):
             ss.stack_subsurfaces(tuple(self.subsurface_info))
             sub_ws.damage(0, 0, logical_w, logical_h, {})
 
-    def subsurface_empty_commit(self, wid: int) -> None:
-        # the child asked for another frame callback without damaging anything:
-        # answer it here, since no damage will come through to do it for us
+    def get_subsurface_facade(self, wid: int, width: int, height: int) -> SubsurfaceWindow:
         facade = self.subsurface_facades.get(wid)
-        log("subsurface-empty-commit: wid=%i, facade=%s", wid, facade)
-        if facade:
-            facade.schedule_empty_acknowledgement()
+        if facade is None:
+            facade = SubsurfaceWindow(width, height, has_alpha=True, depth=32,
+                                      surface=self.subsurfaces.get(wid),
+                                      display=self.server.compositor.get_display())
+            self.subsurface_facades[wid] = facade
+        return facade
+
+    def subsurface_empty_commit(self, wid: int) -> None:
+        # the child asked for another frame callback without damaging anything,
+        # or its pixels could not be captured - which may be the case from the very first commit:
+        # answer it here, since no damage will come through to do it for us
+        info = self.subsurface_info.get(wid)
+        log("subsurface-empty-commit: wid=%i, info=%s", wid, info)
+        if info:
+            self.get_subsurface_facade(wid, *info[3:5]).schedule_empty_acknowledgement()
 
     @staticmethod
     def update_colourspace(window, surface) -> None:
@@ -446,10 +450,16 @@ class WaylandWindowServer(WindowServer):
         self.update_frame_scaled(window, surface)
         self.update_geometry(window, position, size)
         self.update_opaque_region(window, surface)
-        if mapped and has_image:
-            w, h = size
-            if w > 0 and h > 0:
-                self.refresh_window_area(window, 0, 0, w, h, options={"damage": True})
+        if not mapped:
+            return
+        w, h = size
+        if not has_image or w <= 0 or h <= 0:
+            # there is nothing to send, but the application may be waiting for its frame callback:
+            window.schedule_empty_acknowledgement()
+            return
+        # as for toplevels, this must happen before the damage, which can be sent synchronously:
+        window.mark_damage_frame_pending()
+        self.refresh_window_area(window, 0, 0, w, h, options={"damage": True})
 
     def popup_reposition(self, wid: int, position: tuple[int, int]) -> None:
         if window := self.get_window(wid):

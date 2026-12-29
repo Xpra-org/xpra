@@ -10,6 +10,7 @@ import socket
 import struct
 import tempfile
 import unittest
+from time import monotonic, sleep
 from unittest.mock import Mock, patch
 
 from xpra.util.objects import AdHocStruct
@@ -448,6 +449,44 @@ class CompositorTest(unittest.TestCase):
         client.commit(p.surface)
         client.flush()
         self.assertEqual(list(shown.values()), [(popups[0].wid, 5, 6, 16, 8)])
+
+    def test_popup_frame_callbacks(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server.models import frame
+        from xpra.os_util import gi_import
+        context = gi_import("GLib").MainContext.default()
+        timeout = patch.object(frame, "FRAME_TIMEOUT", 20)
+        timeout.start()
+        self.addCleanup(timeout.stop)
+        self.track_subsurfaces()
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        p = client.popup(t)
+        client.flush()
+        client.map(p, 30, 20)
+
+        def answered(commit) -> bool:
+            callback = client.request(p.surface, 3, "n")
+            commit()
+            client.flush()
+            deadline = monotonic() + 5
+            while monotonic() < deadline:
+                context.iteration(False)
+                client.read()
+                if any(event[0] == callback for event in client.events):
+                    return True
+                sleep(0.001)
+            return False
+
+        # there are no clients to send the pixels to:
+        self.assertTrue(answered(lambda: client.draw(p.surface, 30, 20)))
+        self.assertTrue(answered(lambda: client.commit(p.surface)))
+        # there are no pixels to capture if everything it shows is in a subsurface:
+        client.subsurface(p.surface, 40, 0, 30, 20)
+        client.request(p.xdg_surface, 3, "iiii", 40, 0, 30, 20)
+        self.assertTrue(answered(lambda: client.draw(p.surface, 30, 20)))
 
     def test_shm_pool_changes(self):
         # the pixels are read from the memory of the application,
