@@ -24,6 +24,11 @@ class WaylandKeyboardManager(KeyboardManager):
     def make_keyboard_device(self):
         return self.server.compositor.get_keyboard_device()
 
+    def cleanup(self) -> None:
+        super().cleanup()
+        if device := self.device:
+            device.cleanup()
+
     def get_keyboard_config(self, props=None):
         from xpra.wayland.server.keyboard_config import KeyboardConfig
         keyboard_config = KeyboardConfig()
