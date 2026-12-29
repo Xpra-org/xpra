@@ -3,6 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+from itertools import zip_longest
 from typing import Any
 
 from xpra.server.keyboard_config_base import KeyboardConfigBase
@@ -79,10 +80,12 @@ class KeyboardConfig(KeyboardConfigBase):
             name further down the list is that same layout, not another group.
         """
         groups: list[tuple[str, str]] = []
-        if self.layout:
-            groups.append((self.layout, self.variant))
+        # an X11 client sends its whole xkb layout list, ie: `us,ru`, and repeats it in `layouts`:
+        for layout, variant in zip_longest(self.layout.split(","), self.variant.split(","), fillvalue=""):
+            if layout:
+                groups.append((layout, variant))
         for i, layout in enumerate(self.layouts):
-            if not layout or any(layout == name for name, _ in groups):
+            if layout in ("", self.layout) or any(layout == name for name, _ in groups):
                 continue
             groups.append((layout, self.variants[i] if i < len(self.variants) else ""))
         return tuple(groups)

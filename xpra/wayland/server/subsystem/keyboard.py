@@ -87,8 +87,8 @@ class WaylandKeyboardManager(KeyboardManager):
         if self.device.set_layout(layouts, model, variants, config.options) or len(groups) <= 1:
             return
         # a single unusable layout stops the whole keymap from compiling,
-        # so fall back to the one belonging to the client we are configuring:
-        layout, variant = groups[0]
+        # so fall back to what the client we are configuring asked for:
+        layout, variant = (config.layout, config.variant) if config.layout else groups[0]
         log.info("retrying with just the %r layout", layout)
         self.device.set_layout(layout, model, variant, config.options)
 
