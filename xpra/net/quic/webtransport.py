@@ -14,8 +14,10 @@ from aioquic.h3.events import (
     H3Event,
     WebTransportStreamDataReceived,
 )
+from aioquic.h3.exceptions import H3Error
 from aioquic.quic.packet import QuicErrorCode
 
+from xpra.net.aio.thread import get_threaded_loop
 from xpra.net.common import pretty_socket
 from xpra.net.quic.connection import XpraQuicConnection
 from xpra.net.quic.common import SERVER_NAME, http_date
@@ -97,7 +99,19 @@ class ServerWebTransportConnection(XpraQuicConnection):
         if not self.accepted:
             httpcode = 200 if code == QuicErrorCode.NO_ERROR else 500
             self.send_http_close(httpcode, reason)
-        super().send_close(code, reason)
+            super().send_close(code, reason)
+            return
+
+        def end_session() -> None:
+            # this is the same as sending a `CLOSE_WEBTRANSPORT_SESSION` capsule without an error,
+            # and xpra clients just get EOF
+            try:
+                self.connection.send_data(self.session_id, b"", end_stream=True)
+                self.transmit()
+            except H3Error as e:
+                log("cannot end WebTransport session %s: %s", self.session_id, e)
+
+        get_threaded_loop().call(end_session)
 
     def send_http_close(self, code: int = 500, reason: str = "") -> None:
         log(f"send_http_close({code}, {reason!r})")

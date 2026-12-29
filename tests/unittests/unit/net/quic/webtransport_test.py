@@ -5,7 +5,7 @@
 # later version. See the file COPYING for details.
 
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 try:
     from aioquic.h3.events import DataReceived, WebTransportStreamDataReceived
@@ -28,6 +28,9 @@ class WebTransportTest(unittest.TestCase):
         self.h3 = MagicMock()
         self.conn = ServerWebTransportConnection(self.h3, {"client": ("127.0.0.1", 9999)}, SESSION, MagicMock(), {})
         self.conn.accepted = True
+        patcher = patch("xpra.net.quic.webtransport.get_threaded_loop")
+        patcher.start().return_value.call = lambda f: f()
+        self.addCleanup(patcher.stop)
 
     def session_data(self, data: bytes) -> None:
         self.conn.http_event_received(DataReceived(data=data, stream_id=SESSION, stream_ended=False))
@@ -56,6 +59,15 @@ class WebTransportTest(unittest.TestCase):
         self.conn.do_write(self.conn.stream_id, b"reply")
         self.h3.quic_connection.send_stream_data.assert_called_once_with(STREAM, b"reply", end_stream=False)
         self.h3.send_data.assert_not_called()
+
+    def test_close(self):
+        # end the session, whichever stream the packets are using, and keep the QUIC connection:
+        self.conn.stream_id = STREAM
+        self.conn.close()
+        self.h3.send_data.assert_called_once_with(SESSION, b"", end_stream=True)
+        self.conn.transmit.assert_called_once()
+        self.h3.quic_connection.close.assert_not_called()
+        assert self.received() == [b""]
 
 
 def main():
