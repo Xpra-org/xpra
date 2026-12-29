@@ -755,6 +755,14 @@ class WaylandWindowStateTest(unittest.TestCase):
         self.manager.fullscreen(7, True)
         surface.set_state.assert_called_with(False, True)
 
+    def test_the_application_shows_its_window_again(self):
+        self.manager.map(7, "title", "app", (160, 120))
+        self.assertFalse(self.window.get_property("iconic"))
+        self.manager.unmap(7)
+        self.assertTrue(self.window.get_property("iconic"))
+        self.manager.map(7, "title", "app", (160, 120))
+        self.assertFalse(self.window.get_property("iconic"))
+
     def test_each_request_to_minimize_is_sent(self):
         # ie: a double click on its minimize button, before the window is gone
         changes = []
