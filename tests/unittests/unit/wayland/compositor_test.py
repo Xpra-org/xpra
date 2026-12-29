@@ -204,6 +204,29 @@ class CompositorTest(unittest.TestCase):
         self.assertIn(t.xdg_surface, [event[0] for event in client.events])
         self.assertNotIn(decoration, [event[0] for event in client.events])
 
+    def test_flush_does_not_destroy_the_client_being_dispatched(self):
+        # flushing a connection which is broken destroys the client,
+        # which is not safe whilst processing one of its requests
+        client = self.client()
+
+        def new_surface(_surface, *_args) -> None:
+            # the application exits:
+            client.close()
+            self.compositor.get_display().flush_clients()
+            self.compositor.flush()
+
+        self.compositor.connect("new-surface", new_surface)
+        # there must be some events to flush:
+        client.request(1, 0, "n")
+        client.toplevel()
+        client.toplevel()
+        client.send()
+        self.compositor.process_events()
+        self.assertEqual(len(self.surfaces), 2)
+        # the client must still be destroyed:
+        self.compositor.process_events()
+        self.assertEqual([surface.wl_surface_ptr for surface in self.surfaces], [0, 0])
+
 
 def main():
     unittest.main()
