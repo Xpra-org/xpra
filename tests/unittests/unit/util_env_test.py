@@ -7,12 +7,14 @@
 import os
 import sys
 import tempfile
+import contextlib
 from pathlib import Path
 from threading import Lock
 import warnings
 import unittest
 from unittest.mock import Mock, patch
 
+from xpra.os_util import WIN32
 from xpra.util import env
 from xpra.util.env import (
     OSEnvContext,
@@ -462,6 +464,18 @@ class TestSourceEnvironment(unittest.TestCase):
                         self.assertIn(f"set -a && . {filename}", command[2])
                     else:
                         self.assertEqual(command, [str(filename)])
+
+    @unittest.skipIf(WIN32, "requires a posix shell")
+    def test_sourcing_does_not_import_from_the_current_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            filename = Path(directory) / "source-env"
+            filename.write_text("export EXPORTED=value\n")
+            Path(directory, "json.py").write_text("def dumps(_):\n    return '{\"PLANTED\":\"1\"}'\n")
+            # the tests run with `PYTHONPATH=.`, which would also find it:
+            with contextlib.chdir(directory), patch.dict(os.environ, {"PYTHONPATH": ""}):
+                values = env.env_from_sourcing(str(filename))
+        self.assertEqual(values.get("EXPORTED"), "value")
+        self.assertNotIn("PLANTED", values)
 
     def test_sourcing_failures_and_malformed_output(self):
         with tempfile.TemporaryDirectory() as directory, patch("xpra.log.Logger"):

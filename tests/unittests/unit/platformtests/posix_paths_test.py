@@ -50,8 +50,8 @@ class PosixPathsTest(unittest.TestCase):
             with self.subTest(options=options):
                 out = check_output([python, *options, "-c", code, *sys.path], text=True)
                 assert out.splitlines() == [
-                    f"{[python, *options, '-c']} {[python, *options, '/nonexistent/xpra']}",
-                    f"{[*options, '-c']} {[*options, '/nonexistent/xpra']}",
+                    f"{[python, *options, '-P', '-c']} {[python, *options, '/nonexistent/xpra']}",
+                    f"{[*options, '-P', '-c']} {[*options, '/nonexistent/xpra']}",
                 ], out
 
     def test_prefers_xdg_user_dir_command(self):

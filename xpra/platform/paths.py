@@ -414,7 +414,8 @@ def get_python_exec_command() -> list[str]:
 
 
 def do_get_python_exec_command() -> list[str]:
-    return get_python_execfile_command() + ["-c"]
+    # `-c` would add the current directory to the python path:
+    return get_python_execfile_command() + ["-P", "-c"]
 
 
 def get_python_execfile_command() -> list[str]:
