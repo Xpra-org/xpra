@@ -254,8 +254,9 @@ def _get_python_exec() -> str:
 
 
 def do_get_python_exec_command() -> list[str]:
-    return [_get_python_exec(), "-c"]
+    return do_get_python_execfile_command() + ["-c"]
 
 
 def do_get_python_execfile_command() -> list[str]:
-    return [_get_python_exec()]
+    from xpra.platform.paths import get_python_flags
+    return [_get_python_exec()] + get_python_flags()

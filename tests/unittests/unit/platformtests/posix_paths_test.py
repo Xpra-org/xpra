@@ -7,6 +7,7 @@
 import os
 import sys
 import unittest
+from subprocess import check_output
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -36,6 +37,22 @@ class PosixPathsTest(unittest.TestCase):
         from xpra.platform.paths import get_python_execfile_command
         with patch.dict(os.environ, {"PATH": "/nonexistent"}):
             assert get_python_execfile_command() == [sys.executable]
+
+    def test_isolated_interpreter_starts_isolated_ones(self):
+        code = ("import sys; sys.path[:] = sys.argv[1:]; sys.argv[0] = '/nonexistent/xpra'; "
+                "from xpra.platform.paths import get_python_exec_command; "
+                "from xpra.platform.posix.paths import do_get_xpra_command; "
+                "print(get_python_exec_command(), do_get_xpra_command()); "
+                "sys.executable = ''; "
+                "print(get_python_exec_command()[1:], do_get_xpra_command()[1:])")
+        python = sys.executable
+        for options in ([], ["-I"]):
+            with self.subTest(options=options):
+                out = check_output([python, *options, "-c", code, *sys.path], text=True)
+                assert out.splitlines() == [
+                    f"{[python, *options, '-c']} {[python, *options, '/nonexistent/xpra']}",
+                    f"{[*options, '-c']} {[*options, '/nonexistent/xpra']}",
+                ], out
 
     def test_prefers_xdg_user_dir_command(self):
         with patch("xpra.platform.posix.paths._get_xdg_download_dir", return_value="/command"), \

@@ -401,6 +401,12 @@ def do_get_audio_command() -> list[str]:
     return get_xpra_command()
 
 
+def get_python_flags() -> list[str]:
+    # an isolated interpreter ignores the python environment variables and the packages of the user,
+    # so the interpreters that it starts must also ignore them:
+    return ["-I"] if sys.flags.isolated else []
+
+
 def get_python_exec_command() -> list[str]:
     if envvalue := os.environ.get("XPRA_PYTHON_EXEC_COMMAND") or os.environ.get("XPRA_PYTHON_COMMAND"):
         return shlex.split(envvalue)
@@ -419,12 +425,13 @@ def get_python_execfile_command() -> list[str]:
 
 def do_get_python_execfile_command() -> list[str]:
     if sys.executable and sys.executable.find("python") >= 0:
-        return [sys.executable]
+        return [sys.executable] + get_python_flags()
     major, minor = sys.version_info.major, sys.version_info.minor
     from shutil import which
     suffix = "t" if is_free_threaded() else ""
     # noinspection deprecation
-    return [which("python%i.%i%s" % (major, minor, suffix)) or which("python%i" % major) or which("python") or "python"]
+    python = which("python%i.%i%s" % (major, minor, suffix)) or which("python%i" % major) or which("python") or "python"
+    return [python] + get_python_flags()
 
 
 platform_import(globals(), "paths", True,
