@@ -114,6 +114,8 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
         GObject.GObject.__init__(self)
         self.xid: int = xid
         self.owned: bool = False
+        # set if we receive the XFixes selection events:
+        self.xfixes: bool = False
         self._want_targets: bool = False
         self.remote_requests: dict[str, list[tuple[int, str, str, float]]] = {}
         self.local_requests: dict[str, dict[int, tuple[int, ClipboardCallback, int]]] = {}
@@ -380,10 +382,12 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
             event, self.owned, owned, xid, self.xid, self._enabled, self._can_send)
         if not self._enabled:
             return
-        if self.owned or not self._can_send or xid == 0:
+        if self.owned or not self._can_send:
+            return
+        if xid == 0 and not self._have_token:
+            # only tell the peer that the selection was cleared if it thinks that it owns it
             return
         self.do_owner_changed()
-        self.schedule_emit_token()
 
     def do_emit_token(self) -> bool:
         # we collect the targets (and contents for greedy clients) here,
@@ -460,15 +464,23 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
         if not self._enabled:
             return
         self.owned = False
-        self.do_owner_changed()
+        if not self.xfixes:
+            # otherwise, the XFixes event for the same change is about to follow,
+            # and handling both would send the token twice
+            self.do_owner_changed()
 
     def do_owner_changed(self) -> None:
         log("do_owner_changed()")
+        # this replaces the superclass method, which only schedules the token for some peers:
+        # they all need it, as they cache the targets until they receive the next one.
+        # It must only be scheduled once: the first one may be sent immediately,
+        # and a duplicate can take the selection back from a newer owner on the peer's side
+        self._clipboard_origin = ""
         self._selection_generation += 1
         self.target_data = {}
         self.targets = ()
         self._targets_owner = 0
-        super().do_owner_changed()
+        self.schedule_emit_token()
 
     def get_contents(self, target: str, got_contents: ClipboardCallback) -> None:
         log("get_contents(%s, %s) owned=%s, have-token=%s",
