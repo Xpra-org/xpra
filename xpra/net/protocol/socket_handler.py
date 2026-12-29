@@ -293,7 +293,7 @@ class SocketProtocol:
         self.flush_then_close = self.do_flush_then_close
 
     STATE_FIELDS: Sequence[str] = (
-        "max_packet_size", "large_packets",
+        "max_packet_size", "max_decompressed_size", "allow_raw_chunks", "large_packets",
         "compression_level", "chunks", "encoder", "compressor", "remote_compressors",
     )
 
@@ -372,8 +372,17 @@ class SocketProtocol:
             return {}
         return {"datagram-packet-types": DATAGRAM_ACCEPT_PACKET_TYPES}
 
-    def parse_remote_caps(self, caps: typedict) -> None:
+    def lift_initial_limits(self) -> None:
+        """
+        Call this once the peer's `hello` has been accepted,
+        or straight away for the connections that don't use one or don't parse it.
+        """
         self.max_packet_size = max(self.max_packet_size, MAX_PACKET_SIZE)
+        self.max_decompressed_size = MAX_DECOMPRESSED_SIZE
+        self.allow_raw_chunks = True
+
+    def parse_remote_caps(self, caps: typedict) -> None:
+        self.lift_initial_limits()
         set_socket_timeout(self._conn, self.socket_timeout)
         self.parse_datagram_caps(caps)
 

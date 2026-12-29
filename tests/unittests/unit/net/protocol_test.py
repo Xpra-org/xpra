@@ -461,6 +461,19 @@ class ProtocolTest(unittest.TestCase):
         level = restored.encode(packet)[0][2]
         self.assertEqual(compression.get_compression_type(level), "brotli")
 
+    def test_limits_state_restore(self) -> None:
+        # the proxy server accepts the `hello`, then hands the connection over to a proxy instance process:
+        accepted = self.make_memory_protocol()
+        accepted.lift_initial_limits()
+        accepted.enable_encoder("rencodeplus")
+        restored = self.make_memory_protocol()
+        restored.max_packet_size = restored.max_decompressed_size = 1024
+        restored.allow_raw_chunks = False
+        restored.restore_state(accepted.save_state())
+        self.assertEqual(restored.max_packet_size, MAX_PACKET_SIZE)
+        self.assertEqual(restored.max_decompressed_size, compression.MAX_DECOMPRESSED_SIZE)
+        self.assertTrue(restored.allow_raw_chunks)
+
     def test_input_packet_statistics(self) -> None:
         from xpra.net.packet_encoding import get_encoder
 

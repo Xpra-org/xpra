@@ -284,6 +284,8 @@ class RemoteServerAdapter(baseclass):
             return
         if not super().parse_server_capabilities(tcaps):
             raise RuntimeError("failed to parse capabilities")
+        if protocol := self.protocol:
+            protocol.lift_initial_limits()
         log.info("connected to encoder server version %s", version)
 
     def log_once(self, logfn: Callable, message: str, *details: str) -> None:

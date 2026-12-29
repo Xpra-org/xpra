@@ -452,6 +452,7 @@ class ProxyInstance:
             self.schedule_server_ping()
             maxw, maxh = c.intpair("max_desktop_size", (4096, 4096))
             caps = self.filter_server_caps(c)
+            proto.lift_initial_limits()
             # may need to bump packet size:
             proto.max_packet_size = max(MAX_PACKET_SIZE, maxw * maxh * 4 * 4)
             packet = Packet(HELLO, caps)

@@ -626,6 +626,21 @@ class ProxyControlTest(unittest.TestCase):
         self.assertEqual(caps["proxy"], instance.proxy_info)
         self.assertIsNot(caps["proxy"], instance.proxy_info)
 
+    def test_server_hello_lifts_the_initial_limits(self):
+        # the proxy doesn't call `parse_remote_caps` for the connection to the server:
+        from xpra.net.common import Packet
+        from xpra.net.constants import MAX_PACKET_SIZE
+        from xpra.server.proxy.instance_base import ProxyInstance
+
+        instance = ProxyInstance({}, 0, {}, typedict())
+        instance.schedule_server_ping = Mock()
+        instance.queue_client_packet = Mock()
+        proto = instance.server_protocol = Mock(receive_pending=False)
+        instance.process_server_packet(proto, Packet("hello", {"max_desktop_size": (8192, 4096)}))
+        proto.lift_initial_limits.assert_called_once_with()
+        self.assertGreater(proto.max_packet_size, MAX_PACKET_SIZE)
+        instance.queue_client_packet.assert_called_once()
+
     def test_ping_echo_uuid(self):
         from xpra.net.common import Packet
         from xpra.server.proxy.instance_base import ProxyInstance

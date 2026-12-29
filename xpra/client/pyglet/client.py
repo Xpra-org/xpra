@@ -147,8 +147,11 @@ class XpraPygletClient:
         packet = self._ordinary_packets.pop(0)
         return packet, True, bool(self._ordinary_packets)
 
-    def process_packet(self, _protocol, packet: Packet) -> None:
+    def process_packet(self, protocol, packet: Packet) -> None:
         packet_type = packet.get_type()
+        if packet_type == HELLO:
+            # this must be done before the next packet is read, so not from the handler:
+            protocol.lift_initial_limits()
         meth = get_decorated_handler(self, packet_type)
         if not meth:
             netlog.warn(f"Warning: missing handler for {packet_type!r}")

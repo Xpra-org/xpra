@@ -18,7 +18,7 @@ from xpra.net.packet_type import (
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, Ellipsizer, repr_ellipsized, ellipsize, sorted_nicely, bytestostr, hexstr
 from xpra.util.env import envint, first_time
-from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
+from xpra.net.constants import ConnectionMessage
 from xpra.os_util import gi_import, get_hex_uuid, POSIX, OSX
 from xpra.util.io import stderr_print, load_binary_file
 from xpra.net.common import Packet, PacketElement, disconnect_is_an_error, connection_close_info, packet_handler
@@ -63,6 +63,9 @@ class CommandConnectClient(GObjectClientAdapter, XpraClientBase):
     def make_protocol(self, conn):
         protocol = super().make_protocol(conn)
         protocol._log_stats = False
+        # the response can be in the `hello` or replace it (ie: `info`, `screenshot`),
+        # and these clients don't parse the network caps:
+        protocol.lift_initial_limits()
         if conn.timeout > 0:
             self.command_timeout = self.timeout_add((conn.timeout + conn.connection_delay + self.COMMAND_TIMEOUT) * 1000, self.timeout)
         return protocol
@@ -181,13 +184,6 @@ class AbstractImageXpraClient(HelloRequestClient):
         self.image_request = request
         super().__init__(opts)
 
-    def make_protocol(self, conn):
-        protocol = super().make_protocol(conn)
-        # Screenshot and icon requests receive their (potentially large) image
-        # response before this one-shot client gets a chance to parse caps.
-        protocol.max_packet_size = MAX_PACKET_SIZE
-        return protocol
-
     def hello_request(self) -> dict[str, Any]:
         return {
             "request": self.image_request,
@@ -264,13 +260,6 @@ class InfoXpraClient(CommandConnectClient):
         if subsystems:
             self.hello_extra["subsystems"] = subsystems
         log("info request for subsystems %s", subsystems or "'all'")
-
-    def make_protocol(self, conn):
-        protocol = super().make_protocol(conn)
-        # This command receives its complete response in the first hello
-        # packet, so it deliberately skips normal capability parsing.
-        protocol.max_packet_size = MAX_PACKET_SIZE
-        return protocol
 
     def timeout(self, *_args):
         self.warn_and_quit(ExitCode.TIMEOUT, "timeout: did not receive the info")
@@ -650,11 +639,6 @@ class RunClient(CommandConnectClient):
         self.exec_mode = mode == "exec"
         self.wait_time = 0 if self.exec_mode else max(0, envint("XPRA_RUN_WAIT_TIME", 5000))
         self.COMMAND_TIMEOUT = (self.wait_time + 999) // 1000 + 1
-
-    def make_protocol(self, conn):
-        protocol = super().make_protocol(conn)
-        protocol.max_packet_size = MAX_PACKET_SIZE
-        return protocol
 
     def schedule_verify_connected(self) -> None:
         if conn := getattr(self._protocol, "_conn", None):

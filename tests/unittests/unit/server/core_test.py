@@ -18,8 +18,7 @@ from unittest.mock import Mock, call, patch
 
 from xpra.net import compression, packet_encoding
 from xpra.net.common import Packet
-from xpra.net.compression import MAX_DECOMPRESSED_SIZE
-from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
+from xpra.net.constants import ConnectionMessage
 from xpra.net.protocol.socket_handler import SocketProtocol
 from xpra.net.socket_util import SocketListener
 from xpra.os_util import OSX, POSIX, get_hex_uuid
@@ -467,13 +466,10 @@ class TestServerCore(unittest.TestCase):
     def test_hello_oked_lifts_the_initial_restrictions(self):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()
-        proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False,
-                                is_closed=lambda: False, disconnecting=False)
+        proto = SimpleNamespace(lift_initial_limits=Mock(), is_closed=lambda: False, disconnecting=False)
         ServerCore.call_hello_oked(server, proto, {})
         server.hello_oked.assert_called_once_with(proto, {})
-        self.assertEqual(proto.max_decompressed_size, MAX_DECOMPRESSED_SIZE)
-        self.assertEqual(proto.max_packet_size, MAX_PACKET_SIZE)
-        self.assertTrue(proto.allow_raw_chunks)
+        proto.lift_initial_limits.assert_called_once_with()
 
     def test_hello_oked_skipped_for_closed_connection(self):
         # `call_hello_oked` is scheduled with `idle_add` by the authentication thread,
@@ -481,13 +477,10 @@ class TestServerCore(unittest.TestCase):
         # so it must not be accepted (the client source would never be removed):
         server = ServerCore.__new__(ServerCore)
         server.hello_oked = Mock()
-        proto = SimpleNamespace(max_decompressed_size=1024, max_packet_size=1024, allow_raw_chunks=False,
-                                is_closed=lambda: True)
+        proto = SimpleNamespace(lift_initial_limits=Mock(), is_closed=lambda: True)
         ServerCore.call_hello_oked(server, proto, {})
         server.hello_oked.assert_not_called()
-        self.assertEqual(proto.max_decompressed_size, 1024)
-        self.assertEqual(proto.max_packet_size, 1024)
-        self.assertFalse(proto.allow_raw_chunks)
+        proto.lift_initial_limits.assert_not_called()
 
     @unittest.skipUnless(POSIX and not OSX, "X11 server classes require a POSIX X11 build")
     def test_display_mode_hello(self):

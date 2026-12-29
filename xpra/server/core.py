@@ -26,11 +26,10 @@ from xpra.net.common import (
     is_connection_closing, is_connection_readonly, is_request_allowed, Packet,
     FULL_INFO, LOG_HELLO, MIN_PROTOCOL_VERSION, packet_handler,
 )
-from xpra.net.constants import ConnectionMessage, MAX_PACKET_SIZE
+from xpra.net.constants import ConnectionMessage
 from xpra.net.digest import get_caps as get_digest_caps
 from xpra.net.net_util import get_network_caps
 from xpra.net.protocol.socket_handler import SocketProtocol
-from xpra.net.compression import MAX_DECOMPRESSED_SIZE
 from xpra.platform import set_name, threaded_server_init
 from xpra.os_util import force_quit, OSX, gi_import
 from xpra.util.system import register_SIGUSR_signals, get_run_info, deadly_signal
@@ -591,9 +590,7 @@ class ServerCore(GLibServer):
             log("call_hello_oked: %s is closing or already closed", proto)
             return
         # the `hello` has been accepted, lift the restrictions used until now:
-        proto.max_decompressed_size = MAX_DECOMPRESSED_SIZE
-        proto.max_packet_size = max(proto.max_packet_size, MAX_PACKET_SIZE)
-        proto.allow_raw_chunks = True
+        proto.lift_initial_limits()
         try:
             if SIMULATE_SERVER_HELLO_ERROR:
                 raise RuntimeError("Simulating a server error")

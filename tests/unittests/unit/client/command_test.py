@@ -13,13 +13,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from xpra.client.base.command import AbstractImageXpraClient, CommandConnectClient, InfoXpraClient, RunClient, StopXpraClient
-from xpra.client.base.command import WindowshotXpraClient
+from xpra.client.base.command import ControlXpraClient, WindowshotXpraClient
 from xpra.client.base.client import XpraClientBase
 from xpra.net.common import Packet
 from xpra.net.packet_type import SHUTDOWN_SERVER
 from xpra.exit_codes import ExitCode
 from xpra.config.defaults import make_defaults_struct
-from xpra.net.constants import MAX_PACKET_SIZE
 from xpra.util.objects import typedict
 
 
@@ -136,15 +135,11 @@ class CommandClientTest(unittest.TestCase):
         client.do_command(typedict({"run_response": {"code": 31, "message": "failed"}}))
         self.assertEqual(client.warn_and_quit.call_args.args[0], ExitCode.REMOTE_ERROR)
 
-    def test_run_response_size_and_timers(self):
+    def test_run_timers(self):
         with patch.dict(os.environ, {"XPRA_RUN_WAIT_TIME": "5000"}):
             client = RunClient(make_defaults_struct(), ["test"])
-        protocol = SimpleNamespace(max_packet_size=16384, _conn=SimpleNamespace(timeout=20, connection_delay=2))
-        with patch.object(CommandConnectClient, "make_protocol", return_value=protocol):
-            self.assertIs(client.make_protocol(protocol._conn), protocol)
-        self.assertEqual(protocol.max_packet_size, MAX_PACKET_SIZE)
         self.assertEqual(client.COMMAND_TIMEOUT, 6)
-        client._protocol = protocol
+        client._protocol = SimpleNamespace(_conn=SimpleNamespace(timeout=20, connection_delay=2))
         client.timeout_add = Mock(return_value=123)
         client.schedule_verify_connected()
         client.timeout_add.assert_called_once_with(28000, client.verify_connected)
@@ -211,11 +206,15 @@ class CommandClientTest(unittest.TestCase):
         timers[0][1](*timers[0][2:])
         self.assertEqual(sent, [(SHUTDOWN_SERVER,)])
 
-    def test_info_allows_a_full_size_initial_response(self):
-        protocol = SimpleNamespace(max_packet_size=16 * 1024)
-        with patch.object(CommandConnectClient, "make_protocol", return_value=protocol):
-            self.assertIs(InfoXpraClient.make_protocol(InfoXpraClient.__new__(InfoXpraClient), None), protocol)
-        self.assertEqual(protocol.max_packet_size, MAX_PACKET_SIZE)
+    def test_full_size_initial_response(self):
+        # the response can be in the `hello`, or replace it:
+        for client_class in (InfoXpraClient, AbstractImageXpraClient, RunClient, ControlXpraClient):
+            with self.subTest(client_class=client_class.__name__):
+                protocol = Mock()
+                client = client_class.__new__(client_class)
+                with patch.object(XpraClientBase, "make_protocol", return_value=protocol):
+                    self.assertIs(client.make_protocol(SimpleNamespace(timeout=0)), protocol)
+                protocol.lift_initial_limits.assert_called_once_with()
 
     def test_info_output_is_printable(self):
         # some info values come from other clients:
@@ -237,12 +236,6 @@ class CommandClientTest(unittest.TestCase):
         self.assertEqual(len(lines), 4)
         for line in lines:
             self.assertTrue(line.isprintable(), f"{line!r} is not printable")
-
-    def test_image_request_allows_a_full_size_initial_response(self):
-        protocol = SimpleNamespace(max_packet_size=16 * 1024)
-        with patch.object(CommandConnectClient, "make_protocol", return_value=protocol):
-            self.assertIs(AbstractImageXpraClient.make_protocol(AbstractImageXpraClient.__new__(AbstractImageXpraClient), None), protocol)
-        self.assertEqual(protocol.max_packet_size, MAX_PACKET_SIZE)
 
 
 def main():

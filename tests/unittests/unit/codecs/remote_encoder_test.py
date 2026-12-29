@@ -95,10 +95,12 @@ class RemoteEncoderClientTest(unittest.TestCase):
     def test_compatible_server(self) -> None:
         client = EncoderClient({"uri": "socket:///nonexistent", "mmap": "no"})
         client.disconnect = Mock()
+        client.protocol = Mock()
         with patch(PARSE_CAPS, return_value=True) as parse_caps:
             client._process_hello(Packet("hello", {"version": "8.0", "protocol-version": (8, 0)}))
         client.disconnect.assert_not_called()
         parse_caps.assert_called_once()
+        client.protocol.lift_initial_limits.assert_called_once_with()
 
 
 class SafeDictTest(unittest.TestCase):
