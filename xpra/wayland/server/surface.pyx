@@ -418,10 +418,9 @@ cdef class Surface(WaylandSurface):
         self._emit("new-subsurface", self.wid, sub, width, height, source_size[0], source_size[1])
 
     cdef void unregister_toplevel_handlers(self) noexcept nogil:
-        # Toplevel slots are contiguous: L_REQUEST_MOVE..L_REQUEST_SHOW_WINDOW_MENU.
-        # L_NEW_SUBSURFACE is technically a main-listener slot but the prior
-        # implementation also detached it on unmap; preserved for behaviour.
-        self._detach_slot(L_NEW_SUBSURFACE)
+        # Toplevel slots are contiguous: L_TOPLEVEL_DESTROY..L_REQUEST_SHOW_WINDOW_MENU.
+        # The other ones must stay connected for as long as the surface exists:
+        # it can be mapped again, and only the toplevel handlers are registered again.
         cdef int i
         for i in range(L_TOPLEVEL_DESTROY, L_REQUEST_SHOW_WINDOW_MENU + 1):
             self._detach_slot(i)
