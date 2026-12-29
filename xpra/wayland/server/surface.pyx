@@ -11,7 +11,7 @@ from xpra.constants import MoveResize
 
 from libc.stdint cimport uintptr_t, uint32_t, int32_t
 
-from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid
+from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_clipped_region
 from xpra.wayland.server.subsurface cimport add_subsurface, collect_subsurfaces, capture_new_subsurfaces
 # `surfaces` is the shared registry (Python dict) defined in wayland_surface.pyx
 from xpra.wayland.server.wayland_surface import surfaces
@@ -33,7 +33,6 @@ from xpra.wayland.server.wlroots cimport (
     WLR_XDG_SURFACE_ROLE_TOPLEVEL,
     WLR_EDGE_TOP, WLR_EDGE_BOTTOM, WLR_EDGE_LEFT, WLR_EDGE_RIGHT,
 )
-from xpra.wayland.server.pixman cimport pixman_region32_t, pixman_box32_t, pixman_region32_rectangles
 
 
 EDGES: dict[int, str] = {
@@ -240,6 +239,7 @@ cdef class Surface(WaylandSurface):
         # stay connected to the toplevel: it can be mapped again,
         # and when it is being destroyed, `toplevel_destroy` comes after this event
         self.update_source_format(NULL)
+        self.captured = ()
         log("XDG surface UNMAPPED")
         self._emit("unmap", self.wid)
 
@@ -380,37 +380,15 @@ cdef class Surface(WaylandSurface):
         wlr_surf = xdg_surface.surface
         rects = []
         if wlr_surf.mapped:
-            # the image we capture starts at the window geometry, not at the edge of the buffer:
-            source_geometry = self.get_buffer_source_geometry_for_surface_rect(xdg_surface.geometry.x,
-                                                                               xdg_surface.geometry.y,
-                                                                               xdg_surface.geometry.width,
-                                                                               xdg_surface.geometry.height)
-            rects = get_clipped_region(&wlr_surf.buffer_damage,
-                                       source_geometry[0], source_geometry[1],
-                                       source_geometry[2], source_geometry[3])
-            self.capture_surface_pixels()
+            image, rects = self.capture_window(&xdg_surface.geometry)
+            if image is not None:
+                self._emit("surface-image", self.wid, image)
         else:
             self.update_source_format(NULL)
 
         subsurfaces = collect_subsurfaces(wlr_surf)
         self._emit("commit", self.wid, bool(wlr_surf.mapped), size, rects, subsurfaces)
         capture_new_subsurfaces(subsurfaces)
-
-    cdef void capture_surface_pixels(self) noexcept:
-        # xdg-surfaces have a `geometry` rect that's the visible area in
-        # surface-local coordinates (excludes shadows/CSD margins). Map it
-        # through wlroots' buffer source box before reading native pixels.
-        if self.wlr_xdg_surface == NULL:
-            return
-        source_geometry = self.get_buffer_source_geometry_for_surface_rect(self.wlr_xdg_surface.geometry.x,
-                                                                           self.wlr_xdg_surface.geometry.y,
-                                                                           self.wlr_xdg_surface.geometry.width,
-                                                                           self.wlr_xdg_surface.geometry.height)
-        image = self.capture_pixels(source_geometry[0], source_geometry[1],
-                                    source_geometry[2], source_geometry[3])
-        if image is None:
-            return
-        self._emit("surface-image", self.wid, image)
 
     def resize(self, width: int, height: int) -> None:
         cdef wlr_xdg_surface *surface = <wlr_xdg_surface*> self.wlr_xdg_surface
@@ -456,33 +434,3 @@ cdef class Surface(WaylandSurface):
         wlr_xdg_toplevel_set_fullscreen(surface.toplevel, fullscreen)
 
     # __dealloc__ inherited from ListenerObject: detach + free the listeners array.
-
-
-cdef tuple get_clipped_region(pixman_region32_t *region,
-                              int x, int y, int width, int height):
-    """Translate a surface-local pixman region into a clipped window region."""
-    if width <= 0 or height <= 0:
-        return ()
-    cdef int n_rects = 0
-    cdef pixman_box32_t *rects = pixman_region32_rectangles(region, &n_rects)
-    cdef int x2 = x + width
-    cdef int y2 = y + height
-    cdef int rx1, ry1, rx2, ry2
-    rectangles = []
-    cdef int i
-    for i in range(n_rects):
-        rx1 = rects[i].x1
-        ry1 = rects[i].y1
-        rx2 = rects[i].x2
-        ry2 = rects[i].y2
-        if rx1 < x:
-            rx1 = x
-        if ry1 < y:
-            ry1 = y
-        if rx2 > x2:
-            rx2 = x2
-        if ry2 > y2:
-            ry2 = y2
-        if rx2 > rx1 and ry2 > ry1:
-            rectangles.append((rx1 - x, ry1 - y, rx2 - rx1, ry2 - ry1))
-    return tuple(rectangles)

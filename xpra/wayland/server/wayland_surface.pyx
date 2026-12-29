@@ -73,6 +73,36 @@ cdef list get_damage_areas(pixman_region32_t *damage):
     return rectangles
 
 
+cdef tuple get_clipped_region(pixman_region32_t *region,
+                              int x, int y, int width, int height):
+    """Translate a surface-local pixman region into a clipped window region."""
+    if width <= 0 or height <= 0:
+        return ()
+    cdef int n_rects = 0
+    cdef pixman_box32_t *rects = pixman_region32_rectangles(region, &n_rects)
+    cdef int x2 = x + width
+    cdef int y2 = y + height
+    cdef int rx1, ry1, rx2, ry2
+    rectangles = []
+    cdef int i
+    for i in range(n_rects):
+        rx1 = rects[i].x1
+        ry1 = rects[i].y1
+        rx2 = rects[i].x2
+        ry2 = rects[i].y2
+        if rx1 < x:
+            rx1 = x
+        if ry1 < y:
+            ry1 = y
+        if rx2 > x2:
+            rx2 = x2
+        if ry2 > y2:
+            ry2 = y2
+        if rx2 > rx1 and ry2 > ry1:
+            rectangles.append((rx1 - x, ry1 - y, rx2 - rx1, ry2 - ry1))
+    return tuple(rectangles)
+
+
 def get_capture_pixel_format(read_format: int, source_format: int | None = None) -> str | None:
     """Return Xpra's layout name for a wlroots texture readback format.
 
@@ -146,6 +176,7 @@ cdef class WaylandSurface(ListenerObject):
         self._callbacks = {}
         self._source_format = 0
         self._has_source_format = False
+        self.captured = ()
 
     def __repr__(self):
         return "%s(%i)" % (type(self).__name__, self.wid)
@@ -337,6 +368,28 @@ cdef class WaylandSurface(ListenerObject):
     def is_scaled(self) -> bool:
         """ True if the size of the pixels we capture differs from the size of the surface """
         return self.get_buffer_source_size() != self.get_surface_size()
+
+    cdef tuple capture_window(self, wlr_box *geom):
+        """
+        Capture the area which is shown by a toplevel or a popup: its geometry, without the shadows.
+        Returns the new image and the areas which have changed, if any.
+        """
+        x, y, w, h = self.get_buffer_source_geometry_for_surface_rect(geom.x, geom.y, geom.width, geom.height)
+        # wlroots does not damage the surface when only its geometry changes:
+        area = (x, y, w, h, geom.width, geom.height)
+        if area == self.captured:
+            rects = get_clipped_region(&self.wlr_surface.buffer_damage, x, y, w, h)
+        else:
+            rects = ((0, 0, geom.width, geom.height), )
+        if not rects:
+            return None, ()
+        self.captured = ()
+        # nothing to capture if the geometry is outside the buffer, ie: when only showing subsurfaces
+        image = self.capture_pixels(x, y, w, h) if w > 0 and h > 0 else None
+        if image is None:
+            return None, ()
+        self.captured = area
+        return image, rects
 
     def capture_pixels(self, int x=-1, int y=-1, int width=0, int height=0):
         """Copy the current buffer's pixels out as an ImageWrapper.

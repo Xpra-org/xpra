@@ -5,7 +5,7 @@
 
 
 from xpra.wayland.server.events cimport ListenerObject
-from xpra.wayland.server.wlroots cimport wlr_surface, wlr_buffer, wlr_content_type_manager_v1
+from xpra.wayland.server.wlroots cimport wlr_surface, wlr_buffer, wlr_box, wlr_content_type_manager_v1
 from xpra.wayland.server.pixman cimport pixman_region32_t
 from libc.stdint cimport uint32_t
 
@@ -13,6 +13,9 @@ from libc.stdint cimport uint32_t
 cdef unsigned long next_wid() noexcept
 
 cdef list get_damage_areas(pixman_region32_t *damage)
+
+cdef tuple get_clipped_region(pixman_region32_t *region,
+                              int x, int y, int width, int height)
 
 
 cdef class WaylandSurface(ListenerObject):
@@ -33,6 +36,7 @@ cdef class WaylandSurface(ListenerObject):
     cdef dict _callbacks                  # {event_name: [callable, ...]}
     cdef uint32_t _source_format          # latest source DRM FourCC, when available
     cdef bint _has_source_format
+    cdef tuple captured                   # the area shown by the last image from `capture_window`
     cdef wlr_content_type_manager_v1 *content_type_manager
 
     cdef void register(self)              # add self to module-level `surfaces`
@@ -42,5 +46,6 @@ cdef class WaylandSurface(ListenerObject):
     cdef tuple get_buffer_source_geometry_for_surface_rect(self, int surface_x, int surface_y,
                                                            int surface_width, int surface_height)
     cdef void update_source_format(self, wlr_buffer *source) noexcept
+    cdef tuple capture_window(self, wlr_box *geom)
 
     cdef _emit_args(self, str event, tuple args)

@@ -569,7 +569,8 @@ class CompositorTest(unittest.TestCase):
         client.request(pool, 2, "i", size * 64)
         client.flush()
         images.clear()
-        # the buffer has not changed:
+        # the same buffer, without attaching it again:
+        client.request(t.surface, 2, "iiii", 0, 0, 64, 48)
         client.commit(t.surface)
         client.flush()
         self.assertEqual(set(bytes(images[-1][1].get_pixels())), {0x55})
@@ -727,6 +728,8 @@ class CompositorTest(unittest.TestCase):
             client.flush()
             return list(commits[-1][3])
 
+        # the geometry has changed:
+        self.assertEqual(damage(20, 20, 5, 6), [(0, 0, 40, 30)])
         self.assertEqual(damage(20, 20, 5, 6), [(10, 8, 5, 6)])
         self.assertEqual(commits[-1][2], (40, 30))
         self.assertEqual((images[-1][1].get_width(), images[-1][1].get_height()), (40, 30))
@@ -734,6 +737,34 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual(damage(0, 0, 64, 48), [(0, 0, 40, 30)])
         # just the shadows:
         self.assertEqual(damage(0, 0, 64, 5), [])
+
+    def test_window_geometry_changes(self):
+        # wlroots does not damage the surface when only the geometry changes
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t, 64, 48)
+        surface = self.surfaces[0]
+        commits = self.record(surface, "commit")
+        images = self.record(surface, "surface-image")
+
+        def geometry(*rect) -> tuple:
+            images.clear()
+            client.request(t.xdg_surface, 3, "iiii", *rect)
+            client.commit(t.surface)
+            client.flush()
+            return commits[-1][2], tuple(commits[-1][3]), len(images)
+        self.assertEqual(geometry(0, 0, 64, 48), ((64, 48), (), 0))
+        self.assertEqual(geometry(10, 12, 40, 30), ((40, 30), ((0, 0, 40, 30), ), 1))
+        # same size, but showing something else:
+        self.assertEqual(geometry(2, 3, 40, 30), ((40, 30), ((0, 0, 40, 30), ), 1))
+        self.assertEqual(geometry(2, 3, 40, 30), ((40, 30), (), 0))
+        # the pixels are sent again when the window is shown again:
+        client.unmap(t)
+        images.clear()
+        client.map(t, 64, 48)
+        self.assertEqual((commits[-1][2], len(images)), ((40, 30), 1))
+        self.assertEqual(tuple(commits[-1][3]), ((0, 0, 40, 30), ))
 
     def test_clipboard_after_cleanup(self):
         # the clipboard's own sources are freed with the compositor

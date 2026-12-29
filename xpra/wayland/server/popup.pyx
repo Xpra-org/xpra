@@ -8,8 +8,7 @@
 from libc.stdint cimport uintptr_t
 
 from xpra.log import Logger
-from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid
-from xpra.wayland.server.surface cimport get_clipped_region
+from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_clipped_region
 from xpra.wayland.server.subsurface cimport add_subsurface, update_subsurfaces
 from xpra.wayland.server.wlroots cimport (
     wl_listener, wlr_box,
@@ -41,8 +40,6 @@ cdef class Popup(WaylandSurface):
         self.wid = next_wid()
         self.x = 0
         self.y = 0
-        # the area shown by the last image we have captured:
-        self.captured = ()
 
     def __repr__(self):
         parent_wid = getattr(self.parent, "wid", 0)
@@ -151,7 +148,7 @@ cdef class Popup(WaylandSurface):
         image = None
         rects = ()
         if self.wlr_surface.mapped:
-            image, rects = self.capture()
+            image, rects = self.capture_window(&self.wlr_xdg_surface.geometry)
         else:
             self.update_source_format(NULL)
         self._emit("commit", self.wid, bool(self.wlr_surface.mapped),
@@ -159,26 +156,6 @@ cdef class Popup(WaylandSurface):
         if image is not None:
             self._emit("surface-image", self.wid, image)
         update_subsurfaces(self)
-
-    cdef tuple capture(self):
-        """ Returns the new image and the areas which have changed, if any """
-        cdef wlr_box *geom = &self.wlr_xdg_surface.geometry
-        x, y, w, h = self.get_buffer_source_geometry_for_surface_rect(geom.x, geom.y, geom.width, geom.height)
-        # wlroots does not damage the surface when only its geometry changes:
-        area = (x, y, w, h, geom.width, geom.height)
-        if area == self.captured:
-            rects = get_clipped_region(&self.wlr_surface.buffer_damage, x, y, w, h)
-        else:
-            rects = ((0, 0, geom.width, geom.height), )
-        if not rects:
-            return None, ()
-        self.captured = ()
-        # nothing to capture if the geometry is outside the buffer, ie: when only showing subsurfaces
-        image = self.capture_pixels(x, y, w, h) if w > 0 and h > 0 else None
-        if image is None:
-            return None, ()
-        self.captured = area
-        return image, rects
 
     cdef void reposition(self) noexcept:
         cdef tuple old_pos = (self.x, self.y)

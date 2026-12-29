@@ -12,11 +12,6 @@ from xpra.wayland.server.wlroots cimport (
     wl_listener,
 )
 from xpra.wayland.server.wayland_surface cimport WaylandSurface
-from xpra.wayland.server.pixman cimport pixman_region32_t
-
-
-cdef tuple get_clipped_region(pixman_region32_t *region,
-                              int x, int y, int width, int height)
 
 
 cdef class Surface(WaylandSurface):
@@ -49,4 +44,3 @@ cdef class Surface(WaylandSurface):
     cdef void set_app_id(self) noexcept
     cdef void set_parent(self) noexcept
     cdef void commit(self) noexcept
-    cdef void capture_surface_pixels(self) noexcept
