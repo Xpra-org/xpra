@@ -27,6 +27,7 @@ from xpra.wayland.server.wlroots cimport (
     wlr_xdg_toplevel_decoration_v1,
     wlr_xdg_toplevel_move_event, wlr_xdg_toplevel_resize_event, wlr_xdg_toplevel_show_window_menu_event,
     wlr_xdg_toplevel_set_size, wlr_xdg_toplevel_set_activated,
+    wlr_xdg_toplevel_set_maximized, wlr_xdg_toplevel_set_fullscreen,
     wlr_xdg_toplevel_decoration_v1_set_mode, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE,
     wlr_xdg_surface_schedule_configure,
     WLR_XDG_SURFACE_ROLE_TOPLEVEL,
@@ -274,14 +275,16 @@ cdef class Surface(WaylandSurface):
         self._emit("resize", self.wid, serial, enumval)
 
     cdef void request_maximize(self) noexcept:
+        cdef bint maximized = self.wlr_xdg_surface.toplevel.requested.maximized
         if debug:
-            log("Surface REQUEST MAXIMIZE")
-        self._emit("maximize", self.wid)
+            log("Surface REQUEST MAXIMIZE: %s", maximized)
+        self._emit("maximize", self.wid, maximized)
 
     cdef void request_fullscreen(self) noexcept:
+        cdef bint fullscreen = self.wlr_xdg_surface.toplevel.requested.fullscreen
         if debug:
-            log("Surface REQUEST FULLSCREEN")
-        self._emit("fullscreen", self.wid)
+            log("Surface REQUEST FULLSCREEN: %s", fullscreen)
+        self._emit("fullscreen", self.wid, fullscreen)
 
     cdef void request_minimize(self) noexcept:
         if debug:
@@ -350,6 +353,8 @@ cdef class Surface(WaylandSurface):
             self.register_toplevel_handlers()
             # Fallback: If configure wasn't sent yet (toplevel wasn't ready), send it now
             if xdg_surface.initialized and not xdg_surface.configured:
+                # these can be requested before the first commit:
+                self.set_state(xdg_surface.toplevel.requested.maximized, xdg_surface.toplevel.requested.fullscreen)
                 if self.decoration != NULL:
                     self.apply_decoration_mode()
                 else:
@@ -441,6 +446,15 @@ cdef class Surface(WaylandSurface):
             return
         log("wlr_xdg_toplevel_set_activated(%#x, %s)", <uintptr_t> toplevel, focused)
         wlr_xdg_toplevel_set_activated(toplevel, focused)
+
+    def set_state(self, maximized: bool, fullscreen: bool) -> None:
+        cdef wlr_xdg_surface *surface = <wlr_xdg_surface*> self.wlr_xdg_surface
+        if surface == NULL or surface.role != WLR_XDG_SURFACE_ROLE_TOPLEVEL or surface.toplevel == NULL or not surface.initialized:
+            log("%s.set_state(%s, %s): no initialized toplevel, skipping", self, maximized, fullscreen)
+            return
+        log("%s.set_state(%s, %s)", self, maximized, fullscreen)
+        wlr_xdg_toplevel_set_maximized(surface.toplevel, maximized)
+        wlr_xdg_toplevel_set_fullscreen(surface.toplevel, fullscreen)
 
     # __dealloc__ inherited from ListenerObject: detach + free the listeners array.
 
