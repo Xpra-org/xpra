@@ -2334,8 +2334,7 @@ class WindowSource(WindowIconSource):
             self.cancel_refresh_timer()
             return
         encoding = packet.get_str(6)
-        x = packet.get_i16(2)
-        y = packet.get_i16(3)
+        x, y = self._draw_packet_source(packet.get_i16(2), packet.get_i16(3))
         w = packet.get_u16(4)
         h = packet.get_u16(5)
         region = rectangle(x, y, w, h)
@@ -2888,6 +2887,11 @@ class WindowSource(WindowIconSource):
         # (wid, x, y) used in the outbound draw packet.
         # Subclasses may shift to retarget into a parent window.
         return self.wid, x, y
+
+    def _draw_packet_source(self, x: int, y: int) -> tuple[int, int]:
+        # the opposite of `_draw_packet_target`, for the last packet made:
+        # from the packet's coordinates to the ones used by this source.
+        return x, y
 
     @staticmethod
     def scaled_damage_packet_size(outw: int, outh: int, client_options, options) -> tuple[int, int]:

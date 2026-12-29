@@ -31,6 +31,8 @@ class SubsurfaceWindow(FrameCallbackModel):
         "has-alpha": (GObject.TYPE_BOOLEAN, "alpha channel", "", False, GObject.ParamFlags.READABLE),
         "frame-has-alpha": (GObject.TYPE_BOOLEAN, "alpha channel of the current buffer", "",
                             True, GObject.ParamFlags.READABLE),
+        "frame-scaled": (GObject.TYPE_BOOLEAN, "the current buffer does not use the size of the subsurface", "",
+                         False, GObject.ParamFlags.READABLE),
     }
 
     _property_names = ["depth", "has-alpha"]
@@ -38,7 +40,7 @@ class SubsurfaceWindow(FrameCallbackModel):
     # a subsurface has its own buffer, so its transparency is its own:
     # the canonical use for one is an opaque video plane inside a parent
     # which is only translucent for its shadow and rounded corners
-    _internal_property_names: list[str] = ["frame-has-alpha"]
+    _internal_property_names: list[str] = ["frame-has-alpha", "frame-scaled"]
     _MODELTYPE = "WaylandSubsurface"
 
     def __init__(self, width: int, height: int, has_alpha: bool = True, depth: int = 32,
@@ -67,10 +69,18 @@ class SubsurfaceWindow(FrameCallbackModel):
         # publish the alpha the buffer really has, so that an opaque subsurface
         # can be encoded as video even if its parent window is translucent:
         self._updateprop("frame-has-alpha", "A" in image.get_pixel_format())
+        self.update_scaled()
+
+    def update_scaled(self) -> None:
+        # `get_image` can only return the whole image when it is scaled:
+        if image := self._image:
+            scaled = (image.get_width(), image.get_height()) != (self._width, self._height)
+            self._updateprop("frame-scaled", scaled)
 
     def update_dimensions(self, width: int, height: int) -> None:
         self._width = width
         self._height = height
+        self.update_scaled()
 
     def get_dimensions(self) -> tuple[int, int]:
         return self._width, self._height

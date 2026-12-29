@@ -133,6 +133,36 @@ class RefreshSourceTest(unittest.TestCase):
                     source.video_subregion.add_video_refresh.assert_not_called()
                     source.video_subregion.remove_refresh_region.assert_called_once_with(region)
 
+    def test_subsurface_refresh(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
+        source = self.make_source(SubsurfaceWindowSource)
+        source.video_subregion = Mock(rectangle=None)
+        source.free_scroll_data = Mock()
+        source.update_geometry(5, 30, 40)
+
+        def sent(quality: int, options: dict, move=(0, 0)) -> None:
+            wid, x, y = source._draw_packet_target(10, 20)
+            self.assertEqual((wid, x, y), (5, source.offset_x + 10, source.offset_y + 20))
+            packet = Packet(WINDOW_DRAW, wid, x, y, 50, 60, "webp", b"data", 1, 0, {"quality": quality})
+            # the UI thread can move the subsurface at any time:
+            source.update_geometry(5, source.offset_x + move[0], source.offset_y + move[1])
+            source.schedule_auto_refresh(packet, typedict(options))
+
+        region = rectangle(10, 20, 50, 60)
+        for move in ((0, 0), (7, -9)):
+            sent(50, {}, move)
+            self.assertEqual(source.refresh_controller.regions, [region])
+        self.clock.advance(1)
+        self.scheduler.fire(source.refresh_controller.timer)
+        source.do_send_regions.assert_called_once()
+        self.assertEqual(source.do_send_regions.call_args.args[1], [region])
+        # lossless updates cancel the refresh:
+        sent(50, {})
+        self.assertTrue(source.refresh_controller.timer)
+        sent(100, {})
+        self.assertFalse(source.refresh_controller.timer)
+
     def test_subsurfaces_do_not_scroll(self):
         # pylint: disable=import-outside-toplevel
         from xpra.server.window.subsurface_source import SubsurfaceWindowSource

@@ -466,6 +466,23 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         # an unchanged format must not notify:
         self.assertEqual(changes, [False, True])
 
+    def test_scaled_subsurface(self):
+        facade = SubsurfaceWindow(320, 240)
+        # the source uses this to request full frames:
+        self.assertIn("frame-scaled", facade.get_internal_property_names())
+        self.assertFalse(facade.get("frame-scaled", False))
+        image = Mock()
+        image.get_pixel_format.return_value = "BGRX"
+        image.get_width.return_value = 160
+        image.get_height.return_value = 120
+        facade.set_image(image)
+        self.assertTrue(facade.get("frame-scaled", False))
+        # `wp_viewport` can be modified without attaching a new buffer:
+        facade.update_dimensions(160, 120)
+        self.assertFalse(facade.get("frame-scaled", False))
+        facade.update_dimensions(320, 240)
+        self.assertTrue(facade.get("frame-scaled", False))
+
     def test_a_subsurface_empty_commit_answers_its_callback(self):
         # the child committed without damaging anything: no damage will come through
         # to answer its frame callback, so the handler has to do it

@@ -23,6 +23,8 @@ class SubsurfaceWindowSource(WindowVideoSource):
         self.parent_wid = parent_wid
         self.offset_x = offset_x
         self.offset_y = offset_y
+        # the offset of the last packet made, the subsurface may have moved since:
+        self.packet_offset = (offset_x, offset_y)
         self.logical_width = logical_width
         self.logical_height = logical_height
         self.native_width = native_width
@@ -55,7 +57,12 @@ class SubsurfaceWindowSource(WindowVideoSource):
         super().update_encoding_selection(encoding, [*(exclude or ()), "scroll"], init)
 
     def _draw_packet_target(self, x: int, y: int) -> tuple[int, int, int]:
-        return self.parent_wid, x + self.offset_x, y + self.offset_y
+        ox, oy = self.packet_offset = (self.offset_x, self.offset_y)
+        return self.parent_wid, x + ox, y + oy
+
+    def _draw_packet_source(self, x: int, y: int) -> tuple[int, int]:
+        ox, oy = self.packet_offset
+        return x - ox, y - oy
 
     def make_draw_packet(self, x: int, y: int, outw: int, outh: int,
                          coding: str, data, outstride: int, client_options, options):
@@ -66,13 +73,3 @@ class SubsurfaceWindowSource(WindowVideoSource):
                 client_options["scaled_size"] = (outw, outh)
             outw, outh = logical_w, logical_h
         return super().make_draw_packet(x, y, outw, outh, coding, data, outstride, client_options, options)
-
-    def schedule_auto_refresh(self, packet, options) -> None:
-        # No-op: outbound draw packets carry parent-relative coords (we
-        # rewrite wid+offset in `_draw_packet_target`). The base
-        # implementation would feed those parent-coord rectangles back
-        # through `damage()`, where they'd be clipped against the
-        # subsurface's local dimensions and produce garbage refreshes.
-        # Re-enable later by translating the region from parent-coords to
-        # subsurface-local coords first.
-        return
