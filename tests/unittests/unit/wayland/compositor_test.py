@@ -227,6 +227,19 @@ class CompositorTest(unittest.TestCase):
         self.compositor.process_events()
         self.assertEqual([surface.wl_surface_ptr for surface in self.surfaces], [0, 0])
 
+    def test_use_after_cleanup(self):
+        display = self.compositor.get_display()
+        output = self.outputs[0]
+        self.assertEqual(output.get_info().get("width"), 1920)
+        self.assertIn("1920", output.get_description())
+        self.compositor.cleanup()
+        self.assertEqual(output.get_info(), {})
+        self.assertNotIn("1920", output.get_description())
+        with self.assertRaises(RuntimeError):
+            output.resize(1024, 768)
+        display.flush_clients()
+        self.compositor.flush()
+
 
 def main():
     unittest.main()
