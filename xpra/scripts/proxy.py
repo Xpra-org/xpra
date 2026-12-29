@@ -226,6 +226,8 @@ def start_server_subprocess(script_file: str, args: list[str], mode: str, opts,
                 log("subprocess displayfd pipes: %s", (r_pipe, w_pipe))
                 cmd.append(f"--displayfd={w_pipe}")
                 popen_kwargs["pass_fds"] = (w_pipe,)
+        from xpra.platform.paths import get_script_command
+        cmd = get_script_command(script_file) + cmd[1:]
         log("start_server_subprocess: command=" + csv(repr(x) for x in cmd))
         proc = Popen(cmd, env=env, cwd=cwd, **popen_kwargs)
         log(f"proc={proc}")
@@ -330,6 +332,7 @@ def start_commands_on_existing(script_file: str, display_name: str, opts, defaul
     log = Logger("server", "exec")
     import shlex
     from subprocess import run, DEVNULL, TimeoutExpired
+    from xpra.platform.paths import get_script_command
     failed: list[str] = []
     # the display number may be given without its colon, ie: `wsl://Ubuntu/100`:
     display_str = f":{display_name}" if display_name.isdigit() else display_name
@@ -338,7 +341,7 @@ def start_commands_on_existing(script_file: str, display_name: str, opts, defaul
             if not command:
                 continue
             # the server splits the command string the same way:
-            cmd = [script_file, "control", display_name, subcommand, "--"] + shlex.split(command)
+            cmd = get_script_command(script_file) + ["control", display_name, subcommand, "--"] + shlex.split(command)
             log("start_commands_on_existing: %s", cmd)
             try:
                 # our stdout carries the connection, so nothing else must be written to it:

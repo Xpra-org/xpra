@@ -434,6 +434,33 @@ def do_get_python_execfile_command() -> list[str]:
     return [python] + get_python_flags()
 
 
+def get_script_command(script: str) -> list[str]:
+    """
+    The command to use for running one of our scripts, which is just the script itself,
+    unless this would lose the flags of the current interpreter.
+    Scripts must be executed directly whenever possible:
+    the SELinux policy relies on it to change domain.
+    """
+    if not get_python_flags():
+        return [script]
+    from shutil import which
+    path = which(script)
+    if not path:
+        return [script]
+    try:
+        with open(path, "rb") as f:
+            shebang = f.readline(256).split()
+    except OSError:
+        return [script]
+    if not shebang or not shebang[0].startswith(b"#!") or not any(b"python" in arg for arg in shebang):
+        # ie: a binary launcher or a shell wrapper
+        return [script]
+    if any(arg.startswith(b"-") and b"I" in arg for arg in shebang):
+        # already isolated
+        return [script]
+    return get_python_execfile_command() + [path]
+
+
 platform_import(globals(), "paths", True,
                 "do_get_resources_dir",
                 "do_get_app_dir",

@@ -73,7 +73,8 @@ def run_client(script_file, cmdline: list[str], opts, extra_args: list[str], mod
             break
         if not index:
             raise InitException("'all' command line argument could not be located")
-        cmd = cmdline[:index] + cmdline[index + 1:]
+        from xpra.platform.paths import get_script_command
+        cmd = get_script_command(cmdline[0]) + cmdline[1:index] + cmdline[index + 1:]
         for display in displays:
             dcmd = cmd + [display] + ["--splash=no"]
             Popen(dcmd, stdin=PIPE, stdout=PIPE, stderr=PIPE, close_fds=not WIN32)
@@ -95,8 +96,9 @@ def exec_reconnect(script_file: str, cmdline: list[str]) -> ExitCode:
         if WIN32:
             return win32_reconnect(script_file, cmdline)
         else:
-            abs_script_file = os.path.abspath(script_file)
-            os.execv(abs_script_file, cmdline)
+            from xpra.platform.paths import get_script_command
+            command = get_script_command(os.path.abspath(script_file)) + cmdline[1:]
+            os.execvp(command[0], command)
     except FileNotFoundError:
         warn(f"failed to re-connect using {script_file!r}")
         return ExitCode.FAILURE

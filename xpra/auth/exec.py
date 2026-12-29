@@ -79,8 +79,9 @@ class Authenticator(SysAuthenticator):
 
     def default_authenticate_check(self, caps: typedict) -> bool:
         info = f"Connection request from {self.connection_str}"
+        auth_dialog = get_default_auth_dialog()
         subs = {
-            "auth_dialog": get_default_auth_dialog(),
+            "auth_dialog": auth_dialog,
             "info": info,
             "timeout": self.timeout,
             "username": self.username,
@@ -99,6 +100,11 @@ class Authenticator(SysAuthenticator):
         cmd = tuple(shellsub(v, subs) for v in self.command)
         # the same command, without the password:
         log_cmd = tuple(shellsub(v, log_subs) for v in self.command)
+        if cmd[0] == auth_dialog:
+            from xpra.platform.paths import get_script_command
+            command = tuple(get_script_command(auth_dialog))
+            cmd = command + cmd[1:]
+            log_cmd = command + log_cmd[1:]
         log("authenticate(..) shellsub(%s)=%r", self.command, log_cmd)
         env = get_auth_exec_env(self.display)
         log("authenticate(..) env=%s", env)

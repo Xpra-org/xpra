@@ -297,4 +297,5 @@ def do_get_xpra_command() -> list[str]:
         if sys.executable and sys.executable.find("python") >= 0:
             python = sys.executable
         return [python] + get_python_flags() + [sys.argv[0]]
-    return ["xpra"]
+    from xpra.platform.paths import get_script_command
+    return get_script_command("xpra")

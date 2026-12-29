@@ -204,7 +204,8 @@ def do_get_sshpass_command() -> str:
 
 def do_get_xpra_command() -> list[str]:
     if sys.argv and sys.argv[0].lower().endswith(("/xpra", "/xpra-light")):
-        return [sys.argv[0]]
+        from xpra.platform.paths import get_script_command
+        return get_script_command(sys.argv[0])
     # try to use the one from the app bundle,
     # the "Xpra-Light" bundle uses a different name for its main executable:
     from xpra.platform.paths import get_app_dir
