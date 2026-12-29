@@ -25,7 +25,7 @@ from xpra.os_util import OSX, POSIX, get_hex_uuid
 from xpra.server import ServerExitMode
 from xpra.server.auth import CHALLENGE_TIMEOUT, AuthenticationManager, get_auth_modules
 from xpra.server.base import ServerBase
-from xpra.server.core import ServerCore
+from xpra.server.core import ServerCore, QUIT_DELAY
 from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.id import IDServer
 from xpra.server.subsystem.network import NetworkServer
@@ -634,7 +634,29 @@ class TestServerCore(unittest.TestCase):
         with patch("xpra.server.core.GLib.idle_add") as idle_add, patch("xpra.server.core.log") as log:
             server.signal_quit(signal.SIGTERM)
         self.assertEqual(log.mock_calls, [])
-        idle_add.assert_any_call(server.clean_quit)
+        # anything else would run before the server has finished quitting:
+        idle_add.assert_called_once_with(server.clean_quit)
+        with patch("xpra.server.glib_server.GLibServer.run", return_value=0):
+            self.assertEqual(server.run(), 128 + signal.SIGTERM)
+
+    def test_clean_quit_lets_the_main_loop_run(self):
+        # the protocols need the main loop to queue their disconnect packets:
+        server = ServerCore.__new__(ServerCore)
+        server._closing = False
+        server._exit_mode = ServerExitMode.UNSET
+        server.session_type = "test"
+        server.cleanup = Mock()
+        server.quit_worker = Mock()
+        with patch("xpra.server.core.GLib.timeout_add") as timeout_add:
+            server.clean_quit(ServerExitMode.EXIT)
+            timeout_add.assert_called_with(QUIT_DELAY, server.quit_worker)
+            timeout_add.reset_mock()
+            # ie: the last child exits while we wait
+            server.clean_quit()
+            timeout_add.assert_not_called()
+        server.cleanup.assert_called_once_with()
+        server.quit_worker.assert_not_called()
+        self.assertEqual(server._exit_mode, ServerExitMode.EXIT)
 
     def test_init_starts_background_worker_first(self):
         server = ServerCore.__new__(ServerCore)

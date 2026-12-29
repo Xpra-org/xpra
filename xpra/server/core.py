@@ -72,6 +72,7 @@ def warn_unauthenticated_hello_requests() -> None:
 
 SYSCONFIG = envbool("XPRA_SYSCONFIG", FULL_INFO > 1)
 INIT_THREAD_TIMEOUT = envint("XPRA_INIT_THREAD_TIMEOUT", 10)
+QUIT_DELAY = envint("XPRA_QUIT_DELAY", 250)
 
 ENV_BLOCKLIST = ("LS_COLORS", )
 
@@ -173,6 +174,7 @@ class ServerCore(GLibServer):
         self.session_type: str = "unknown"
         self._closing: bool = False
         self._exit_mode = ServerExitMode.UNSET
+        self._exit_code: ExitValue = ExitCode.OK
         self.session_name = ""
 
         # Features:
@@ -219,17 +221,23 @@ class ServerCore(GLibServer):
     def signal_quit(self, signum, _frame=None) -> None:
         # don't log from the signal handler, which can interrupt a log write: `clean_quit` logs the closing message
         self.install_signal_handlers(deadly_signal)
+        self._exit_code = 128 + signum
         GLib.idle_add(self.clean_quit)
-        GLib.idle_add(sys.exit, 128 + signum)
+
+    def run(self) -> ExitValue:
+        return super().run() or self._exit_code
 
     def clean_quit(self, exit_mode=ServerExitMode.NORMAL) -> None:
-        log("clean_quit(%s)", exit_mode)
+        log("clean_quit(%s) closing=%s", exit_mode, self._closing)
+        if self._closing:
+            return
         if self._exit_mode == ServerExitMode.UNSET:
             self._exit_mode = exit_mode
         GLib.timeout_add(5000, self.force_quit)
         self.closing()
         self.cleanup()
-        self.quit_worker()
+        # the main loop must run for the protocols to queue their disconnect packets:
+        GLib.timeout_add(QUIT_DELAY, self.quit_worker)
 
     def force_quit(self, exit_code: ExitValue = ExitCode.FAILURE) -> NoReturn:
         log("force_quit()")
