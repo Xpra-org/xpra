@@ -181,11 +181,13 @@ def clean_session_dir(session_dir: str) -> bool:
         "ibus-daemon.pid",
         "background.png",
         "background.jpg",
+        "uinput-uuid",
     ]
     KNOWN_SERVER_DIRS = [
         "pulse",
         "ssh",
         "tmp",
+        "xorg.conf.d",
     ]
     ALL_KNOWN = KNOWN_SERVER_FILES + KNOWN_SERVER_DIRS
     if unknown_files := [x for x in session_files if x not in ALL_KNOWN]:
