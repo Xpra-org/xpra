@@ -161,12 +161,13 @@ inside packet arguments.
 
 Before the peer's `hello` is accepted, an implementation MUST impose a maximum
 declared payload length. This limit applies before allocation and before reading
-the payload. Servers running modern-only (`XPRA_BACKWARDS_COMPATIBLE=0`) use
-16 KiB (`16 * 1024`); servers that also accept version 7 peers (the default)
-use 64 KiB, because those peers may send larger `hello` packets. Servers also
-limit the decompressed size of these packets to 64 KiB. A client MUST keep
-its `hello` packets, including the ones carrying a challenge response, below
-16 KiB after compression. Large optional data such as a full keymap can be sent
+the payload. Servers and clients running modern-only (`XPRA_BACKWARDS_COMPATIBLE=0`)
+use 16 KiB (`16 * 1024`); those that also accept version 7 peers (the default)
+use 64 KiB, because those peers may send larger `hello` packets. They also
+limit the decompressed size of these packets to 64 KiB. Both ends MUST keep
+their `hello` packets, including the ones carrying a challenge response, below
+16 KiB after compression. Clients that only make a single request accept larger
+responses. Large optional data such as a full keymap can be sent
 after the handshake instead (see `keymap.delay` in the
 [keyboard subsystem](../Subsystems/Keyboard.md)).
 

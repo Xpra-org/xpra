@@ -183,8 +183,7 @@ class TestLoopbackLimits(unittest.TestCase):
     def test_compressed_hello_initial_limit(self):
         from xpra.net import compression, packet_encoding
         from xpra.net.packet_type import GIBBERISH, HELLO
-        from xpra.net.protocol.socket_handler import SocketProtocol
-        from xpra.server.subsystem import network
+        from xpra.net.protocol import socket_handler
 
         compression.init_compressors("lz4")
         if not compression.use("lz4"):
@@ -193,8 +192,9 @@ class TestLoopbackLimits(unittest.TestCase):
         hello = Packet(HELLO, {"session-name": "loopback " * 128})
         encoded, _flags = packet_encoding.get_encoder("rencodeplus")(hello)
         for limit, packet_type in ((len(encoded), HELLO), (len(encoded) - 1, GIBBERISH)):
-            with self.subTest(limit=limit), patch.object(network, "INITIAL_DECOMPRESSED_SIZE", limit):
-                client, server, received = self.xpra_protocols(SocketProtocol, SocketProtocol, "tcp")
+            with self.subTest(limit=limit), patch.object(socket_handler, "INITIAL_DECOMPRESSED_SIZE", limit):
+                protocol_class = socket_handler.SocketProtocol
+                client, server, received = self.xpra_protocols(protocol_class, protocol_class, "tcp")
                 client.enable_compressor("lz4")
                 client.set_compression_level(1)
                 client.send_now(hello)

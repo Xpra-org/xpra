@@ -19,7 +19,6 @@ from threading import Event, Timer, current_thread, main_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from xpra.common import noop
 from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net import compression, packet_encoding
@@ -414,26 +413,6 @@ class NetworkServerTest(unittest.TestCase):
                     make_protocol.assert_called_once_with("ssl", ssl_conn, options, SocketProtocol)
                     self.assertEqual(ssl_conn.socktype_wrapped, "tcp")
                 self.assertFalse(net.too_many_connections("tcp"))
-
-    def test_new_protocols_are_restricted_until_the_hello_is_accepted(self):
-        class FakeProtocol:
-            def __init__(self, conn, process_packet_cb):
-                self.conn = conn
-                self.process_packet_cb = process_packet_cb
-                self.large_packets = []
-                self.max_decompressed_size = 256 * 1024 * 1024
-                self.max_packet_size = 16 * 1024 * 1024
-                self.allow_raw_chunks = True
-
-        server = SimpleNamespace(
-            server=SimpleNamespace(process_packet=noop),
-            do_make_protocol=lambda _socktype, conn, _options, protocol_class, _timeout: protocol_class(conn),
-        )
-        proto = NetworkServer.make_protocol(server, "tcp", "conn", {}, protocol_class=FakeProtocol)
-        self.assertIsInstance(proto, FakeProtocol)
-        self.assertEqual(proto.max_decompressed_size, INITIAL_DECOMPRESSED_SIZE)
-        self.assertEqual(proto.max_packet_size, INITIAL_DECOMPRESSED_SIZE)
-        self.assertFalse(proto.allow_raw_chunks)
 
     def test_compressed_input_uses_the_server_initial_limit(self):
         from xpra.net.protocol import socket_handler

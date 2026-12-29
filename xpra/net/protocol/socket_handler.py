@@ -65,9 +65,9 @@ PACKET_JOIN_SIZE = envint("XPRA_PACKET_JOIN_SIZE", READ_BUFFER_SIZE)
 LARGE_PACKET_SIZE = envint("XPRA_LARGE_PACKET_SIZE", 16384)
 LOG_RAW_PACKET_SIZE = envbool("XPRA_LOG_RAW_PACKET_SIZE", False)
 MODERN_INITIAL_PACKET_SIZE = 16 * 1024
-# the server uses this limit until it has accepted the peer's `hello`,
-# so that a small compressed packet cannot make it allocate up to `MAX_DECOMPRESSED_SIZE`,
-# and it also limits the size of the packets it reads until then:
+# this limit applies until the peer's `hello` has been accepted (see `lift_initial_limits`),
+# so that a small compressed packet cannot make us allocate up to `MAX_DECOMPRESSED_SIZE`,
+# and it also limits the size of the packets we read until then:
 INITIAL_DECOMPRESSED_SIZE = envint("XPRA_INITIAL_DECOMPRESSED_SIZE", 64 * 1024)
 # Infrequent packets containing text or nested dictionaries benefit from Brotli.
 # These are preferences: both ends must support the compressor, and level zero still disables compression.
@@ -231,13 +231,15 @@ class SocketProtocol:
         self.output_stats: dict[str, int] = {}
         self.output_packetcount = 0
         self.output_raw_packetcount = 0
-        # initial value which is increased once we have parsed the peer's `hello`,
-        # v7 clients running in backwards compatible mode send a bigger `hello` (we don't know who we are talking to yet):
-        self.max_packet_size = MAX_PACKET_SIZE if BACKWARDS_COMPATIBLE else min(MAX_PACKET_SIZE, MODERN_INITIAL_PACKET_SIZE)
+        # these initial restrictions are removed by `lift_initial_limits`,
+        # uncompressed packets must also fit in the decompressed size limit:
+        self.max_packet_size = min(MAX_PACKET_SIZE, INITIAL_DECOMPRESSED_SIZE)
+        if not BACKWARDS_COMPATIBLE:
+            # v7 clients running in backwards compatible mode send a bigger `hello`
+            self.max_packet_size = min(self.max_packet_size, MODERN_INITIAL_PACKET_SIZE)
         self.abs_max_packet_size = 256 * 1024 * 1024
-        self.max_decompressed_size = MAX_DECOMPRESSED_SIZE
-        # the server disables this until it has accepted the peer's `hello`:
-        self.allow_raw_chunks = True
+        self.max_decompressed_size = INITIAL_DECOMPRESSED_SIZE
+        self.allow_raw_chunks = False
         # the socket timeout to use once the connection is accepted:
         # a read already in progress keeps the timeout it started with,
         # so this must stay short when `set_active(False)` has to be noticed promptly (ie: proxy handover)

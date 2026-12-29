@@ -467,8 +467,6 @@ class ProtocolTest(unittest.TestCase):
         accepted.lift_initial_limits()
         accepted.enable_encoder("rencodeplus")
         restored = self.make_memory_protocol()
-        restored.max_packet_size = restored.max_decompressed_size = 1024
-        restored.allow_raw_chunks = False
         restored.restore_state(accepted.save_state())
         self.assertEqual(restored.max_packet_size, MAX_PACKET_SIZE)
         self.assertEqual(restored.max_decompressed_size, compression.MAX_DECOMPRESSED_SIZE)
@@ -568,16 +566,17 @@ class ProtocolTest(unittest.TestCase):
         self.assertTrue(proto.process_payload(state, pending, data))
         self.assertTrue(proto.receive_pending)
 
-    def test_modern_initial_packet_size(self) -> None:
+    def test_initial_limits(self) -> None:
         from xpra.net.protocol.header import FLAGS_FLUSH, FLAGS_RENCODEPLUS, pack_header
         proto = self.make_memory_protocol()
 
-        if BACKWARDS_COMPATIBLE:
-            # v7 clients running in backwards compatible mode send a bigger `hello`:
-            initial_limit = MAX_PACKET_SIZE
-        else:
-            initial_limit = min(MAX_PACKET_SIZE, socket_handler.MODERN_INITIAL_PACKET_SIZE)
+        initial_limit = min(MAX_PACKET_SIZE, socket_handler.INITIAL_DECOMPRESSED_SIZE)
+        if not BACKWARDS_COMPATIBLE:
+            # v7 clients running in backwards compatible mode send a bigger `hello`
+            initial_limit = min(initial_limit, socket_handler.MODERN_INITIAL_PACKET_SIZE)
         self.assertEqual(proto.max_packet_size, initial_limit)
+        self.assertEqual(proto.max_decompressed_size, socket_handler.INITIAL_DECOMPRESSED_SIZE)
+        self.assertFalse(proto.allow_raw_chunks)
         header = pack_header(FLAGS_RENCODEPLUS | FLAGS_FLUSH, 0, 0, initial_limit + 1)
         with patch.object(proto, "invalid_header") as invalid_header:
             self.assertIsNone(proto.parse_packet_header(header))
@@ -585,12 +584,13 @@ class ProtocolTest(unittest.TestCase):
 
         proto.parse_remote_caps(typedict())
         self.assertEqual(proto.max_packet_size, MAX_PACKET_SIZE)
+        self.assertEqual(proto.max_decompressed_size, compression.MAX_DECOMPRESSED_SIZE)
+        self.assertTrue(proto.allow_raw_chunks)
 
     def test_decompressed_size_limit(self) -> None:
         from xpra.net.packet_encoding import get_encoder
 
         proto = self.make_memory_protocol()
-        self.assertEqual(proto.max_decompressed_size, compression.MAX_DECOMPRESSED_SIZE)
         limit = proto.max_decompressed_size = 64 * 1024
         encoder = get_encoder("rencodeplus")
         algos = [algo for algo in ("lz4", "zstd", "brotli") if algo in compression.COMPRESSION]
@@ -632,14 +632,13 @@ class ProtocolTest(unittest.TestCase):
         proto = self.make_memory_protocol()
         raw_chunk = pack_header(0, 0, 1, 16)
         main_packet = pack_header(FLAGS_RENCODEPLUS, 0, 0, 16)
-        self.assertTrue(proto.allow_raw_chunks)
-        self.assertIsNotNone(proto.parse_packet_header(raw_chunk))
-        proto.allow_raw_chunks = False
         with patch.object(proto, "invalid_header") as invalid_header:
             self.assertIsNone(proto.parse_packet_header(raw_chunk))
             invalid_header.assert_called_once()
             self.assertIsNotNone(proto.parse_packet_header(main_packet))
             invalid_header.assert_called_once()
+        proto.lift_initial_limits()
+        self.assertIsNotNone(proto.parse_packet_header(raw_chunk))
 
     def test_info_response_is_a_large_packet(self) -> None:
         self.assertIn(INFO_RESPONSE, self.make_memory_protocol().large_packets)
