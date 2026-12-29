@@ -46,17 +46,24 @@ class PrinterPacketTest(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 parse_printer(name, {})
+        # wrong types: `TypeError` when cythonized, `ValueError` from the validation otherwise:
+        for name in (b"Office", 1):
+            with self.subTest(name=name):
+                self.assertRaises((TypeError, ValueError), parse_printer, name, {})
         # the last two would be empty once sanitized for cups:
         for name in (
-            "", b"Office", 1, "Office\n", "Office\u2028", "Office\x1b[2J", "Office\x85", "Office\ud800",
+            "", "Office\n", "Office\u2028", "Office\x1b[2J", "Office\x85", "Office\ud800",
             "x" * (MAX_PRINTER_NAME + 1), "\u6253\u5370\u673a", "//",
         ):
             with self.subTest(name=name):
                 self.assertRaises(ValueError, parse_printer, name, {})
 
     def test_invalid_attributes(self):
+        # wrong types: `TypeError` when cythonized, `ValueError` from the validation otherwise:
+        for attributes in (None, "Office", ["printer-info"]):
+            with self.subTest(attributes=attributes):
+                self.assertRaises((TypeError, ValueError), parse_printer, "Office", attributes)
         for attributes in (
-            None, "Office", ["printer-info"],
             {"mimetypes": "application/pdf"},
             {"mimetypes": ()},
             {"mimetypes": (1, )},
@@ -70,9 +77,10 @@ class PrinterPacketTest(unittest.TestCase):
                 self.assertRaises(ValueError, parse_printer, "Office", attributes)
 
     def test_invalid_printers(self):
+        # not a dict: `TypeError` when cythonized, `AttributeError` on `.items()` otherwise:
         for printers in (None, "Office", [("Office", {})]):
             with self.subTest(printers=printers):
-                self.assertRaises(ValueError, parse_printers, printers)
+                self.assertRaises((TypeError, AttributeError), parse_printers, printers)
         # invalid names and definitions are rejected, not fatal:
         valid, rejected = parse_printers({1: {}, "Office": "not-a-dict", "Other": {}})
         self.assertEqual(tuple(valid), ("Other", ))

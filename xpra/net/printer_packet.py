@@ -45,10 +45,8 @@ def check_mimetype(value) -> str:
     return value
 
 
-def parse_printer(name, attributes) -> dict[str, Any]:
-    """ returns only the attributes we use, raises `ValueError` if the definition is not acceptable """
-    # the arguments are deliberately not annotated, as with `check_name`:
-    # cython would reject invalid types before the validation below runs
+def parse_printer(name: str, attributes: dict) -> dict[str, Any]:
+    """ returns only the attributes we use, raises if the definition is not acceptable """
     check_name(name)
     if not isinstance(attributes, dict):
         raise ValueError(f"invalid attributes: {type(attributes)}")
@@ -64,10 +62,8 @@ def parse_printer(name, attributes) -> dict[str, Any]:
     return props
 
 
-def parse_printers(printers) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+def parse_printers(printers: dict) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     """ returns the valid printer definitions, and the reason why each of the other ones was rejected """
-    if not isinstance(printers, dict):
-        raise ValueError(f"invalid printers: {type(printers)}")
     valid: dict[str, dict[str, Any]] = {}
     rejected: dict[str, str] = {}
     queues: set[str] = set()
@@ -78,7 +74,10 @@ def parse_printers(printers) -> tuple[dict[str, dict[str, Any]], dict[str, str]]
             queue = sanitize_name(name).lower()
             if queue in queues:
                 raise ValueError("the name conflicts with another printer")
-        except ValueError as e:
+        except (TypeError, ValueError) as e:
+            # `TypeError` when cythonized: the annotations reject wrong types
+            # before the validation runs, and a bad client packet must not
+            # crash `set_printers`, it just gets its printer rejected
             rejected[name] = str(e)
             continue
         queues.add(queue)
