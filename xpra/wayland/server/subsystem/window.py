@@ -222,6 +222,8 @@ class WaylandWindowServer(WindowServer):
         if not window:
             log.warn("Warning: cannot map window %i: not found!", wid)
             return
+        # undo what `unmap` does, applications can show their windows again:
+        window._updateprop("iconic", False)
         window._updateprop("title", title)
         window._updateprop("app-id", app_id)
         self.update_size(window, size)
