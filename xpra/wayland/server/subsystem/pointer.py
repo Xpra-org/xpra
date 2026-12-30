@@ -13,10 +13,19 @@ log = Logger("server", "wayland")
 
 
 class WaylandPointerManager(PointerManager):
-    __slots__ = ()
+    __slots__ = ("pointer_position", )
     # the compositor tracks its own cursor position,
     # and every event needs the `flush()` that comes with a move:
     SKIP_REDUNDANT_MOVES = False
+
+    def __init__(self, server=None):
+        super().__init__(server)
+        # the pointer device only knows the position relative to the window,
+        # this one is absolute, as found in the last pointer event:
+        self.pointer_position: tuple[int, int] = (0, 0)
+
+    def get_pointer_position(self) -> tuple[int, int]:
+        return self.pointer_position
 
     def make_pointer_device(self):
         return self.server.compositor.get_pointer_device()
@@ -51,7 +60,9 @@ class WaylandPointerManager(PointerManager):
     def _adjust_pointer(self, proto, device_id: int, wid: int, pointer):
         # entering the surface is what makes the position meaningful:
         self.set_pointer_focus(wid, pointer)
-        return super()._adjust_pointer(proto, device_id, wid, pointer)
+        pointer = super()._adjust_pointer(proto, device_id, wid, pointer)
+        self.pointer_position = pointer[0], pointer[1]
+        return pointer
 
     def get_pointer_target(self, proto, wid: int, pos, props=None, *, device_id=-1, start_drag=False) -> tuple[int, int]:
         # wayland surfaces are fed surface-relative coordinates:

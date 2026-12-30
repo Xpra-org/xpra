@@ -10,7 +10,7 @@ from types import ModuleType
 from unittest.mock import Mock, patch
 
 from xpra.common import is_covered_by_opaque_region
-from xpra.constants import MAX_WINDOW_SIZE
+from xpra.constants import MAX_WINDOW_SIZE, MoveResize, SOURCE_INDICATION_NORMAL
 from xpra.util.objects import typedict
 from xpra.net.common import Packet
 from xpra.codecs.image import ImageWrapper
@@ -21,6 +21,7 @@ from xpra.wayland.server.models.subsurface_window import SubsurfaceWindow
 from xpra.wayland.server.models.window import Window
 from xpra.wayland.server.models import window as window_model
 from xpra.wayland.server.models import frame as frame_model
+from xpra.wayland.server.subsystem.pointer import WaylandPointerManager
 from xpra.server.window.compress import WindowSource
 
 
@@ -278,6 +279,22 @@ class WaylandUnmapTest(unittest.TestCase):
                 self.assertEqual(calls, ["make_subsurface_source", "stack_subsurfaces"] * 2 * allowed + ["new_window", "damage"])
                 self.assertEqual([call.args for call in client.make_subsurface_source.call_args_list],
                                  [(wid, 7, wid, 1, facades[wid], 20, 10, 40, 20) for wid in (3, 2) if allowed])
+
+    def test_moveresize_position(self):
+        # this must be the absolute position the client has sent us,
+        # not the position relative to the window that the pointer device uses:
+        server = self.manager.server
+        pointer = WaylandPointerManager(server)
+        pointer.pointer_device = Mock(get_position=lambda: (10, 20))
+        server.subsystems = {"window": self.manager, "pointer": pointer}
+        self.manager.pointer_focus = 7
+        pointer._adjust_pointer(Mock(), -1, 7, (150, 270, 10, 20))
+        self.manager.move(7, 1)
+        self.manager.resize(7, 1, int(MoveResize.SIZE_LEFT))
+        self.assertEqual([call.args[2:] for call in self.source.initiate_moveresize.call_args_list], [
+            (150, 270, int(direction), 1, SOURCE_INDICATION_NORMAL)
+            for direction in (MoveResize.MOVE, MoveResize.SIZE_LEFT)
+        ])
 
     def map(self) -> None:
         self.manager._process_map(Mock(), Packet("window-map", 7, 0, 0, 100, 80, {}))

@@ -599,7 +599,7 @@ class WaylandWindowServer(WindowServer):
             return
         driversources = [ss for ss in wsources if self.server.ui_driver == ss.uuid]
         source = driversources[0] if driversources else wsources[0]
-        x_root, y_root = self.server.subsystems["pointer"].pointer_device.get_position()
+        x_root, y_root = self.server.subsystems["pointer"].get_pointer_position()
         source.initiate_moveresize(wid, window, x_root, y_root, int(MoveResize.MOVE), 1,
                                    SOURCE_INDICATION_NORMAL)
 
@@ -614,7 +614,7 @@ class WaylandWindowServer(WindowServer):
             return
         driversources = [ss for ss in wsources if self.server.ui_driver == ss.uuid]
         source = driversources[0] if driversources else wsources[0]
-        x_root, y_root = self.server.subsystems["pointer"].pointer_device.get_position()
+        x_root, y_root = self.server.subsystems["pointer"].get_pointer_position()
         source.initiate_moveresize(wid, window, x_root, y_root, int(moveresize), 1,
                                    SOURCE_INDICATION_NORMAL)
 
