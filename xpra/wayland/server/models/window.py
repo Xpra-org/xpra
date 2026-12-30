@@ -252,6 +252,13 @@ class Window(FrameCallbackModel):
             return area
         return image.get_sub_image(ix - ax, iy - ay, iw, ih)
 
+    def get_layer(self) -> tuple[ImageWrapper, tuple[int, int, int, int]] | None:
+        """ the image and the area of the window it covers, see `blend` """
+        image = self._gproperties["image"]
+        if image is None:
+            return None
+        return image, self._gproperties.get("image-area") or (0, 0, *self.get_dimensions())
+
     def get_dimensions(self) -> tuple[int, int]:
         # just extracts the size from the geometry:
         return self._gproperties["geometry"][2:4]

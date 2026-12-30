@@ -267,7 +267,7 @@ class WaylandUnmapTest(unittest.TestCase):
         self.manager.subsurface_facades = facades
         # 4 has not been drawn yet, 5 does not even have a facade and the window of 6 is gone:
         self.manager.subsurface_info = {
-            wid: (8 if wid == 6 else 7, wid, 1, 20, 10, 40, 20) for wid in (3, 2, 4, 5, 6)
+            wid: (8 if wid == 6 else 7, wid, 1, 20, 10, 40, 20, False) for wid in (3, 2, 4, 5, 6)
         }
         for allowed in (True, False):
             with self.subTest(allowed=allowed):
@@ -349,14 +349,14 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         source.subsurface_sources = {2: subsource}
         server.subsurface_facades[2] = facade
         server.window_sources.return_value = (source,)
-        subsurface = (2, 3, 4, 5, 6, 10, 12)
+        subsurface = (2, 3, 4, 5, 6, 10, 12, False)
 
         def check_subsurface_updates():
             surface = server.get_surface.return_value
             server.track_toplevel.assert_called_once_with(surface)
             server.update_colourspace.assert_called_once_with(window, surface)
             server.update_size.assert_called_once_with(window, (100, 80))
-            self.assertEqual(server.subsurface_info[2], (7, 3, 4, 5, 6, 10, 12))
+            self.assertEqual(server.subsurface_info[2], (7, 3, 4, 5, 6, 10, 12, False))
             facade.update_dimensions.assert_called_once_with(5, 6)
             subsource.update_geometry.assert_called_once_with(7, 3, 4, 5, 6, 10, 12)
 
@@ -584,7 +584,7 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         for captured in (True, False):
             with self.subTest(captured=captured):
                 server = self.make_server(window)
-                server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6)
+                server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6, False)
                 surface = server.subsurfaces[2] = Mock()
                 if captured:
                     image = Mock()
@@ -613,11 +613,11 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         source = Mock(subsurface_sources={})
         server.window_sources.return_value = (source, )
         server.repaint_areas = lambda *args: WaylandWindowServer.repaint_areas(server, *args)
-        server.subsurface_info[9] = (8, 0, 0, 5, 5, 5, 5)
+        server.subsurface_info[9] = (8, 0, 0, 5, 5, 5, 5, False)
 
-        def update(*subsurfaces) -> set:
+        def update(*subsurfaces, below=()) -> set:
             server.refresh_window_area.reset_mock()
-            WaylandWindowServer.update_subsurfaces(server, 7, [info + info[-2:] for info in subsurfaces])
+            WaylandWindowServer.update_subsurfaces(server, 7, [info + info[-2:] + (info[0] in below, ) for info in subsurfaces])
             return {call.args[1:5] for call in server.refresh_window_area.call_args_list}
         a, b, c = (2, 0, 0, 10, 10), (3, 5, 5, 10, 10), (4, 50, 50, 10, 10)
         # new subsurfaces are sent once they have an image:
@@ -631,6 +631,10 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         self.assertEqual(update(a, b, c), {(50, 50, 10, 10)})
         # re-ordered:
         self.assertEqual(update(b, a, c), {(0, 0, 10, 10), (5, 5, 10, 10)})
+        # moved below the window, and back:
+        self.assertEqual(update(b, a, c, below=(3, )), {(5, 5, 10, 10)})
+        self.assertEqual(update(b, a, c, below=(3, )), set())
+        self.assertEqual(update(b, a, c), {(5, 5, 10, 10)})
         # hidden:
         server.refresh_window_area.reset_mock()
         WaylandWindowServer.subsurface_unmap(server, 2)
@@ -648,7 +652,7 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         server = self.make_server(window)
         facade = Mock()
         server.subsurface_facades[2] = facade
-        server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6)
+        server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6, False)
         source = Mock(is_window_hidden=lambda _window: False)
         server.window_sources.return_value = (source,)
         source.make_subsurface_source.return_value.damage.side_effect = (
@@ -659,10 +663,54 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
 
         source.make_subsurface_source.return_value.damage.assert_called_once()
 
+    def test_subsurface_layers(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.codecs.image import ImageWrapper
+
+        def image(pixel_format="BGRX"):
+            return ImageWrapper(0, 0, 10, 10, (bytes(400), ), pixel_format, 32, 40)
+        window = Window({"geometry": (0, 0, 80, 40), "image": image("BGRA"), "image-area": (0, 5, 80, 35)})
+        server = self.make_server(window)
+        for wid, below, pixel_format in ((2, True, "BGRX"), (3, True, "BGRA"), (4, True, "BGRX"),
+                                         (5, False, "BGRX"), (6, False, "BGRA"), (7, False, "BGRX")):
+            facade = WaylandWindowServer.get_subsurface_facade(server, wid, 10, 10)
+            self.addCleanup(facade.unmanage)
+            facade.set_image(image(pixel_format))
+            facade.set_below(below)
+            self.assertEqual(facade.is_blended(), below or pixel_format == "BGRA")
+            server.subsurface_info[wid] = (1, wid, 0, 10, 10, 10, 10, below)
+        # these do not count: another window, and one which has not been drawn yet
+        server.subsurface_info[8] = (9, 0, 0, 10, 10, 10, 10, True)
+        server.subsurface_info[10] = (1, 0, 0, 10, 10, 10, 10, True)
+        images = {id(facade.get_layer()[0]): wid for wid, facade in server.subsurface_facades.items()}
+
+        def layers(wid: int) -> list:
+            return [(images.get(id(layer), 1), *area[:2])
+                    for layer, area in WaylandWindowServer.get_subsurface_layers(server, wid)]
+        self.assertEqual(layers(2), [(2, 0, 0), (3, 1, 0), (4, 2, 0), (1, -2, 5)])
+        self.assertEqual(layers(3), [(2, -1, 0), (3, 0, 0), (4, 1, 0), (1, -3, 5)])
+        self.assertEqual(layers(4), [(4, 0, 0), (1, -4, 5)])
+        self.assertEqual(layers(6), [(2, -4, 0), (3, -3, 0), (4, -2, 0), (1, -6, 5), (5, -1, 0), (6, 0, 0)])
+        self.assertEqual(layers(7), [(7, 0, 0)])
+        self.assertEqual(layers(11), [])
+        server.get_window.return_value = None
+        self.assertEqual(layers(6), [])
+
+    def test_blended_subsurfaces_are_not_scaled(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.codecs.image import ImageWrapper
+        facade = SubsurfaceWindow(20, 20)
+        self.addCleanup(facade.unmanage)
+        for pixel_format, below, scaled in (("BGRX", False, True), ("BGRX", True, False), ("BGRA", False, False), ("BGRX", False, True)):
+            with self.subTest(pixel_format=pixel_format, below=below):
+                facade.set_below(below)
+                facade.set_image(ImageWrapper(0, 0, 10, 10, (bytes(400), ), pixel_format, 32, 40))
+                self.assertEqual(facade.get_property("frame-scaled"), scaled)
+
     def test_subsurfaces_are_only_sent_with_their_window(self):
         window = Mock()
         server = self.make_server(window)
-        server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6)
+        server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6, False)
         image = Mock()
         image.get_pixel_format.return_value = "BGRA"
         # (allowed by the window filters, hidden from this client): (has a source, is sent the pixels)

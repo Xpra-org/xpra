@@ -4,6 +4,7 @@
 # later version. See the file COPYING for details.
 
 from socket import gethostname
+from functools import partial
 from typing import Final
 from collections.abc import Iterable, Sequence
 
@@ -55,8 +56,8 @@ class WaylandWindowServer(WindowServer):
         self.pointer_focus = 0
         self.toplevel_wid: dict[int, int] = {}
         self.pending_popups: dict[int, tuple[int, Popup]] = {}
-        # subsurface wid -> (parent_wid, offset_x, offset_y, logical_w, logical_h, native_w, native_h)
-        self.subsurface_info: dict[int, tuple[int, int, int, int, int, int, int]] = {}
+        # subsurface wid -> (parent_wid, offset_x, offset_y, logical_w, logical_h, native_w, native_h, below), in stacking order
+        self.subsurface_info: dict[int, tuple[int, int, int, int, int, int, int, bool]] = {}
         # subsurface wid -> SubsurfaceWindow facade kept alive across the subsurface lifetime.
         self.subsurface_facades: dict[int, SubsurfaceWindow] = {}
         # subsurface wid -> the native Subsurface: a child has its own frame callbacks,
@@ -281,7 +282,7 @@ class WaylandWindowServer(WindowServer):
     def commit(self, wid: int, mapped: bool,
                size: tuple[int, int],
                rects: Sequence[tuple[int, int, int, int]],
-               subsurfaces: list[tuple[int, int, int, int, int, int, int]]) -> None:
+               subsurfaces: list[tuple[int, int, int, int, int, int, int, bool]]) -> None:
         log(f"commit wid {wid} {mapped=}, {size=}, {rects=}, {subsurfaces=}")
         window = self.get_window(wid)
         if not window:
@@ -312,15 +313,16 @@ class WaylandWindowServer(WindowServer):
             options["more"] = i != last
             self.refresh_window_area(window, x, y, w, h, options=options)
 
-    def update_subsurfaces(self, wid: int, subsurfaces: list[tuple[int, int, int, int, int, int, int]]) -> None:
-        previous = {sub_wid: info[1:5] for sub_wid, info in self.subsurface_info.items() if info[0] == wid}
-        current = {info[0]: tuple(info[1:5]) for info in subsurfaces}
-        for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h in subsurfaces:
+    def update_subsurfaces(self, wid: int, subsurfaces: list[tuple[int, int, int, int, int, int, int, bool]]) -> None:
+        previous = {sub_wid: info[1:5] + info[7:] for sub_wid, info in self.subsurface_info.items() if info[0] == wid}
+        current = {info[0]: tuple(info[1:5] + info[7:]) for info in subsurfaces}
+        for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h, below in subsurfaces:
             # keep them in stacking order:
             self.subsurface_info.pop(sub_wid, None)
-            self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h)
+            self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h, below)
             if facade := self.subsurface_facades.get(sub_wid):
                 facade.update_dimensions(logical_w, logical_h)
+                facade.set_below(below)
                 facade.parent_window = self.get_window(wid)
             for ss in self.window_sources():
                 if sub_ws := ss.subsurface_sources.get(sub_wid):
@@ -333,7 +335,7 @@ class WaylandWindowServer(WindowServer):
         areas = set()
         for sub_wid, new_wid in zip(old_order, new_order):
             if sub_wid != new_wid or previous[sub_wid] != current[sub_wid]:
-                areas.update((previous[sub_wid], current[sub_wid]))
+                areas.update((previous[sub_wid][:4], current[sub_wid][:4]))
         self.repaint_areas(wid, areas)
 
     def repaint_areas(self, wid: int, areas: Iterable[tuple[int, int, int, int]]) -> None:
@@ -363,7 +365,7 @@ class WaylandWindowServer(WindowServer):
         if not info:
             log("subsurface-image: no parent info for wid=%i, dropping", wid)
             return
-        parent_wid, ox, oy, old_logical_w, old_logical_h, old_native_w, old_native_h = info
+        parent_wid, ox, oy, old_logical_w, old_logical_h, old_native_w, old_native_h, below = info
         parent = self.get_window(parent_wid)
         if not parent:
             log("subsurface-image: no parent window for wid=%i (parent=%i)", wid, parent_wid)
@@ -372,9 +374,10 @@ class WaylandWindowServer(WindowServer):
         native_h = native_h or old_native_h or image.get_height()
         logical_w = logical_w or old_logical_w or native_w
         logical_h = logical_h or old_logical_h or native_h
-        self.subsurface_info[wid] = (parent_wid, ox, oy, logical_w, logical_h, native_w, native_h)
+        self.subsurface_info[wid] = (parent_wid, ox, oy, logical_w, logical_h, native_w, native_h, below)
         facade = self.get_subsurface_facade(wid, logical_w, logical_h)
         facade.update_dimensions(logical_w, logical_h)
+        facade.set_below(below)
         facade.parent_window = parent
         # it may have to be sent more than once:
         image.free = noop
@@ -395,9 +398,38 @@ class WaylandWindowServer(WindowServer):
         facade = self.subsurface_facades.get(wid)
         if not parent or not facade or not facade.has_image() or not ss.can_send_window(parent):
             return None
-        sub_ws = ss.make_subsurface_source(wid, parent_wid, *geometry[:2], facade, *geometry[2:])
+        sub_ws = ss.make_subsurface_source(wid, parent_wid, *geometry[:2], facade, *geometry[2:6])
         ss.stack_subsurfaces(tuple(self.subsurface_info))
         return sub_ws
+
+    def get_subsurface_layers(self, wid: int) -> list[tuple[ImageWrapper, tuple[int, int, int, int]]]:
+        """
+        The images to `blend` to show this subsurface: whatever can be seen through it,
+        and the window itself when the subsurface is placed below it.
+        This does not include the subsurfaces found above it: they are always sent after this one.
+        """
+        info = self.subsurface_info.get(wid)
+        window = self.get_window(info[0]) if info else None
+        if not window:
+            return []
+        parent_wid, ox, oy = info[:3]
+        siblings = tuple(sub_wid for sub_wid, sub_info in self.subsurface_info.items() if sub_info[0] == parent_wid)
+        stack = [sub_wid for sub_wid in siblings if self.subsurface_info[sub_wid][7]]
+        stack.append(parent_wid)
+        stack += [sub_wid for sub_wid in siblings if not self.subsurface_info[sub_wid][7]]
+        first = 0 if self.subsurface_facades[wid].has_alpha_pixels() else stack.index(wid)
+        last = stack.index(parent_wid if info[7] else wid)
+        layers = []
+        for layer_wid in stack[first:last + 1]:
+            if layer_wid == parent_wid:
+                x, y, model = 0, 0, window
+            else:
+                x, y = self.subsurface_info[layer_wid][1:3]
+                model = self.subsurface_facades.get(layer_wid)
+            if layer := model.get_layer() if model else None:
+                image, (lx, ly, lw, lh) = layer
+                layers.append((image, (x + lx - ox, y + ly - oy, lw, lh)))
+        return layers
 
     def send_initial_windows(self, ss, sharing=False) -> None:
         # the subsurfaces are sent whenever their window is, but only if they have a source,
@@ -412,6 +444,7 @@ class WaylandWindowServer(WindowServer):
             facade = SubsurfaceWindow(width, height, has_alpha=True, depth=32,
                                       surface=self.subsurfaces.get(wid),
                                       display=self.server.compositor.get_display())
+            facade.get_blend_layers = partial(self.get_subsurface_layers, wid)
             self.subsurface_facades[wid] = facade
         return facade
 

@@ -677,7 +677,7 @@ class CompositorTest(unittest.TestCase):
         # the window includes the subsurface, which is 6 pixels lower:
         window_size = (MAX_SURFACE_SIZE, 106)
         self.assertEqual(window_commits[-1][2:4], (window_size, ((0, 0) + window_size, )))
-        self.assertEqual([info[3:] for info in window_commits[-1][4]], [size + (16, 8)])
+        self.assertEqual([info[3:] for info in window_commits[-1][4]], [size + (16, 8, False)])
         self.assertEqual(surface.get_size(), size)
 
     def test_pointer_leaves_destroyed_windows(self):
@@ -904,6 +904,31 @@ class CompositorTest(unittest.TestCase):
         client.flush()
         pointer.move_pointer(6, 6, {})
         self.assertEqual(events(), [("enter", t.surface, 5, 5), ("leave", t.surface)])
+
+    def test_subsurface_stacking(self):
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        commits = self.record(self.surfaces[0], "commit")
+        client.map(t)
+        a, b, c = (client.subsurface(t.surface, x, 0, 8, 8) for x in range(3))
+        nested = client.subsurface(b.surface, 10, 0, 8, 8)
+        client.commit(b.surface)
+
+        def stack() -> list[tuple]:
+            client.commit(t.surface)
+            client.flush()
+            return [(info[1], info[7]) for info in commits[-1][4]]
+        self.assertEqual(stack(), [(0, False), (1, False), (11, False), (2, False)])
+        client.request(b.subsurface, 3, "u", t.surface)
+        self.assertEqual(stack(), [(1, True), (11, True), (0, False), (2, False)])
+        client.request(nested.subsurface, 3, "u", b.surface)
+        client.commit(b.surface)
+        client.request(a.subsurface, 3, "u", b.surface)
+        self.assertEqual(stack(), [(0, True), (11, True), (1, True), (2, False)])
+        for sub in (a, b, c):
+            client.request(sub.subsurface, 2, "u", t.surface)
+        self.assertEqual(stack(), [(2, False), (11, False), (1, False), (0, False)])
 
     def test_pointer_after_cleanup(self):
         pointer = self.compositor.get_pointer_device()

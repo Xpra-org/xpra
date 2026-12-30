@@ -168,12 +168,15 @@ cdef struct collect_ctx:
     wlr_surface *root
     int x
     int y
+    bint below
     void *result_list
 
 
 cdef void collect_surface_callback(wlr_surface *surface, int sx, int sy, void *user_data) noexcept:
     cdef collect_ctx *ctx = <collect_ctx*> user_data
     if surface == ctx.root:
+        # the other ones are placed above it
+        ctx.below = False
         return
     cdef wlr_subsurface *subsurface
     if <uintptr_t> surface not in surfaces:
@@ -184,22 +187,26 @@ cdef void collect_surface_callback(wlr_surface *surface, int sx, int sy, void *u
     cdef WaylandSurface sub = surfaces.get(<uintptr_t> surface)
     if sub is None:
         return
-    (<object> ctx.result_list).append((sub.wid, sx - ctx.x, sy - ctx.y) + sub.get_surface_size() + sub.get_buffer_source_size())
+    (<object> ctx.result_list).append((sub.wid, sx - ctx.x, sy - ctx.y) + sub.get_surface_size() + sub.get_buffer_source_size()
+                                     + (bool(ctx.below), ))
 
 
 cdef list collect_subsurfaces(wlr_surface *root):
     """
-    Collect all the subsurfaces of the given toplevel or popup surface, at every level.
+    Collect all the subsurfaces of the given toplevel or popup surface, at every level,
+    in stacking order: bottom to top.
 
-    Returns a list of `(wid, sx, sy, logical_w, logical_h, native_w, native_h)`
+    Returns a list of `(wid, sx, sy, logical_w, logical_h, native_w, native_h, below)`
     tuples - `(sx, sy)` is the offset relative to the window geometry,
     which is where the images of the window start.
+    `below` is set for the subsurfaces which are placed below the given surface.
     """
     result = []
     cdef collect_ctx ctx
     ctx.root = root
     ctx.x = 0
     ctx.y = 0
+    ctx.below = True
     ctx.result_list = <void*> result
     cdef wlr_xdg_surface *xdg_surface = wlr_xdg_surface_try_from_wlr_surface(root)
     if xdg_surface != NULL:
