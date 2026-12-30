@@ -222,8 +222,8 @@ class win32NotifyIcon:
     def create_window(self) -> None:
         style = win32con.WS_OVERLAPPED | win32con.WS_SYSMENU
         window_name = f"{self.title} StatusIcon Window".encode("latin1", "replace")
-        niwc = get_notifyicon_wnd_class()
-        args = (0, niwc.NIclassAtom, window_name, style,
+        niwc, class_atom = get_notifyicon_wnd_class()
+        args = (0, class_atom, window_name, style,
                 win32con.CW_USEDEFAULT, win32con.CW_USEDEFAULT, 0, 0,
                 0, 0, niwc.hInstance, 0)
         log("CreateWindowExA%s", args)
@@ -398,7 +398,7 @@ class win32NotifyIcon:
                     win32con.IMAGE_ICON: "ICON",
                     win32con.IMAGE_BITMAP: "BITMAP",
                 }.get(img_type))
-            niwc = get_notifyicon_wnd_class()
+            niwc = get_notifyicon_wnd_class()[0]
             v = LoadImageW(niwc.hInstance, iconPathName, img_type, 0, 0, icon_flags)
             if not v:
                 raise WinError(get_last_error())
@@ -495,10 +495,10 @@ def NotifyIconWndProc(hwnd, msg, wParam, lParam):
     return DefWindowProcA(hwnd, msg, wParam, lParam)
 
 
-_notifyicon_wnd_class = None
+_notifyicon_wnd_class: tuple[WNDCLASSEX, int] | None = None
 
 
-def get_notifyicon_wnd_class():
+def get_notifyicon_wnd_class() -> tuple[WNDCLASSEX, int]:
     global _notifyicon_wnd_class
     if _notifyicon_wnd_class is None:
         hmodule = HMODULE(0)
@@ -517,8 +517,7 @@ def get_notifyicon_wnd_class():
         log("RegisterClassExA(%s)=%i", NIwc.lpszClassName, NIclassAtom)
         if NIclassAtom == 0:
             raise WinError(get_last_error())
-        NIwc.NIclassAtom = NIclassAtom
-        _notifyicon_wnd_class = NIwc
+        _notifyicon_wnd_class = (NIwc, NIclassAtom)
     return _notifyicon_wnd_class
 
 
