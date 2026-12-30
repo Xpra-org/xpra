@@ -4,8 +4,8 @@
 # later version. See the file COPYING for details.
 
 from ctypes import (
-    Structure, POINTER, byref, get_last_error,
-    create_string_buffer, c_int, CFUNCTYPE, WinError,
+    Structure, POINTER, byref, cast, get_last_error,
+    create_string_buffer, c_int, c_void_p, CFUNCTYPE, WinError,
 )
 from ctypes.wintypes import DWORD, WPARAM, LPARAM, MSG
 
@@ -173,7 +173,7 @@ class Win32KeyboardHookWatcher:
                     keylog("low_level_keyboard_handler(%i, %i, %r)", ncode, wparam, lparam, exc_info=True)
                     keylog.error("Error: low level keyboard hook failed")
                     keylog.estr(e)
-            return CallNextHookEx(0, ncode, wparam, lparam)
+            return CallNextHookEx(0, ncode, wparam, cast(lparam, c_void_p).value or 0)
 
         # Our low level handler signature.
         CMPFUNC = CFUNCTYPE(c_int, WPARAM, LPARAM, POINTER(KBDLLHOOKSTRUCT))
