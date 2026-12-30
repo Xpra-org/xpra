@@ -24,10 +24,14 @@ from comtypes import IUnknown, GUID, HRESULT, COMMETHOD
 from comtypes.automation import IDispatch
 
 from xpra.codecs.image import ImageWrapper
+from xpra.util.cfunc import makefunc
 from xpra.webcam.base import CameraDevice
 from xpra.log import Logger
 
 log = Logger("webcam")
+
+ole32 = ctypes.WinDLL("ole32")
+CoTaskMemFree = makefunc(ole32.CoTaskMemFree, [c_void_p], None)
 
 DIRECTSHOW_READ_TIMEOUT = 3
 
@@ -385,10 +389,7 @@ def _read_connected_format(grabber: ISampleGrabber) -> tuple[str, int, int, int]
 
     # CoTaskMemFree the pbFormat blob to avoid a leak
     if mt.pbFormat:
-        try:
-            ctypes.windll.ole32.CoTaskMemFree(mt.pbFormat)
-        except Exception:
-            pass
+        CoTaskMemFree(mt.pbFormat)
 
     return pixel_format, width, height, stride
 
