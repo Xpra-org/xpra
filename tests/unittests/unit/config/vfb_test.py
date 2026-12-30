@@ -93,6 +93,12 @@ class VFBTest(unittest.TestCase):
             self.assertEqual(vfb.detect_xvfb_command(), ["supplied-xdummy"])
             self.assertEqual(vfb.detect_xvfb_command(Xdummy_ENABLED=True), ["supplied-xdummy"])
 
+    def test_rhel10_uses_weston(self):
+        with patch.object(vfb, "WIN32", False), patch.object(vfb, "OSX", False), \
+             patch.object(vfb.sys, "platform", "linux"), patch("xpra.util.system.POSIX", True), \
+             patch("xpra.util.system.load_os_release_file", return_value='NAME="AlmaLinux"\nVERSION_ID="10.1"\n'):
+            self.assertEqual(vfb.detect_xvfb_command()[0], "/usr/libexec/xpra/xpra_weston_xvfb")
+
     def test_command_wrapping(self):
         self.assertEqual(vfb.wrap_cmd_str([]), "")
         command = ["Xorg", "-config", "a" * 50, "-auth", "b" * 50]

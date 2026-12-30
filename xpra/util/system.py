@@ -249,6 +249,16 @@ def is_RPM() -> bool:
     ))
 
 
+def is_RHEL10() -> bool:
+    """
+    RHEL 10 and its clones do not ship an Xorg server.
+    Only CentOS Stream uses the plain `VERSION_ID="10"`, the others include the minor version, ie: "10.1"
+    """
+    return get_distribution_version_id().split(".")[0] == "10" and any(is_distribution_variant(x) for x in (
+        "RedHat", "Red Hat", "AlmaLinux", "Rocky Linux", "CentOS", "Oracle Linux",
+    ))
+
+
 def is_Arch() -> bool:
     if not POSIX:
         return False
@@ -522,17 +532,12 @@ def get_processor_name() -> str:
 
 
 def can_use_fakescreenfps() -> bool:
-    from xpra.util.system import is_distribution_variant, get_distribution_version_id
     if is_distribution_variant("Fedora"):
         return True
     if is_distribution_variant("Debian"):
         return True
-    if any(is_distribution_variant(x) for x in (
-        "RedHat", "AlmaLinux", "RockyLinux", "OracleLinux",
-    )):
-        return get_distribution_version_id() == "10"
-    # not sure:
-    return False
+    # not sure about the others:
+    return is_RHEL10()
 
 
 def get_run_info(subcommand="server") -> Sequence[str]:
