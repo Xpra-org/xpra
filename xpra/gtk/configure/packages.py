@@ -27,7 +27,7 @@ def label(text, tooltip="", **kwargs):
     return gtk_label(_(text), tooltip=_(tooltip), **kwargs)
 
 
-SUPPORTED_RPM_DISTROS = ("Fedora", "CentOS", "RedHat", "AlmaLinux", "RockyLinux", "OracleLinux")
+SUPPORTED_RPM_DISTROS = ("Fedora", "CentOS", "RedHat", "Red Hat", "AlmaLinux", "Rocky Linux", "Oracle Linux")
 SUPPORTED_DEB_DISTROS = ("Debian", "Ubuntu")
 SUPPORTED_DISTROS = SUPPORTED_RPM_DISTROS + SUPPORTED_DEB_DISTROS
 
