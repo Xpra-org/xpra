@@ -7,27 +7,20 @@ import uuid
 from ctypes import WinDLL, WINFUNCTYPE, POINTER, HRESULT, oledll, c_int
 from ctypes.wintypes import BOOL, BYTE, LPVOID, LPCWSTR, LPOLESTR
 
+from xpra.util.cfunc import makefunc
 from xpra.platform.win32.common import GUID
 
 dsound = WinDLL("dsound", use_last_error=True)
 LPDSENUMCALLBACK = WINFUNCTYPE(BOOL, POINTER(BYTE * 16), LPCWSTR, LPCWSTR, LPVOID)
-DirectSoundEnumerateW = dsound.DirectSoundEnumerateW
-DirectSoundEnumerateW.restype = HRESULT
-DirectSoundEnumerateW.argtypes = [LPDSENUMCALLBACK, LPVOID]
-DirectSoundCaptureEnumerateW = dsound.DirectSoundCaptureEnumerateW
-DirectSoundCaptureEnumerateW.restype = HRESULT
-DirectSoundCaptureEnumerateW.argtypes = [LPDSENUMCALLBACK, LPVOID]
-GetDeviceID = dsound.GetDeviceID
-GetDeviceID.restype = HRESULT
-GetDeviceID.argtypes = [POINTER(GUID), POINTER(GUID)]
+DirectSoundEnumerateW = makefunc(dsound.DirectSoundEnumerateW, [LPDSENUMCALLBACK, LPVOID], HRESULT)
+DirectSoundCaptureEnumerateW = makefunc(dsound.DirectSoundCaptureEnumerateW, [LPDSENUMCALLBACK, LPVOID], HRESULT)
+GetDeviceID = makefunc(dsound.GetDeviceID, [POINTER(GUID), POINTER(GUID)], HRESULT)
 # DEFINE_GUID(DSDEVID_DefaultPlayback,     0xDEF00000,0x9C6D,0x47Ed,0xAA,0xF1,0x4D,0xDA,0x8F,0x2B,0x5C,0x03);
 # DEFINE_GUID(DSDEVID_DefaultCapture,      0xDEF00001,0x9C6D,0x47Ed,0xAA,0xF1,0x4D,0xDA,0x8F,0x2B,0x5C,0x03);
 # DEFINE_GUID(DSDEVID_DefaultVoicePlayback,0xDEF00002,0x9C6D,0x47Ed,0xAA,0xF1,0x4D,0xDA,0x8F,0x2B,0x5C,0x03);
 # DEFINE_GUID(DSDEVID_DefaultVoiceCapture, 0xDEF00003,0x9C6D,0x47ED,0xAA,0xF1,0x4D,0xDA,0x8F,0x2B,0x5C,0x03);
 
-StringFromGUID2 = oledll.ole32.StringFromGUID2
-StringFromGUID2.restype = c_int
-StringFromGUID2.argtypes = [LPVOID, LPOLESTR, c_int]
+StringFromGUID2 = makefunc(oledll.ole32.StringFromGUID2, [LPVOID, LPOLESTR, c_int], c_int)
 
 
 def _enum_devices(fn) -> list[tuple[int, str, str]]:

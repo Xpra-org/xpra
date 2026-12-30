@@ -6,18 +6,14 @@
 from ctypes import WinDLL  # @UnresolvedImport
 from ctypes.wintypes import HANDLE, HDC, BOOL
 
+from xpra.util.cfunc import makefunc
+
 HGLRC = HANDLE
 
 opengl32 = WinDLL("opengl32", use_last_error=True)
 
-wglCreateContext = opengl32.wglCreateContext
-wglCreateContext.argtypes = [HDC]
-wglCreateContext.restype = HGLRC
+wglCreateContext = makefunc(opengl32.wglCreateContext, [HDC], HGLRC)
 
-wglMakeCurrent = opengl32.wglMakeCurrent
-wglMakeCurrent.argtypes = [HDC, HANDLE]
-wglMakeCurrent.restype = BOOL
+wglMakeCurrent = makefunc(opengl32.wglMakeCurrent, [HDC, HANDLE], BOOL)
 
-wglDeleteContext = opengl32.wglDeleteContext
-wglDeleteContext.argtypes = [HGLRC]
-wglDeleteContext.restype = BOOL
+wglDeleteContext = makefunc(opengl32.wglDeleteContext, [HGLRC], BOOL)

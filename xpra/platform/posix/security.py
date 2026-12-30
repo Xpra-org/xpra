@@ -19,6 +19,7 @@ from collections.abc import Iterator
 
 from xpra.log import Logger
 from xpra.util.env import get_xdg_home
+from xpra.util.cfunc import makefunc
 from xpra.os_util import LINUX
 
 log = Logger("util")
@@ -33,16 +34,14 @@ SYSTEM_READ_PATHS: tuple[str, ...] = (
 
 def _get_libc():
     libc = ctypes.CDLL(None, use_errno=True)
-    libc.prctl.argtypes = (
+    makefunc(libc.prctl, (
         ctypes.c_int,
         ctypes.c_ulong,
         ctypes.c_ulong,
         ctypes.c_ulong,
         ctypes.c_ulong,
-    )
-    libc.prctl.restype = ctypes.c_int
-    libc.madvise.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int)
-    libc.madvise.restype = ctypes.c_int
+    ), ctypes.c_int)
+    makefunc(libc.madvise, (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int), ctypes.c_int)
     return libc
 
 

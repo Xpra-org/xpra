@@ -15,6 +15,7 @@ from ctypes.wintypes import HWND, LPCWSTR, UINT, WORD, DWORD, INT
 
 from xpra.common import noop
 from xpra.util.thread import start_thread
+from xpra.util.cfunc import makefunc
 from xpra.platform.win32 import constants as win32con
 from xpra.platform.win32.common import user32
 from xpra.platform.win32.balloon import notify
@@ -25,9 +26,7 @@ from xpra.log import Logger
 log = Logger("auth", "notify", "win32")
 
 # undocumented, but available since Windows XP:
-MessageBoxTimeoutW = user32.MessageBoxTimeoutW
-MessageBoxTimeoutW.restype = INT
-MessageBoxTimeoutW.argtypes = [HWND, LPCWSTR, LPCWSTR, UINT, WORD, DWORD]
+MessageBoxTimeoutW = makefunc(user32.MessageBoxTimeoutW, [HWND, LPCWSTR, LPCWSTR, UINT, WORD, DWORD], INT)
 
 DIALOG_FLAGS = win32con.MB_YESNO | win32con.MB_ICONQUESTION | win32con.MB_DEFBUTTON2 | win32con.MB_TOPMOST | win32con.MB_SETFOREGROUND
 

@@ -8,6 +8,8 @@ import ctypes
 from ctypes import wintypes
 from collections.abc import Sequence
 
+from xpra.util.cfunc import makefunc
+
 kernel32 = ctypes.WinDLL('kernel32.dll', use_last_error=True)
 winspool = ctypes.WinDLL('winspool.drv', use_last_error=True)
 
@@ -345,43 +347,48 @@ def check_idv(result, _func, args):
 
 
 winspool.OpenPrinterW.errcheck = check_bool
-winspool.OpenPrinterW.argtypes = (
+makefunc(winspool.OpenPrinterW, (
     wintypes.LPWSTR,  # _In_  pPrinterName
     wintypes.LPHANDLE,  # _Out_ phPrinter
-    wintypes.LPVOID)  # _In_  pDefault
+    wintypes.LPVOID,  # _In_  pDefault
+), wintypes.BOOL)
 
 winspool.ClosePrinter.errcheck = check_bool
-winspool.ClosePrinter.argtypes = (
-    wintypes.HANDLE,)  # _In_ hPrinter
+makefunc(winspool.ClosePrinter, (
+    wintypes.HANDLE,  # _In_ hPrinter
+), wintypes.BOOL)
 
 winspool.FindFirstPrinterChangeNotification.errcheck = check_ihv
-winspool.FindFirstPrinterChangeNotification.restype = wintypes.HANDLE
-winspool.FindFirstPrinterChangeNotification.argtypes = (
+makefunc(winspool.FindFirstPrinterChangeNotification, (
     wintypes.HANDLE,  # _In_ hPrinter
     wintypes.DWORD,  # fdwFilter
     wintypes.DWORD,  # fdwOptions
-    PPRINTER_NOTIFY_OPTIONS)  # _In_opt_ pPrinterNotifyOptions
+    PPRINTER_NOTIFY_OPTIONS,  # _In_opt_ pPrinterNotifyOptions
+), wintypes.HANDLE)
 
 winspool.FindNextPrinterChangeNotification.errcheck = check_bool
-winspool.FindNextPrinterChangeNotification.argtypes = (
+makefunc(winspool.FindNextPrinterChangeNotification, (
     wintypes.HANDLE,  # _In_      hChange
     wintypes.PDWORD,  # _Out_opt_ pdwChange
     PPRINTER_NOTIFY_OPTIONS,  # _In_opt_  pPrinterNotifyOptions
-    PPPRINTER_NOTIFY_INFO)  # _Out_opt_ ppPrinterNotifyInfo
+    PPPRINTER_NOTIFY_INFO,  # _Out_opt_ ppPrinterNotifyInfo
+), wintypes.BOOL)
 
 winspool.FindClosePrinterChangeNotification.errcheck = check_bool
-winspool.FindClosePrinterChangeNotification.argtypes = (
-    wintypes.HANDLE,)  # _In_ hChange
+makefunc(winspool.FindClosePrinterChangeNotification, (
+    wintypes.HANDLE,  # _In_ hChange
+), wintypes.BOOL)
 
 winspool.FreePrinterNotifyInfo.errcheck = check_bool
-winspool.FreePrinterNotifyInfo.argtypes = (
-    PPRINTER_NOTIFY_INFO,)  # _In_ pPrinterNotifyInfo
+makefunc(winspool.FreePrinterNotifyInfo, (
+    PPRINTER_NOTIFY_INFO,  # _In_ pPrinterNotifyInfo
+), wintypes.BOOL)
 
 kernel32.WaitForSingleObject.errcheck = check_idv
-kernel32.WaitForSingleObject.restype = wintypes.DWORD
-kernel32.WaitForSingleObject.argtypes = (
+makefunc(kernel32.WaitForSingleObject, (
     wintypes.HANDLE,  # _In_ hHandle
-    wintypes.DWORD)  # _In_ dwMilliseconds
+    wintypes.DWORD,  # _In_ dwMilliseconds
+), wintypes.DWORD)
 
 
 def wait_for_print_job(printer_filter=PRINTER_CHANGE_ADD_JOB,

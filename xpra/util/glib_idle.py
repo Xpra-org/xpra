@@ -21,6 +21,7 @@ from typing import Any
 from collections.abc import Callable
 
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 
 # GLib allocates source ids incrementally from 1, stay well clear of those:
 FIRST_ID = 2 ** 32 - 1
@@ -54,7 +55,7 @@ def get_girepository_version() -> str:
         version = []
         for component in ("major", "minor", "micro"):
             get_version = getattr(lib, f"gi_get_{component}_version")
-            get_version.restype = c_uint
+            makefunc(get_version, [], c_uint)
             version.append(str(get_version()))
         return ".".join(version)
     except AttributeError:

@@ -8,6 +8,7 @@ from ctypes.wintypes import DWORD, PDWORD, PBOOL, BOOL, UINT
 
 from xpra.log import Logger
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 from xpra.os_util import gi_import
 
 Gtk = gi_import("Gtk")
@@ -39,8 +40,7 @@ try:
 except Exception:
     DwmGetColorizationParameters = None
 else:
-    DwmGetColorizationParameters.argtypes = [PCOLORIZATIONPARAMS]
-    DwmGetColorizationParameters.restype = c_int
+    makefunc(DwmGetColorizationParameters, [PCOLORIZATIONPARAMS], c_int)
 
 
 def rgba(c):
@@ -62,9 +62,7 @@ def get_frame_color():
 
 def get_colorization_color():
     dwmapi = WinDLL("dwmapi", use_last_error=True)
-    DwmGetColorizationColor = dwmapi.DwmGetColorizationColor
-    DwmGetColorizationColor.restype = c_int
-    DwmGetColorizationColor.argtypes = [PDWORD, PBOOL]
+    DwmGetColorizationColor = makefunc(dwmapi.DwmGetColorizationColor, [PDWORD, PBOOL], c_int)
     color = DWORD()
     opaque = BOOL()
     r = DwmGetColorizationColor(byref(color), byref(opaque))

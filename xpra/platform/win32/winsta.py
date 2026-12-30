@@ -30,6 +30,7 @@ from ctypes.wintypes import (
     BOOL, DWORD, HANDLE, LPCSTR, WORD,
 )
 
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("win32")
@@ -113,13 +114,9 @@ class SECURITY_ATTRIBUTES(Structure):
 # advapi32 bindings
 # ---------------------------------------------------------------------------
 
-_InitializeSecurityDescriptor = advapi32.InitializeSecurityDescriptor
-_InitializeSecurityDescriptor.restype  = BOOL
-_InitializeSecurityDescriptor.argtypes = [c_void_p, DWORD]
+_InitializeSecurityDescriptor = makefunc(advapi32.InitializeSecurityDescriptor, [c_void_p, DWORD], BOOL)
 
-_SetSecurityDescriptorDacl = advapi32.SetSecurityDescriptorDacl
-_SetSecurityDescriptorDacl.restype  = BOOL
-_SetSecurityDescriptorDacl.argtypes = [c_void_p, BOOL, c_void_p, BOOL]
+_SetSecurityDescriptorDacl = makefunc(advapi32.SetSecurityDescriptorDacl, [c_void_p, BOOL, c_void_p, BOOL], BOOL)
 
 # ---------------------------------------------------------------------------
 # user32 bindings (complement what common.py already declares)
@@ -128,33 +125,19 @@ _SetSecurityDescriptorDacl.argtypes = [c_void_p, BOOL, c_void_p, BOOL]
 HWINSTA = HANDLE
 HDESK   = HANDLE
 
-_CreateWindowStationA = user32.CreateWindowStationA
-_CreateWindowStationA.restype  = HWINSTA
-_CreateWindowStationA.argtypes = [LPCSTR, DWORD, DWORD, c_void_p]
+_CreateWindowStationA = makefunc(user32.CreateWindowStationA, [LPCSTR, DWORD, DWORD, c_void_p], HWINSTA)
 
-_CloseWindowStation = user32.CloseWindowStation
-_CloseWindowStation.restype  = BOOL
-_CloseWindowStation.argtypes = [HWINSTA]
+_CloseWindowStation = makefunc(user32.CloseWindowStation, [HWINSTA], BOOL)
 
-_GetProcessWindowStation = user32.GetProcessWindowStation
-_GetProcessWindowStation.restype  = HWINSTA
-_GetProcessWindowStation.argtypes = []
+_GetProcessWindowStation = makefunc(user32.GetProcessWindowStation, [], HWINSTA)
 
-_SetProcessWindowStation = user32.SetProcessWindowStation
-_SetProcessWindowStation.restype  = BOOL
-_SetProcessWindowStation.argtypes = [HWINSTA]
+_SetProcessWindowStation = makefunc(user32.SetProcessWindowStation, [HWINSTA], BOOL)
 
-_CreateDesktopA = user32.CreateDesktopA
-_CreateDesktopA.restype  = HDESK
-_CreateDesktopA.argtypes = [LPCSTR, LPCSTR, c_void_p, DWORD, DWORD, c_void_p]
+_CreateDesktopA = makefunc(user32.CreateDesktopA, [LPCSTR, LPCSTR, c_void_p, DWORD, DWORD, c_void_p], HDESK)
 
-_CloseDesktop = user32.CloseDesktop
-_CloseDesktop.restype  = BOOL
-_CloseDesktop.argtypes = [HDESK]
+_CloseDesktop = makefunc(user32.CloseDesktop, [HDESK], BOOL)
 
-_CloseHandle = kernel32.CloseHandle
-_CloseHandle.restype  = BOOL
-_CloseHandle.argtypes = [HANDLE]
+_CloseHandle = makefunc(kernel32.CloseHandle, [HANDLE], BOOL)
 
 SECURITY_DESCRIPTOR_REVISION = 1
 
@@ -268,9 +251,7 @@ def list_winstations() -> list[str]:
             names.append(name.decode("ascii", errors="replace"))
         return True
 
-    _EnumWindowStationsA = user32.EnumWindowStationsA
-    _EnumWindowStationsA.restype  = BOOL
-    _EnumWindowStationsA.argtypes = [WINSTAENUMPROCA, LPARAM]
+    _EnumWindowStationsA = makefunc(user32.EnumWindowStationsA, [WINSTAENUMPROCA, LPARAM], BOOL)
     _EnumWindowStationsA(_cb, 0)
     return names
 

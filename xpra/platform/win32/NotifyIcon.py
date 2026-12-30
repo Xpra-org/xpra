@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv, bytestostr
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 from xpra.common import noop
 from xpra.platform.win32 import constants as win32con
 from xpra.platform.win32.icon_util import image_to_ICONINFO
@@ -107,12 +108,8 @@ NOTIFYICONDATAA = getNOTIFYICONDATAClass(CHAR)
 NOTIFYICONDATAW = getNOTIFYICONDATAClass(WCHAR)
 
 shell32 = WinDLL("shell32", use_last_error=True)
-Shell_NotifyIconA = shell32.Shell_NotifyIconA
-Shell_NotifyIconA.restype = BOOL
-Shell_NotifyIconA.argtypes = [DWORD, c_void_p]
-Shell_NotifyIconW = shell32.Shell_NotifyIconW
-Shell_NotifyIconW.restype = BOOL
-Shell_NotifyIconW.argtypes = [DWORD, c_void_p]
+Shell_NotifyIconA = makefunc(shell32.Shell_NotifyIconA, [DWORD, c_void_p], BOOL)
+Shell_NotifyIconW = makefunc(shell32.Shell_NotifyIconW, [DWORD, c_void_p], BOOL)
 Shell_NotifyIconGetRect = shell32.Shell_NotifyIconGetRect
 SHSTDAPI = HRESULT
 
@@ -127,8 +124,7 @@ class NOTIFYICONIDENTIFIER(Structure):
 
 
 PNOTIFYICONIDENTIFIER = POINTER(NOTIFYICONIDENTIFIER)
-Shell_NotifyIconGetRect.restype = SHSTDAPI
-Shell_NotifyIconGetRect.argtypes = [PNOTIFYICONIDENTIFIER, POINTER(RECT)]
+makefunc(Shell_NotifyIconGetRect, [PNOTIFYICONIDENTIFIER, POINTER(RECT)], SHSTDAPI)
 
 Shell_NotifyIcon = Shell_NotifyIconW
 NOTIFYICONDATA = NOTIFYICONDATAW

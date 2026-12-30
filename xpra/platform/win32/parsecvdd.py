@@ -32,6 +32,7 @@ from ctypes.wintypes import HANDLE, DWORD, BOOL, WORD, LONG
 from enum import IntEnum
 
 from xpra.util.screen import prettify_plug_name
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("vdd")
@@ -195,86 +196,58 @@ class DeviceStatus(IntEnum):
 # Low-level kernel32 / setupapi / cfgmgr32 bindings
 # ---------------------------------------------------------------------------
 
-_CreateEventA = kernel32.CreateEventA
-_CreateEventA.restype  = HANDLE
-_CreateEventA.argtypes = [c_void_p, BOOL, BOOL, c_void_p]
+_CreateEventA = makefunc(kernel32.CreateEventA, [c_void_p, BOOL, BOOL, c_void_p], HANDLE)
 
-_CloseHandle = kernel32.CloseHandle
-_CloseHandle.restype  = BOOL
-_CloseHandle.argtypes = [HANDLE]
+_CloseHandle = makefunc(kernel32.CloseHandle, [HANDLE], BOOL)
 
-_CreateFileA = kernel32.CreateFileA
-_CreateFileA.restype  = HANDLE
-_CreateFileA.argtypes = [
+_CreateFileA = makefunc(kernel32.CreateFileA, [
     c_void_p, DWORD, DWORD, c_void_p, DWORD, DWORD, HANDLE,
-]
+], HANDLE)
 
-_DeviceIoControl = kernel32.DeviceIoControl
-_DeviceIoControl.restype  = BOOL
-_DeviceIoControl.argtypes = [
+_DeviceIoControl = makefunc(kernel32.DeviceIoControl, [
     HANDLE, DWORD,                    # hDevice, dwIoControlCode
     c_void_p, DWORD,                  # lpInBuffer, nInBufferSize
     c_void_p, DWORD,                  # lpOutBuffer, nOutBufferSize
     POINTER(DWORD),                   # lpBytesReturned
     POINTER(OVERLAPPED),              # lpOverlapped
-]
+], BOOL)
 
-_GetOverlappedResultEx = kernel32.GetOverlappedResultEx
-_GetOverlappedResultEx.restype  = BOOL
-_GetOverlappedResultEx.argtypes = [
+_GetOverlappedResultEx = makefunc(kernel32.GetOverlappedResultEx, [
     HANDLE, POINTER(OVERLAPPED), POINTER(DWORD), DWORD, BOOL,
-]
+], BOOL)
 
-_GetOverlappedResult = kernel32.GetOverlappedResult
-_GetOverlappedResult.restype  = BOOL
-_GetOverlappedResult.argtypes = [
+_GetOverlappedResult = makefunc(kernel32.GetOverlappedResult, [
     HANDLE, POINTER(OVERLAPPED), POINTER(DWORD), BOOL,
-]
+], BOOL)
 
-_CancelIoEx = kernel32.CancelIoEx
-_CancelIoEx.restype  = BOOL
-_CancelIoEx.argtypes = [HANDLE, POINTER(OVERLAPPED)]
+_CancelIoEx = makefunc(kernel32.CancelIoEx, [HANDLE, POINTER(OVERLAPPED)], BOOL)
 
-_SetupDiGetClassDevsA = setupapi.SetupDiGetClassDevsA
-_SetupDiGetClassDevsA.restype  = HANDLE   # HDEVINFO
-_SetupDiGetClassDevsA.argtypes = [
+_SetupDiGetClassDevsA = makefunc(setupapi.SetupDiGetClassDevsA, [
     POINTER(GUID), c_void_p, c_void_p, DWORD,
-]
+], HANDLE)  # HDEVINFO
 
-_SetupDiDestroyDeviceInfoList = setupapi.SetupDiDestroyDeviceInfoList
-_SetupDiDestroyDeviceInfoList.restype  = BOOL
-_SetupDiDestroyDeviceInfoList.argtypes = [HANDLE]
+_SetupDiDestroyDeviceInfoList = makefunc(setupapi.SetupDiDestroyDeviceInfoList, [HANDLE], BOOL)
 
-_SetupDiEnumDeviceInfo = setupapi.SetupDiEnumDeviceInfo
-_SetupDiEnumDeviceInfo.restype  = BOOL
-_SetupDiEnumDeviceInfo.argtypes = [HANDLE, DWORD, POINTER(SP_DEVINFO_DATA)]
+_SetupDiEnumDeviceInfo = makefunc(setupapi.SetupDiEnumDeviceInfo, [HANDLE, DWORD, POINTER(SP_DEVINFO_DATA)], BOOL)
 
-_SetupDiGetDeviceRegistryPropertyA = setupapi.SetupDiGetDeviceRegistryPropertyA
-_SetupDiGetDeviceRegistryPropertyA.restype  = BOOL
-_SetupDiGetDeviceRegistryPropertyA.argtypes = [
+_SetupDiGetDeviceRegistryPropertyA = makefunc(setupapi.SetupDiGetDeviceRegistryPropertyA, [
     HANDLE, POINTER(SP_DEVINFO_DATA),
     DWORD, POINTER(DWORD), c_void_p, DWORD, POINTER(DWORD),
-]
+], BOOL)
 
-_SetupDiEnumDeviceInterfaces = setupapi.SetupDiEnumDeviceInterfaces
-_SetupDiEnumDeviceInterfaces.restype  = BOOL
-_SetupDiEnumDeviceInterfaces.argtypes = [
+_SetupDiEnumDeviceInterfaces = makefunc(setupapi.SetupDiEnumDeviceInterfaces, [
     HANDLE, c_void_p, POINTER(GUID), DWORD,
     POINTER(SP_DEVICE_INTERFACE_DATA),
-]
+], BOOL)
 
-_SetupDiGetDeviceInterfaceDetailA = setupapi.SetupDiGetDeviceInterfaceDetailA
-_SetupDiGetDeviceInterfaceDetailA.restype  = BOOL
-_SetupDiGetDeviceInterfaceDetailA.argtypes = [
+_SetupDiGetDeviceInterfaceDetailA = makefunc(setupapi.SetupDiGetDeviceInterfaceDetailA, [
     HANDLE, POINTER(SP_DEVICE_INTERFACE_DATA),
     c_void_p, DWORD, POINTER(DWORD), c_void_p,
-]
+], BOOL)
 
-_CM_Get_DevNode_Status = cfgmgr32.CM_Get_DevNode_Status
-_CM_Get_DevNode_Status.restype  = DWORD   # CONFIGRET
-_CM_Get_DevNode_Status.argtypes = [
+_CM_Get_DevNode_Status = makefunc(cfgmgr32.CM_Get_DevNode_Status, [
     POINTER(DWORD), POINTER(DWORD), DWORD, DWORD,
-]
+], DWORD)  # CONFIGRET
 
 
 # ---------------------------------------------------------------------------
@@ -672,9 +645,7 @@ class _DISPLAY_DEVICE(Structure):
 
 # user32 — EnumDisplayDevicesA lives there, not in setupapi
 _user32 = WinDLL("user32", use_last_error=True)
-_EnumDisplayDevicesA = _user32.EnumDisplayDevicesA
-_EnumDisplayDevicesA.restype  = BOOL
-_EnumDisplayDevicesA.argtypes = [c_void_p, DWORD, POINTER(_DISPLAY_DEVICE), DWORD]
+_EnumDisplayDevicesA = makefunc(_user32.EnumDisplayDevicesA, [c_void_p, DWORD, POINTER(_DISPLAY_DEVICE), DWORD], BOOL)
 
 _DISPLAY_DEVICE_ACTIVE = 0x00000001   # adapter is part of the desktop
 
@@ -731,13 +702,11 @@ DM_DISPLAYFREQUENCY  = 0x00400000
 CDS_UPDATEREGISTRY   = 0x00000001
 DISP_CHANGE_SUCCESSFUL = 0
 
-_EnumDisplaySettingsExA = _user32.EnumDisplaySettingsExA
-_EnumDisplaySettingsExA.restype  = BOOL
-_EnumDisplaySettingsExA.argtypes = [c_void_p, DWORD, POINTER(DEVMODEA), DWORD]
+_EnumDisplaySettingsExA = makefunc(_user32.EnumDisplaySettingsExA, [c_void_p, DWORD, POINTER(DEVMODEA), DWORD], BOOL)
 
-_ChangeDisplaySettingsExA = _user32.ChangeDisplaySettingsExA
-_ChangeDisplaySettingsExA.restype  = LONG
-_ChangeDisplaySettingsExA.argtypes = [c_void_p, POINTER(DEVMODEA), HANDLE, DWORD, c_void_p]
+_ChangeDisplaySettingsExA = makefunc(_user32.ChangeDisplaySettingsExA, [
+    c_void_p, POINTER(DEVMODEA), HANDLE, DWORD, c_void_p,
+], LONG)
 
 
 def _device_path(device: str) -> bytes:

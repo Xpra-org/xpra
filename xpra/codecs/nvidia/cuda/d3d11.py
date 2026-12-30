@@ -15,6 +15,7 @@ from collections import OrderedDict
 
 from xpra.codecs.nvidia.cuda.errors import cudacheck
 from xpra.util.env import envint
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("cuda", "d3d11")
@@ -72,7 +73,7 @@ class CUDALibrary:
             for symbol in symbols:
                 fn = getattr(dll, symbol, None)
                 if fn:
-                    fn.restype = c_int
+                    makefunc(fn, None, c_int)
                     setattr(self, name, fn)
                     break
             else:

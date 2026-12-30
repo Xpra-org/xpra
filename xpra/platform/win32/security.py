@@ -15,6 +15,7 @@ from ctypes.wintypes import BOOL, DWORD, HANDLE, LPVOID, LPCWSTR, LPWSTR, LONG
 
 from xpra.log import Logger
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 
 log = Logger("win32")
 
@@ -103,41 +104,23 @@ def token_privileges_struct(count: int):
 kernel32 = WinDLL("kernel32", use_last_error=True)
 advapi32 = WinDLL("advapi32", use_last_error=True)
 
-GetCurrentProcess = kernel32.GetCurrentProcess
-GetCurrentProcess.argtypes = []
-GetCurrentProcess.restype = HANDLE
+GetCurrentProcess = makefunc(kernel32.GetCurrentProcess, [], HANDLE)
 
-CloseHandle = kernel32.CloseHandle
-CloseHandle.argtypes = [HANDLE]
-CloseHandle.restype = BOOL
+CloseHandle = makefunc(kernel32.CloseHandle, [HANDLE], BOOL)
 
-OpenProcessToken = advapi32.OpenProcessToken
-OpenProcessToken.argtypes = [HANDLE, DWORD, POINTER(HANDLE)]
-OpenProcessToken.restype = BOOL
+OpenProcessToken = makefunc(advapi32.OpenProcessToken, [HANDLE, DWORD, POINTER(HANDLE)], BOOL)
 
-GetTokenInformation = advapi32.GetTokenInformation
-GetTokenInformation.argtypes = [HANDLE, c_int, LPVOID, DWORD, POINTER(DWORD)]
-GetTokenInformation.restype = BOOL
+GetTokenInformation = makefunc(advapi32.GetTokenInformation, [HANDLE, c_int, LPVOID, DWORD, POINTER(DWORD)], BOOL)
 
-AdjustTokenPrivileges = advapi32.AdjustTokenPrivileges
-AdjustTokenPrivileges.argtypes = [HANDLE, BOOL, LPVOID, DWORD, LPVOID, LPVOID]
-AdjustTokenPrivileges.restype = BOOL
+AdjustTokenPrivileges = makefunc(advapi32.AdjustTokenPrivileges, [HANDLE, BOOL, LPVOID, DWORD, LPVOID, LPVOID], BOOL)
 
-IsWellKnownSid = advapi32.IsWellKnownSid
-IsWellKnownSid.argtypes = [LPVOID, c_int]
-IsWellKnownSid.restype = BOOL
+IsWellKnownSid = makefunc(advapi32.IsWellKnownSid, [LPVOID, c_int], BOOL)
 
-LookupPrivilegeNameW = advapi32.LookupPrivilegeNameW
-LookupPrivilegeNameW.argtypes = [LPCWSTR, POINTER(LUID), LPWSTR, POINTER(DWORD)]
-LookupPrivilegeNameW.restype = BOOL
+LookupPrivilegeNameW = makefunc(advapi32.LookupPrivilegeNameW, [LPCWSTR, POINTER(LUID), LPWSTR, POINTER(DWORD)], BOOL)
 
-SetProcessMitigationPolicy = kernel32.SetProcessMitigationPolicy
-SetProcessMitigationPolicy.argtypes = [DWORD, LPVOID, HANDLE]
-SetProcessMitigationPolicy.restype = BOOL
+SetProcessMitigationPolicy = makefunc(kernel32.SetProcessMitigationPolicy, [DWORD, LPVOID, HANDLE], BOOL)
 
-SetDefaultDllDirectories = kernel32.SetDefaultDllDirectories
-SetDefaultDllDirectories.argtypes = [DWORD]
-SetDefaultDllDirectories.restype = BOOL
+SetDefaultDllDirectories = makefunc(kernel32.SetDefaultDllDirectories, [DWORD], BOOL)
 
 
 def _set_policy(name: str, policy: int, structure) -> bool:

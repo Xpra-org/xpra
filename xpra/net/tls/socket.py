@@ -24,6 +24,7 @@ from xpra.config import InitExit, InitException
 from xpra.util.env import envbool, envint
 from xpra.util.parsing import parse_encoded_bin_data
 from xpra.util.str_fn import print_nested_dict, Ellipsizer
+from xpra.util.cfunc import makefunc
 
 SSL_RETRY = envbool("XPRA_SSL_RETRY", True)
 SSL_HANDSHAKE_TIMEOUT = envint("XPRA_SSL_HANDSHAKE_TIMEOUT", 20)
@@ -58,8 +59,7 @@ def get_err_clear_error():
     except (ImportError, AttributeError, OSError) as e:
         log("cannot access LibreSSL's ERR_clear_error: %s", e)
         return None
-    fn.argtypes = []
-    fn.restype = None
+    makefunc(fn, [], None)
     log("will clear the LibreSSL error queue at the start of every thread")
     return fn
 

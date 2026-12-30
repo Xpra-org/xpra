@@ -14,6 +14,7 @@ from typing import Any
 
 from xpra.os_util import WIN32
 from xpra.util.str_fn import csv
+from xpra.util.cfunc import makefunc
 from xpra.common import roundup
 from xpra.codecs.constants import TransientCodecException, CodecStateException, check_capture_area
 from xpra.codecs.image import ImageWrapper
@@ -412,14 +413,10 @@ def init_nvfbc_library():
         NvFBC = False
         log("failed to load '%s'", nvfbc_libname, exc_info=True)
         raise ImportError("nvfbc: the required library %s cannot be loaded: %s" % (nvfbc_libname, e)) from None
-    NvFBC.NvFBC_GetSDKVersion.argtypes = [ctypes.c_void_p]
-    NvFBC.NvFBC_GetSDKVersion.restype = wintypes.INT
-    NvFBC.NvFBC_GetStatusEx.argtypes = [ctypes.c_void_p]
-    NvFBC.NvFBC_GetStatusEx.restype = wintypes.INT
-    NvFBC.NvFBC_SetGlobalFlags.argtypes = [wintypes.DWORD]
-    NvFBC.NvFBC_SetGlobalFlags.restype = wintypes.INT
-    NvFBC.NvFBC_Enable.argtypes = [wintypes.INT]
-    NvFBC.NvFBC_Enable.restype = wintypes.INT
+    makefunc(NvFBC.NvFBC_GetSDKVersion, [ctypes.c_void_p], wintypes.INT)
+    makefunc(NvFBC.NvFBC_GetStatusEx, [ctypes.c_void_p], wintypes.INT)
+    makefunc(NvFBC.NvFBC_SetGlobalFlags, [wintypes.DWORD], wintypes.INT)
+    makefunc(NvFBC.NvFBC_Enable, [wintypes.INT], wintypes.INT)
     cdef NVFBCRESULT res = NvFBC.NvFBC_GetSDKVersion(cvp(<uintptr_t> &version))
     log("NvFBC_GetSDKVersion()=%i version=%i", res, version)
     raiseNvFBC(res, "NvFBC_GetSDKVersion")

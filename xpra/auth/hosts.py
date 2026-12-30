@@ -10,6 +10,7 @@ from ctypes import CDLL, c_int, c_char_p
 from xpra.util.objects import typedict
 from xpra.os_util import POSIX
 from xpra.util.str_fn import strtobytes
+from xpra.util.cfunc import makefunc
 from xpra.auth.sys_auth_base import SysAuthenticator, log
 
 LIBWRAP = os.environ.get("XPRA_LIBWRAP", "libwrap.so.0")
@@ -23,9 +24,7 @@ unknown = c_char_p(UNKNOWN)
 def check_host(peername: str, host: str) -> bool:
     libwrap = CDLL(LIBWRAP)
     assert libwrap
-    hosts_ctl = libwrap.hosts_ctl
-    hosts_ctl.argtypes = [c_char_p, c_char_p, c_char_p, c_char_p]
-    hosts_ctl.restype = c_int
+    hosts_ctl = makefunc(libwrap.hosts_ctl, [c_char_p, c_char_p, c_char_p, c_char_p], c_int)
 
     log("check_host(%s, %s)", peername, host)
     # name = c_char_p(username)

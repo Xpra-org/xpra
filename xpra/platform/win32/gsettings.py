@@ -6,6 +6,7 @@
 from ctypes import Structure, byref, sizeof
 from ctypes.wintypes import BOOL, DWORD, LPVOID, LPWSTR, UINT
 
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 from xpra.platform.win32 import constants as win32con
 
@@ -37,9 +38,7 @@ def _uses_high_contrast() -> bool | None:
         high_contrast = HIGHCONTRAST()
         high_contrast.cbSize = sizeof(high_contrast)
         user32 = WinDLL("user32", use_last_error=True)
-        system_parameters_info = user32.SystemParametersInfoW
-        system_parameters_info.argtypes = (UINT, UINT, LPVOID, UINT)
-        system_parameters_info.restype = BOOL
+        system_parameters_info = makefunc(user32.SystemParametersInfoW, (UINT, UINT, LPVOID, UINT), BOOL)
         if not system_parameters_info(
                 win32con.SPI_GETHIGHCONTRAST, sizeof(high_contrast), byref(high_contrast), 0):
             return None

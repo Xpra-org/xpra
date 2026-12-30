@@ -13,6 +13,7 @@ from xpra.codecs.nvidia.cuda.errors import get_error_name
 from libc.stdint cimport uintptr_t
 
 
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 log = Logger("encoder", "nvenc")
 
@@ -45,9 +46,8 @@ cdef void init_nvencode_library():
     except Exception as e:
         log("failed to load '%s'", cuda_libname, exc_info=True)
         raise ImportError("nvenc: the required library %s cannot be loaded: %s" % (cuda_libname, e)) from None
-    cuCtxGetCurrent = x.cuCtxGetCurrent
-    cuCtxGetCurrent.restype = ctypes.c_int          # CUresult == int
-    cuCtxGetCurrent.argtypes = [POINTER(CUcontext)] # CUcontext *pctx
+    # CUresult == int, CUcontext *pctx
+    cuCtxGetCurrent = makefunc(x.cuCtxGetCurrent, [POINTER(CUcontext)], ctypes.c_int)
     log("init_nvencode_library() %s.cuCtxGetCurrent=%s", os.path.splitext(cuda_libname)[0], cuCtxGetCurrent)
     #nvidia-encode:
     log("init_nvencode_library() will try to load %s", nvenc_libname)
@@ -57,9 +57,7 @@ cdef void init_nvencode_library():
     except Exception as e:
         log("failed to load '%s'", nvenc_libname, exc_info=True)
         raise ImportError("nvenc: the required library %s cannot be loaded: %s" % (nvenc_libname, e)) from None
-    NvEncodeAPICreateInstance = x.NvEncodeAPICreateInstance
-    NvEncodeAPICreateInstance.restype = ctypes.c_int
-    NvEncodeAPICreateInstance.argtypes = [ctypes.c_void_p]
+    NvEncodeAPICreateInstance = makefunc(x.NvEncodeAPICreateInstance, [ctypes.c_void_p], ctypes.c_int)
     log("init_nvencode_library() NvEncodeAPICreateInstance=%s", NvEncodeAPICreateInstance)
     #NVENCSTATUS NvEncodeAPICreateInstance(NV_ENCODE_API_FUNCTION_LIST *functionList)
 

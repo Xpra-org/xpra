@@ -14,6 +14,7 @@ from ctypes import (
 )
 
 from xpra.util.str_fn import Ellipsizer, strtobytes
+from xpra.util.cfunc import makefunc
 from xpra.platform.win32.common import GetDeviceCaps
 from xpra.platform.win32 import win32con
 from xpra.platform.win32.ctypes_printing import GDIPrinterContext, DOCINFO, StartDocA, EndDoc, StartPage, EndPage, LPCSTR
@@ -38,25 +39,14 @@ FPDF_DOCUMENT = c_void_p
 FPDF_PAGE = c_void_p
 
 FPDF_DestroyLibrary = pdfium.FPDF_DestroyLibrary
-FPDF_InitLibraryWithConfig = pdfium.FPDF_InitLibraryWithConfig
-FPDF_InitLibraryWithConfig.argtypes = [POINTER(FPDF_LIBRARY_CONFIG)]
-FPDF_GetLastError = pdfium.FPDF_GetLastError
-FPDF_GetLastError.restype = c_ulong
-FPDF_GetPageCount = pdfium.FPDF_GetPageCount
-FPDF_GetPageCount.argtypes = [FPDF_DOCUMENT]
-FPDF_GetPageCount.restype = c_int
-FPDF_LoadPage = pdfium.FPDF_LoadPage
-FPDF_LoadPage.argtypes = [FPDF_DOCUMENT, c_int]
-FPDF_LoadPage.restype = FPDF_PAGE
-FPDF_RenderPage = pdfium.FPDF_RenderPage
-FPDF_RenderPage.argtypes = [HDC, FPDF_PAGE, c_int, c_int, c_int, c_int, c_int, c_int]
-FPDF_LoadMemDocument = pdfium.FPDF_LoadMemDocument
-FPDF_LoadMemDocument.restype = FPDF_DOCUMENT
-FPDF_LoadMemDocument.argtypes = [c_void_p, c_int, c_void_p]
-FPDF_CloseDocument = pdfium.FPDF_CloseDocument
-FPDF_CloseDocument.argtypes = [FPDF_DOCUMENT]
-FPDF_ClosePage = pdfium.FPDF_ClosePage
-FPDF_ClosePage.argtypes = [FPDF_PAGE]
+FPDF_InitLibraryWithConfig = makefunc(pdfium.FPDF_InitLibraryWithConfig, [POINTER(FPDF_LIBRARY_CONFIG)], None)
+FPDF_GetLastError = makefunc(pdfium.FPDF_GetLastError, [], c_ulong)
+FPDF_GetPageCount = makefunc(pdfium.FPDF_GetPageCount, [FPDF_DOCUMENT], c_int)
+FPDF_LoadPage = makefunc(pdfium.FPDF_LoadPage, [FPDF_DOCUMENT, c_int], FPDF_PAGE)
+FPDF_RenderPage = makefunc(pdfium.FPDF_RenderPage, [HDC, FPDF_PAGE, c_int, c_int, c_int, c_int, c_int, c_int], c_int)
+FPDF_LoadMemDocument = makefunc(pdfium.FPDF_LoadMemDocument, [c_void_p, c_int, c_void_p], FPDF_DOCUMENT)
+FPDF_CloseDocument = makefunc(pdfium.FPDF_CloseDocument, [FPDF_DOCUMENT], None)
+FPDF_ClosePage = makefunc(pdfium.FPDF_ClosePage, [FPDF_PAGE], None)
 
 FPDF_ERR_SUCCESS = 0  # No error.
 FPDF_ERR_UNKNOWN = 1  # Unknown error.

@@ -6,6 +6,7 @@
 from ctypes import CDLL, c_uint64, c_int, c_void_p, byref, POINTER
 
 from xpra.common import noop
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 from cpython.mem cimport PyMem_Free
@@ -113,8 +114,7 @@ cdef AMFFactory *get_factory():
     if not initialized:
         log("amf.common.get_factory() version=%s", get_version())
         version = get_c_version()
-        AMFInit = amf.AMFInit
-        AMFInit.argtypes = [c_uint64, c_void_p]
+        AMFInit = makefunc(amf.AMFInit, [c_uint64, c_void_p], c_int)
         res = AMFInit(version, <uintptr_t> &factory)
         log(f"AMFInit: {res=}")
         if res != AMF_OK or factory == NULL:
@@ -197,9 +197,7 @@ cdef void set_guid(AMFGuid *guid,
 
 cdef uint64_t get_c_version():
     version = c_uint64()
-    AMFQueryVersion = amf.AMFQueryVersion
-    AMFQueryVersion.argtypes = [POINTER(c_uint64)]
-    AMFQueryVersion.restype = c_int
+    AMFQueryVersion = makefunc(amf.AMFQueryVersion, [POINTER(c_uint64)], c_int)
     res = AMFQueryVersion(byref(version))
     if res:
         return 0

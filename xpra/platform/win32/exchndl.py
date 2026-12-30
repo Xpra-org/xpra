@@ -5,10 +5,11 @@
 
 import os
 import sys
-from ctypes import CDLL, c_char_p
+from ctypes import CDLL, c_char_p, c_int
 from tempfile import gettempdir
 
 from xpra.util.io import info, warn
+from xpra.util.cfunc import makefunc
 
 
 def init_exchndl() -> None:
@@ -25,6 +26,6 @@ def init_exchndl() -> None:
     # the default report location is beside the executable, which may not be writable:
     exe_name = os.path.splitext(os.path.basename(sys.executable))[0]
     report = os.environ.get("XPRA_EXCHNDL_REPORT", os.path.join(gettempdir(), f"{exe_name}-{os.getpid()}.RPT"))
-    exchndl.ExcHndlSetLogFileNameA.argtypes = [c_char_p]
-    exchndl.ExcHndlSetLogFileNameA(report.encode())
+    set_log_filename = makefunc(exchndl.ExcHndlSetLogFileNameA, [c_char_p], c_int)
+    set_log_filename(report.encode())
     info(f"crash reports will be written to {report!r}")

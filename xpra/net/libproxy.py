@@ -27,6 +27,8 @@ import os
 from ctypes import POINTER, cast, c_void_p, c_char_p
 import ctypes.util
 
+from xpra.util.cfunc import makefunc
+
 
 def _load(name, *versions):
     for ver in versions:
@@ -45,10 +47,10 @@ def _load(name, *versions):
 
 # Load libproxy
 _libproxy = _load("proxy", 1)
-_libproxy.px_proxy_factory_new.restype = POINTER(c_void_p)
-_libproxy.px_proxy_factory_free.argtypes = [c_void_p]
-_libproxy.px_proxy_factory_get_proxies.restype = POINTER(c_void_p)
-_libproxy.px_proxy_factory_free_proxies.argtypes = [POINTER(c_void_p)]
+makefunc(_libproxy.px_proxy_factory_new, [], POINTER(c_void_p))
+makefunc(_libproxy.px_proxy_factory_free, [c_void_p], None)
+makefunc(_libproxy.px_proxy_factory_get_proxies, None, POINTER(c_void_p))
+makefunc(_libproxy.px_proxy_factory_free_proxies, [POINTER(c_void_p)], None)
 
 
 class ProxyFactory:

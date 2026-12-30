@@ -11,6 +11,7 @@ from xpra.codecs.image_type import get_image_type
 from xpra.codecs.constants import MAX_IMAGE_PIXELS
 from xpra.os_util import gi_import
 from xpra.util.str_fn import csv, hexstr
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 GdkPixbuf = gi_import("GdkPixbuf")
@@ -60,12 +61,11 @@ def restrict_formats(formats: Sequence[str] = PIXBUF_FORMATS) -> list[str]:
         pass
 
     GSList._fields_ = [("data", c_void_p), ("next", POINTER(GSList))]
-    lib.gdk_pixbuf_get_formats.restype = POINTER(GSList)
-    lib.gdk_pixbuf_format_get_name.argtypes = [c_void_p]
-    lib.gdk_pixbuf_format_get_name.restype = c_void_p
-    lib.gdk_pixbuf_format_set_disabled.argtypes = [c_void_p, c_int]
-    glib.g_free.argtypes = [c_void_p]
-    glib.g_slist_free.argtypes = [POINTER(GSList)]
+    makefunc(lib.gdk_pixbuf_get_formats, [], POINTER(GSList))
+    makefunc(lib.gdk_pixbuf_format_get_name, [c_void_p], c_void_p)
+    makefunc(lib.gdk_pixbuf_format_set_disabled, [c_void_p, c_int], None)
+    makefunc(glib.g_free, [c_void_p], None)
+    makefunc(glib.g_slist_free, [POINTER(GSList)], None)
     disabled = []
     head = node = lib.gdk_pixbuf_get_formats()
     while node:

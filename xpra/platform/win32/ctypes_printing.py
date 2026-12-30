@@ -11,6 +11,7 @@ from ctypes import (
 from ctypes.wintypes import HDC, HANDLE, BOOL, BYTE, LPCSTR, DWORD, WORD
 
 from xpra.platform.win32.common import CreateDCA, DeleteDC, gdi32
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("printing", "win32")
@@ -23,22 +24,12 @@ LPPRINTER_DEFAULTS = c_void_p
 PSECURITY_DESCRIPTOR = HANDLE
 
 msvcrt = cdll.msvcrt
-malloc = msvcrt.malloc
-malloc.argtypes = [c_size_t]
-malloc.restype = c_void_p
-free = msvcrt.free
-free.argtypes = [c_void_p]
-free.restype = None
+malloc = makefunc(msvcrt.malloc, [c_size_t], c_void_p)
+free = makefunc(msvcrt.free, [c_void_p], None)
 winspool = WinDLL('winspool.drv', use_last_error=True)
-OpenPrinterA = winspool.OpenPrinterA
-OpenPrinterA.restype = BOOL
-OpenPrinterA.argtypes = [LPCSTR, LPHANDLE, LPPRINTER_DEFAULTS]
-ClosePrinter = winspool.ClosePrinter
-ClosePrinter.restype = BOOL
-ClosePrinter.argtypes = [HANDLE]
-GetPrinterA = winspool.GetPrinterA
-GetPrinterA.restype = BOOL
-GetPrinterA.argtypes = [HANDLE, DWORD, c_void_p, DWORD, LPDWORD]
+OpenPrinterA = makefunc(winspool.OpenPrinterA, [LPCSTR, LPHANDLE, LPPRINTER_DEFAULTS], BOOL)
+ClosePrinter = makefunc(winspool.ClosePrinter, [HANDLE], BOOL)
+GetPrinterA = makefunc(winspool.GetPrinterA, [HANDLE, DWORD, c_void_p, DWORD, LPDWORD], BOOL)
 
 
 class DOCINFO(Structure):
@@ -52,19 +43,11 @@ class DOCINFO(Structure):
 
 
 LPDOCINFO = POINTER(DOCINFO)
-StartDocA = gdi32.StartDocA  # @UndefinedVariable
-StartDocA.argtypes = [HDC, LPDOCINFO]
-StartDocA.restype = int
-EndDoc = gdi32.EndDoc  # @UndefinedVariable
-EndDoc.argtypes = [HDC]
-EndDoc.restype = int
-StartPage = gdi32.StartPage  # @UndefinedVariable
-StartPage.argtypes = [HDC]
-EndPage = gdi32.EndPage  # @UndefinedVariable
-EndPage.argtypes = [HDC]
-TextOutA = gdi32.TextOutA  # @UndefinedVariable
-TextOutA.restype = BOOL
-TextOutA.argtypes = [HDC, c_int, c_int, LPCSTR, c_int]
+StartDocA = makefunc(gdi32.StartDocA, [HDC, LPDOCINFO], int)  # @UndefinedVariable
+EndDoc = makefunc(gdi32.EndDoc, [HDC], int)  # @UndefinedVariable
+StartPage = makefunc(gdi32.StartPage, [HDC], c_int)  # @UndefinedVariable
+EndPage = makefunc(gdi32.EndPage, [HDC], c_int)  # @UndefinedVariable
+TextOutA = makefunc(gdi32.TextOutA, [HDC, c_int, c_int, LPCSTR, c_int], BOOL)  # @UndefinedVariable
 
 CCHDEVICENAME = 32
 

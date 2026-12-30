@@ -13,6 +13,7 @@ from xpra.auth.sys_auth_base import log, DEFAULT_UID, DEFAULT_GID
 from xpra.os_util import POSIX
 from xpra.util.parsing import parse_str_dict
 from xpra.util.str_fn import obsc
+from xpra.util.cfunc import makefunc
 
 SessionData: TypeAlias = tuple[int, int, list[str], dict[str, str], dict[str, str]]
 AuthLine: TypeAlias = tuple[str, str, int, int, list[str], dict[str, str], dict[str, str]]
@@ -68,17 +69,12 @@ def load_krb5():
         log.warn("Warning: cannot map kerberos principals to local users")
         log.warn(" no krb5 library: %s", e)
         return None
-    lib.krb5_init_context.argtypes = (POINTER(c_void_p), )
-    lib.krb5_init_context.restype = c_int32
-    lib.krb5_free_context.argtypes = (c_void_p, )
-    lib.krb5_free_context.restype = None
-    lib.krb5_parse_name.argtypes = (c_void_p, c_char_p, POINTER(c_void_p))
-    lib.krb5_parse_name.restype = c_int32
-    lib.krb5_free_principal.argtypes = (c_void_p, c_void_p)
-    lib.krb5_free_principal.restype = None
+    makefunc(lib.krb5_init_context, (POINTER(c_void_p), ), c_int32)
+    makefunc(lib.krb5_free_context, (c_void_p, ), None)
+    makefunc(lib.krb5_parse_name, (c_void_p, c_char_p, POINTER(c_void_p)), c_int32)
+    makefunc(lib.krb5_free_principal, (c_void_p, c_void_p), None)
     # MIT declares the size as an `int`, Heimdal as a `size_t`: `size_t` is safe for both
-    lib.krb5_aname_to_localname.argtypes = (c_void_p, c_void_p, c_size_t, c_char_p)
-    lib.krb5_aname_to_localname.restype = c_int32
+    makefunc(lib.krb5_aname_to_localname, (c_void_p, c_void_p, c_size_t, c_char_p), c_int32)
     return lib
 
 

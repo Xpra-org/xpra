@@ -9,6 +9,7 @@ from ctypes.wintypes import BOOL, HANDLE, HWND, POINT, RECT, DWORD, UINT, LONG
 
 from xpra.platform.win32.common import GetSystemMetrics, user32
 from xpra.util.env import envint, envbool
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("win32", "screen")
@@ -60,8 +61,7 @@ def _set_dpi_awareness_context(context: int) -> bool:
     except AttributeError:
         log("SetProcessDpiAwarenessContext is not available (requires Windows 10 1703+)")
         return False
-    fn.argtypes = [HANDLE]
-    fn.restype = BOOL
+    makefunc(fn, [HANDLE], BOOL)
     if fn(context):
         log("SetProcessDpiAwarenessContext(%i) succeeded", context)
         return True
@@ -96,18 +96,15 @@ def get_dpi_awareness() -> int:
     except AttributeError:
         log("AreDpiAwarenessContextsEqual is not available (requires Windows 10 1607+)")
         return 0
-    are_equal.argtypes = [HANDLE, HANDLE]
-    are_equal.restype = BOOL
+    makefunc(are_equal, [HANDLE, HANDLE], BOOL)
     try:
         get_process_context = user32.GetDpiAwarenessContextForProcess  # @UndefinedVariable
     except AttributeError:
         # the thread context is the process default unless it was changed for this thread:
-        get_thread_context.argtypes = []
-        get_thread_context.restype = HANDLE
+        makefunc(get_thread_context, [], HANDLE)
         context = get_thread_context()
     else:
-        get_process_context.argtypes = [HANDLE]
-        get_process_context.restype = HANDLE
+        makefunc(get_process_context, [HANDLE], HANDLE)
         context = get_process_context(None)
     if not context:
         return 0
@@ -178,8 +175,7 @@ def _load_logical_to_physical():
     except AttributeError:
         log("LogicalToPhysicalPointForPerMonitorDPI is not available (requires Windows 10 1607+)")
         return None
-    fn.argtypes = [HANDLE, POINTER(POINT)]
-    fn.restype = BOOL
+    makefunc(fn, [HANDLE, POINTER(POINT)], BOOL)
     return fn
 
 
@@ -219,10 +215,8 @@ def _load_get_dpi_for_monitor():
     except (OSError, AttributeError):
         log("GetDpiForMonitor is not available (requires Windows 8.1+)")
         return None
-    fn.argtypes = [HANDLE, UINT, POINTER(UINT), POINTER(UINT)]
-    fn.restype = LONG
-    monitor_from_point.argtypes = [POINT, DWORD]
-    monitor_from_point.restype = HANDLE
+    makefunc(fn, [HANDLE, UINT, POINTER(UINT), POINTER(UINT)], LONG)
+    makefunc(monitor_from_point, [POINT, DWORD], HANDLE)
 
     def get_primary_monitor_dpi() -> tuple[int, int]:
         # the primary monitor contains the origin:
@@ -265,10 +259,8 @@ def _load_frame_functions():
     except AttributeError:
         log("AdjustWindowRectExForDpi is not available (requires Windows 10 1607+)")
         return None, None
-    get_dpi.argtypes = [HWND]
-    get_dpi.restype = UINT
-    adjust.argtypes = [POINTER(RECT), DWORD, BOOL, DWORD, UINT]
-    adjust.restype = BOOL
+    makefunc(get_dpi, [HWND], UINT)
+    makefunc(adjust, [POINTER(RECT), DWORD, BOOL, DWORD, UINT], BOOL)
     return get_dpi, adjust
 
 
@@ -283,10 +275,8 @@ def _load_awareness_functions():
     except AttributeError:
         log("GetWindowDpiAwarenessContext is not available (requires Windows 10 1607+)")
         return None, None
-    get_context.argtypes = [HWND]
-    get_context.restype = HANDLE
-    equal.argtypes = [HANDLE, HANDLE]
-    equal.restype = BOOL
+    makefunc(get_context, [HWND], HANDLE)
+    makefunc(equal, [HANDLE, HANDLE], BOOL)
     return get_context, equal
 
 

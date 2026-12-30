@@ -13,15 +13,14 @@ from ctypes.wintypes import MAX_PATH, HWND, INT, HANDLE, DWORD, LPWSTR
 
 from xpra.util.io import get_util_logger
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 
 # the html5 client fetches the desktop background before authentication,
 # so this serves the system's default wallpaper instead of the user's own:
 SYSTEM_WALLPAPER = envbool("XPRA_SYSTEM_WALLPAPER", False)
 
 shell32 = WinDLL("shell32", use_last_error=True)
-SHGetFolderPath = shell32.SHGetFolderPathW
-SHGetFolderPath.argtypes = [HWND, INT, HANDLE, DWORD, LPWSTR]
-SHGetFolderPath.restype = HRESULT
+SHGetFolderPath = makefunc(shell32.SHGetFolderPathW, [HWND, INT, HANDLE, DWORD, LPWSTR], HRESULT)
 
 CSIDL_APPDATA = 26
 CSIDL_LOCAL_APPDATA = 28

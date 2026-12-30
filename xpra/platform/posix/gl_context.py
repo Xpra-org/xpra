@@ -10,6 +10,7 @@ from ctypes import c_int, c_void_p, byref, cast, POINTER
 
 from xpra.os_util import gi_import
 from xpra.util.env import envbool, envfloat, numpy_import_context
+from xpra.util.cfunc import makefunc
 from xpra.opengl.check import check_PyOpenGL_support
 from xpra.x11.bindings.display_source import get_display_ptr
 from xpra.x11.error import xsync
@@ -277,8 +278,9 @@ class GLXContext:
             })
             glXCreateContextAttribsARB = GLX.glXGetProcAddress("glXCreateContextAttribsARB")
             log(f"{glXCreateContextAttribsARB=} {context_attrs=}")
-            glXCreateContextAttribsARB.argtypes = [POINTER(struct__XDisplay), c_void_p, c_int, c_int, POINTER(c_int)]
-            glXCreateContextAttribsARB.restype = GLXContextPointer
+            makefunc(glXCreateContextAttribsARB, [
+                POINTER(struct__XDisplay), c_void_p, c_int, c_int, POINTER(c_int),
+            ], GLXContextPointer)
             self.context = glXCreateContextAttribsARB(self.xdisplay, fbconfig, 0, True, context_attrs)
         else:
             self.context = GLX.glXCreateNewContext(self.xdisplay, fbconfig, GLX.GLX_RGBA_TYPE, None, True)

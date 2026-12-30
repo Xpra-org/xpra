@@ -16,15 +16,14 @@ from ctypes.wintypes import HWND, HGDIOBJ
 from xpra.platform.win32 import constants as win32con
 from xpra.platform.win32.wndproc_events import WM_MOUSEHWHEEL
 from xpra.platform.win32.window_hooks import Win32Hooks
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("win32")
 keylog = Logger("win32", "keyboard")
 pointerlog = Logger("win32", "pointer")
 
-PyCapsule_GetPointer = pythonapi.PyCapsule_GetPointer
-PyCapsule_GetPointer.restype = HGDIOBJ
-PyCapsule_GetPointer.argtypes = [py_object]
+PyCapsule_GetPointer = makefunc(pythonapi.PyCapsule_GetPointer, [py_object], HGDIOBJ)
 log("PyCapsule_GetPointer=%s", PyCapsule_GetPointer)
 
 GDK_DLL_NAME = "libgdk-3-0.dll"
@@ -32,9 +31,7 @@ gdk_dll = find_library(GDK_DLL_NAME)
 if not gdk_dll:
     raise ImportError(f"ctypes cannot find {GDK_DLL_NAME!r}")
 gdkdll = CDLL(gdk_dll)
-gdk_win32_window_get_handle = gdkdll.gdk_win32_window_get_handle
-gdk_win32_window_get_handle.argtypes = [HGDIOBJ]
-gdk_win32_window_get_handle.restype = HWND
+gdk_win32_window_get_handle = makefunc(gdkdll.gdk_win32_window_get_handle, [HGDIOBJ], HWND)
 log("gdkdll=%s", gdkdll)
 
 

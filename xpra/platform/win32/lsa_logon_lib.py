@@ -16,6 +16,7 @@ from ctypes import (
 from ctypes.wintypes import ULONG, LONG, BOOL, LARGE_INTEGER, USHORT, DWORD, LPVOID, LPWSTR, HANDLE
 from collections import namedtuple
 
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("win32")
@@ -37,8 +38,7 @@ PHANDLE = POINTER(HANDLE)
 PLPVOID = POINTER(LPVOID)
 LPDWORD = POINTER(DWORD)
 
-CloseHandle = kernel32.CloseHandle
-CloseHandle.argtypes = [HANDLE]
+CloseHandle = makefunc(kernel32.CloseHandle, [HANDLE], BOOL)
 
 MAX_COMPUTER_NAME_LENGTH = 15
 
@@ -150,7 +150,7 @@ class MANAGED_HANDLE(HANDLE):
 
 class LARGE_INTEGER_TIME(LARGE_INTEGER):
     # https://msdn.microsoft.com/en-us/library/ff553204
-    ntdll.RtlSecondsSince1970ToTime.restype = None
+    makefunc(ntdll.RtlSecondsSince1970ToTime, None, None)
     _unix_epoch_LI = LARGE_INTEGER()
     ntdll.RtlSecondsSince1970ToTime(0, byref(_unix_epoch_LI))
     _unix_epoch = _unix_epoch_LI.value
@@ -469,8 +469,7 @@ def _check_bool(result, func, args):
 
 
 def WIN(func, restype, *argtypes) -> None:
-    func.restype = restype
-    func.argtypes = argtypes
+    makefunc(func, argtypes, restype)
     if issubclass(restype, NTSTATUS):
         func.errcheck = _check_status
     elif issubclass(restype, BOOL):

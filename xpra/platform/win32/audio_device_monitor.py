@@ -19,6 +19,7 @@ from ctypes.wintypes import DWORD, LPCWSTR
 
 from xpra.common import noop
 from xpra.os_util import gi_import
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("audio")
@@ -201,14 +202,12 @@ def start(on_change) -> None:
         _poll_timer = GLib.timeout_add(POLL_INTERVAL_MS, _check_event)
         return
     ole32 = ctypes.windll.ole32
-    ole32.CoCreateInstance.argtypes = (POINTER(GUID), c_void_p, DWORD, POINTER(GUID), POINTER(c_void_p))
-    ole32.CoCreateInstance.restype = HRESULT
+    makefunc(ole32.CoCreateInstance, (POINTER(GUID), c_void_p, DWORD, POINTER(GUID), POINTER(c_void_p)), HRESULT)
     kernel32 = ctypes.windll.kernel32
-    kernel32.CreateEventW.argtypes = (c_void_p, ctypes.c_int, ctypes.c_int, LPCWSTR)
-    kernel32.CreateEventW.restype = c_void_p
-    kernel32.WaitForSingleObject.argtypes = (c_void_p, DWORD)
-    kernel32.SetEvent.argtypes = (c_void_p,)
-    kernel32.CloseHandle.argtypes = (c_void_p,)
+    makefunc(kernel32.CreateEventW, (c_void_p, ctypes.c_int, ctypes.c_int, LPCWSTR), c_void_p)
+    makefunc(kernel32.WaitForSingleObject, (c_void_p, DWORD), DWORD)
+    makefunc(kernel32.SetEvent, (c_void_p,), ctypes.c_int)
+    makefunc(kernel32.CloseHandle, (c_void_p,), ctypes.c_int)
     # CoCreateInstance works in the existing GUI thread apartment.
     hr = ole32.CoInitializeEx(None, COINIT_MULTITHREADED)
     if hr not in (S_OK, 1, -2147417850):  # S_FALSE, RPC_E_CHANGED_MODE

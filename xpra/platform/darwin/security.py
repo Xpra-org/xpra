@@ -9,6 +9,7 @@ import os
 import resource
 
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("util")
@@ -28,12 +29,11 @@ KINFO_PROC_SIZE = 648
 
 def _get_libc():
     libc = ctypes.CDLL(None, use_errno=True)
-    libc.ptrace.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int)
-    libc.ptrace.restype = ctypes.c_int
-    libc.sysctl.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_uint,
-                            ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
-                            ctypes.c_void_p, ctypes.c_size_t)
-    libc.sysctl.restype = ctypes.c_int
+    makefunc(libc.ptrace, (ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int), ctypes.c_int)
+    makefunc(libc.sysctl, [
+        ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p,
+        ctypes.c_size_t,
+    ], ctypes.c_int)
     return libc
 
 

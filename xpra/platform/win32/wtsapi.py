@@ -11,6 +11,7 @@ from ctypes import (
 )
 from ctypes.wintypes import WORD, DWORD, ULONG, LONG, CHAR, HANDLE, BOOL, LPSTR, LARGE_INTEGER
 from xpra.util.str_fn import print_nested_dict, ascii_lower
+from xpra.util.cfunc import makefunc
 
 PDWORD = POINTER(DWORD)
 
@@ -174,46 +175,29 @@ WTS_INFO_CLASS: dict[int, str] = {
     WTSSessionAddressV4: "SessionAddressV4",
     WTSIsRemoteSession: "IsRemoteSession",
 }
-WTSRegisterSessionNotification = wtsapi32.WTSRegisterSessionNotification
-WTSRegisterSessionNotification.restype = BOOL
-WTSRegisterSessionNotification.argtypes = [HANDLE, DWORD]
-WTSUnRegisterSessionNotification = wtsapi32.WTSUnRegisterSessionNotification
-WTSUnRegisterSessionNotification.restype = BOOL
-WTSUnRegisterSessionNotification.argtypes = [HANDLE]
-WTSOpenServerA = wtsapi32.WTSOpenServerA
-WTSOpenServerA.restype = HANDLE
-WTSOpenServerA.argtypes = [LPSTR]
-WTSCloseServer = wtsapi32.WTSCloseServer
-WTSCloseServer.restype = BOOL
-WTSCloseServer.argtypes = [HANDLE]
-WTSQuerySessionInformationA = wtsapi32.WTSQuerySessionInformationA
-WTSQuerySessionInformationA.restype = BOOL
-WTSQuerySessionInformationA.argtypes = [HANDLE, DWORD, c_int, POINTER(LPSTR), POINTER(DWORD)]
-WTSFreeMemory = wtsapi32.WTSFreeMemory
-WTSFreeMemory.restype = BOOL
+WTSRegisterSessionNotification = makefunc(wtsapi32.WTSRegisterSessionNotification, [HANDLE, DWORD], BOOL)
+WTSUnRegisterSessionNotification = makefunc(wtsapi32.WTSUnRegisterSessionNotification, [HANDLE], BOOL)
+WTSOpenServerA = makefunc(wtsapi32.WTSOpenServerA, [LPSTR], HANDLE)
+WTSCloseServer = makefunc(wtsapi32.WTSCloseServer, [HANDLE], BOOL)
+WTSQuerySessionInformationA = makefunc(wtsapi32.WTSQuerySessionInformationA, [
+    HANDLE, DWORD, c_int, POINTER(LPSTR), POINTER(DWORD),
+], BOOL)
+WTSFreeMemory = makefunc(wtsapi32.WTSFreeMemory, None, BOOL)
 # WTSFreeMemory.argtypes = [PVOID]
-WTSEnumerateSessionsA = wtsapi32.WTSEnumerateSessionsA
-WTSEnumerateSessionsA.restype = BOOL
-WTSEnumerateSessionsA.argtypes = [HANDLE, DWORD, DWORD, PPWTS_SESSION_INFOA, PDWORD]
-WTSEnumerateProcessesExA = wtsapi32.WTSEnumerateProcessesExA
-WTSEnumerateProcessesExA.restype = BOOL
-WTSEnumerateProcessesExA.argtypes = [HANDLE, PDWORD, DWORD, POINTER(LPSTR), PDWORD]
+WTSEnumerateSessionsA = makefunc(wtsapi32.WTSEnumerateSessionsA, [
+    HANDLE, DWORD, DWORD, PPWTS_SESSION_INFOA, PDWORD,
+], BOOL)
+WTSEnumerateProcessesExA = makefunc(wtsapi32.WTSEnumerateProcessesExA, [
+    HANDLE, PDWORD, DWORD, POINTER(LPSTR), PDWORD,
+], BOOL)
 
-WTSDisconnectSession = wtsapi32.WTSDisconnectSession
-WTSDisconnectSession.restype = BOOL
-WTSDisconnectSession.argtypes = [HANDLE, DWORD, BOOL]
-WTSLogoffSession = wtsapi32.WTSLogoffSession
-WTSLogoffSession.restype = BOOL
-WTSLogoffSession.argtypes = [HANDLE, DWORD, BOOL]
-WTSSendMessageA = wtsapi32.WTSSendMessageA
-WTSSendMessageA.restype = BOOL
-WTSSendMessageA.argtypes = [HANDLE, DWORD, LPSTR, DWORD, LPSTR, DWORD, DWORD, DWORD, POINTER(DWORD), BOOL]
-WTSShutdownSystem = wtsapi32.WTSShutdownSystem
-WTSShutdownSystem.restype = BOOL
-WTSShutdownSystem.argtypes = [HANDLE, DWORD]
-WTSTerminateProcess = wtsapi32.WTSTerminateProcess
-WTSTerminateProcess.restype = BOOL
-WTSTerminateProcess.argtypes = [HANDLE, DWORD, DWORD]
+WTSDisconnectSession = makefunc(wtsapi32.WTSDisconnectSession, [HANDLE, DWORD, BOOL], BOOL)
+WTSLogoffSession = makefunc(wtsapi32.WTSLogoffSession, [HANDLE, DWORD, BOOL], BOOL)
+WTSSendMessageA = makefunc(wtsapi32.WTSSendMessageA, [
+    HANDLE, DWORD, LPSTR, DWORD, LPSTR, DWORD, DWORD, DWORD, POINTER(DWORD), BOOL,
+], BOOL)
+WTSShutdownSystem = makefunc(wtsapi32.WTSShutdownSystem, [HANDLE, DWORD], BOOL)
+WTSTerminateProcess = makefunc(wtsapi32.WTSTerminateProcess, [HANDLE, DWORD, DWORD], BOOL)
 
 
 # WTSVirtualChannelOpen

@@ -32,6 +32,7 @@ from ctypes import (
 from ctypes.wintypes import WCHAR, LONG
 
 from xpra.platform.win32.common import user32
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("win32", "screen")
@@ -238,20 +239,18 @@ class DISPLAYCONFIG_TARGET_PREFERRED_MODE(Structure):
 DISPLAYCONFIG_EDID_IDS_VALID = 0x4
 
 
-GetDisplayConfigBufferSizes = user32.GetDisplayConfigBufferSizes
-GetDisplayConfigBufferSizes.argtypes = [UINT32, POINTER(UINT32), POINTER(UINT32)]
-GetDisplayConfigBufferSizes.restype = LONG
+GetDisplayConfigBufferSizes = makefunc(user32.GetDisplayConfigBufferSizes, [
+    UINT32, POINTER(UINT32), POINTER(UINT32),
+], LONG)
 
-QueryDisplayConfig = user32.QueryDisplayConfig
-QueryDisplayConfig.argtypes = [
+QueryDisplayConfig = makefunc(user32.QueryDisplayConfig, [
     UINT32, POINTER(UINT32), POINTER(DISPLAYCONFIG_PATH_INFO),
     POINTER(UINT32), POINTER(DISPLAYCONFIG_MODE_INFO), POINTER(UINT32),
-]
-QueryDisplayConfig.restype = LONG
+], LONG)
 
-DisplayConfigGetDeviceInfo = user32.DisplayConfigGetDeviceInfo
-DisplayConfigGetDeviceInfo.argtypes = [POINTER(DISPLAYCONFIG_DEVICE_INFO_HEADER)]
-DisplayConfigGetDeviceInfo.restype = LONG
+DisplayConfigGetDeviceInfo = makefunc(user32.DisplayConfigGetDeviceInfo, [
+    POINTER(DISPLAYCONFIG_DEVICE_INFO_HEADER),
+], LONG)
 
 
 def _source_device_name(adapter_id: LUID, source_id: int) -> str:

@@ -14,6 +14,7 @@ from xpra.platform.win32 import constants as win32con
 from xpra.util.objects import reverse_dict
 from xpra.util.str_fn import csv, bytestostr
 from xpra.util.env import envint, envbool
+from xpra.util.cfunc import makefunc
 from xpra.platform.paths import get_app_dir
 from xpra.log import Logger
 
@@ -111,9 +112,7 @@ def EnumPrinters(flags, name=None, level=PRINTER_LEVEL):
     from ctypes.wintypes import BYTE, BOOL, DWORD, LPCWSTR, LPBYTE, LPDWORD
 
     winspool = WinDLL('winspool.drv', use_last_error=True)
-    EnumPrintersW = winspool.EnumPrintersW
-    EnumPrintersW.restype = BOOL
-    EnumPrintersW.argtypes = [DWORD, LPCWSTR, DWORD, LPBYTE, DWORD, LPDWORD, LPDWORD]
+    EnumPrintersW = makefunc(winspool.EnumPrintersW, [DWORD, LPCWSTR, DWORD, LPBYTE, DWORD, LPDWORD, LPDWORD], BOOL)
 
     class PRINTER_INFO(Structure):
         _fields_ = [

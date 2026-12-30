@@ -16,6 +16,7 @@ from ctypes import (
 from ctypes import wintypes
 from ctypes.wintypes import BYTE, BOOL, WORD, DWORD, LPWSTR, LPCWSTR, LPVOID   # @UnresolvedImport
 
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 log = Logger("win32")
 
@@ -223,8 +224,7 @@ def _check_bool(result, func, args):
 
 
 def WIN(func, restype, *argtypes) -> None:
-    func.restype = restype
-    func.argtypes = argtypes
+    makefunc(func, argtypes, restype)
     if issubclass(restype, HANDLE_IHV):
         func.errcheck = _check_ihv
     elif issubclass(restype, DWORD_IDV):

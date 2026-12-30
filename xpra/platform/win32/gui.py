@@ -38,6 +38,7 @@ from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
 from xpra.util.env import envint, envbool
 from xpra.util.io import get_util_logger
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger, consume_verbose_argv
 
 log = Logger("win32")
@@ -106,10 +107,8 @@ def do_init() -> None:
 
 
 def init_appid() -> None:
-    SetCurrentProcessExplicitAppUserModelID = shell32.SetCurrentProcessExplicitAppUserModelID
-    SetCurrentProcessExplicitAppUserModelID.restype = HRESULT
-    SetCurrentProcessExplicitAppUserModelID.argtypes = [LPCWSTR]
-    if shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID):
+    set_appid = makefunc(shell32.SetCurrentProcessExplicitAppUserModelID, [LPCWSTR], HRESULT)
+    if set_appid(APP_ID):
         log.warn("Warning: failed to set process app ID")
 
 

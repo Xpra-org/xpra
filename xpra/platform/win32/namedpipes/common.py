@@ -12,6 +12,7 @@ from ctypes import (
 )
 from ctypes.wintypes import DWORD, ULONG, HANDLE, BOOL, INT, BYTE, WORD, LPCSTR, LPSTR
 
+from xpra.util.cfunc import makefunc
 from xpra.platform.win32.constants import WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT, WAIT_FAILED
 from xpra.platform.win32.common import LPSECURITY_ATTRIBUTES
 
@@ -62,70 +63,37 @@ class OVERLAPPED(Structure):
 LPOVERLAPPED = POINTER(OVERLAPPED)
 
 kernel32 = WinDLL("kernel32", use_last_error=True)
-WaitForSingleObject = kernel32.WaitForSingleObject
-WaitForSingleObject.argtypes = [HANDLE, DWORD]
-WaitForSingleObject.restype = DWORD
-ReadFile = kernel32.ReadFile
-ReadFile.argtypes = [HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED]
-ReadFile.restype = BOOL
-WriteFile = kernel32.WriteFile
-WriteFile.argtypes = [HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED]
-WriteFile.restype = BOOL
-CreateFileA = kernel32.CreateFileA
-CreateFileA.argtypes = [LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE]
-CreateFileA.restype = HANDLE
-WaitNamedPipeA = kernel32.WaitNamedPipeA
-WaitNamedPipeA.argtypes = [LPCSTR, DWORD]
-WaitNamedPipeA.restype = BOOL
-SetNamedPipeHandleState = kernel32.SetNamedPipeHandleState
-SetNamedPipeHandleState.argtypes = [HANDLE, LPDWORD, LPDWORD, LPDWORD]
-SetNamedPipeHandleState.restype = INT
-GetOverlappedResult = kernel32.GetOverlappedResult
-GetOverlappedResult.argtypes = [HANDLE, LPOVERLAPPED, LPDWORD, BOOL]
-GetOverlappedResult.restype = BOOL
-CreateNamedPipeA = kernel32.CreateNamedPipeA
-CreateNamedPipeA.argtypes = [LPCSTR, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, LPSECURITY_ATTRIBUTES]
-CreateNamedPipeA.restype = HANDLE
-ConnectNamedPipe = kernel32.ConnectNamedPipe
-ConnectNamedPipe.argtypes = [HANDLE, LPOVERLAPPED]
-ConnectNamedPipe.restype = BOOL
-DisconnectNamedPipe = kernel32.DisconnectNamedPipe
-DisconnectNamedPipe.argtypes = [HANDLE]
-DisconnectNamedPipe.restype = BOOL
-FlushFileBuffers = kernel32.FlushFileBuffers
-FlushFileBuffers.argtypes = [HANDLE]
-FlushFileBuffers.restype = BOOL
-GetLastError = kernel32.GetLastError
-GetLastError.argtypes = []
-GetLastError.restype = DWORD
+WaitForSingleObject = makefunc(kernel32.WaitForSingleObject, [HANDLE, DWORD], DWORD)
+ReadFile = makefunc(kernel32.ReadFile, [HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED], BOOL)
+WriteFile = makefunc(kernel32.WriteFile, [HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED], BOOL)
+CreateFileA = makefunc(kernel32.CreateFileA, [
+    LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE,
+], HANDLE)
+WaitNamedPipeA = makefunc(kernel32.WaitNamedPipeA, [LPCSTR, DWORD], BOOL)
+SetNamedPipeHandleState = makefunc(kernel32.SetNamedPipeHandleState, [HANDLE, LPDWORD, LPDWORD, LPDWORD], INT)
+GetOverlappedResult = makefunc(kernel32.GetOverlappedResult, [HANDLE, LPOVERLAPPED, LPDWORD, BOOL], BOOL)
+CreateNamedPipeA = makefunc(kernel32.CreateNamedPipeA, [
+    LPCSTR, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, LPSECURITY_ATTRIBUTES,
+], HANDLE)
+ConnectNamedPipe = makefunc(kernel32.ConnectNamedPipe, [HANDLE, LPOVERLAPPED], BOOL)
+DisconnectNamedPipe = makefunc(kernel32.DisconnectNamedPipe, [HANDLE], BOOL)
+FlushFileBuffers = makefunc(kernel32.FlushFileBuffers, [HANDLE], BOOL)
+GetLastError = makefunc(kernel32.GetLastError, [], DWORD)
 # peer identification.
 # these must all be called whilst the pipe is still connected:
 # once the peer has closed its end, they fail with `ERROR_PIPE_NOT_CONNECTED`
-GetNamedPipeClientProcessId = kernel32.GetNamedPipeClientProcessId
-GetNamedPipeClientProcessId.argtypes = [HANDLE, PULONG]
-GetNamedPipeClientProcessId.restype = BOOL
-GetNamedPipeServerProcessId = kernel32.GetNamedPipeServerProcessId
-GetNamedPipeServerProcessId.argtypes = [HANDLE, PULONG]
-GetNamedPipeServerProcessId.restype = BOOL
-GetNamedPipeClientSessionId = kernel32.GetNamedPipeClientSessionId
-GetNamedPipeClientSessionId.argtypes = [HANDLE, PULONG]
-GetNamedPipeClientSessionId.restype = BOOL
-GetNamedPipeServerSessionId = kernel32.GetNamedPipeServerSessionId
-GetNamedPipeServerSessionId.argtypes = [HANDLE, PULONG]
-GetNamedPipeServerSessionId.restype = BOOL
+GetNamedPipeClientProcessId = makefunc(kernel32.GetNamedPipeClientProcessId, [HANDLE, PULONG], BOOL)
+GetNamedPipeServerProcessId = makefunc(kernel32.GetNamedPipeServerProcessId, [HANDLE, PULONG], BOOL)
+GetNamedPipeClientSessionId = makefunc(kernel32.GetNamedPipeClientSessionId, [HANDLE, PULONG], BOOL)
+GetNamedPipeServerSessionId = makefunc(kernel32.GetNamedPipeServerSessionId, [HANDLE, PULONG], BOOL)
 # unlike the calls above, this one only returns something for clients
 # connecting over SMB / IPC$: it fails with `ERROR_PIPE_NOT_CONNECTED` for local clients
-GetNamedPipeClientComputerNameA = kernel32.GetNamedPipeClientComputerNameA
-GetNamedPipeClientComputerNameA.argtypes = [HANDLE, LPSTR, ULONG]
-GetNamedPipeClientComputerNameA.restype = BOOL
+GetNamedPipeClientComputerNameA = makefunc(kernel32.GetNamedPipeClientComputerNameA, [HANDLE, LPSTR, ULONG], BOOL)
 
 advapi32 = WinDLL("advapi32", use_last_error=True)
-OpenProcessToken = advapi32.OpenProcessToken
-OpenProcessToken.argtypes = [HANDLE, DWORD, PHANDLE]
-OpenProcessToken.restype = BOOL
-GetTokenInformation = advapi32.GetTokenInformation
+OpenProcessToken = makefunc(advapi32.OpenProcessToken, [HANDLE, DWORD, PHANDLE], BOOL)
 # GetTokenInformation.argtypes = [HANDLE, TOKEN_INFORMATION_CLASS, LPVOID, DWORD, PDWORD]
-GetTokenInformation.restype = BOOL
+GetTokenInformation = makefunc(advapi32.GetTokenInformation, None, BOOL)
 
 
 class SID_IDENTIFIER_AUTHORITY(Structure):
@@ -199,37 +167,22 @@ class SECURITY_DESCRIPTOR(Structure):
 PSECURITY_DESCRIPTOR = POINTER(SECURITY_DESCRIPTOR)
 
 InitializeSecurityDescriptor = advapi32.InitializeSecurityDescriptor
-SetSecurityDescriptorOwner = advapi32.SetSecurityDescriptorOwner
 # don't set this argtypes, or you will get mysterious segfaults:
 # SetSecurityDescriptorOwner.argtypes = [SECURITY_DESCRIPTOR, PSID, BOOL]
-SetSecurityDescriptorOwner.restype = BOOL
-SetSecurityDescriptorGroup = advapi32.SetSecurityDescriptorGroup
+SetSecurityDescriptorOwner = makefunc(advapi32.SetSecurityDescriptorOwner, None, BOOL)
 # don't set this argtypes, or you will get mysterious segfaults:
 # SetSecurityDescriptorGroup.argtypes = [SECURITY_DESCRIPTOR, PSID, BOOL]
-SetSecurityDescriptorGroup.restype = BOOL
-SetSecurityDescriptorDacl = advapi32.SetSecurityDescriptorDacl
-SetSecurityDescriptorDacl.argtypes = [PSECURITY_DESCRIPTOR, BOOL, PACL, BOOL]
-SetSecurityDescriptorDacl.restype = BOOL
-SetSecurityDescriptorSacl = advapi32.SetSecurityDescriptorSacl
-SetSecurityDescriptorSacl.argtypes = [PSECURITY_DESCRIPTOR, BOOL, PACL, BOOL]
-SetSecurityDescriptorSacl.restype = BOOL
+SetSecurityDescriptorGroup = makefunc(advapi32.SetSecurityDescriptorGroup, None, BOOL)
+SetSecurityDescriptorDacl = makefunc(advapi32.SetSecurityDescriptorDacl, [PSECURITY_DESCRIPTOR, BOOL, PACL, BOOL], BOOL)
+SetSecurityDescriptorSacl = makefunc(advapi32.SetSecurityDescriptorSacl, [PSECURITY_DESCRIPTOR, BOOL, PACL, BOOL], BOOL)
 
-AllocateAndInitializeSid = advapi32.AllocateAndInitializeSid
-AllocateAndInitializeSid.argtypes = [PSID_IDENTIFIER_AUTHORITY, BYTE, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD,
-                                     DWORD, PSID]
-AllocateAndInitializeSid.restype = BOOL
-FreeSid = advapi32.FreeSid
-FreeSid.argtypes = [PSID]
-FreeSid.restype = PVOID
-InitializeAcl = advapi32.InitializeAcl
-InitializeAcl.argtypes = [PACL, DWORD, DWORD]
-InitializeAcl.restype = BOOL
-GetLengthSid = advapi32.GetLengthSid
-GetLengthSid.argtypes = [PSID]
-GetLengthSid.restype = DWORD
-CreateWellKnownSid = advapi32.CreateWellKnownSid
-CreateWellKnownSid.argtypes = [WORD, PSID, PSID, PDWORD]
-CreateWellKnownSid.restype = BOOL
+AllocateAndInitializeSid = makefunc(advapi32.AllocateAndInitializeSid, [
+    PSID_IDENTIFIER_AUTHORITY, BYTE, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, PSID,
+], BOOL)
+FreeSid = makefunc(advapi32.FreeSid, [PSID], PVOID)
+InitializeAcl = makefunc(advapi32.InitializeAcl, [PACL, DWORD, DWORD], BOOL)
+GetLengthSid = makefunc(advapi32.GetLengthSid, [PSID], DWORD)
+CreateWellKnownSid = makefunc(advapi32.CreateWellKnownSid, [WORD, PSID, PSID, PDWORD], BOOL)
 
 
 class ACE_HEADER(Structure):
@@ -248,9 +201,8 @@ class ACCESS_ALLOWED_ACE(Structure):
     ]
 
 
-AddAccessAllowedAce = advapi32.AddAccessAllowedAce
 # AddAccessAllowedAce.argtypes = [PACL, DWORD, DWORD, PSID]
-AddAccessAllowedAce.restype = BOOL
+AddAccessAllowedAce = makefunc(advapi32.AddAccessAllowedAce, None, BOOL)
 
 
 class TOKEN_USER(Structure):

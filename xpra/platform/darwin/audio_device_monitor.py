@@ -9,6 +9,7 @@ from threading import Event
 
 from xpra.common import noop
 from xpra.os_util import gi_import
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 GLib = gi_import("GLib")
@@ -69,15 +70,13 @@ class AudioDeviceMonitor:
             return
         self.coreaudio = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
         coreaudio = self.coreaudio
-        coreaudio.AudioObjectGetPropertyData.argtypes = (
+        makefunc(coreaudio.AudioObjectGetPropertyData, (
             ctypes.c_uint32, ctypes.POINTER(AudioObjectPropertyAddress), ctypes.c_uint32,
-            ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p)
-        coreaudio.AudioObjectGetPropertyData.restype = ctypes.c_int32
-        coreaudio.AudioObjectAddPropertyListener.argtypes = (
-            ctypes.c_uint32, ctypes.POINTER(AudioObjectPropertyAddress), LISTENER, ctypes.c_void_p)
-        coreaudio.AudioObjectAddPropertyListener.restype = ctypes.c_int32
-        coreaudio.AudioObjectRemovePropertyListener.argtypes = coreaudio.AudioObjectAddPropertyListener.argtypes
-        coreaudio.AudioObjectRemovePropertyListener.restype = ctypes.c_int32
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p,
+        ), ctypes.c_int32)
+        listener_args = (ctypes.c_uint32, ctypes.POINTER(AudioObjectPropertyAddress), LISTENER, ctypes.c_void_p)
+        makefunc(coreaudio.AudioObjectAddPropertyListener, listener_args, ctypes.c_int32)
+        makefunc(coreaudio.AudioObjectRemovePropertyListener, listener_args, ctypes.c_int32)
         self.device_id = self.get_default_output()
         self.on_change = on_change
 

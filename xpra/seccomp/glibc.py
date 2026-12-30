@@ -13,6 +13,7 @@ from threading import Lock
 
 from xpra.util.env import envbool, envint
 from xpra.util.thread import start_thread
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("seccomp")
@@ -79,9 +80,7 @@ def set_arena_max() -> None:
         return
     from ctypes import CDLL, c_int
     arena_max = ARENAS_PER_CORE * (os.cpu_count() or 1)
-    mallopt = CDLL(None).mallopt
-    mallopt.argtypes = (c_int, c_int)
-    mallopt.restype = c_int
+    mallopt = makefunc(CDLL(None).mallopt, (c_int, c_int), c_int)
     r = mallopt(M_ARENA_MAX, arena_max)
     log("set_arena_max() mallopt(M_ARENA_MAX, %i)=%i", arena_max, r)
 

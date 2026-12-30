@@ -8,6 +8,8 @@ import os
 import sys
 from ctypes import CDLL, c_char_p, c_int
 
+from xpra.util.cfunc import makefunc
+
 # This definition of the error codes was found here:
 # https://social.technet.microsoft.com/wiki/contents/articles/37870.remote-desktop-client-troubleshooting-disconnect-codes-and-reasons.aspx
 ERROR_CODES: dict[int, str] = {
@@ -143,17 +145,13 @@ def logon(username: str, password: str) -> int:
     # sys.path.insert(0, "E:\\DesktopLogon\\")
     # desktop_logon = ctypes.cdll.LoadLibrary("E:\\DesktopLogon\\DesktopLogon.dll")
     desktop_logon = CDLL("DesktopLogon.dll")
-    Logon = desktop_logon.Logon
-    Logon.argtypes = [c_char_p, c_char_p, c_char_p, c_char_p]
-    Logon.restype = c_int
+    Logon = makefunc(desktop_logon.Logon, [c_char_p, c_char_p, c_char_p, c_char_p], c_int)
     s = b("localhost")
     d = b(os.environ.get("USERDOMAIN", "WORKGROUP"))
     u = b(username)
     p = b(password)
-    desktop_logon.Logon(s, d, u, p)
-    getErrorCode = desktop_logon.getErrorCode
-    getErrorCode.argtypes = []
-    getErrorCode.restype = c_int
+    Logon(s, d, u, p)
+    getErrorCode = makefunc(desktop_logon.getErrorCode, [], c_int)
     if r := getErrorCode():
         from xpra.log import Logger
         log = Logger("win32")

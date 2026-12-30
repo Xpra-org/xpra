@@ -18,6 +18,7 @@ from xpra.platform.win32.common import (
 )
 from xpra.platform.win32.displayconfig import get_display_config
 from xpra.util.screen import prettify_plug_name
+from xpra.util.cfunc import makefunc
 from xpra.log import Logger
 
 log = Logger("win32", "screen")
@@ -28,9 +29,7 @@ MONITORINFOF_PRIMARY = 0x1
 # CreateDCA declared locally so that `lpInitData` can be NULL
 # (the shared binding in `common` expects a DEVMODE structure by value):
 _gdi32 = WinDLL("gdi32", use_last_error=True)
-_CreateDCA = _gdi32.CreateDCA
-_CreateDCA.restype = HDC
-_CreateDCA.argtypes = [LPCSTR, LPCSTR, LPCSTR, LPCSTR]
+_CreateDCA = makefunc(_gdi32.CreateDCA, [LPCSTR, LPCSTR, LPCSTR, LPCSTR], HDC)
 
 
 def _get_device_dc(device: str) -> int:
