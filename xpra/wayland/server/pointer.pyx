@@ -90,8 +90,8 @@ cdef class WaylandPointer(ListenerObject):
     cdef wlr_surface *focused_surface
     cdef wlr_xdg_surface *focused_xdg_surface
     cdef wlr_pointer_constraint_v1 *active_constraint
-    cdef uint32_t offset_x
-    cdef uint32_t offset_y
+    cdef int offset_x
+    cdef int offset_y
     cdef int last_x
     cdef int last_y
     cdef bint have_last
@@ -177,8 +177,8 @@ cdef class WaylandPointer(ListenerObject):
         self.cursor.x = sx
         self.cursor.y = sy
         # wlr_cursor_warp(self.cursor, NULL, sx, sy)
-        cdef uint32_t relx = sx + self.offset_x
-        cdef uint32_t rely = sy + self.offset_y
+        cdef int relx = sx + self.offset_x
+        cdef int rely = sy + self.offset_y
         wlr_seat_pointer_notify_motion(self.seat, time, relx, rely)
         wlr_seat_pointer_notify_frame(self.seat)
         # requires a device?
@@ -206,8 +206,8 @@ cdef class WaylandPointer(ListenerObject):
         self.last_x = x
         self.last_y = y
         self.have_last = True
-        cdef uint32_t relx = x + self.offset_x
-        cdef uint32_t rely = y + self.offset_y
+        cdef int relx = x + self.offset_x
+        cdef int rely = y + self.offset_y
         wlr_seat_pointer_notify_enter(self.seat, surface, relx, rely)
         wlr_seat_pointer_notify_frame(self.seat)
         self.activate_constraint()

@@ -682,6 +682,28 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual([opcode for obj, opcode, _data in client.events if obj == wl_pointer][:2], [0, 1])
         self.assertEqual(lock(), [])
 
+    def test_pointer_position_with_subsurfaces(self):
+        # the window starts above its surface, with a title bar
+        pointer = self.compositor.get_pointer_device()
+        self.addCleanup(pointer.cleanup)
+        client = self.client()
+        wl_pointer = client.request(client.globals["wl_seat"], 0, "n")
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        client.subsurface(t.surface, 0, -10, 64, 10)
+        client.draw(t.surface, 64, 48)
+        client.flush()
+
+        def position(opcode: int, offset: int) -> tuple:
+            client.flush()
+            data = [data for obj, op, data in client.events if obj == wl_pointer and op == opcode][-1]
+            return tuple(v / 256 for v in struct.unpack_from("=ii", data, offset))
+        self.assertTrue(pointer.enter_surface(self.surfaces[0].xdg_surface_ptr, 5, 15))
+        self.assertEqual(position(0, 8), (5, 5))
+        pointer.move_pointer(6, 4, {})
+        self.assertEqual(position(2, 4), (6, -6))
+
     def test_pointer_after_cleanup(self):
         pointer = self.compositor.get_pointer_device()
         pointer.cleanup()
