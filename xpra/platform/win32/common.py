@@ -9,7 +9,7 @@ from typing import Any
 from ctypes import (
     WinDLL, WINFUNCTYPE, WinError, GetLastError, get_last_error,  # @UnresolvedImport
     POINTER, Structure, Union,
-    c_ulong, c_ushort, c_ubyte, c_int, c_long, c_void_p, c_size_t, c_ssize_t, c_char,
+    c_ulong, c_ushort, c_ubyte, c_int, c_void_p, c_size_t, c_ssize_t, c_char,
     byref, sizeof,
 )
 from ctypes.wintypes import (
@@ -27,7 +27,8 @@ from xpra.util.cfunc import makefunc
 assert GetLastError
 
 LPCTSTR = LPCSTR
-LRESULT = c_long
+# pointer-sized, `c_long` is always 32-bit on MS Windows:
+LRESULT = c_ssize_t
 DEVMODE = c_void_p
 PDWORD = POINTER(DWORD)
 LPDWORD = POINTER(DWORD)
@@ -346,8 +347,8 @@ CreateWindowExW = makefunc(user32.CreateWindowExW, [
     DWORD, ATOM, LPCWSTR, DWORD, c_int, c_int, c_int, c_int, HWND, HMENU, HINSTANCE, LPVOID,
 ], HWND)
 DestroyWindow = makefunc(user32.DestroyWindow, [HWND], BOOL)
-DefWindowProcA = makefunc(user32.DefWindowProcA, [HWND, UINT, WPARAM, LPARAM], INT)
-DefWindowProcW = makefunc(user32.DefWindowProcW, [HWND, UINT, WPARAM, LPARAM], INT)
+DefWindowProcA = makefunc(user32.DefWindowProcA, [HWND, UINT, WPARAM, LPARAM], LRESULT)
+DefWindowProcW = makefunc(user32.DefWindowProcW, [HWND, UINT, WPARAM, LPARAM], LRESULT)
 WNDPROC = WINFUNCTYPE(LRESULT, HWND, UINT, WPARAM, LPARAM)
 CallWindowProcW = makefunc(user32.CallWindowProcW, [WNDPROC, HWND, UINT, WPARAM, LPARAM], LRESULT)
 InvalidateRect = makefunc(user32.InvalidateRect, [HWND, POINTER(RECT), BOOL], BOOL)

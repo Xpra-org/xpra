@@ -5,13 +5,14 @@
 
 from ctypes import (
     Structure, POINTER, byref, cast, get_last_error,
-    create_string_buffer, c_int, c_void_p, CFUNCTYPE, WinError,
+    create_string_buffer, c_int, c_void_p, WINFUNCTYPE, WinError,
 )
-from ctypes.wintypes import DWORD, WPARAM, LPARAM, MSG
+from ctypes.wintypes import DWORD, INT, WPARAM, MSG
 
 from xpra.keyboard.common import KeyEvent
 from xpra.platform.win32 import constants as win32con
 from xpra.platform.win32.common import (
+    LRESULT,
     GetKeyboardLayoutName, CallNextHookEx, GetKeyState,
     SetWindowsHookExA, GetModuleHandleA, GetMessageA, TranslateMessage, DispatchMessageA,
     UnhookWindowsHookEx,
@@ -176,7 +177,7 @@ class Win32KeyboardHookWatcher:
             return CallNextHookEx(0, ncode, wparam, cast(lparam, c_void_p).value or 0)
 
         # Our low level handler signature.
-        CMPFUNC = CFUNCTYPE(c_int, WPARAM, LPARAM, POINTER(KBDLLHOOKSTRUCT))
+        CMPFUNC = WINFUNCTYPE(LRESULT, INT, WPARAM, POINTER(KBDLLHOOKSTRUCT))
         # Convert the Python handler into C pointer.
         pointer = CMPFUNC(low_level_keyboard_handler)
         # Hook both key up and key down events for common keys (non-system).
