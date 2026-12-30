@@ -950,6 +950,19 @@ class WebcamMixinTest(ServerMixinTest):
         self.assertIn("window-stacking", self.mixin.get_packet_types())
         self.assertFalse(typedict(self.mixin.get_server_features(None)).boolget("window.stacking"))
 
+    def test_epoch(self):
+        # the window ids start again from 1 with every server process:
+        from xpra.server.subsystem.window import WindowServer
+
+        def get_epoch() -> str:
+            manager = stubbable(WindowServer)(AdHocStruct())
+            epoch = typedict(manager.get_server_features(None)).strget("window.epoch")
+            self.assertEqual(manager.get_info(None)["window"]["epoch"], epoch)
+            return epoch
+        epoch = get_epoch()
+        self.assertTrue(epoch)
+        self.assertNotEqual(epoch, get_epoch())
+
     def test_power_events_cleanup_video_encoders(self):
         from xpra.server.subsystem.window import WindowServer
 
