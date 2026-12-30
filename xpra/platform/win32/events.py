@@ -24,7 +24,6 @@ from xpra.platform.win32.common import (
     CreateWindowExA, DestroyWindow,
     UnregisterClassW, DefWindowProcW,
     GetModuleHandleA,
-    GetStockObject,
 )
 from xpra.log import Logger
 
@@ -145,7 +144,6 @@ class Win32Eventlistener:
         self.wc.hInstance = GetModuleHandleA(0)
         self.wc.hIcon = 0
         self.wc.hCursor = 0
-        self.wc.hBrush = GetStockObject(win32con.WHITE_BRUSH)
         self.wc.lpszMenuName = 0
         self.wc.lpszClassName = "Xpra-Event-Window"
         self.wc.hIconSm = 0

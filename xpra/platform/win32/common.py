@@ -654,7 +654,6 @@ StretchBlt = makefunc(gdi32.StretchBlt, [HDC, c_int, c_int, c_int, c_int, HDC, c
 SetStretchBltMode = makefunc(gdi32.SetStretchBltMode, [HDC, c_int], c_int)
 GetDeviceCaps = makefunc(gdi32.GetDeviceCaps, [HDC, c_int], c_int)
 GetSystemPaletteEntries = makefunc(gdi32.GetSystemPaletteEntries, None, UINT)
-GetStockObject = makefunc(gdi32.GetStockObject, None, HGDIOBJ)
 SetPixelV = gdi32.SetPixelV
 CreateDIBSection = makefunc(gdi32.CreateDIBSection, [
     HANDLE, POINTER(BITMAPV5HEADER), UINT, POINTER(c_void_p), HANDLE, DWORD,

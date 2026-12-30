@@ -12,7 +12,7 @@ from xpra.opengl.check import check_PyOpenGL_support
 from xpra.util.io import CaptureStdErr
 from xpra.platform.win32 import is_terminal
 from xpra.platform.win32.constants import (
-    CS_OWNDC, CS_HREDRAW, CS_VREDRAW, COLOR_WINDOW,
+    CS_OWNDC, CS_HREDRAW, CS_VREDRAW,
     WS_CLIPCHILDREN, WS_CLIPSIBLINGS, CW_USEDEFAULT,
 )
 from xpra.platform.win32.common import (
@@ -118,7 +118,6 @@ class WGLContext:
         wndc.cbSize = sizeof(WNDCLASSEX)
         wndc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW
         wndc.hInstance = h_inst
-        wndc.hBrush = COLOR_WINDOW
         wndc.lpszClassName = classname
         wndc.lpfnWndProc = WNDPROC(DefWndProc)
         reg_atom = RegisterClassExA(byref(wndc))

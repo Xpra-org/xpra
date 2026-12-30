@@ -37,7 +37,6 @@ from xpra.platform.win32.common import (
     UpdateWindow, DestroyWindow,
     PostQuitMessage,
     GetModuleHandleExA,
-    GetStockObject,
     SetForegroundWindow,
     TrackPopupMenu,
 )
@@ -512,7 +511,6 @@ def get_notifyicon_wnd_class():
         NIwc.style = win32con.CS_HREDRAW | win32con.CS_VREDRAW
         NIwc.lpfnWndProc = WNDPROC(NotifyIconWndProc)
         NIwc.hInstance = hmodule
-        NIwc.hBrush = GetStockObject(win32con.WHITE_BRUSH)
         NIwc.lpszClassName = "win32NotifyIcon"
 
         NIclassAtom = RegisterClassExA(byref(NIwc))
