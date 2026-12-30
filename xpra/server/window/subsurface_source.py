@@ -4,6 +4,7 @@
 # later version. See the file COPYING for details.
 
 from time import monotonic
+from collections.abc import Sequence
 
 from xpra.server.window.video_compress import WindowVideoSource
 from xpra.util.rectangle import rectangle
@@ -50,6 +51,10 @@ class SubsurfaceWindowSource(WindowVideoSource):
             return
         w, h = self.window.get_dimensions()
         self.do_send_regions(monotonic(), (rectangle(0, 0, w, h), ), self.encoding, {})
+
+    def split_update(self, x: int, y: int, w: int, h: int) -> Sequence[rectangle]:
+        # `make_draw_packet` would stretch the first area to the size of the subsurface
+        return ()
 
     def update_encoding_selection(self, encoding="", exclude=None, init=False) -> None:
         # `scroll` moves the pixels that the client is showing in the parent window,

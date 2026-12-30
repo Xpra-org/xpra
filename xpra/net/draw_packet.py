@@ -67,9 +67,7 @@ def get_size_option(options: dict, key: str) -> tuple[int, int]:
     value = options[key]
     if not isinstance(value, (tuple, list)) or len(value) != 2 or any(type(v) is not int for v in value):
         raise ValueError(f"invalid draw option {key!r}: {value!r}")
-    width, height = value
-    check_image_size(width, height, key)
-    return width, height
+    return value[0], value[1]
 
 
 def validate_draw_options(options: dict) -> dict:
@@ -90,8 +88,14 @@ def validate_draw_options(options: dict) -> dict:
             value = get_int_tuples(value, key, 6, MAX_SCROLL_RECTS, 2**16, "draw option")
             if any(w <= 0 or h <= 0 for _x, _y, w, h, _dx, _dy in value):
                 raise ValueError("invalid scroll rectangle size")
-        elif key in ("scaled_size", "window-size"):
+        elif key == "scaled_size":
             value = get_size_option(options, key)
+            check_image_size(*value, key)
+        elif key == "window-size":
+            # this is not the size of an image, we only use it to calculate offsets:
+            value = get_size_option(options, key)
+            if not all(0 < v < 2**16 for v in value):
+                raise ValueError(f"invalid window size {value}")
         else:
             check_value(key, value, "draw option")
         validated[key] = value

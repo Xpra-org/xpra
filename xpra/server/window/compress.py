@@ -6,7 +6,7 @@
 # later version. See the file COPYING for details.
 
 import os
-from math import sqrt, ceil
+from math import sqrt, isqrt, ceil
 from collections import deque
 from dataclasses import dataclass
 from time import monotonic, sleep
@@ -48,6 +48,7 @@ from xpra.codecs.image import ImageWrapper
 from xpra.codecs.constants import (
     preforder,
     is_video_content,
+    MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS,
     LOSSY_PIXEL_FORMATS, PREFERRED_REFRESH_ENCODING_ORDER,
     PSEUDO_LOSSLESS_ENCODINGS, TRUE_LOSSLESS_ENCODINGS, COMPRESS_FMT, COMPRESS_FMT_DIRECT,
 )
@@ -81,6 +82,8 @@ SCALING_QUALITY_DISCOUNT = envint("XPRA_SCALING_QUALITY_DISCOUNT", 20)
 
 LOCKED_BATCH_DELAY = envint("XPRA_LOCKED_BATCH_DELAY", 1000)
 
+# larger updates are split into areas of this size, which all the clients and encodings can handle:
+MAX_UPDATE_SIZE: int = min(8192, MAX_IMAGE_DIMENSION, isqrt(MAX_IMAGE_PIXELS))
 MAX_PIXELS_PREFER_RGB = envint("XPRA_MAX_PIXELS_PREFER_RGB", 4096)
 WEBP_EFFICIENCY_CUTOFF = envint("XPRA_WEBP_EFFICIENCY_CUTOFF", 512*1024)
 
@@ -2168,6 +2171,26 @@ class WindowSource(WindowIconSource):
         # WindowVideoSource overrides this method
         return self.full_frames_only
 
+    def split_update(self, x: int, y: int, w: int, h: int) -> Sequence[rectangle]:
+        """
+        The clients refuse the updates which are bigger than `MAX_IMAGE_DIMENSION` or `MAX_IMAGE_PIXELS`,
+        returns the smaller areas to use instead, nothing if the update can be sent as it is.
+        """
+        if w <= MAX_IMAGE_DIMENSION and h <= MAX_IMAGE_DIMENSION and w * h <= MAX_IMAGE_PIXELS:
+            return ()
+        if self.window.get("frame-scaled", False):
+            # we can only get the whole image
+            return ()
+        return tuple(
+            rectangle(tx, ty, min(MAX_UPDATE_SIZE, x + w - tx), min(MAX_UPDATE_SIZE, y + h - ty))
+            for ty in range(y, y + h, MAX_UPDATE_SIZE)
+            for tx in range(x, x + w, MAX_UPDATE_SIZE)
+        )
+
+    def get_split_encoding(self, _w: int, _h: int, _options: dict, coding: str) -> str:
+        # WindowVideoSource overrides this method
+        return coding
+
     def process_damage_region(self, damage_time: float, x: int, y: int, w: int, h: int,
                               coding: str, options: dict, flush=0) -> None:
         """
@@ -2195,6 +2218,13 @@ class WindowSource(WindowIconSource):
             h = wh - y
         if w <= 0 or h <= 0:
             log("process_damage_region: dropped, invalid dimensions %ix%i", w, h)
+            return
+        if areas := self.split_update(x, y, w, h):
+            log("process_damage_region: splitting %ix%i update into %s", w, h, areas)
+            for i, area in enumerate(areas):
+                encoding = self.get_split_encoding(area.width, area.height, options, coding)
+                self.process_damage_region(damage_time, area.x, area.y, area.width, area.height,
+                                           encoding, options, flush=flush + len(areas) - 1 - i)
             return
         self._sequence += 1
         sequence = self._sequence

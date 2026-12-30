@@ -10,6 +10,7 @@ from threading import current_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from xpra.codecs.constants import MAX_IMAGE_PIXELS, check_image_size
 from xpra.codecs.image import ImageWrapper
 from xpra.server.window import compress
 from xpra.server.window.compress import WindowSource
@@ -415,6 +416,56 @@ class CompressTest(unittest.TestCase):
         source.client_full_frames = True
         source.frame_scaled_changed(source.window)
         self.assertTrue(source.full_frames_only)
+
+    def test_large_updates_are_split(self) -> None:
+        source = self.make_source()
+        window = source.window = Mock()
+        window.is_managed.return_value = True
+        window.get.return_value = False
+        source.wid = 1
+        source._sequence = 0
+        source.is_cancelled = lambda _sequence=0: False
+        source.image_filter = Mock()
+
+        def update(ww: int, wh: int, *area) -> tuple:
+            """ returns the areas requested, after checking that the clients accept them """
+            source.may_update_window_dimensions = lambda: (ww, wh)
+            window.get_image.reset_mock()
+            with patch.object(compress, "check_main_thread"):
+                source.process_damage_region(0, *(area or (0, 0, ww, wh)), "png", {})
+            areas = tuple(call.args for call in window.get_image.call_args_list)
+            for _x, _y, w, h in areas:
+                check_image_size(w, h)
+                self.assertLessEqual(w * h, MAX_IMAGE_PIXELS)
+            return areas
+        self.assertEqual(update(8192, 8192), ((0, 0, 8192, 8192), ))
+        self.assertEqual(update(16384, 200), ((0, 0, 16384, 200), ))
+        self.assertEqual(update(20000, 200), ((0, 0, 8192, 200), (8192, 0, 8192, 200), (16384, 0, 3616, 200)))
+        self.assertEqual(update(20000, 200, 100, 10, 19000, 50),
+                         ((100, 10, 8192, 50), (8292, 10, 8192, 50), (16484, 10, 2616, 50)))
+        self.assertEqual(update(9000, 9000),
+                         ((0, 0, 8192, 8192), (8192, 0, 808, 8192), (0, 8192, 8192, 808), (8192, 8192, 808, 808)))
+        # small updates of large windows do not need it:
+        self.assertEqual(update(20000, 200, 19000, 0, 100, 100), ((19000, 0, 100, 100), ))
+        # we can only get the whole image:
+        window.get.return_value = True
+        self.assertEqual(source.split_update(0, 0, 9000, 9000), ())
+
+    def test_flush_of_split_updates(self) -> None:
+        source = self.make_source()
+        source.window = Mock()
+        source.window.get.return_value = False
+        source.wid = 1
+        source._sequence = 0
+        source.is_cancelled = lambda _sequence=0: False
+        source.may_update_window_dimensions = lambda: (20000, 200)
+        source.painted = lambda *_args: None
+        source.image_filter = Mock(process_image=lambda image, callback: callback(image))
+        source.process_damage_image = Mock()
+        with patch.object(compress, "check_main_thread"):
+            source.process_damage_region(0, 0, 0, 20000, 100, "png", {}, flush=1)
+            source.process_damage_region(0, 0, 150, 10, 10, "png", {}, flush=0)
+        self.assertEqual([call.args[-1] for call in source.process_damage_image.call_args_list], [3, 2, 1, 0])
 
     def test_opaque_region_of_a_scaled_image(self) -> None:
         for opaque, pixel_format in {((0, 0, 32, 32), ): "BGRA", ((0, 0, 64, 64), ): "BGRX"}.items():

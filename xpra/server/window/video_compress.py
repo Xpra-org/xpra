@@ -997,6 +997,12 @@ class WindowVideoSource(WindowSource):
             sublog("send_regions: delaying non video regions %s some more by %ims", regions, delay)
             self.expire_timer = GLib.timeout_add(delay, self.expire_delayed_region)
 
+    def get_split_encoding(self, w: int, h: int, options: dict, coding: str) -> str:
+        # each area would need its own video encoder, and `scroll` needs the whole window:
+        if self.non_video_encodings and (coding in ("auto", "stream", "scroll") or coding in self.video_encodings):
+            return self.get_best_nonvideo_encoding(w, h, options, coding)
+        return coding
+
     def must_encode_full_frame(self, encoding: str) -> bool:
         non_video = self.non_video_encodings
         r = self.full_frames_only or not non_video or (encoding in self.video_encodings and encoding not in non_video)

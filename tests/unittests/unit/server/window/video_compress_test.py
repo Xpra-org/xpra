@@ -376,6 +376,20 @@ class NonVideoEncodingsTest(unittest.TestCase):
 
         self.assertEqual(source.non_video_encodings, ("jpeg",))
 
+    def test_split_updates_use_picture_encodings(self) -> None:
+        source = WindowVideoSource.__new__(WindowVideoSource)
+        source.video_encodings = ("h264", "vp9")
+        source.non_video_encodings = ("webp", "png")
+        source.get_best_nonvideo_encoding = Mock(return_value="webp")
+        for coding, expected in {
+            "auto": "webp", "stream": "webp", "scroll": "webp", "h264": "webp",
+            "png": "png", "mmap": "mmap",
+        }.items():
+            self.assertEqual(source.get_split_encoding(8192, 200, {}, coding), expected, coding)
+        # nothing else we can use:
+        source.non_video_encodings = ()
+        self.assertEqual(source.get_split_encoding(8192, 200, {}, "h264"), "h264")
+
     def test_one_video_stream_per_client_window(self) -> None:
         def make_source(draw_sequence) -> WindowVideoSource:
             source = WindowVideoSource.__new__(WindowVideoSource)

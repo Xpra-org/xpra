@@ -112,6 +112,8 @@ class DrawValidationTest(unittest.TestCase):
             {"scaled_size": (10, 10**6)},
             {"scaled_size": (10, )},
             {"window-size": "100x100"},
+            {"window-size": (0, 100)},
+            {"window-size": (100, 2**16)},
             {"chunks": ((8, ), )},
             {"chunks": ((-1, 400), )},
             {"chunks": ((8, 0), )},
@@ -125,6 +127,11 @@ class DrawValidationTest(unittest.TestCase):
         }))
         # client-only options are dropped, and the sizes are normalized:
         self.assertEqual(request.options, {"quality": 50, "csc": "YUV420P", "scaled_size": (2, 1)})
+
+    def test_large_window_size(self):
+        # servers can use windows which are bigger than the images we accept:
+        request = parse_draw_packet(make_draw_packet(options={"window-size": [20000, 200]}))
+        self.assertEqual(request.options, {"window-size": (20000, 200)})
 
     def do_draw(self, packet: Packet, encodings=("rgb24", "rgb32", "h264", "jpeg", "png", "webp")):
         window = Mock()
