@@ -160,6 +160,7 @@ class WaylandWindowServer(WindowServer):
             "opaque-region": popup.get_opaque_region(),
             "decorations": False,
         })
+        window.parent_window = self.get_window(parent_wid)
         window.setup()
         self.do_add_new_window_common(popup.wid, window)
         self.pending_popups.pop(popup.wid, None)
@@ -581,6 +582,7 @@ class WaylandWindowServer(WindowServer):
         window = self.get_window(wid)
         if not window:
             return
+        window.parent_window = self.get_window(parent_wid)
         window._updateprop("parent", parent_wid)
         window._updateprop("transient-for", parent_wid)
 

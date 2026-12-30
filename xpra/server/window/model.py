@@ -27,6 +27,8 @@ class WindowModelStub(AutoPropGObjectMixin, GObject.GObject):
     _dynamic_property_names: list[str] = []
     _internal_property_names: list[str] = []
     _MODELTYPE: str = "Stub"
+    # the model of the window this one belongs to, if the backend keeps track of it:
+    parent_window = None
 
     def __init__(self):
         AutoPropGObjectMixin.__init__(self)

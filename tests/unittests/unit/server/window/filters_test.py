@@ -10,6 +10,8 @@ from xpra.server.window.filters import get_window_filter
 
 
 class Window:
+    parent_window = None
+
     def __init__(self, **properties):
         self.properties = properties
 
@@ -39,6 +41,17 @@ class WindowFiltersTest(unittest.TestCase):
     def test_parent_filter_metadata(self):
         window_filter = get_window_filter("window-parent", "title", "=", "parent")
         self.assertTrue(window_filter.recurse)
+
+    def test_parent_filter(self):
+        window = Window(title="main")
+        dialog = Window(title="dialog")
+        dialog.parent_window = window
+        menu = Window(title="")
+        menu.parent_window = dialog
+        for object_name, expected in (("window", (True, False, False)), ("window-parent", (True, True, True))):
+            with self.subTest(object_name=object_name):
+                window_filter = get_window_filter(object_name, "title", "=", "main")
+                self.assertEqual(tuple(window_filter.matches(w) for w in (window, dialog, menu)), expected)
 
 
 if __name__ == "__main__":

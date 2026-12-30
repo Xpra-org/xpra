@@ -17,6 +17,9 @@ class WindowPropertyFilter:
         self.recurse = recurse
 
     def get_window(self, window):
+        # `window-parent` matches the topmost parent, so that it also applies to dialogs and menus
+        while self.recurse and window.parent_window:
+            window = window.parent_window
         return window
 
     def get_window_value(self, window):

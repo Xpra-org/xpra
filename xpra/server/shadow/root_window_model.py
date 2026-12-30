@@ -50,6 +50,7 @@ class CaptureWindowModel:
         "property_names", "dynamic_property_names", "internal_property_names",
         "signal_listeners",
     )
+    parent_window = None
 
     def __init__(self, capture=None, title: str = "", geometry=None):
         self.title: str = title

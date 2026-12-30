@@ -1004,6 +1004,27 @@ class WaylandWindowRequestsTest(unittest.TestCase):
             self.manager._process_action(Mock(), Packet("window-action", 7, "test"))
             self.assertEqual(actions, expected)
 
+    def test_parent_window(self):
+        # a dialog, its menu, and a sub-menu:
+        dialog = window_model.Window({"surface": Mock(wid=8)})
+        dialog.setup()
+        self.addCleanup(dialog.unmanage)
+        self.manager.do_add_new_window_common(8, dialog)
+        self.manager.set_parent(8, 7)
+        parents = [dialog]
+        for wid in (9, 10):
+            popup = Mock(wid=wid)
+            popup.get_client_pid.return_value = 1234
+            popup.get_colourspace.return_value = ""
+            popup.get_content_types.return_value = popup.get_opaque_region.return_value = ()
+            popup.get_parent.return_value = Mock(wid=wid - 1)
+            with patch.object(WaylandWindowServer, "_do_send_new_window_packet"):
+                parents.append(self.manager._ensure_popup_window(wid - 1, popup, (10, 20), (120, 90)))
+            self.addCleanup(parents[-1].unmanage)
+        self.assertEqual([window.parent_window for window in parents], [self.window, *parents[:-1]])
+        self.manager.set_parent(8, 0)
+        self.assertIsNone(dialog.parent_window)
+
 
 class WaylandWindowStateTest(unittest.TestCase):
 
