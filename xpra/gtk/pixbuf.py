@@ -158,8 +158,8 @@ def get_icon_pixbuf(icon_name: str) -> GdkPixbuf.Pixbuf | None:
 
 
 def get_pixbuf_from_data(rgb_data, has_alpha: bool, w: int, h: int, rowstride: int) -> GdkPixbuf.Pixbuf:
-    glib = gi_import("GLib")
-    data = glib.Bytes(rgb_data)
+    GLib = gi_import("GLib")
+    data = GLib.Bytes(rgb_data)
     return GdkPixbuf.Pixbuf.new_from_bytes(data, GdkPixbuf.Colorspace.RGB,
                                            has_alpha, 8, w, h, rowstride)
 
