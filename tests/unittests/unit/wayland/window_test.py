@@ -966,6 +966,37 @@ class WaylandWindowServerMapTest(unittest.TestCase):
                     connection.damage.assert_called_once_with(7, window, 0, 0, 160, 120, None)
 
 
+class WaylandWindowRequestsTest(unittest.TestCase):
+
+    def setUp(self):
+        self.server = Mock(readonly=False)
+        self.manager = WaylandWindowServer(self.server)
+        self.surface, self.display = Mock(wid=7), Mock()
+        self.window = window_model.Window({"surface": self.surface, "display": self.display})
+        self.window.setup()
+        self.addCleanup(self.window.unmanage)
+        self.manager.do_add_new_window_common(7, self.window)
+
+    def set_readonly(self, readonly: bool) -> None:
+        self.server.get_server_source.return_value.effective_readonly = lambda: readonly
+
+    def test_close(self):
+        self.set_readonly(True)
+        self.manager._process_close(Mock(), Packet("window-close", 7))
+        self.surface.close.assert_not_called()
+        self.set_readonly(False)
+        self.manager._process_close(Mock(), Packet("window-close", 8))
+        self.surface.close.assert_not_called()
+        self.manager._process_close(Mock(), Packet("window-close", 7))
+        self.surface.close.assert_called_once_with()
+        self.display.flush_clients.assert_called_once_with()
+        self.manager.control_command_close(7)
+        self.assertEqual(self.surface.close.call_count, 2)
+        # the application may destroy it before we do:
+        self.window._internal_set_property("surface", None)
+        self.window.request_close()
+
+
 class WaylandWindowStateTest(unittest.TestCase):
 
     def setUp(self):

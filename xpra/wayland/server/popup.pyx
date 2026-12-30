@@ -79,6 +79,9 @@ cdef class Popup(WaylandSurface):
         log("%s.focus(%s): popup has no xdg_toplevel activation state",
             self, focused)
 
+    def close(self) -> None:
+        log("%s.close(): popups are closed by the Wayland client", self)
+
     cdef tuple position(self):
         cdef double x = 0
         cdef double y = 0

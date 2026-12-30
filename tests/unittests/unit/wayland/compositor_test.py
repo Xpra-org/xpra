@@ -1088,6 +1088,28 @@ class CompositorTest(CompositorTestCase):
         client.flush()
         self.assertEqual(parents, [(self.surfaces[1].wid, self.surfaces[0].wid)])
 
+    def test_close(self):
+        popups = []
+        self.compositor.connect("new-popup", lambda _parent_wid, popup, *_args: popups.append(popup))
+        client = self.client()
+        t = client.toplevel()
+        client.map(t)
+        client.commit(client.popup(t).surface)
+        client.flush()
+
+        def close(surface) -> int:
+            client.events = []
+            surface.close()
+            client.flush()
+            return len([event for event in client.events if event[:2] == (t.toplevel, 1)])
+
+        self.assertEqual(close(self.surfaces[0]), 1)
+        # the popups are controlled by the application:
+        self.assertEqual(close(popups[0]), 0)
+        client.close()
+        self.compositor.process_events()
+        self.surfaces[0].close()
+
     def test_configure_uninitialized_surface(self):
         # the clients can resize or focus a window at any time,
         # including when the application has not committed it yet, or once it is hidden:

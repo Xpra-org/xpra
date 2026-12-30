@@ -655,6 +655,15 @@ class WaylandWindowServer(WindowServer):
         # (the frame timeout still answers the application, see `FrameCallbackModel`)
         self.suspend_window(proto, packet.get_wid(), True)
 
+    def _process_close(self, proto, packet: Packet) -> None:
+        if self.is_readonly(proto):
+            return
+        wid = packet.get_wid()
+        window = self.get_window(wid)
+        log("client closed window %#x - %s", wid, window)
+        if window:
+            window.request_close()
+
     def suspend_window(self, proto, wid: int, suspend: bool) -> None:
         ss = self.get_server_source(proto, WindowsConnection)
         if not ss:

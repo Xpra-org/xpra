@@ -27,7 +27,7 @@ from xpra.wayland.server.wlroots cimport (
     wlr_xdg_toplevel_decoration_v1,
     wlr_xdg_toplevel_move_event, wlr_xdg_toplevel_resize_event, wlr_xdg_toplevel_show_window_menu_event,
     wlr_xdg_toplevel_set_size, wlr_xdg_toplevel_set_activated,
-    wlr_xdg_toplevel_set_maximized, wlr_xdg_toplevel_set_fullscreen,
+    wlr_xdg_toplevel_set_maximized, wlr_xdg_toplevel_set_fullscreen, wlr_xdg_toplevel_send_close,
     wlr_xdg_toplevel_decoration_v1_set_mode, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE,
     wlr_xdg_surface_schedule_configure,
     WLR_XDG_SURFACE_ROLE_TOPLEVEL,
@@ -431,5 +431,14 @@ cdef class Surface(WaylandSurface):
         log("%s.set_state(%s, %s)", self, maximized, fullscreen)
         wlr_xdg_toplevel_set_maximized(surface.toplevel, maximized)
         wlr_xdg_toplevel_set_fullscreen(surface.toplevel, fullscreen)
+
+    def close(self) -> None:
+        """ ask the application to close this window """
+        cdef wlr_xdg_surface *surface = <wlr_xdg_surface*> self.wlr_xdg_surface
+        if surface == NULL or surface.role != WLR_XDG_SURFACE_ROLE_TOPLEVEL or surface.toplevel == NULL:
+            log("%s.close(): no toplevel, skipping", self)
+            return
+        log("wlr_xdg_toplevel_send_close(%#x)", <uintptr_t> surface.toplevel)
+        wlr_xdg_toplevel_send_close(surface.toplevel)
 
     # __dealloc__ inherited from ListenerObject: detach + free the listeners array.

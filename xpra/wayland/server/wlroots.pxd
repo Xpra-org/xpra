@@ -1207,6 +1207,7 @@ cdef extern from "wlr/types/wlr_xdg_shell.h":
     uint32_t wlr_xdg_toplevel_set_maximized(wlr_xdg_toplevel *toplevel, bint maximized) nogil
     uint32_t wlr_xdg_toplevel_set_fullscreen(wlr_xdg_toplevel *toplevel, bint fullscreen) nogil
     uint32_t wlr_xdg_toplevel_set_resizing(wlr_xdg_toplevel *toplevel, bint resizing) nogil
+    void wlr_xdg_toplevel_send_close(wlr_xdg_toplevel *toplevel) nogil
     uint32_t wlr_xdg_toplevel_set_tiled(wlr_xdg_toplevel *toplevel, uint32_t tiled_edges) nogil
     uint32_t wlr_xdg_surface_schedule_configure(wlr_xdg_surface *surface) nogil
     wlr_xdg_surface *wlr_xdg_surface_try_from_wlr_surface(wlr_surface *surface) nogil

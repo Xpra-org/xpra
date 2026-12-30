@@ -282,6 +282,8 @@ class Window(FrameCallbackModel):
     def set_active(self) -> None:
         """ this is not available under Wayland? """
 
-    @staticmethod
-    def request_close() -> None:
-        log.warn("Warning: close-request not implemented yet for Wayland")
+    def request_close(self) -> None:
+        if surface := self._gproperties.get("surface"):
+            surface.close()
+        if display := self._gproperties.get("display"):
+            display.flush_clients()
