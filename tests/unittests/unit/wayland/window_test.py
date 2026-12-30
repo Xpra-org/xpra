@@ -996,6 +996,14 @@ class WaylandWindowRequestsTest(unittest.TestCase):
         self.window._internal_set_property("surface", None)
         self.window.request_close()
 
+    def test_action(self):
+        actions = []
+        self.window.connect("action", lambda _window, action: actions.append(action))
+        for readonly, expected in ((True, []), (False, ["test"])):
+            self.set_readonly(readonly)
+            self.manager._process_action(Mock(), Packet("window-action", 7, "test"))
+            self.assertEqual(actions, expected)
+
 
 class WaylandWindowStateTest(unittest.TestCase):
 

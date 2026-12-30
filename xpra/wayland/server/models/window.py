@@ -174,6 +174,7 @@ class Window(FrameCallbackModel):
         "bell": one_arg_signal,
         "client-contents-changed": one_arg_signal,
         "motion": one_arg_signal,
+        "action": one_arg_signal,
     }
 
     # things that we expose:
