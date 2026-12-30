@@ -271,11 +271,14 @@ class WaylandWindowServer(WindowServer):
         surface.set_state(window.get_property("maximized"), window.get_property("fullscreen"))
         return True
 
-    def update_client_state(self, proto, window, state: dict) -> bool:
-        # only the client driving the session can change the state of the windows:
+    def is_ui_driver(self, proto) -> bool:
         ss = self.get_server_source(proto)
         ui_driver = self.server.ui_driver
-        if not ss or (ui_driver and ui_driver != ss.uuid):
+        return bool(ss) and (not ui_driver or ui_driver == ss.uuid)
+
+    def update_client_state(self, proto, window, state: dict) -> bool:
+        # only the client driving the session can change the state of the windows:
+        if not self.is_ui_driver(proto):
             return False
         return self.update_state(window, state)
 
@@ -633,10 +636,13 @@ class WaylandWindowServer(WindowServer):
         cp = packet.get_dict(6) if len(packet) >= 7 else {}
         cp["event"] = "map"
         self._set_client_properties(proto, wid, window, cp)
-        if len(packet) >= 8:
-            # ie: the client's window manager maximizes new windows
-            self.update_client_state(proto, window, packet.get_dict(7))
-        surface.resize(w, h)
+        if not self.server.ui_driver:
+            self.server.set_ui_driver(self.get_server_source(proto))
+        if self.is_ui_driver(proto):
+            if len(packet) >= 8:
+                # ie: the client's window manager maximizes new windows
+                self.update_client_state(proto, window, packet.get_dict(7))
+            surface.resize(w, h)
         self.server.compositor.flush()
         # Flushing dispatches Wayland events, including this window's destruction.
         if self.get_window(wid) is window:

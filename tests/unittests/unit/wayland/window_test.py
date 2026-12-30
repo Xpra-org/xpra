@@ -903,7 +903,7 @@ class WaylandWindowServerMapTest(unittest.TestCase):
 
     def test_map_size(self):
         surface = Mock()
-        manager = WaylandWindowServer(Mock(readonly=False))
+        manager = WaylandWindowServer(Mock(readonly=False, ui_driver=None))
         manager.server.get_server_source.return_value.effective_readonly.return_value = False
         manager._id_to_window[7] = Mock(_gproperties={"surface": surface})
         for size, expected in (((800, 600), (800, 600)), ((65535, 600), (MAX_WINDOW_SIZE, 600))):
@@ -917,11 +917,33 @@ class WaylandWindowServerMapTest(unittest.TestCase):
                 manager._process_map(Mock(), Packet("window-map", 7, 0, 0, *size))
         surface.resize.assert_not_called()
 
+    def test_only_the_driver_resizes_the_windows_it_maps(self):
+        driver, other = (Mock(uuid=uuid, effective_readonly=lambda: False) for uuid in ("driver", "other"))
+        server = Mock(readonly=False, ui_driver=None)
+        server.get_server_source.side_effect = lambda proto, *_args: proto
+        server.set_ui_driver.side_effect = lambda ss: setattr(server, "ui_driver", ss.uuid)
+        manager = WaylandWindowServer(server)
+        surface = Mock()
+        window = window_model.Window({"surface": surface, "geometry": (0, 0, 160, 120)})
+        window.setup()
+        self.addCleanup(window.unmanage)
+        manager.do_add_new_window_common(7, window)
+        with patch.object(WaylandWindowServer, "window_sources", return_value=(driver, other)):
+            for ss, size, expected in ((driver, (640, 480), [((640, 480), )]), (other, (320, 240), [])):
+                with self.subTest(client=ss.uuid):
+                    surface.resize.reset_mock()
+                    other.damage.reset_mock()
+                    manager._process_map(ss, Packet("window-map", 7, 0, 0, *size))
+                    self.assertEqual(surface.resize.call_args_list, expected)
+                    # either way, it needs to be sent the contents:
+                    other.damage.assert_called_once_with(7, window, 0, 0, 160, 120, None)
+                    self.assertEqual(server.ui_driver, "driver")
+
     def test_map_refreshes_only_a_live_window(self):
         for destroyed in (False, True):
             with self.subTest(destroyed=destroyed):
                 connection = Mock(effective_readonly=lambda: False)
-                server = Mock(readonly=False)
+                server = Mock(readonly=False, ui_driver=None)
                 server.get_server_source.return_value = connection
                 manager = WaylandWindowServer(server)
                 surface = Mock()
