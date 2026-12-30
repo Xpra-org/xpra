@@ -92,8 +92,7 @@ GetNamedPipeClientComputerNameA = makefunc(kernel32.GetNamedPipeClientComputerNa
 
 advapi32 = WinDLL("advapi32", use_last_error=True)
 OpenProcessToken = makefunc(advapi32.OpenProcessToken, [HANDLE, DWORD, PHANDLE], BOOL)
-# GetTokenInformation.argtypes = [HANDLE, TOKEN_INFORMATION_CLASS, LPVOID, DWORD, PDWORD]
-GetTokenInformation = makefunc(advapi32.GetTokenInformation, None, BOOL)
+GetTokenInformation = makefunc(advapi32.GetTokenInformation, [HANDLE, INT, LPVOID, DWORD, PDWORD], BOOL)
 
 
 class SID_IDENTIFIER_AUTHORITY(Structure):
@@ -166,13 +165,10 @@ class SECURITY_DESCRIPTOR(Structure):
 
 PSECURITY_DESCRIPTOR = POINTER(SECURITY_DESCRIPTOR)
 
-InitializeSecurityDescriptor = advapi32.InitializeSecurityDescriptor
-# don't set this argtypes, or you will get mysterious segfaults:
-# SetSecurityDescriptorOwner.argtypes = [SECURITY_DESCRIPTOR, PSID, BOOL]
-SetSecurityDescriptorOwner = makefunc(advapi32.SetSecurityDescriptorOwner, None, BOOL)
-# don't set this argtypes, or you will get mysterious segfaults:
-# SetSecurityDescriptorGroup.argtypes = [SECURITY_DESCRIPTOR, PSID, BOOL]
-SetSecurityDescriptorGroup = makefunc(advapi32.SetSecurityDescriptorGroup, None, BOOL)
+InitializeSecurityDescriptor = makefunc(advapi32.InitializeSecurityDescriptor, [PSECURITY_DESCRIPTOR, DWORD], BOOL)
+# these take a pointer: `ctypes` crashes if given a `byref` when the structure itself is declared
+SetSecurityDescriptorOwner = makefunc(advapi32.SetSecurityDescriptorOwner, [PSECURITY_DESCRIPTOR, PSID, BOOL], BOOL)
+SetSecurityDescriptorGroup = makefunc(advapi32.SetSecurityDescriptorGroup, [PSECURITY_DESCRIPTOR, PSID, BOOL], BOOL)
 SetSecurityDescriptorDacl = makefunc(advapi32.SetSecurityDescriptorDacl, [PSECURITY_DESCRIPTOR, BOOL, PACL, BOOL], BOOL)
 SetSecurityDescriptorSacl = makefunc(advapi32.SetSecurityDescriptorSacl, [PSECURITY_DESCRIPTOR, BOOL, PACL, BOOL], BOOL)
 
@@ -201,8 +197,7 @@ class ACCESS_ALLOWED_ACE(Structure):
     ]
 
 
-# AddAccessAllowedAce.argtypes = [PACL, DWORD, DWORD, PSID]
-AddAccessAllowedAce = makefunc(advapi32.AddAccessAllowedAce, None, BOOL)
+AddAccessAllowedAce = makefunc(advapi32.AddAccessAllowedAce, [PACL, DWORD, DWORD, PSID], BOOL)
 
 
 class TOKEN_USER(Structure):

@@ -32,6 +32,9 @@ log = Logger("webcam")
 
 ole32 = ctypes.WinDLL("ole32")
 CoTaskMemFree = makefunc(ole32.CoTaskMemFree, [c_void_p], None)
+# not using `HRESULT`, which would raise an exception for the errors that we handle:
+CoInitialize = makefunc(ole32.CoInitialize, [c_void_p], c_long)
+CoUninitialize = makefunc(ole32.CoUninitialize, [], None)
 
 DIRECTSHOW_READ_TIMEOUT = 3
 
@@ -409,7 +412,7 @@ class DirectShowCamera(CameraDevice):
     """
 
     def __init__(self, device_index: int = 0) -> None:
-        hr = ctypes.windll.ole32.CoInitialize(None)
+        hr = CoInitialize(None)
         # S_OK (0) or S_FALSE (1) are both fine; RPC_E_CHANGED_MODE means the
         # thread is already MTA – DirectShow will still work in most cases.
         self._coinit_ok = hr in (0, 1)
@@ -573,7 +576,7 @@ class DirectShowCamera(CameraDevice):
         self._graph = None
         if self._coinit_ok:
             try:
-                ctypes.windll.ole32.CoUninitialize()
+                CoUninitialize()
             except Exception:
                 pass
 

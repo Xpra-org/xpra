@@ -10,7 +10,7 @@ pycuda only wraps the OpenGL ones.
 """
 
 import ctypes
-from ctypes import Structure, byref, c_int, c_uint, c_uint64, c_void_p, c_size_t
+from ctypes import Structure, POINTER, byref, c_char_p, c_int, c_uint, c_uint64, c_void_p, c_size_t
 from collections import OrderedDict
 
 from xpra.codecs.nvidia.cuda.errors import cudacheck
@@ -51,17 +51,23 @@ class CUDA_MEMCPY2D(Structure):
     ]
 
 
-FUNCTIONS: dict[str, tuple[str, ...]] = {
-    # name: the symbols to try, newest first
-    "cuDeviceGet": ("cuDeviceGet", ),
-    "cuDeviceGetLuid": ("cuDeviceGetLuid", ),
-    "cuGraphicsD3D11RegisterResource": ("cuGraphicsD3D11RegisterResource", ),
-    "cuGraphicsResourceSetMapFlags": ("cuGraphicsResourceSetMapFlags_v2", "cuGraphicsResourceSetMapFlags"),
-    "cuGraphicsMapResources": ("cuGraphicsMapResources", ),
-    "cuGraphicsSubResourceGetMappedArray": ("cuGraphicsSubResourceGetMappedArray", ),
-    "cuGraphicsUnmapResources": ("cuGraphicsUnmapResources", ),
-    "cuGraphicsUnregisterResource": ("cuGraphicsUnregisterResource", ),
-    "cuMemcpy2D": ("cuMemcpy2D_v2", "cuMemcpy2D"),
+FUNCTIONS: dict[str, tuple[tuple[str, ...], tuple]] = {
+    # name: the symbols to try, newest first, and the types of the arguments
+    "cuDeviceGet": (("cuDeviceGet", ), (POINTER(c_int), c_int)),
+    "cuDeviceGetLuid": (("cuDeviceGetLuid", ), (c_char_p, POINTER(c_uint), c_int)),
+    "cuGraphicsD3D11RegisterResource": (
+        ("cuGraphicsD3D11RegisterResource", ), (POINTER(c_void_p), c_void_p, c_uint),
+    ),
+    "cuGraphicsResourceSetMapFlags": (
+        ("cuGraphicsResourceSetMapFlags_v2", "cuGraphicsResourceSetMapFlags"), (c_void_p, c_uint),
+    ),
+    "cuGraphicsMapResources": (("cuGraphicsMapResources", ), (c_uint, POINTER(c_void_p), c_void_p)),
+    "cuGraphicsSubResourceGetMappedArray": (
+        ("cuGraphicsSubResourceGetMappedArray", ), (POINTER(c_void_p), c_void_p, c_uint, c_uint),
+    ),
+    "cuGraphicsUnmapResources": (("cuGraphicsUnmapResources", ), (c_uint, POINTER(c_void_p), c_void_p)),
+    "cuGraphicsUnregisterResource": (("cuGraphicsUnregisterResource", ), (c_void_p, )),
+    "cuMemcpy2D": (("cuMemcpy2D_v2", "cuMemcpy2D"), (POINTER(CUDA_MEMCPY2D), )),
 }
 
 
@@ -69,11 +75,11 @@ class CUDALibrary:
     """ the driver API functions we need, all returning a `CUresult` """
 
     def __init__(self, dll):
-        for name, symbols in FUNCTIONS.items():
+        for name, (symbols, argtypes) in FUNCTIONS.items():
             for symbol in symbols:
                 fn = getattr(dll, symbol, None)
                 if fn:
-                    makefunc(fn, None, c_int)
+                    makefunc(fn, argtypes, c_int)
                     setattr(self, name, fn)
                     break
             else:

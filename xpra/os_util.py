@@ -102,8 +102,10 @@ def is_container() -> bool:
 
 def is_admin() -> bool:
     if WIN32:
-        from ctypes import windll
-        return windll.shell32.IsUserAnAdmin() != 0
+        from ctypes import windll, c_int
+        from xpra.util.cfunc import makefunc
+        is_user_an_admin = makefunc(windll.shell32.IsUserAnAdmin, [], c_int)
+        return is_user_an_admin() != 0
     return os.geteuid() == 0
 
 

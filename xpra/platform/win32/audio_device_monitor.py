@@ -208,6 +208,9 @@ def start(on_change) -> None:
     makefunc(kernel32.WaitForSingleObject, (c_void_p, DWORD), DWORD)
     makefunc(kernel32.SetEvent, (c_void_p,), ctypes.c_int)
     makefunc(kernel32.CloseHandle, (c_void_p,), ctypes.c_int)
+    # not using `HRESULT`, which would raise an exception for the errors that we handle:
+    makefunc(ole32.CoInitializeEx, (c_void_p, DWORD), c_long)
+    makefunc(ole32.CoUninitialize, (), None)
     # CoCreateInstance works in the existing GUI thread apartment.
     hr = ole32.CoInitializeEx(None, COINIT_MULTITHREADED)
     if hr not in (S_OK, 1, -2147417850):  # S_FALSE, RPC_E_CHANGED_MODE

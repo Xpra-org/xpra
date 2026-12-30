@@ -111,8 +111,8 @@ class WGLContext:
 
     def check_support(self, force_enable=False) -> dict[str, Any]:
         # create a temporary window to query opengl attributes:
-        h_inst = GetModuleHandleA(0)
-        log("check_support() GetModuleHandleW()=%#x", h_inst or 0)
+        h_inst = GetModuleHandleA(None)
+        log("check_support() GetModuleHandleA()=%#x", h_inst or 0)
         classname = "Xpra Temporary Window for OpenGL"
         wndc = WNDCLASSEX()
         wndc.cbSize = sizeof(WNDCLASSEX)

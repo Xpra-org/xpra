@@ -1103,7 +1103,7 @@ class Win32Clipboard(PrimaryHelperMixin, ClipboardTimeoutHelper):
         self.wndclass.cbSize = sizeof(WNDCLASSEX)
         self.wndclass.lpfnWndProc = WNDPROC(self.wnd_proc)
         self.wndclass.style = win32con.CS_GLOBALCLASS
-        self.wndclass.hInstance = GetModuleHandleA(0)
+        self.wndclass.hInstance = GetModuleHandleA(None)
         self.wndclass.lpszClassName = CLIPBOARD_WINDOW_CLASS_NAME
         self.wndclass_handle = RegisterClassExW(byref(self.wndclass))
         log("RegisterClassExA(%s)=%#x", self.wndclass.lpszClassName, self.wndclass_handle)
@@ -1157,7 +1157,7 @@ class Win32Clipboard(PrimaryHelperMixin, ClipboardTimeoutHelper):
         if self.wndclass_handle:
             self.wndclass = None
             self.wndclass_handle = 0
-            UnregisterClassW(CLIPBOARD_WINDOW_CLASS_NAME, GetModuleHandleA(0))
+            UnregisterClassW(CLIPBOARD_WINDOW_CLASS_NAME, GetModuleHandleA(None))
 
     def make_proxy(self, selection: str) -> Win32ClipboardProxy:
         if selection == "PRIMARY":

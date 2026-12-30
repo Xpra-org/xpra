@@ -22,7 +22,8 @@ def init_exchndl() -> None:
     except OSError as e:
         warn(f"Warning: failed to load exchndl.dll: {e}")
         return
-    exchndl.ExcHndlInit()
+    init = makefunc(exchndl.ExcHndlInit, [], None)
+    init()
     # the default report location is beside the executable, which may not be writable:
     exe_name = os.path.splitext(os.path.basename(sys.executable))[0]
     report = os.environ.get("XPRA_EXCHNDL_REPORT", os.path.join(gettempdir(), f"{exe_name}-{os.getpid()}.RPT"))

@@ -38,7 +38,7 @@ class FPDF_LIBRARY_CONFIG(Structure):
 FPDF_DOCUMENT = c_void_p
 FPDF_PAGE = c_void_p
 
-FPDF_DestroyLibrary = pdfium.FPDF_DestroyLibrary
+FPDF_DestroyLibrary = makefunc(pdfium.FPDF_DestroyLibrary, [], None)
 FPDF_InitLibraryWithConfig = makefunc(pdfium.FPDF_InitLibraryWithConfig, [POINTER(FPDF_LIBRARY_CONFIG)], None)
 FPDF_GetLastError = makefunc(pdfium.FPDF_GetLastError, [], c_ulong)
 FPDF_GetPageCount = makefunc(pdfium.FPDF_GetPageCount, [FPDF_DOCUMENT], c_int)

@@ -49,7 +49,7 @@ def _load(name, *versions):
 _libproxy = _load("proxy", 1)
 makefunc(_libproxy.px_proxy_factory_new, [], POINTER(c_void_p))
 makefunc(_libproxy.px_proxy_factory_free, [c_void_p], None)
-makefunc(_libproxy.px_proxy_factory_get_proxies, None, POINTER(c_void_p))
+makefunc(_libproxy.px_proxy_factory_get_proxies, [c_void_p, c_char_p], POINTER(c_void_p))
 makefunc(_libproxy.px_proxy_factory_free_proxies, [POINTER(c_void_p)], None)
 
 

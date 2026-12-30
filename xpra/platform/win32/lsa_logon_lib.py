@@ -110,6 +110,9 @@ SecurityImpersonation = 2
 SecurityDelegation = 3
 
 
+makefunc(ntdll.RtlNtStatusToDosError, [LONG], ULONG)
+
+
 class NTSTATUS(LONG):
 
     def to_error(self):
@@ -150,7 +153,7 @@ class MANAGED_HANDLE(HANDLE):
 
 class LARGE_INTEGER_TIME(LARGE_INTEGER):
     # https://msdn.microsoft.com/en-us/library/ff553204
-    makefunc(ntdll.RtlSecondsSince1970ToTime, None, None)
+    makefunc(ntdll.RtlSecondsSince1970ToTime, [ULONG, POINTER(LARGE_INTEGER)], None)
     _unix_epoch_LI = LARGE_INTEGER()
     ntdll.RtlSecondsSince1970ToTime(0, byref(_unix_epoch_LI))
     _unix_epoch = _unix_epoch_LI.value

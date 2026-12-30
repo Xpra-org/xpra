@@ -9,22 +9,6 @@ import os
 PIPE_NAME = "xpra-service"
 
 
-def get_commonappdata_dir() -> str:
-    CSIDL_COMMON_APPDATA = 35
-    try:
-        from ctypes import (
-            create_unicode_buffer, wintypes,
-            WinDLL,  # @UnresolvedImport
-        )
-        buf = create_unicode_buffer(wintypes.MAX_PATH)
-        shell32 = WinDLL("shell32", use_last_error=True)
-        SHGetFolderPath = shell32.SHGetFolderPathW
-        SHGetFolderPath(0, CSIDL_COMMON_APPDATA, None, 0, buf)
-        return buf.value
-    except Exception:
-        return ""
-
-
 def main(argv: list[str]) -> int:
     if len(argv) > 1 and argv[1] != "start":
         if argv[1] != "stop":
@@ -55,6 +39,7 @@ def main(argv: list[str]) -> int:
         # public named pipe (needs auth):
         os.environ["XPRA_NAMED_PIPE_UNRESTRICTED"] = "1"
         args.append(f"--bind={PIPE_NAME},auth=sys")
+    from xpra.platform.win32 import get_commonappdata_dir
     if commonappdata := get_commonappdata_dir():
         ssl_cert = os.path.join(commonappdata, "Xpra", "cert.pem")
         ssl_key = os.path.join(commonappdata, "Xpra", "key.pem")

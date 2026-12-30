@@ -54,8 +54,6 @@ def _GetKeyboardLayoutList() -> list[int]:
     # PHANDLE = ctypes.POINTER(HANDLE)
     # noinspection PyTypeChecker,PyCallingNonCallable
     handle_list = (HANDLE * max_items)()
-    # noinspection PyTypeChecker
-    GetKeyboardLayoutList.argtypes = [ctypes.c_int, ctypes.POINTER(HANDLE * max_items)]
     count = GetKeyboardLayoutList(max_items, ctypes.byref(handle_list))
     layouts: list[int] = []
     for i in range(count):

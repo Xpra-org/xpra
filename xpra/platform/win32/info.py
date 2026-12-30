@@ -75,7 +75,7 @@ def get_name() -> str:
         size = DWORD(max_len)
         # noinspection PyTypeChecker,PyCallingNonCallable
         buf = (c_char * (max_len + 1))()
-        if not GetUserNameA(byref(buf), byref(size)):
+        if not GetUserNameA(buf, byref(size)):
             raise WinError(get_last_error())
         return buf.value[:size.value].decode()
     except Exception:

@@ -26,6 +26,8 @@ import os
 import sys
 import logging
 
+from xpra.util.cfunc import makefunc
+
 
 class _AnsiColorStreamHandler(logging.StreamHandler):
     DEFAULT = '\x1b[0m'
@@ -111,16 +113,21 @@ class _WinColorStreamHandler(logging.StreamHandler):
         return cls.DEFAULT
 
     def _set_color(self, code):
-        import ctypes
-        ctypes.windll.kernel32.SetConsoleTextAttribute(self._outhdl, code)
+        self._set_text_attribute(self._outhdl, code)
 
     def __init__(self, stream=None):
         super().__init__(stream)
         # get file handle for the stream
         import ctypes.util
+        from ctypes import wintypes
         crtname = ctypes.util.find_msvcrt()  # @UndefinedVariable
         crtlib = ctypes.cdll.LoadLibrary(crtname)
-        self._outhdl = crtlib._get_osfhandle(stream.fileno())  # pylint: disable=protected-access
+        # pylint: disable=protected-access
+        get_osfhandle = makefunc(crtlib._get_osfhandle, [ctypes.c_int], ctypes.c_ssize_t)
+        self._outhdl = get_osfhandle(stream.fileno())
+        self._set_text_attribute = makefunc(ctypes.windll.kernel32.SetConsoleTextAttribute, [
+            wintypes.HANDLE, wintypes.WORD,
+        ], wintypes.BOOL)
 
     def emit(self, record):
         color = self._get_color(record.levelno)

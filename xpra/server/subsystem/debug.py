@@ -154,9 +154,10 @@ class DebugServer(StubSubsystem):
             lines.append("")
             try:
                 import ctypes
-                libc = ctypes.CDLL("libc.so.6")
+                from xpra.util.cfunc import makefunc
+                malloc_trim = makefunc(ctypes.CDLL("libc.so.6").malloc_trim, [ctypes.c_size_t], ctypes.c_int)
                 before = get_proc_mem().get("rss", 0)
-                released = libc.malloc_trim(0)
+                released = malloc_trim(0)
                 after = get_proc_mem().get("rss", 0)
                 lines.append(
                     f"# malloc_trim(0) returned {released}; "

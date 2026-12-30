@@ -290,13 +290,11 @@ def GetMonitorInfo(hmonitor) -> dict[str, Any]:
 
 
 kernel32 = WinDLL("kernel32", use_last_error=True)
-LocalFree = kernel32.LocalFree
-FormatMessageW = kernel32.FormatMessageW
+LocalFree = makefunc(kernel32.LocalFree, [LPVOID], LPVOID)
+FormatMessageW = makefunc(kernel32.FormatMessageW, [DWORD, LPVOID, DWORD, DWORD, LPVOID, DWORD, LPVOID], DWORD)
 GetCurrentThreadId = makefunc(kernel32.GetCurrentThreadId, [], DWORD)
 SetConsoleTitleA = makefunc(kernel32.SetConsoleTitleA, [LPCTSTR], INT)
-GetConsoleScreenBufferInfo = kernel32.GetConsoleScreenBufferInfo
-GetModuleHandleA = makefunc(kernel32.GetModuleHandleA, None, HMODULE)
-GetModuleHandleW = makefunc(kernel32.GetModuleHandleW, None, HMODULE)
+GetModuleHandleA = makefunc(kernel32.GetModuleHandleA, [LPCSTR], HMODULE)
 GetModuleHandleExA = makefunc(kernel32.GetModuleHandleExA, [DWORD, LPCSTR, POINTER(HMODULE)], BOOL)
 ConsoleCtrlHandler = WINFUNCTYPE(BOOL, DWORD)
 SetConsoleCtrlHandler = makefunc(kernel32.SetConsoleCtrlHandler, (ConsoleCtrlHandler, BOOL), BOOL)
@@ -331,13 +329,11 @@ QueryFullProcessImageNameA = makefunc(kernel32.QueryFullProcessImageNameA, [HAND
 OpenProcess = makefunc(kernel32.OpenProcess, [DWORD, BOOL, DWORD], HANDLE)
 GetThreadLocale = makefunc(kernel32.GetThreadLocale, [], LCID)
 GetUserDefaultUILanguage = makefunc(kernel32.GetUserDefaultUILanguage, [], LANGID)
-CreateEventA = makefunc(kernel32.CreateEventA, None, HANDLE)
+CreateEventA = makefunc(kernel32.CreateEventA, [LPSECURITY_ATTRIBUTES, BOOL, BOOL, LPCSTR], HANDLE)
 CreateEventW = makefunc(kernel32.CreateEventW, [LPVOID, BOOL, BOOL, LPCWSTR], HANDLE)
 SetEvent = makefunc(kernel32.SetEvent, [HANDLE], BOOL)
 
 user32 = WinDLL("user32", use_last_error=True)
-RegisterClassExA = makefunc(user32.RegisterClassExA, None, ATOM)
-RegisterClassExW = makefunc(user32.RegisterClassExW, None, ATOM)
 UnregisterClassA = makefunc(user32.UnregisterClassA, [LPCSTR, HINSTANCE], BOOL)
 UnregisterClassW = makefunc(user32.UnregisterClassW, [LPCWSTR, HINSTANCE], BOOL)
 CreateWindowExA = makefunc(user32.CreateWindowExA, [
@@ -383,7 +379,7 @@ except AttributeError:
 SetWindowPos = makefunc(user32.SetWindowPos, [HWND, HWND, INT, INT, INT, INT, UINT], BOOL)
 AdjustWindowRectEx = makefunc(user32.AdjustWindowRectEx, [POINTER(RECT), DWORD, BOOL, DWORD], BOOL)
 GetMenu = makefunc(user32.GetMenu, [HWND], HMENU)
-ClipCursor = makefunc(user32.ClipCursor, None, BOOL)
+ClipCursor = makefunc(user32.ClipCursor, [POINTER(RECT)], BOOL)
 GetCursorPos = makefunc(user32.GetCursorPos, [POINTER(POINT)], BOOL)
 SetCursorPos = makefunc(user32.SetCursorPos, [INT, INT], BOOL)
 LoadCursor = makefunc(user32.LoadCursorA, [HINSTANCE, INT], HCURSOR)
@@ -398,21 +394,21 @@ GetCursorInfo = makefunc(user32.GetCursorInfo, [POINTER(CURSORINFO)], BOOL)
 LogicalToPhysicalPoint = makefunc(user32.LogicalToPhysicalPoint, [HWND, POINTER(POINT)], BOOL)
 SendMessageA = makefunc(user32.SendMessageA, [HWND, UINT, WPARAM, LPARAM], LRESULT)
 SendMessageW = makefunc(user32.SendMessageW, [HWND, UINT, WPARAM, LPARAM], LRESULT)
-PostMessageA = user32.PostMessageA
+PostMessageA = makefunc(user32.PostMessageA, [HWND, UINT, WPARAM, LPARAM], BOOL)
 PostMessageW = makefunc(user32.PostMessageW, [HWND, UINT, WPARAM, LPARAM], BOOL)
 ReleaseCapture = makefunc(user32.ReleaseCapture, [], BOOL)
 SetCapture = makefunc(user32.SetCapture, [HWND], HWND)
 GetCapture = makefunc(user32.GetCapture, [], HWND)
 FindWindowA = makefunc(user32.FindWindowA, [LPCSTR, LPCSTR], HWND)
-GetWindowRect = user32.GetWindowRect
+GetWindowRect = makefunc(user32.GetWindowRect, [HWND, POINTER(RECT)], BOOL)
 GetClientRect = makefunc(user32.GetClientRect, [HWND, POINTER(RECT)], BOOL)
 SetTimer = makefunc(user32.SetTimer, [HWND, c_size_t, UINT, c_void_p], c_size_t)
 KillTimer = makefunc(user32.KillTimer, [HWND, c_size_t], BOOL)
-GetDoubleClickTime = user32.GetDoubleClickTime
+GetDoubleClickTime = makefunc(user32.GetDoubleClickTime, [], UINT)
 _EnumDisplayMonitors = user32.EnumDisplayMonitors
 MonitorFromWindow = makefunc(user32.MonitorFromWindow, [HWND, DWORD], HMONITOR)
 GetMonitorInfoW = makefunc(user32.GetMonitorInfoW, [HMONITOR, POINTER(MONITORINFOEX)], BOOL)
-UnhookWindowsHookEx = user32.UnhookWindowsHookEx
+UnhookWindowsHookEx = makefunc(user32.UnhookWindowsHookEx, [HHOOK], BOOL)
 CallNextHookEx = makefunc(user32.CallNextHookEx, [HHOOK, INT, WPARAM, LPARAM], LRESULT)
 SetWindowsHookExA = makefunc(user32.SetWindowsHookExA, [INT, HANDLE, HINSTANCE, DWORD], HHOOK)
 HWINEVENTHOOK = HANDLE
@@ -428,7 +424,7 @@ GetMessageTime = makefunc(user32.GetMessageTime, [], LONG)
 TranslateMessage = makefunc(user32.TranslateMessage, [LPMSG], BOOL)
 DispatchMessageA = makefunc(user32.DispatchMessageA, [LPMSG], LRESULT)
 DispatchMessageW = makefunc(user32.DispatchMessageW, [LPMSG], LRESULT)
-MapVirtualKeyW = user32.MapVirtualKeyW
+MapVirtualKeyW = makefunc(user32.MapVirtualKeyW, [UINT, UINT], UINT)
 GetKeyboardState = makefunc(user32.GetKeyboardState, [PBYTE], BOOL)
 SetKeyboardState = makefunc(user32.SetKeyboardState, [PBYTE], BOOL)
 GetAsyncKeyState = makefunc(user32.GetAsyncKeyState, [INT], SHORT)
@@ -436,9 +432,9 @@ VkKeyScanW = makefunc(user32.VkKeyScanW, [WCHAR], SHORT)
 VkKeyScanExW = makefunc(user32.VkKeyScanExW, [WCHAR, HKL], SHORT)
 MapVirtualKeyExW = makefunc(user32.MapVirtualKeyExW, [UINT, UINT, HKL], UINT)
 ToUnicodeEx = makefunc(user32.ToUnicodeEx, [UINT, UINT, PBYTE, LPWSTR, c_int, UINT, HKL], c_int)
-keybd_event = user32.keybd_event
 
 ULONG_PTR = c_size_t
+keybd_event = makefunc(user32.keybd_event, [BYTE, BYTE, DWORD, ULONG_PTR], None)
 
 
 class MOUSEINPUT(Structure):
@@ -487,7 +483,7 @@ class INPUT(Structure):
 
 
 SendInput = makefunc(user32.SendInput, [UINT, POINTER(INPUT), INT], UINT)
-GetKeyState = makefunc(user32.GetKeyState, None, SHORT)
+GetKeyState = makefunc(user32.GetKeyState, [INT], SHORT)
 GetKeyboardLayout = makefunc(user32.GetKeyboardLayout, [DWORD], HKL)
 # noinspection PyTypeChecker
 GetKeyboardLayoutList = makefunc(user32.GetKeyboardLayoutList, [c_int, POINTER(HANDLE * 32)], int)
@@ -500,7 +496,7 @@ IsWindowVisible = makefunc(user32.IsWindowVisible, [HWND], BOOL)
 GetWindowThreadProcessId = makefunc(user32.GetWindowThreadProcessId, [HWND, LPDWORD], DWORD)
 GetDesktopWindow = makefunc(user32.GetDesktopWindow, [], HWND)
 GetWindowDC = makefunc(user32.GetWindowDC, [HWND], HDC)
-mouse_event = user32.mouse_event
+mouse_event = makefunc(user32.mouse_event, [DWORD, DWORD, DWORD, DWORD, ULONG_PTR], None)
 ToUnicode = makefunc(user32.ToUnicode, [UINT, UINT, PBYTE, LPWSTR, c_int, UINT], c_int)
 MessageBeep = makefunc(user32.MessageBeep, [UINT], BOOL)
 ScreenToClient = makefunc(user32.ScreenToClient, [HWND, POINTER(POINT)], BOOL)
@@ -509,9 +505,8 @@ SetWindowTextA = makefunc(user32.SetWindowTextA, [HWND, LPCTSTR], BOOL)
 SetWindowTextW = makefunc(user32.SetWindowTextW, [HWND, LPCWSTR], BOOL)
 GetWindowPlacement = makefunc(user32.GetWindowPlacement, [HWND, PWINDOWPLACEMENT], BOOL)
 
-LoadIconA = makefunc(user32.LoadIconA, None, HICON)
-# can also pass int as second arg, so don't declare argtypes:
-# LoadIconA.argtypes = [HINSTANCE, LPCSTR]
+# the name can also be an int, so this can't be `LPCSTR`:
+LoadIconA = makefunc(user32.LoadIconA, [HINSTANCE, LPVOID], HICON)
 RegisterWindowMessageA = makefunc(user32.RegisterWindowMessageA, [LPCSTR], UINT)
 ShowWindow = makefunc(user32.ShowWindow, [HWND, INT], BOOL)
 UpdateWindow = makefunc(user32.UpdateWindow, [HWND], BOOL)
@@ -641,7 +636,7 @@ CreateProcessAsUserA = makefunc(advapi32.CreateProcessAsUserA, [
     PSTARTUPINFOA, PPROCESS_INFORMATION,
 ], BOOL)
 LogonUser = makefunc(advapi32.LogonUserW, [LPCWSTR, LPCWSTR, LPCWSTR, DWORD, DWORD, POINTER(HANDLE)], BOOL)
-GetUserNameA = makefunc(advapi32.GetUserNameA, None, BOOL)
+GetUserNameA = makefunc(advapi32.GetUserNameA, [LPSTR, LPDWORD], BOOL)
 
 gdi32 = WinDLL("gdi32", use_last_error=True)
 CreateCompatibleDC = makefunc(gdi32.CreateCompatibleDC, [HDC], HDC)
@@ -653,8 +648,7 @@ BitBlt = makefunc(gdi32.BitBlt, [HDC, c_int, c_int, c_int, c_int, HDC, c_int, c_
 StretchBlt = makefunc(gdi32.StretchBlt, [HDC, c_int, c_int, c_int, c_int, HDC, c_int, c_int, c_int, c_int, DWORD], BOOL)
 SetStretchBltMode = makefunc(gdi32.SetStretchBltMode, [HDC, c_int], c_int)
 GetDeviceCaps = makefunc(gdi32.GetDeviceCaps, [HDC, c_int], c_int)
-GetSystemPaletteEntries = makefunc(gdi32.GetSystemPaletteEntries, None, UINT)
-SetPixelV = gdi32.SetPixelV
+GetSystemPaletteEntries = makefunc(gdi32.GetSystemPaletteEntries, [HDC, UINT, UINT, LPVOID], UINT)
 CreateDIBSection = makefunc(gdi32.CreateDIBSection, [
     HANDLE, POINTER(BITMAPV5HEADER), UINT, POINTER(c_void_p), HANDLE, DWORD,
 ], HBITMAP)
@@ -715,6 +709,10 @@ class WNDCLASSEX(Structure):
         ("lpszClassName", LPCWSTR),
         ("hIconSm", HANDLE),
     ]
+
+
+RegisterClassExA = makefunc(user32.RegisterClassExA, [POINTER(WNDCLASSEX)], ATOM)
+RegisterClassExW = makefunc(user32.RegisterClassExW, [POINTER(WNDCLASSEX)], ATOM)
 
 
 # GUID = c_ubyte * 16
@@ -800,7 +798,7 @@ def FormatMessageSystem(message_id, langid: int = LCID_ENGLISH) -> str:
     )
     sys_flag = FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS
     bufptr = LPWSTR()
-    chars = kernel32.FormatMessageW(sys_flag, None, message_id, langid, byref(bufptr), 0, None)
+    chars = FormatMessageW(sys_flag, None, message_id, langid, byref(bufptr), 0, None)
     if not chars:
         chars = FormatMessageW(sys_flag, None, message_id, LCID_NEUTRAL, byref(bufptr), 0, None)
         if not chars:

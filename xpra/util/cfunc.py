@@ -11,8 +11,9 @@ def makefunc(func, argtypes, restype):
 
     Always use this instead of setting `argtypes` and `restype` directly:
     `ctypes` silently ignores misspelled attributes, and then the arguments are not checked or converted.
-    Use `None` for the `argtypes` that cannot be declared, and for the `restype` of `void` functions.
+    Use `None` for the `restype` of `void` functions.
     """
-    func.argtypes = argtypes
+    # `ctypes` accepts `None`, which means that the arguments are not declared:
+    func.argtypes = tuple(argtypes)
     func.restype = restype
     return func

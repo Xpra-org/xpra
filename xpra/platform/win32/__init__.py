@@ -12,15 +12,16 @@ import sys
 import errno
 import os.path
 import ctypes
-from ctypes import WINFUNCTYPE, WinDLL, POINTER, byref, wintypes, create_unicode_buffer  # @UnresolvedImport
-from ctypes.wintypes import BOOL, HANDLE, DWORD, LPWSTR, LPVOID, WORD, SMALL_RECT
+from ctypes import WINFUNCTYPE, HRESULT, WinDLL, POINTER, byref, wintypes, create_unicode_buffer  # @UnresolvedImport
+from ctypes.wintypes import BOOL, HANDLE, HWND, INT, UINT, DWORD, LPWSTR, LPVOID, WORD, SMALL_RECT
 
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 from xpra.common import noerr
 from xpra.platform.win32 import constants as win32con
 from xpra.platform.win32.common import (
     GetStdHandle,
-    SetConsoleTitleA, GetConsoleScreenBufferInfo,
+    SetConsoleTitleA,
     MessageBoxA, GetLastError, kernel32,
 )
 
@@ -44,7 +45,7 @@ CSIDL_COMMON_STARTMENU = 0x16
 CSIDL_STARTMENU = 0xb
 CSIDL_COMMON_APPDATA = 35
 
-GetConsoleCP = kernel32.GetConsoleCP  # @UndefinedVariable
+GetConsoleCP = makefunc(kernel32.GetConsoleCP, [], UINT)
 
 # redirect output if we're not running from a console:
 FROZEN: bool = getattr(sys, "frozen", None) in ("windows_exe", "console_exe", True)
@@ -66,7 +67,7 @@ def get_csidl_folder(csidl: int) -> str:
     try:
         buf = create_unicode_buffer(wintypes.MAX_PATH)
         shell32 = WinDLL("shell32", use_last_error=True)
-        get_folder_path = shell32.SHGetFolderPathW
+        get_folder_path = makefunc(shell32.SHGetFolderPathW, [HWND, INT, HANDLE, DWORD, LPWSTR], HRESULT)
         get_folder_path(0, csidl, None, 0, buf)
         return os.path.normpath(buf.value)
     except OSError:
@@ -120,6 +121,11 @@ class CONSOLE_SCREEN_BUFFER_INFO(ctypes.Structure):
         ("srWindow", SMALL_RECT),
         ("dwMaximumWindowSize", COORD),
     ]
+
+
+GetConsoleScreenBufferInfo = makefunc(kernel32.GetConsoleScreenBufferInfo, [
+    HANDLE, POINTER(CONSOLE_SCREEN_BUFFER_INFO),
+], BOOL)
 
 
 def get_console_position() -> tuple[int, int]:

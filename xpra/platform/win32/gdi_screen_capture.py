@@ -6,14 +6,16 @@
 import os
 import time
 from ctypes import (
-    get_last_error, windll,  # @UnresolvedImport
+    get_last_error, windll, HRESULT,  # @UnresolvedImport
     Structure, byref, c_ubyte, c_char,
 )
+from ctypes.wintypes import UINT
 from typing import Any
 
 from xpra.log import Logger, consume_verbose_argv
 from xpra.common import roundup
 from xpra.util.env import envbool
+from xpra.util.cfunc import makefunc
 from xpra.platform.win32 import constants as win32con
 from xpra.platform.win32.gui import get_virtualscreenmetrics
 from xpra.codecs.image import ImageWrapper
@@ -47,7 +49,8 @@ DWM_EC_ENABLECOMPOSITION = 1
 
 def set_dwm_composition(value=DWM_EC_DISABLECOMPOSITION) -> bool:
     try:
-        windll.dwmapi.DwmEnableComposition(value)
+        enable_composition = makefunc(windll.dwmapi.DwmEnableComposition, [UINT], HRESULT)
+        enable_composition(value)
         log("DwmEnableComposition(%s) succeeded", value)
         return True
     except Exception as e:

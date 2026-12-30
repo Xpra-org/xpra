@@ -10,7 +10,7 @@ from ctypes import (
     POINTER, Structure, Union, c_int, byref, cast, sizeof,
     WinDLL,  # @UnresolvedImport
 )
-from ctypes.wintypes import WORD, DWORD, ULONG, LONG, CHAR, HANDLE, BOOL, LPSTR, LARGE_INTEGER
+from ctypes.wintypes import WORD, DWORD, ULONG, LONG, CHAR, HANDLE, BOOL, LPSTR, LPVOID, LARGE_INTEGER
 from xpra.util.str_fn import print_nested_dict, ascii_lower
 from xpra.util.cfunc import makefunc
 
@@ -183,8 +183,7 @@ WTSCloseServer = makefunc(wtsapi32.WTSCloseServer, [HANDLE], BOOL)
 WTSQuerySessionInformationA = makefunc(wtsapi32.WTSQuerySessionInformationA, [
     HANDLE, DWORD, c_int, POINTER(LPSTR), POINTER(DWORD),
 ], BOOL)
-WTSFreeMemory = makefunc(wtsapi32.WTSFreeMemory, None, BOOL)
-# WTSFreeMemory.argtypes = [PVOID]
+WTSFreeMemory = makefunc(wtsapi32.WTSFreeMemory, [LPVOID], None)
 WTSEnumerateSessionsA = makefunc(wtsapi32.WTSEnumerateSessionsA, [
     HANDLE, DWORD, DWORD, PPWTS_SESSION_INFOA, PDWORD,
 ], BOOL)

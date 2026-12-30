@@ -17,6 +17,7 @@ from AppKit import NSScreen, NSBeep, NSApp, NSColor
 from xpra.os_util import gi_import
 from xpra.common import roundup
 from xpra.util.env import envint, envbool
+from xpra.util.cfunc import makefunc
 from xpra.platform.darwin import get_OSXApplication, INFO_REQUEST
 from xpra.log import Logger
 
@@ -50,7 +51,7 @@ def nodbltime() -> float:
 GetDblTime: Callable = nodbltime
 try:
     Carbon_ctypes = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
-    GetDblTime = Carbon_ctypes.GetDblTime
+    GetDblTime = makefunc(Carbon_ctypes.GetDblTime, [], ctypes.c_uint32)
 except Exception:
     log("GetDblTime not found", exc_info=True)
 

@@ -12,9 +12,9 @@ from typing import Any
 from collections.abc import Callable, Sequence
 from ctypes import (
     WinDLL,  # @UnresolvedImport
-    HRESULT, c_bool, create_string_buffer, byref, addressof, sizeof,  # @UnresolvedImport
+    HRESULT, POINTER, create_string_buffer, byref, addressof, sizeof,  # @UnresolvedImport
 )
-from ctypes.wintypes import HWND, DWORD, POINT, RECT, LPCWSTR
+from ctypes.wintypes import HWND, BOOL, DWORD, LONG, POINT, RECT, LPCWSTR, LPVOID
 
 from xpra.common import noop
 from xpra.platform.win32 import constants as win32con
@@ -55,6 +55,10 @@ MONITOR_DPI = envbool("XPRA_WIN32_MONITOR_DPI", True)
 
 shell32 = WinDLL("shell32", use_last_error=True)
 dwmapi = WinDLL("dwmapi", use_last_error=True)
+# not using `HRESULT`, which would raise an exception for the errors that we ignore:
+DwmGetWindowAttribute = makefunc(dwmapi.DwmGetWindowAttribute, [HWND, DWORD, LPVOID, DWORD], LONG)
+DwmSetWindowAttribute = makefunc(dwmapi.DwmSetWindowAttribute, [HWND, DWORD, LPVOID, DWORD], LONG)
+DwmIsCompositionEnabled = makefunc(dwmapi.DwmIsCompositionEnabled, [POINTER(BOOL)], LONG)
 
 
 def get_swg() -> Callable:
@@ -190,7 +194,7 @@ def _apply_title_bar_theme(hwnd: int) -> None:
     if not NATIVE_TITLE_BAR_THEME:
         return
     value = DWORD(int(_windows_uses_dark_theme()))
-    r = dwmapi.DwmSetWindowAttribute(HWND(hwnd), DWORD(DWMWA_USE_IMMERSIVE_DARK_MODE), byref(value), sizeof(value))
+    r = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, byref(value), sizeof(value))
     log("DwmSetWindowAttribute: DWMWA_USE_IMMERSIVE_DARK_MODE(%#x, %s)=%s", hwnd, bool(value.value), r)
 
 
@@ -226,8 +230,8 @@ def get_display_size() -> tuple[int, int]:
 
 def get_session_type() -> str:
     try:
-        b = c_bool()
-        retcode = dwmapi.DwmIsCompositionEnabled(byref(b))
+        b = BOOL()
+        retcode = DwmIsCompositionEnabled(byref(b))
         log("get_session_type() DwmIsCompositionEnabled()=%s (retcode=%s)", b.value, retcode)
         if retcode == 0 and b.value:
             return "aero"
@@ -281,7 +285,7 @@ def pointer_grab(hwnd: int) -> bool:
     # Vista & 7 stuff
     rect = RECT()
     DWMWA_EXTENDED_FRAME_BOUNDS = 9
-    dwmapi.DwmGetWindowAttribute(HWND(hwnd), DWORD(DWMWA_EXTENDED_FRAME_BOUNDS), byref(rect), sizeof(rect))  # NOSONAR
+    DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, byref(rect), sizeof(rect))  # NOSONAR
     # wx1,wy1,wx2,wy2 = rect.left, rect.top, rect.right, rect.bottom
     grablog("DwmGetWindowAttribute: DWMWA_EXTENDED_FRAME_BOUNDS(%i)=%s", hwnd,
             (rect.left, rect.top, rect.right, rect.bottom))

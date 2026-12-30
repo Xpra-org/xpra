@@ -12,19 +12,6 @@ import os
 import sys
 
 
-def get_commonappdata_dir() -> str:
-    CSIDL_COMMON_APPDATA = 35
-    try:
-        from ctypes import WinDLL, create_unicode_buffer
-        from ctypes.wintypes import MAX_PATH
-        buf = create_unicode_buffer(MAX_PATH)
-        shell32 = WinDLL("shell32", use_last_error=True)
-        shell32.SHGetFolderPathW(0, CSIDL_COMMON_APPDATA, None, 0, buf)
-        return buf.value
-    except Exception:
-        return ""
-
-
 def main() -> None:
     from multiprocessing import freeze_support
     freeze_support()
@@ -39,6 +26,7 @@ def main() -> None:
     # First positional arg after the exe name is the device specifier (e.g. "vdd:0");
     # remaining args are passed through unchanged.
     args = sys.argv[:1] + ["shadow-device"] + sys.argv[1:]
+    from xpra.platform.win32 import get_commonappdata_dir
     if commonappdata := get_commonappdata_dir():
         ssl_cert = os.path.join(commonappdata, "Xpra", "cert.pem")
         ssl_key = os.path.join(commonappdata, "Xpra", "key.pem")

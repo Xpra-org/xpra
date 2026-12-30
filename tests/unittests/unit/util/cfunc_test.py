@@ -31,6 +31,7 @@ class CFuncTest(unittest.TestCase):
             ([c_int], ),            # no `restype`
             (c_int, [c_int]),       # wrong order
             (c_char_p, c_int),      # not a list
+            (None, c_int),          # not declared
             (["c_int"], c_int),     # not a type
         ):
             with self.subTest(args=args), self.assertRaises(TypeError):

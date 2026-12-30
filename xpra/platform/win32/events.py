@@ -141,7 +141,7 @@ class Win32Eventlistener:
         self.wc.lpfnWndProc = WNDPROC(self.WndProc)
         self.wc.cbClsExtra = 0
         self.wc.cbWndExtra = 0
-        self.wc.hInstance = GetModuleHandleA(0)
+        self.wc.hInstance = GetModuleHandleA(None)
         self.wc.hIcon = 0
         self.wc.hCursor = 0
         self.wc.lpszMenuName = 0
