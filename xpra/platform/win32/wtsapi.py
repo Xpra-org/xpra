@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 from typing import Any
+from contextlib import contextmanager
 from ctypes import (
     POINTER, Structure, Union, c_int, byref, cast, sizeof,
     WinDLL,  # @UnresolvedImport
@@ -204,6 +205,23 @@ WTSTerminateProcess = makefunc(wtsapi32.WTSTerminateProcess, [HANDLE, DWORD, DWO
 # WTSWaitSystemEvent
 
 
+@contextmanager
+def session_information(session: int, info_class: int):
+    """
+    yields the buffer and its size, which is zero if the query failed,
+    the buffer is freed on exit
+    """
+    buf = LPSTR()
+    size = DWORD()
+    if not WTSQuerySessionInformationA(WTS_CURRENT_SERVER_HANDLE, session, info_class, byref(buf), byref(size)):
+        yield buf, 0
+        return
+    try:
+        yield buf, size.value
+    finally:
+        WTSFreeMemory(buf)
+
+
 def get_session_lock_state(session: int = WTS_CURRENT_SESSION) -> int:
     """
     returns one of the `WTS_SESSIONSTATE_*` values above,
@@ -211,13 +229,8 @@ def get_session_lock_state(session: int = WTS_CURRENT_SESSION) -> int:
     (the meaning of `LOCK` and `UNLOCK` is reversed on Windows 7 and Server 2008 R2,
     which we don't support)
     """
-    buf = LPSTR()
-    size = DWORD()
-    if not WTSQuerySessionInformationA(WTS_CURRENT_SERVER_HANDLE, session,
-                                       WTSSessionInfoEx, byref(buf), byref(size)):
-        return WTS_SESSIONSTATE_UNKNOWN
-    try:
-        if size.value < sizeof(WTSINFOEXA):
+    with session_information(session, WTSSessionInfoEx) as (buf, size):
+        if size < sizeof(WTSINFOEXA):
             return WTS_SESSIONSTATE_UNKNOWN
         infoex = cast(buf, POINTER(WTSINFOEXA)).contents
         if infoex.Level != 1:
@@ -226,8 +239,6 @@ def get_session_lock_state(session: int = WTS_CURRENT_SESSION) -> int:
         if flags not in (WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK):
             return WTS_SESSIONSTATE_UNKNOWN
         return flags
-    finally:
-        WTSFreeMemory(buf)
 
 
 def get_session_info(session) -> dict[str, Any]:
@@ -236,20 +247,18 @@ def get_session_info(session) -> dict[str, Any]:
         "State": CONNECT_STATE.get(session.State, str(session.State)),
     }
     csid = session.SessionId
-    buf = LPSTR()
-    size = DWORD()
     for q in (WTSInitialProgram, WTSApplicationName, WTSWorkingDirectory,
               WTSUserName, WTSDomainName,
               WTSClientName, WTSClientDirectory,
               ):
-        if WTSQuerySessionInformationA(WTS_CURRENT_SERVER_HANDLE, csid, q, byref(buf), byref(size)):
+        with session_information(csid, q) as (buf, _):
             if buf.value:
                 try:
                     info[WTS_INFO_CLASS.get(q, str(q))] = buf.value.decode("latin1")
                 except UnicodeDecodeError:
                     pass
-    if WTSQuerySessionInformationA(WTS_CURRENT_SERVER_HANDLE, csid, WTSClientDisplay, byref(buf), byref(size)):
-        if size.value >= sizeof(WTS_CLIENT_DISPLAY):
+    with session_information(csid, WTSClientDisplay) as (buf, size):
+        if size >= sizeof(WTS_CLIENT_DISPLAY):
             pdisplay = cast(buf, POINTER(WTS_CLIENT_DISPLAY))
             display = pdisplay[0]
             if display.HorizontalResolution > 0 and display.VerticalResolution > 0 and display.ColorDepth > 0:
@@ -258,12 +267,12 @@ def get_session_info(session) -> dict[str, Any]:
                     "Height": display.VerticalResolution,
                     "Depth": display.ColorDepth,
                 }
-    # if WTSQuerySessionInformationA(WTS_CURRENT_SERVER_HANDLE, csid, WTSConnectState, byref(buf), byref(size)):
-    #    if size.value==4:
+    # with session_information(csid, WTSConnectState) as (buf, size):
+    #    if size == 4:
     #        state = cast(buf, POINTER(DWORD)).contents.value
     #        info["ConnectState"] = CONNECT_STATE.get(state, state)
-    if WTSQuerySessionInformationA(WTS_CURRENT_SERVER_HANDLE, csid, WTSClientProtocolType, byref(buf), byref(size)):
-        if size.value == 2:
+    with session_information(csid, WTSClientProtocolType) as (buf, size):
+        if size == 2:
             ptype = cast(buf, POINTER(WORD)).contents.value
             info["Type"] = {0: "console", 1: "legacy", 2: "RDP"}.get(ptype, ptype)
     return info
