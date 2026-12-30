@@ -383,10 +383,21 @@ class WaylandWindowServer(WindowServer):
         # answered - marking it before the damage, which can be sent synchronously:
         facade.mark_damage_frame_pending()
         for ss in self.window_sources():
-            sub_ws = ss.make_subsurface_source(wid, parent_wid, ox, oy, facade,
-                                               logical_w, logical_h, native_w, native_h)
-            ss.stack_subsurfaces(tuple(self.subsurface_info))
-            sub_ws.damage(0, 0, logical_w, logical_h, {})
+            sub_ws = self.make_subsurface_source(ss, wid)
+            # (hidden windows are sent again when they are shown)
+            if sub_ws and not ss.is_window_hidden(parent):
+                sub_ws.damage(0, 0, logical_w, logical_h, {})
+
+    def make_subsurface_source(self, ss, wid: int):
+        """ returns `None` if this client is not allowed to see the window """
+        parent_wid, *geometry = self.subsurface_info[wid]
+        parent = self.get_window(parent_wid)
+        facade = self.subsurface_facades.get(wid)
+        if not parent or not facade or not ss.can_send_window(parent):
+            return None
+        sub_ws = ss.make_subsurface_source(wid, parent_wid, *geometry[:2], facade, *geometry[2:])
+        ss.stack_subsurfaces(tuple(self.subsurface_info))
+        return sub_ws
 
     def get_subsurface_facade(self, wid: int, width: int, height: int) -> SubsurfaceWindow:
         facade = self.subsurface_facades.get(wid)

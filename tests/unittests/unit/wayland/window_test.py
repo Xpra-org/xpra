@@ -312,6 +312,7 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         server.subsurfaces = {}
         server.get_subsurface_facade = lambda *args: WaylandWindowServer.get_subsurface_facade(server, *args)
         server.commit_damage = lambda *args: WaylandWindowServer.commit_damage(server, *args)
+        server.make_subsurface_source = lambda *args: WaylandWindowServer.make_subsurface_source(server, *args)
         server.update_subsurfaces = lambda *args: WaylandWindowServer.update_subsurfaces(server, *args)
         server.window_sources.return_value = ()
         return server
@@ -625,7 +626,7 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         facade = Mock()
         server.subsurface_facades[2] = facade
         server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6)
-        source = Mock()
+        source = Mock(is_window_hidden=lambda _window: False)
         server.window_sources.return_value = (source,)
         source.make_subsurface_source.return_value.damage.side_effect = (
             lambda *_args: facade.mark_damage_frame_pending.assert_called_once_with()
@@ -634,6 +635,29 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         WaylandWindowServer.subsurface_image(server, 2, Mock(), 5, 6, 5, 6)
 
         source.make_subsurface_source.return_value.damage.assert_called_once()
+
+    def test_subsurfaces_are_only_sent_with_their_window(self):
+        window = Mock()
+        server = self.make_server(window)
+        server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6)
+        image = Mock()
+        image.get_pixel_format.return_value = "BGRA"
+        # (allowed by the window filters, hidden from this client): (has a source, is sent the pixels)
+        for (allowed, hidden), (made, sent) in {
+            (True, False): (True, True),
+            (True, True): (True, False),
+            (False, False): (False, False),
+            (False, True): (False, False),
+        }.items():
+            with self.subTest(allowed=allowed, hidden=hidden):
+                source = Mock()
+                source.can_send_window = lambda w: w is window and allowed
+                source.is_window_hidden = lambda w: w is window and hidden
+                server.window_sources.return_value = (source, )
+                WaylandWindowServer.subsurface_image(server, 2, image, 5, 6, 5, 6)
+                self.addCleanup(server.subsurface_facades[2].unmanage)
+                self.assertEqual(source.make_subsurface_source.called, made)
+                self.assertEqual(source.make_subsurface_source.return_value.damage.called, sent)
 
     def test_unmapped_empty_damage_is_ignored(self):
         window = Mock()
