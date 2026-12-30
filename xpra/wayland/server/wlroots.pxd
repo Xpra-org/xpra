@@ -318,6 +318,19 @@ cdef extern from "wlr/util/box.h":
         double width
         double height
 
+    void wlr_box_transform(wlr_box *dest, const wlr_box *box, wl_output_transform transform, int width, int height)
+    void wlr_fbox_transform(wlr_fbox *dest, const wlr_fbox *box, wl_output_transform transform,
+                            double width, double height)
+
+
+cdef extern from "wlr/util/transform.h":
+    wl_output_transform wlr_output_transform_invert(wl_output_transform tr)
+
+
+cdef extern from "wlr/util/region.h":
+    void wlr_region_transform(pixman_region32_t *dst, const pixman_region32_t *src,
+                              wl_output_transform transform, int width, int height)
+
 
 cdef extern from "wlr/util/addon.h":
     cdef struct wlr_addon_set:

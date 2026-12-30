@@ -49,6 +49,7 @@ cdef class WaylandSurface(ListenerObject):
     cdef tuple get_buffer_source_geometry_for_surface_rect(self, int surface_x, int surface_y,
                                                            int surface_width, int surface_height)
     cdef void update_source_format(self, wlr_buffer *source) noexcept
+    cdef tuple get_buffer_damage(self, int x, int y, int width, int height)
     cdef tuple capture_window(self, wlr_box *geom)
 
     cdef _emit_args(self, str event, tuple args)

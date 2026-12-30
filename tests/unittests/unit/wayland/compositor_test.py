@@ -905,6 +905,99 @@ class CompositorTest(unittest.TestCase):
         pointer.move_pointer(6, 6, {})
         self.assertEqual(events(), [("enter", t.surface, 5, 5), ("leave", t.surface)])
 
+    def test_buffer_transform(self):
+        # from the protocol: 1 to 3 are rotated counter-clockwise by 90, 180 or 270 degrees,
+        # 4 to 7 are flipped around a vertical axis first - this has already been done to the buffer
+        def apply(rows: list, transform: int) -> list:
+            if transform >= 4:
+                rows = [row[::-1] for row in rows]
+            for _ in range(transform % 4):
+                rows = [list(row) for row in zip(*rows)][::-1]
+            return rows
+
+        def crop(rows: list, x: int, y: int, w: int, h: int) -> list:
+            return [row[x:x + w] for row in rows[y:y + h]]
+        picture = [[0xff000000 | y << 8 | x for x in range(12)] for y in range(7)]
+        client = self.client()
+        images = []
+
+        def attach(surface: int, rows: list, damage: tuple[int, int, int, int]) -> None:
+            fd = os.memfd_create("buffer")
+            try:
+                os.write(fd, b"".join(struct.pack("=%iI" % len(row), *row) for row in rows))
+                pool = client.request(client.globals["wl_shm"], 0, "nu", len(rows) * len(rows[0]) * 4)
+                client.flush([fd])
+            finally:
+                os.close(fd)
+            stride = len(rows[0]) * 4
+            client.request(surface, 1, "uii", client.request(pool, 0, "niiiiu", 0, len(rows[0]), len(rows), stride, 0), 0, 0)
+            client.request(surface, 2, "iiii", *damage)
+            client.commit(surface)
+            client.flush()
+
+        def get_rows() -> list:
+            image = images.pop()
+            stride = image.get_rowstride()
+            data = bytes(image.get_plane(0))
+            self.assertEqual(len(data), stride * image.get_height())
+            return [list(struct.unpack_from("=%iI" % image.get_width(), data, y * stride)) for y in range(image.get_height())]
+
+        for transform in range(8):
+            with self.subTest(transform=transform):
+                t = client.toplevel()
+                client.commit(t.surface)
+                client.flush()
+                client.ack_configure(t.xdg_surface)
+                surface = self.surfaces[-1]
+                surface.connect("surface-image", lambda _wid, image, _area: images.append(image))
+                commits = self.record(surface, "commit")
+                client.request(t.surface, 7, "i", transform)
+                attach(t.surface, apply(picture, transform), (0, 0, 12, 7))
+                self.assertEqual(surface.get_size(), (12, 7))
+                self.assertFalse(surface.is_scaled())
+                self.assertEqual(get_rows(), picture)
+                # the damage uses the same orientation as the surface:
+                attach(t.surface, apply(picture, transform), (3, 1, 5, 2))
+                self.assertEqual(commits[-1][2:4], ((12, 7), ((3, 1, 5, 2), )))
+                self.assertEqual(get_rows(), picture)
+                # with a window which is smaller than its surface:
+                client.request(t.xdg_surface, 3, "iiii", 2, 1, 9, 4)
+                attach(t.surface, apply(picture, transform), (3, 1, 5, 2))
+                self.assertEqual(get_rows(), crop(picture, 2, 1, 9, 4))
+                attach(t.surface, apply(picture, transform), (3, 2, 5, 1))
+                self.assertEqual(commits[-1][2:4], ((9, 4), ((1, 1, 5, 1), )))
+                self.assertEqual(get_rows(), crop(picture, 2, 1, 9, 4))
+                # and only showing part of the buffer:
+                viewport = client.request(client.globals["wp_viewporter"], 1, "nu", t.surface)
+                client.request(viewport, 1, "iiii", 1 * 256, 2 * 256, 11 * 256, 5 * 256)
+                attach(t.surface, apply(picture, transform), (0, 0, 11, 5))
+                self.assertFalse(surface.is_scaled())
+                self.assertEqual(get_rows(), crop(picture, 3, 3, 9, 4))
+                # subsurfaces:
+                sub_images = []
+                surface.connect("new-subsurface", lambda _wid, sub, *_args: sub.connect(
+                    "subsurface-image", lambda _wid, image, *args: sub_images.append((image, args))))
+                sub = client.subsurface(t.surface, 0, 0, 1, 1)
+                client.request(sub.subsurface, 5)
+                client.commit(t.surface)
+                client.flush()
+                client.request(sub.surface, 7, "i", transform)
+                attach(sub.surface, apply(picture, transform), (0, 0, 12, 7))
+                image, sizes = sub_images[-1]
+                self.assertEqual(sizes, (12, 7, 12, 7))
+                images.append(image)
+                self.assertEqual(get_rows(), picture)
+                # the pixels must be captured again when only the transform changes:
+                client.request(viewport, 0)
+                client.request(t.xdg_surface, 3, "iiii", 0, 0, 12, 7)
+                attach(t.surface, apply(picture, transform), (0, 0, 12, 7))
+                images.clear()
+                client.request(t.surface, 7, "i", (transform + 2) % 4 + transform // 4 * 4)
+                client.commit(t.surface)
+                client.flush()
+                self.assertEqual(commits[-1][2:4], ((12, 7), ((0, 0, 12, 7), )))
+                self.assertEqual(get_rows(), [row[::-1] for row in picture[::-1]])
+
     def test_subsurface_stacking(self):
         client = self.client()
         t = client.toplevel()

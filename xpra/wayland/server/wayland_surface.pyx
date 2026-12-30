@@ -24,7 +24,9 @@ from posix.time cimport CLOCK_MONOTONIC, clock_gettime, timespec
 
 from xpra.buffers.membuf cimport getbuf, MemBuf
 from xpra.wayland.server.events cimport ListenerObject
-from xpra.wayland.server.pixman cimport pixman_region32_t, pixman_box32_t, pixman_region32_rectangles
+from xpra.wayland.server.pixman cimport (
+    pixman_region32_t, pixman_box32_t, pixman_region32_rectangles, pixman_region32_init, pixman_region32_fini,
+)
 
 from xpra.wayland.server.wlroots cimport (
     wlr_surface, wlr_buffer, wlr_texture, wlr_client_buffer, wlr_box, wlr_fbox,
@@ -33,6 +35,8 @@ from xpra.wayland.server.wlroots cimport (
     wlr_buffer_begin_data_ptr_access, wlr_buffer_end_data_ptr_access, WLR_BUFFER_DATA_PTR_ACCESS_READ,
     wlr_dmabuf_attributes, wlr_shm_attributes, wlr_buffer_get_dmabuf, wlr_buffer_get_shm,
     wl_client, wl_resource_get_client, wl_client_get_credentials,
+    wl_output_transform, WL_OUTPUT_TRANSFORM_NORMAL,
+    wlr_box_transform, wlr_fbox_transform, wlr_output_transform_invert, wlr_region_transform,
     wlr_surface_send_frame_done, wlr_surface_get_buffer_source_box,
     wlr_image_description_v1_data, wlr_surface_get_image_description_v1_data,
     wlr_content_type_manager_v1, wlr_surface_get_content_type_v1,
@@ -178,6 +182,32 @@ cdef bint read_texture_pixels(wlr_texture *texture, wlr_buffer *source,
         wlr_buffer_end_data_ptr_access(source)
     wlr_texture_destroy(current)
     return success
+
+
+cdef MemBuf transform_pixels(const uint32_t *pixels, int width, int height, wl_output_transform transform):
+    """ applications can rotate and flip their buffers: this puts the pixels the right way up """
+    # find where the first pixel goes, and in which direction the next column and the next row are:
+    cdef wlr_box src, first, column, row
+    src.x = src.y = 0
+    src.width = src.height = 1
+    wlr_box_transform(&first, &src, transform, width, height)
+    src.x = 1
+    wlr_box_transform(&column, &src, transform, width, height)
+    src.x = 0
+    src.y = 1
+    wlr_box_transform(&row, &src, transform, width, height)
+    # the width and height are swapped if the columns become rows:
+    cdef Py_ssize_t stride = width if column.y == first.y else height
+    cdef Py_ssize_t next_column = (column.y - first.y) * stride + column.x - first.x
+    cdef Py_ssize_t next_row = (row.y - first.y) * stride + row.x - first.x
+    cdef MemBuf buf = getbuf(<size_t> width * height * 4, 0)
+    cdef uint32_t *out = (<uint32_t *> buf.get_mem()) + first.y * stride + first.x
+    cdef Py_ssize_t x, y
+    with nogil:
+        for y in range(height):
+            for x in range(width):
+                out[y * next_row + x * next_column] = pixels[y * width + x]
+    return buf
 
 
 cdef class WaylandSurface(ListenerObject):
@@ -347,11 +377,15 @@ cdef class WaylandSurface(ListenerObject):
         `wp_viewport.set_destination` changes surface-local dimensions while
         keeping the attached buffer at its native size; wlroots exposes that
         native source box here.
+        The rectangle returned is found in the contents of the buffer the right way up,
+        see `download_texture_pixels`.
         """
         if self.wlr_surface == NULL:
             return 0, 0, 0, 0
         cdef wlr_fbox source_box
         wlr_surface_get_buffer_source_box(self.wlr_surface, &source_box)
+        wlr_fbox_transform(&source_box, &source_box, self.wlr_surface.current.transform,
+                           self.wlr_surface.current.buffer_width, self.wlr_surface.current.buffer_height)
         cdef double x1 = source_box.x
         cdef double y1 = source_box.y
         cdef double x2 = source_box.x + source_box.width
@@ -380,6 +414,17 @@ cdef class WaylandSurface(ListenerObject):
         """ True if the size of the pixels we capture differs from the size of the surface """
         return self.get_buffer_source_size() != self.get_surface_size()
 
+    cdef tuple get_buffer_damage(self, int x, int y, int width, int height):
+        """ the damage found in this area of the buffer, once it is the right way up """
+        cdef pixman_region32_t damage
+        pixman_region32_init(&damage)
+        wlr_region_transform(&damage, &self.wlr_surface.buffer_damage, self.wlr_surface.current.transform,
+                             self.wlr_surface.current.buffer_width, self.wlr_surface.current.buffer_height)
+        try:
+            return get_clipped_region(&damage, x, y, width, height)
+        finally:
+            pixman_region32_fini(&damage)
+
     cdef tuple capture_window(self, wlr_box *geom):
         """
         Capture the area which is shown by a toplevel or a popup: its geometry, without the shadows.
@@ -397,10 +442,10 @@ cdef class WaylandSurface(ListenerObject):
             return None, (), ()
         window_area = (wx, wy, ww, wh)
         x, y, w, h = self.get_buffer_source_geometry_for_surface_rect(geom.x + wx, geom.y + wy, ww, wh)
-        # wlroots does not damage the surface when only its geometry changes:
-        captured = (x, y, w, h) + window_area + size
+        # wlroots does not damage the surface when only its geometry or its transform changes:
+        captured = (x, y, w, h) + window_area + size + (self.wlr_surface.current.transform, )
         if captured == self.captured:
-            rects = get_clipped_region(&self.wlr_surface.buffer_damage, x, y, w, h)
+            rects = self.get_buffer_damage(x, y, w, h)
             if (w, h) == (ww, wh):
                 rects = tuple((rx + wx, ry + wy, rw, rh) for rx, ry, rw, rh in rects)
             elif rects:
@@ -448,7 +493,8 @@ cdef class WaylandSurface(ListenerObject):
 
         cdef wlr_dmabuf_attributes dmabuf
         if source != NULL and wlr_buffer_get_dmabuf(source, &dmabuf):
-            if x != 0 or y != 0 or width != dmabuf.width or height != dmabuf.height:
+            if self.wlr_surface.current.transform != WL_OUTPUT_TRANSFORM_NORMAL or \
+                    x != 0 or y != 0 or width != dmabuf.width or height != dmabuf.height:
                 return self.download_texture_pixels(x, y, width, height)
             if debug:
                 log("%s.capture_pixels: dmabuf %dx%d format=%#x modifier=%#x planes=%i",
@@ -466,7 +512,10 @@ cdef class WaylandSurface(ListenerObject):
         return self.download_texture_pixels(x, y, width, height)
 
     def download_texture_pixels(self, int x=-1, int y=-1, int width=0, int height=0):
-        """Copy the current texture's pixels out as a CPU ImageWrapper."""
+        """
+        Copy the current texture's pixels out as a CPU ImageWrapper, the right way up:
+        the area requested uses the same orientation as the surface.
+        """
         if self.wlr_surface == NULL:
             return None
         cdef wlr_client_buffer *client_buffer = self.wlr_surface.buffer
@@ -488,20 +537,33 @@ cdef class WaylandSurface(ListenerObject):
                 height = source_geometry[3]
         if width <= 0 or height <= 0:
             return None
-        cdef int texture_width = texture.width
-        cdef int texture_height = texture.height
+        cdef wl_output_transform transform = self.wlr_surface.current.transform
+        cdef wlr_box box
+        box.x = box.y = 0
+        box.width = texture.width
+        box.height = texture.height
+        wlr_box_transform(&box, &box, transform, texture.width, texture.height)
+        cdef int texture_width = box.width
+        cdef int texture_height = box.height
         if x < 0 or y < 0 or x >= texture_width or y >= texture_height:
             return None
         width = min(width, texture_width - x)
         height = min(height, texture_height - y)
 
-        cdef uint32_t read_width = width
-        cdef uint32_t read_height = height
+        # find the same area in the texture:
+        box.x = x
+        box.y = y
+        box.width = width
+        box.height = height
+        wlr_box_transform(&box, &box, wlr_output_transform_invert(transform), texture_width, texture_height)
+
+        cdef uint32_t read_width = box.width
+        cdef uint32_t read_height = box.height
         cdef uint32_t stride = read_width * 4
-        cdef uint32_t texture_size = stride * height
+        cdef uint32_t texture_size = stride * read_height
         cdef MemBuf texture_buffer = getbuf(texture_size, 0)
         if debug:
-            log("%s.capture_pixels: %i,%i %dx%d (%d bytes)", self, x, y, read_width, read_height, texture_size)
+            log("%s.capture_pixels: %i,%i %dx%d (%d bytes)", self, box.x, box.y, read_width, read_height, texture_size)
 
         cdef uint32_t read_format = wlr_texture_preferred_read_format(texture)
         cdef str pixel_format = get_capture_pixel_format(
@@ -524,9 +586,9 @@ cdef class WaylandSurface(ListenerObject):
         memset(<void *> &opts.src_box, 0, sizeof(wlr_box))
         cdef int *iptr
         iptr = <int*> &opts.src_box.x
-        iptr[0] = x
+        iptr[0] = box.x
         iptr = <int*> &opts.src_box.y
-        iptr[0] = y
+        iptr[0] = box.y
         iptr = <int*> &opts.src_box.width
         iptr[0] = read_width
         iptr = <int*> &opts.src_box.height
@@ -536,5 +598,8 @@ cdef class WaylandSurface(ListenerObject):
             log.error("Error: failed to read texture pixels for %s", self)
             return None
 
+        if transform != WL_OUTPUT_TRANSFORM_NORMAL:
+            texture_buffer = transform_pixels(<const uint32_t *> texture_buffer.get_mem(),
+                                              read_width, read_height, transform)
         pixels = memoryview(texture_buffer)
-        return ImageWrapper(0, 0, read_width, read_height, (pixels,), pixel_format, 32, stride)
+        return ImageWrapper(0, 0, width, height, (pixels,), pixel_format, 32, width * 4)
