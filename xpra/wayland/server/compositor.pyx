@@ -27,6 +27,7 @@ from xpra.wayland.server.display cimport Display
 from xpra.wayland.server.output cimport Output
 from xpra.wayland.server.events cimport ListenerObject
 from xpra.wayland.server.wayland_surface import surfaces
+from xpra.wayland.server.wayland_surface cimport get_window_size
 
 
 # Import definitions from .pxd file
@@ -585,7 +586,7 @@ cdef class WaylandCompositor(ListenerObject):
 
         title = toplevel.title.decode("utf8") if (toplevel and toplevel.title) else ""
         app_id = toplevel.app_id.decode("utf8") if (toplevel and toplevel.app_id) else ""
-        size = (xdg_surf.geometry.width, xdg_surf.geometry.height)
+        size = get_window_size(&xdg_surf.geometry)
         log("new surface: wlr_xdg_surface=%#x, size=%s", <uintptr_t> xdg_surf, size)
         log(" configured=%s, initialized=%s, initial_commit=%i", bool(xdg_surf.configured), bool(xdg_surf.initialized), bool(xdg_surf.initial_commit))
         # Pass the Surface instance so consumers can connect per-surface signals.
@@ -602,7 +603,7 @@ cdef class WaylandCompositor(ListenerObject):
         cdef Popup popup_surface = Popup()
         popup_surface.content_type_manager = self.content_type_manager
         popup_surface.attach(parent, popup)
-        size = (popup.base.geometry.width, popup.base.geometry.height)
+        size = get_window_size(&popup.base.geometry)
         position = popup_surface.get_position()
         log("new popup: popup=%#x, parent=%s, position=%s, size=%s",
             <uintptr_t> popup, parent, position, size)

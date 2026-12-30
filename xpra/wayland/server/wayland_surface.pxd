@@ -18,6 +18,9 @@ cdef tuple get_clipped_region(pixman_region32_t *region,
                               int x, int y, int width, int height)
 
 
+cdef tuple get_window_size(wlr_box *geom)
+
+
 cdef class WaylandSurface(ListenerObject):
     """Base class for any wlroots surface-bearing role wrapper.
 

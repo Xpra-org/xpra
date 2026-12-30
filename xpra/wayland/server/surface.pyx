@@ -11,7 +11,7 @@ from xpra.constants import MoveResize
 
 from libc.stdint cimport uintptr_t, uint32_t, int32_t
 
-from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_clipped_region
+from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_clipped_region, get_window_size
 from xpra.wayland.server.subsurface cimport add_subsurface, collect_subsurfaces, capture_new_subsurfaces
 # `surfaces` is the shared registry (Python dict) defined in wayland_surface.pyx
 from xpra.wayland.server.wayland_surface import surfaces
@@ -226,11 +226,10 @@ cdef class Surface(WaylandSurface):
 
     cdef void map(self) noexcept:
         toplevel = self.wlr_xdg_surface.toplevel
-        geometry = &self.wlr_xdg_surface.geometry
         self.register_toplevel_handlers()
         title = toplevel.title.decode("utf8") if (toplevel and toplevel.title) else ""
         app_id = toplevel.app_id.decode("utf8") if (toplevel and toplevel.app_id) else ""
-        size = (geometry.width, geometry.height)
+        size = get_window_size(&self.wlr_xdg_surface.geometry)
         if debug:
             log("XDG surface MAPPED: %r, size=%s", title, size)
         self._emit("map", self.wid, title, app_id, size)
@@ -325,9 +324,9 @@ cdef class Surface(WaylandSurface):
         if xdg_surface == NULL or self.wlr_surface == NULL:
             return ()
         cdef wlr_box *geometry = &xdg_surface.geometry
+        width, height = get_window_size(geometry)
         return get_clipped_region(&self.wlr_surface.opaque_region,
-                                  geometry.x, geometry.y,
-                                  geometry.width, geometry.height)
+                                  geometry.x, geometry.y, width, height)
 
     cdef void request_show_window_menu(self, uint32_t serial, int32_t x, int32_t y) noexcept:
         # Client asked the compositor to pop up a window-management context
@@ -376,7 +375,7 @@ cdef class Surface(WaylandSurface):
             else:
                 self.apply_decoration_mode()
 
-        size = (xdg_surface.geometry.width, xdg_surface.geometry.height)
+        size = get_window_size(&xdg_surface.geometry)
         wlr_surf = xdg_surface.surface
         rects = []
         if wlr_surf.mapped:

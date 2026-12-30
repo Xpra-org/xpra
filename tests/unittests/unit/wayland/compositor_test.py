@@ -612,6 +612,38 @@ class CompositorTest(unittest.TestCase):
         self.compositor.process_events()
         self.assertFalse(surface.is_scaled())
 
+    def test_window_size_limit(self):
+        # `wp_viewport` can request any size
+        # pylint: disable=import-outside-toplevel
+        from xpra.wayland.server.wayland_surface import MAX_SURFACE_SIZE
+        huge = 2**31 - 1
+        popups = []
+        self.compositor.connect("new-popup", lambda _parent_wid, popup, *_args: popups.append(popup))
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        p = client.popup(t)
+        client.flush()
+        client.map(p, 30, 20)
+        surface = self.surfaces[0]
+        window_commits = self.record(surface, "commit")
+        popup_commits = self.record(popups[0], "commit")
+        sub = client.subsurface(t.surface, 5, 6, 16, 8)
+        client.request(sub.subsurface, 5)
+        for s in (sub.surface, p.surface, t.surface):
+            viewport = client.request(client.globals["wp_viewporter"], 1, "nu", s)
+            client.request(viewport, 2, "ii", huge, 100)
+            client.commit(s)
+        client.flush()
+        size = (MAX_SURFACE_SIZE, 100)
+        self.assertEqual(popup_commits[-1][3:5], (size, ((0, 0) + size, )))
+        # the window includes the subsurface, which is 6 pixels lower:
+        window_size = (MAX_SURFACE_SIZE, 106)
+        self.assertEqual(window_commits[-1][2:4], (window_size, ((0, 0) + window_size, )))
+        self.assertEqual([info[3:] for info in window_commits[-1][4]], [size + (16, 8)])
+        self.assertEqual(surface.get_size(), size)
+
     def test_output_size_limit(self):
         # the output has a buffer, so its size has to be limited, ie: 4GB for 32767x32767
         output = self.outputs[0]

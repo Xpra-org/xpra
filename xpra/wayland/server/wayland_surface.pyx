@@ -14,6 +14,8 @@ from xpra.codecs.image import ImageWrapper
 from xpra.codecs.dmabuf.image import DMABufImageWrapper
 from xpra.util.colourspace import SRGB
 from xpra.common import CONTENT_TYPE_PICTURE, CONTENT_TYPE_VIDEO
+from xpra.codecs.constants import MAX_IMAGE_DIMENSION
+from xpra.constants import MAX_WINDOW_SIZE
 from xpra.wayland.server.colourspace import get_colourspace as parse_colourspace
 
 from libc.string cimport memset
@@ -42,6 +44,9 @@ from xpra.wayland.server.wlroots cimport (
 
 log = Logger("wayland")
 cdef bint debug = log.is_debug_enabled()
+
+# the clients refuse the updates which are bigger than `MAX_IMAGE_DIMENSION`:
+MAX_SURFACE_SIZE: int = min(MAX_WINDOW_SIZE, MAX_IMAGE_DIMENSION)
 
 WAYLAND_CONTENT_TYPES = {
     WP_CONTENT_TYPE_V1_TYPE_PHOTO: "photo",
@@ -134,6 +139,11 @@ cdef unsigned long next_wid() noexcept:
     global _wid_counter
     _wid_counter += 1
     return _wid_counter
+
+
+cdef tuple get_window_size(wlr_box *geom):
+    """ applications can request any size, ie: using `wp_viewport` """
+    return min(geom.width, MAX_SURFACE_SIZE), min(geom.height, MAX_SURFACE_SIZE)
 
 
 cdef bint read_texture_pixels(wlr_texture *texture, wlr_buffer *source,
@@ -321,7 +331,8 @@ cdef class WaylandSurface(ListenerObject):
     cdef tuple get_surface_size(self):
         if self.wlr_surface == NULL:
             return 0, 0
-        return self.wlr_surface.current.width, self.wlr_surface.current.height
+        return (min(self.wlr_surface.current.width, MAX_SURFACE_SIZE),
+                min(self.wlr_surface.current.height, MAX_SURFACE_SIZE))
 
     def get_size(self) -> tuple[int, int]:
         return self.get_surface_size()
@@ -376,11 +387,12 @@ cdef class WaylandSurface(ListenerObject):
         """
         x, y, w, h = self.get_buffer_source_geometry_for_surface_rect(geom.x, geom.y, geom.width, geom.height)
         # wlroots does not damage the surface when only its geometry changes:
-        area = (x, y, w, h, geom.width, geom.height)
+        size = get_window_size(geom)
+        area = (x, y, w, h) + size
         if area == self.captured:
             rects = get_clipped_region(&self.wlr_surface.buffer_damage, x, y, w, h)
         else:
-            rects = ((0, 0, geom.width, geom.height), )
+            rects = ((0, 0) + size, )
         if not rects:
             return None, ()
         self.captured = ()

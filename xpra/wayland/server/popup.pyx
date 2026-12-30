@@ -8,7 +8,7 @@
 from libc.stdint cimport uintptr_t
 
 from xpra.log import Logger
-from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_clipped_region
+from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_clipped_region, get_window_size
 from xpra.wayland.server.subsurface cimport add_subsurface, update_subsurfaces
 from xpra.wayland.server.wlroots cimport (
     wl_listener, wlr_box,
@@ -67,9 +67,9 @@ cdef class Popup(WaylandSurface):
         if self.wlr_xdg_surface == NULL or self.wlr_surface == NULL:
             return ()
         cdef wlr_box *geometry = &self.wlr_xdg_surface.geometry
+        width, height = get_window_size(geometry)
         return get_clipped_region(&self.wlr_surface.opaque_region,
-                                  geometry.x, geometry.y,
-                                  geometry.width, geometry.height)
+                                  geometry.x, geometry.y, width, height)
 
     def resize(self, width: int, height: int) -> None:
         log("%s.resize(%i, %i): popup size is controlled by the Wayland client",
@@ -121,15 +121,13 @@ cdef class Popup(WaylandSurface):
             log.error("Error: unknown popup listener slot %i", slot)
 
     cdef void map(self) noexcept:
-        cdef int width = 0
-        cdef int height = 0
+        size = (0, 0)
         if self.wlr_xdg_surface != NULL:
             self.x, self.y = self.position()
-            width = self.wlr_xdg_surface.geometry.width
-            height = self.wlr_xdg_surface.geometry.height
+            size = get_window_size(&self.wlr_xdg_surface.geometry)
         log("XDG popup MAPPED: wid=%i parent=%i position=%s size=%s",
-            self.wid, getattr(self.parent, "wid", 0), (self.x, self.y), (width, height))
-        self._emit("map", self.wid, (self.x, self.y), (width, height))
+            self.wid, getattr(self.parent, "wid", 0), (self.x, self.y), size)
+        self._emit("map", self.wid, (self.x, self.y), size)
 
     cdef void unmap(self) noexcept:
         self.update_source_format(NULL)
@@ -143,8 +141,7 @@ cdef class Popup(WaylandSurface):
         if self.wlr_xdg_surface.initialized and not self.wlr_xdg_surface.configured:
             wlr_xdg_surface_schedule_configure(self.wlr_xdg_surface)
         self.x, self.y = self.position()
-        cdef int width = self.wlr_xdg_surface.geometry.width
-        cdef int height = self.wlr_xdg_surface.geometry.height
+        size = get_window_size(&self.wlr_xdg_surface.geometry)
         image = None
         rects = ()
         if self.wlr_surface.mapped:
@@ -152,7 +149,7 @@ cdef class Popup(WaylandSurface):
         else:
             self.update_source_format(NULL)
         self._emit("commit", self.wid, bool(self.wlr_surface.mapped),
-                   (self.x, self.y), (width, height), rects)
+                   (self.x, self.y), size, rects)
         if image is not None:
             self._emit("surface-image", self.wid, image)
         update_subsurfaces(self)
