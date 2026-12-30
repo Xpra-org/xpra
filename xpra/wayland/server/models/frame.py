@@ -54,6 +54,10 @@ def get_image_area(image: ImageWrapper, w: int, h: int, x: int, y: int, width: i
     return area
 
 
+def transparent_image(x: int, y: int, width: int, height: int) -> ImageWrapper:
+    return ImageWrapper(x, y, width, height, (bytes(width * height * 4), ), "BGRA", 32, width * 4)
+
+
 class FrameCallbackModel(WindowModelStub):
     """
     Answers the wayland frame callbacks of a single surface.

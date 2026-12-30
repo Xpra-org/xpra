@@ -474,7 +474,7 @@ class CompositorTest(unittest.TestCase):
             client.commit(p.surface)
             client.flush()
             size, rects = commits[-1][-2:]
-            return size, rects, tuple((image.get_width(), image.get_height()) for _wid, image in images)
+            return size, rects, tuple((image.get_width(), image.get_height()) for _wid, image, _area in images)
 
         def damage(*rect) -> None:
             client.request(p.surface, 2, "iiii", *rect)
@@ -868,6 +868,32 @@ class CompositorTest(unittest.TestCase):
         client.map(t, 64, 48)
         self.assertEqual((commits[-1][2], len(images)), ((40, 30), 1))
         self.assertEqual(tuple(commits[-1][3]), ((0, 0, 40, 30), ))
+
+    def test_window_geometry_includes_subsurfaces(self):
+        # without a geometry, the window includes all its subsurfaces, so it can be larger than its surface
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t, 64, 48)
+        surface = self.surfaces[0]
+        commits = self.record(surface, "commit")
+        images = self.record(surface, "surface-image")
+        # a title bar, and something on the right hand side:
+        for x, y, w, h in ((0, -10, 64, 10), (60, 20, 24, 16)):
+            client.subsurface(t.surface, x, y, w, h)
+        client.draw(t.surface, 64, 48)
+        client.flush()
+        self.assertEqual(commits[-1][2], (84, 58))
+        self.assertEqual(tuple(commits[-1][3]), ((0, 0, 84, 58), ))
+        _wid, image, area = images[-1]
+        self.assertEqual(area, (0, 10, 64, 48))
+        self.assertEqual((image.get_target_x(), image.get_target_y(), image.get_width(), image.get_height()), area)
+        # the damage uses the coordinates of the window:
+        client.request(t.surface, 1, "uii", client.buffer(64, 48), 0, 0)
+        client.request(t.surface, 2, "iiii", 5, 6, 7, 8)
+        client.commit(t.surface)
+        client.flush()
+        self.assertEqual(tuple(commits[-1][3]), ((5, 16, 7, 8), ))
 
     def test_clipboard_after_cleanup(self):
         # the clipboard's own sources are freed with the compositor

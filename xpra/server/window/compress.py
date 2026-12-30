@@ -2228,6 +2228,15 @@ class WindowSource(WindowIconSource):
             log("process_damage_region: dropped, invalid dimensions %ix%i", w, h)
             return
 
+        def process_areas(areas: Sequence[rectangle]) -> None:
+            for i, area in enumerate(areas):
+                encoding = self.get_split_encoding(area.width, area.height, options, coding)
+                if image_area and coding != "mmap" and not image_area.intersects_rect(area):
+                    # the image does not cover this area, it is transparent:
+                    encoding = self.get_transparent_encoding(area.width, area.height, options, encoding)
+                self.process_damage_region(damage_time, area.x, area.y, area.width, area.height,
+                                           encoding, options, flush=flush + len(areas) - 1 - i)
+
         def split(image_w: int, image_h: int) -> None:
             areas = self.split_area(x, y, w, h, image_w, image_h)
             log("process_damage_region: splitting %ix%i update into %s", w, h, areas)
@@ -2235,10 +2244,17 @@ class WindowSource(WindowIconSource):
                 # ie: more than 8192 pixels scaled down to just one
                 log("process_damage_region: dropped, cannot split %ix%i image", image_w, image_h)
                 return
-            for i, area in enumerate(areas):
-                encoding = self.get_split_encoding(area.width, area.height, options, coding)
-                self.process_damage_region(damage_time, area.x, area.y, area.width, area.height,
-                                           encoding, options, flush=flush + len(areas) - 1 - i)
+            process_areas(areas)
+
+        image_area = None
+        if area := self.window.get("image-area", ()):
+            # ie: the window can include subsurfaces which are outside its image
+            image_area = rectangle(*area)
+            uncovered = rectangle(x, y, w, h).subtract_rect(image_area)
+            if covered := image_area.intersection(x, y, w, h):
+                if uncovered:
+                    process_areas((*uncovered, covered))
+                    return
         if self.is_too_big(w, h):
             split(w, h)
             return

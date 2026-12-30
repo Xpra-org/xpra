@@ -143,15 +143,16 @@ cdef class Popup(WaylandSurface):
         self.x, self.y = self.position()
         size = get_window_size(&self.wlr_xdg_surface.geometry)
         image = None
+        area = ()
         rects = ()
         if self.wlr_surface.mapped:
-            image, rects = self.capture_window(&self.wlr_xdg_surface.geometry)
+            image, area, rects = self.capture_window(&self.wlr_xdg_surface.geometry)
         else:
             self.update_source_format(NULL)
         self._emit("commit", self.wid, bool(self.wlr_surface.mapped),
                    (self.x, self.y), size, rects)
         if image is not None:
-            self._emit("surface-image", self.wid, image)
+            self._emit("surface-image", self.wid, image, area)
         update_subsurfaces(self)
 
     cdef void reposition(self) noexcept:

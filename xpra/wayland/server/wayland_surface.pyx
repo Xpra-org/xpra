@@ -383,25 +383,41 @@ cdef class WaylandSurface(ListenerObject):
     cdef tuple capture_window(self, wlr_box *geom):
         """
         Capture the area which is shown by a toplevel or a popup: its geometry, without the shadows.
-        Returns the new image and the areas which have changed, if any.
+        Returns the new image, the area of the window it covers and the areas which have changed, if any.
         """
-        x, y, w, h = self.get_buffer_source_geometry_for_surface_rect(geom.x, geom.y, geom.width, geom.height)
-        # wlroots does not damage the surface when only its geometry changes:
         size = get_window_size(geom)
-        area = (x, y, w, h) + size
-        if area == self.captured:
+        # the geometry can be larger than the surface: it can include the subsurfaces
+        wx = max(0, -geom.x)
+        wy = max(0, -geom.y)
+        ww = min(size[0], self.wlr_surface.current.width - geom.x) - wx
+        wh = min(size[1], self.wlr_surface.current.height - geom.y) - wy
+        if ww <= 0 or wh <= 0:
+            # nothing to capture, ie: when only showing subsurfaces
+            self.captured = ()
+            return None, (), ()
+        window_area = (wx, wy, ww, wh)
+        x, y, w, h = self.get_buffer_source_geometry_for_surface_rect(geom.x + wx, geom.y + wy, ww, wh)
+        # wlroots does not damage the surface when only its geometry changes:
+        captured = (x, y, w, h) + window_area + size
+        if captured == self.captured:
             rects = get_clipped_region(&self.wlr_surface.buffer_damage, x, y, w, h)
+            if (w, h) == (ww, wh):
+                rects = tuple((rx + wx, ry + wy, rw, rh) for rx, ry, rw, rh in rects)
+            elif rects:
+                # the damage uses the scale of the buffer
+                rects = (window_area, )
         else:
             rects = ((0, 0) + size, )
         if not rects:
-            return None, ()
+            return None, (), ()
         self.captured = ()
-        # nothing to capture if the geometry is outside the buffer, ie: when only showing subsurfaces
         image = self.capture_pixels(x, y, w, h) if w > 0 and h > 0 else None
         if image is None:
-            return None, ()
-        self.captured = area
-        return image, rects
+            return None, (), ()
+        image.set_target_x(wx)
+        image.set_target_y(wy)
+        self.captured = captured
+        return image, window_area, rects
 
     def capture_pixels(self, int x=-1, int y=-1, int width=0, int height=0):
         """Copy the current buffer's pixels out as an ImageWrapper.

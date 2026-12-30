@@ -7,7 +7,7 @@ from typing import Any
 
 from xpra.util.gobject import one_arg_signal
 from xpra.codecs.image import ImageWrapper
-from xpra.wayland.server.models.frame import FrameCallbackModel, get_image_area
+from xpra.wayland.server.models.frame import FrameCallbackModel, get_image_area, transparent_image
 from xpra.os_util import gi_import
 from xpra.log import Logger
 
@@ -71,6 +71,11 @@ class Window(FrameCallbackModel):
             GObject.TYPE_BOOLEAN,
             "Is the size of the image different from the size of the window", "",
             False,
+            GObject.ParamFlags.READABLE,
+        ),
+        "image-area": (
+            GObject.TYPE_PYOBJECT,
+            "The area of the window covered by the image, the rest is transparent", "",
             GObject.ParamFlags.READABLE,
         ),
         "opaque-region": (
@@ -192,7 +197,7 @@ class Window(FrameCallbackModel):
     # `has-alpha` is the capability the client creates its visual and backing from,
     # so it must not follow the buffers: a surface can commit an opaque one and still
     # gain a translucent subsurface later, which the client paints into that backing
-    _internal_property_names = ["frame-has-alpha", "frame-scaled"]
+    _internal_property_names = ["frame-has-alpha", "frame-scaled", "image-area"]
     _MODELTYPE = "Wayland"
 
     def __init__(self, props: dict[str, Any]):
@@ -221,16 +226,31 @@ class Window(FrameCallbackModel):
         self.cancel_empty_ack_timer()
         self.managed_disconnect()
 
-    def get_image(self, x: int, y: int, width: int, height: int) -> ImageWrapper:
+    def get_image(self, x: int, y: int, width: int, height: int) -> ImageWrapper | None:
         image = self._gproperties["image"]
         w, h = self._gproperties["geometry"][2:4]
         if x >= w or y >= h:
             raise ValueError("invalid position %ix%i for window of size %ix%i" % (x, y, w, h))
-        if x == 0 and y == 0 and width == w and height == h:
+        if image is None:
+            return None
+        # the image may only cover part of the window:
+        ax, ay, aw, ah = self._gproperties.get("image-area") or (0, 0, w, h)
+        x2 = min(x + width, w)
+        y2 = min(y + height, h)
+        ix = max(x, ax)
+        iy = max(y, ay)
+        iw = min(x2, ax + aw) - ix
+        ih = min(y2, ay + ah) - iy
+        if iw <= 0 or ih <= 0:
+            return transparent_image(x, y, x2 - x, y2 - y)
+        if (ix, iy, iw, ih) == (ax, ay, aw, ah):
             return image
         if self._gproperties.get("frame-scaled", False):
-            return get_image_area(image, w, h, x, y, width, height)
-        return image.get_sub_image(x, y, min(width, w - x), min(height, h - y))
+            area = get_image_area(image, aw, ah, ix - ax, iy - ay, iw, ih)
+            area.set_target_x(ix)
+            area.set_target_y(iy)
+            return area
+        return image.get_sub_image(ix - ax, iy - ay, iw, ih)
 
     def get_dimensions(self) -> tuple[int, int]:
         # just extracts the size from the geometry:

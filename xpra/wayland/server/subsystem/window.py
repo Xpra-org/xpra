@@ -200,14 +200,14 @@ class WaylandWindowServer(WindowServer):
         for ss in get_sources_by_type(self.server, WindowsConnection):
             ss.raise_window(wid, window)
 
-    def surface_image(self, wid: int, image: ImageWrapper) -> None:
+    def surface_image(self, wid: int, image: ImageWrapper, area: tuple[int, int, int, int]) -> None:
         window = self.get_window(wid)
         if not window:
             if wid in self.pending_popups:
                 return
             log.warn("Warning: cannot update window %i: not found!", wid)
             return
-        log("new surface image for window %i: %s", wid, image)
+        log("new surface image for window %i: %s, area=%s", wid, image, area)
         # Do not free the image while window compression threads may still reference it.
         image.free = noop
         # The buffer the client has committed tells us whether these pixels really have
@@ -217,6 +217,7 @@ class WaylandWindowServer(WindowServer):
         # It has to be published before the image, so that the encoding selection is
         # already up to date when the `commit` which follows this signal becomes damage:
         window._updateprop("frame-has-alpha", "A" in image.get_pixel_format())
+        window._updateprop("image-area", area)
         window._updateprop("image", image)
 
     def map(self, wid: int, title: str, app_id: str, size: tuple[int, int]) -> None:

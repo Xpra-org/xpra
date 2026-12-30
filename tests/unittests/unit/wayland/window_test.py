@@ -13,6 +13,7 @@ from xpra.common import is_covered_by_opaque_region
 from xpra.constants import MAX_WINDOW_SIZE
 from xpra.util.objects import typedict
 from xpra.net.common import Packet
+from xpra.codecs.image import ImageWrapper
 # `load_window_server_class` restores `sys.modules` wholesale, which drops every
 # module imported inside it - including `gi.repository.GObject`, which cannot be
 # imported a second time. So anything needing it has to be imported before that:
@@ -442,15 +443,42 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
             image = Mock()
             image.get_pixel_format.return_value = pixel_format
 
-            WaylandWindowServer.surface_image(server, 7, image)
+            WaylandWindowServer.surface_image(server, 7, image, (0, 0, 10, 10))
 
             # `has-alpha` is the capability the client's backing is built from and must
             # not follow the buffers, and the frame value has to be published before the
             # image, so the encoding selection is current when the `commit` becomes damage:
             self.assertEqual(window._updateprop.call_args_list, [
                 (("frame-has-alpha", has_alpha), ),
+                (("image-area", (0, 0, 10, 10)), ),
                 (("image", image), ),
             ], f"unexpected properties published for a {pixel_format!r} buffer")
+
+    def test_window_partial_image(self):
+        # the window includes subsurfaces, its own image starts at 4,3
+        def pixels(size: int) -> bytes:
+            return bytes(range(1, size * 4 + 1))
+        for scaled in (False, True):
+            # the scaled image has one pixel for every 2x2 area
+            iw, ih = (2, 1) if scaled else (4, 2)
+            image = ImageWrapper(4, 3, iw, ih, (pixels(iw * ih), ), "BGRX", 24, iw * 4)
+            window = Window({"geometry": (0, 0, 10, 8), "image": image, "image-area": (4, 3, 4, 2), "frame-scaled": scaled})
+
+            def check(area: tuple, *expected):
+                img = window.get_image(*area)
+                self.assertEqual((img.get_target_x(), img.get_target_y(), img.get_width(), img.get_height()), expected)
+                return img
+            self.assertIs(check((4, 3, 4, 2), 4, 3, iw, ih), image)
+            self.assertIs(check((0, 0, 10, 8), 4, 3, iw, ih), image)
+            part = check((6, 3, 2, 2), 6, 3, iw // 2, ih)
+            self.assertEqual(bytes(part.get_pixels())[:4], pixels(iw * ih)[iw * 2:iw * 2 + 4])
+            blank = check((0, 0, 10, 3), 0, 0, 10, 3)
+            self.assertEqual((blank.get_pixel_format(), bytes(blank.get_pixels())), ("BGRA", bytes(10 * 3 * 4)))
+            # clipped to the window:
+            check((8, 0, 10, 20), 8, 0, 2, 8)
+            # unchanged:
+            self.assertEqual((image.get_target_x(), image.get_target_y()), (4, 3))
+        self.assertIsNone(Window({"geometry": (0, 0, 10, 8), "image": None}).get_image(0, 0, 10, 8))
 
     def test_subsurface_alpha_is_its_own_buffer_and_not_the_parent(self):
         # a translucent parent with an opaque video plane in a subsurface

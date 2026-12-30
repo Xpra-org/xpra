@@ -426,7 +426,7 @@ class CompressTest(unittest.TestCase):
         source = self.make_source()
         window = source.window = Mock()
         window.is_managed.return_value = True
-        window.get.return_value = False
+        window.get = {}.get
         window.get_image.side_effect = self.fake_image
         source.wid = 1
         source._sequence = 0
@@ -454,10 +454,46 @@ class CompressTest(unittest.TestCase):
         # small updates of large windows do not need it:
         self.assertEqual(update(20000, 200, 19000, 0, 100, 100), ((19000, 0, 100, 100), ))
 
+    def test_partial_images(self) -> None:
+        # the image does not cover the areas of the window which only show subsurfaces
+        source = self.make_source()
+        window = source.window = Mock()
+        window.is_managed.return_value = True
+        window.get = {"image-area": (40, 30, 300, 200)}.get
+        window.get_image.side_effect = self.fake_image
+        source.wid = 1
+        source._sequence = 0
+        source.is_cancelled = lambda _sequence=0: False
+        source.painted = lambda *_args: None
+        source.image_filter = Mock(process_image=lambda image, callback: callback(image))
+        source.may_update_window_dimensions = lambda: (380, 260)
+        source.get_transparent_encoding = lambda *_args: "png"
+
+        def update(*area, encoding="jpeg") -> tuple:
+            source.process_damage_image = Mock()
+            window.get_image.reset_mock()
+            with patch.object(compress, "check_main_thread"):
+                source.process_damage_region(0, *area, encoding, {})
+            calls = [call.args for call in source.process_damage_image.call_args_list]
+            # the client only updates its window once it has everything:
+            self.assertEqual([args[6] for args in calls], list(reversed(range(len(calls)))))
+            for args in calls:
+                self.assertNotIn("scaled-damage-size", args[5])
+            return tuple(call.args + (args[3], ) for call, args in zip(window.get_image.call_args_list, calls))
+        image_only = ((140, 130, 50, 50, "jpeg"), )
+        self.assertEqual(update(140, 130, 50, 50), image_only)
+        self.assertEqual(update(40, 30, 300, 200), ((40, 30, 300, 200, "jpeg"), ))
+        self.assertEqual(update(0, 0, 380, 260), (
+            (0, 0, 380, 30, "png"), (0, 30, 40, 200, "png"), (340, 30, 40, 200, "png"), (0, 230, 380, 30, "png"),
+            (40, 30, 300, 200, "jpeg"),
+        ))
+        self.assertEqual(update(30, 40, 20, 10), ((30, 40, 10, 10, "png"), (40, 40, 10, 10, "jpeg")))
+        self.assertEqual({encoding for *_, encoding in update(0, 0, 380, 260, encoding="mmap")}, {"mmap"})
+
     def test_large_scaled_updates_are_split(self) -> None:
         source = self.make_source()
         source.window = Mock()
-        source.window.get.return_value = True
+        source.window.get = {"frame-scaled": True}.get
         source.wid = 1
         source.is_cancelled = lambda _sequence=0: False
         source.painted = lambda *_args: None

@@ -379,9 +379,9 @@ cdef class Surface(WaylandSurface):
         wlr_surf = xdg_surface.surface
         rects = []
         if wlr_surf.mapped:
-            image, rects = self.capture_window(&xdg_surface.geometry)
+            image, area, rects = self.capture_window(&xdg_surface.geometry)
             if image is not None:
-                self._emit("surface-image", self.wid, image)
+                self._emit("surface-image", self.wid, image, area)
         else:
             self.update_source_format(NULL)
 
