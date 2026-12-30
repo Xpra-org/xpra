@@ -21,6 +21,7 @@ cdef class Subsurface(WaylandSurface):
 
     cdef void attach(self, WaylandSurface parent, wlr_subsurface *subsurface)
     cdef void dispatch(self, wl_listener *listener, void *data) noexcept
+    cdef void unmap(self) noexcept
     cdef void commit(self) noexcept
     cdef void capture(self)
     cdef void destroy(self) noexcept

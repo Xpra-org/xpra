@@ -5,7 +5,7 @@
 
 from socket import gethostname
 from typing import Final
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from xpra.codecs.image import ImageWrapper
 from xpra.common import noop
@@ -16,6 +16,7 @@ from xpra.server.common import get_sources_by_type
 from xpra.server.source.window import WindowsConnection
 from xpra.server.subsystem.window import WindowServer, check_geometry
 from xpra.util.objects import typedict
+from xpra.util.rectangle import rectangle
 from xpra.wayland.server.models.subsurface_window import SubsurfaceWindow
 from xpra.wayland.server.models.window import Window
 from xpra.wayland.server.popup import Popup
@@ -37,7 +38,7 @@ PER_SURFACE_EVENTS: Final[Sequence[str]] = (
     "new-subsurface", "update-subsurfaces",
 )
 PER_SUBSURFACE_EVENTS: Final[Sequence[str]] = (
-    "destroy", "subsurface-image", "subsurface-empty-commit",
+    "destroy", "subsurface-image", "subsurface-empty-commit", "subsurface-unmap",
     "new-subsurface",
 )
 
@@ -312,6 +313,8 @@ class WaylandWindowServer(WindowServer):
             self.refresh_window_area(window, x, y, w, h, options=options)
 
     def update_subsurfaces(self, wid: int, subsurfaces: list[tuple[int, int, int, int, int, int, int]]) -> None:
+        previous = {sub_wid: info[1:5] for sub_wid, info in self.subsurface_info.items() if info[0] == wid}
+        current = {info[0]: tuple(info[1:5]) for info in subsurfaces}
         for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h in subsurfaces:
             # keep them in stacking order:
             self.subsurface_info.pop(sub_wid, None)
@@ -324,6 +327,31 @@ class WaylandWindowServer(WindowServer):
                     sub_ws.update_geometry(wid, sx, sy, logical_w, logical_h, native_w, native_h)
         for ss in self.window_sources():
             ss.stack_subsurfaces(tuple(self.subsurface_info))
+        # moving or re-ordering the subsurfaces does not damage anything:
+        old_order = (sub_wid for sub_wid in previous if sub_wid in current)
+        new_order = (sub_wid for sub_wid in current if sub_wid in previous)
+        areas = set()
+        for sub_wid, new_wid in zip(old_order, new_order):
+            if sub_wid != new_wid or previous[sub_wid] != current[sub_wid]:
+                areas.update((previous[sub_wid], current[sub_wid]))
+        self.repaint_areas(wid, areas)
+
+    def repaint_areas(self, wid: int, areas: Iterable[tuple[int, int, int, int]]) -> None:
+        """ send these areas of the window again, and the subsurfaces found above them """
+        window = self.get_window(wid)
+        if not window:
+            return
+        visible = rectangle(0, 0, *window.get_dimensions())
+        for area in areas:
+            if rect := visible.intersection(*area):
+                self.refresh_window_area(window, rect.x, rect.y, rect.width, rect.height)
+
+    def subsurface_unmap(self, wid: int) -> None:
+        """ stop showing this subsurface, the application can show it again later """
+        if info := self.subsurface_info.pop(wid, None):
+            for ss in self.window_sources():
+                ss.cleanup_subsurface_source(wid)
+            self.repaint_areas(info[0], (info[1:5], ))
 
     def subsurface_image(self, wid: int, image: ImageWrapper,
                          logical_w: int, logical_h: int, native_w: int, native_h: int) -> None:
@@ -473,13 +501,10 @@ class WaylandWindowServer(WindowServer):
         # The wlroots xdg surface is being freed. Drop every server-side
         # surface reference before delayed focus or encoder callbacks can use it.
         self.subsurfaces.pop(wid, None)
-        if wid in self.subsurface_info:
-            self.subsurface_info.pop(wid, None)
-            if facade := self.subsurface_facades.pop(wid, None):
-                # drop the frame timeout: it holds a reference to the facade
-                facade.unmanage()
-            for ss in self.window_sources():
-                ss.cleanup_subsurface_source(wid)
+        self.subsurface_unmap(wid)
+        if facade := self.subsurface_facades.pop(wid, None):
+            # drop the frame timeout: it holds a reference to the facade
+            facade.unmanage()
         window = self.get_window(wid)
         if window is not None:
             if surface := window.get_property("surface"):

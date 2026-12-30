@@ -25,6 +25,7 @@ log = Logger("wayland")
 # Listener slots for Subsurface.
 cdef enum SubsurfaceListener:
     L_COMMIT
+    L_UNMAP
     L_DESTROY            # underlying wl_surface destroy
     L_SUB_DESTROY        # subsurface-role destroy (role unassigned but wl_surface may live on)
     L_NEW_SUBSURFACE
@@ -54,9 +55,10 @@ cdef class Subsurface(WaylandSurface):
         # path with a wl_surface pointer (e.g. nested subsurface lookups,
         # cursor tracking) can find this Subsurface uniformly.
         self.register()
-        # Listen for the underlying wl_surface's commit and destroy, and the
+        # Listen for the underlying wl_surface's commit, unmap and destroy, and the
         # subsurface-role destroy.
         self.add_listener(L_COMMIT, &subsurface.surface.events.commit)
+        self.add_listener(L_UNMAP, &subsurface.surface.events.unmap)
         self.add_listener(L_DESTROY, &subsurface.surface.events.destroy)
         self.add_listener(L_SUB_DESTROY, &subsurface.events.destroy)
         self.add_listener(L_NEW_SUBSURFACE, &subsurface.surface.events.new_subsurface)
@@ -65,12 +67,21 @@ cdef class Subsurface(WaylandSurface):
         cdef int slot = self.slot_of(listener)
         if slot == L_COMMIT:
             self.commit()
+        elif slot == L_UNMAP:
+            self.unmap()
         elif slot == L_DESTROY or slot == L_SUB_DESTROY:
             self.destroy()
         elif slot == L_NEW_SUBSURFACE:
             add_subsurface(self, <wlr_subsurface*> data)
         else:
             log.error("Error: unknown subsurface listener slot %i", slot)
+
+    cdef void unmap(self) noexcept:
+        # hidden by the application, or because one of its parents is:
+        # we need to capture it again if it is ever shown again
+        self.positioned = False
+        self.update_source_format(NULL)
+        self._emit("subsurface-unmap", self.wid)
 
     cdef void commit(self) noexcept:
         # Subsurface committed a new buffer / damage. Pull the pixels (the

@@ -582,6 +582,43 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         server = self.make_server(window)
         WaylandWindowServer.subsurface_empty_commit(server, 2)   # must not raise
 
+    def test_subsurface_changes_are_repainted(self):
+        window = Mock()
+        window.get_dimensions.return_value = (100, 80)
+        server = self.make_server(window)
+        source = Mock(subsurface_sources={})
+        server.window_sources.return_value = (source, )
+        server.repaint_areas = lambda *args: WaylandWindowServer.repaint_areas(server, *args)
+        server.subsurface_info[9] = (8, 0, 0, 5, 5, 5, 5)
+
+        def update(*subsurfaces) -> set:
+            server.refresh_window_area.reset_mock()
+            WaylandWindowServer.update_subsurfaces(server, 7, [info + info[-2:] for info in subsurfaces])
+            return {call.args[1:5] for call in server.refresh_window_area.call_args_list}
+        a, b, c = (2, 0, 0, 10, 10), (3, 5, 5, 10, 10), (4, 50, 50, 10, 10)
+        # new subsurfaces are sent once they have an image:
+        self.assertEqual(update(a, b, c), set())
+        self.assertEqual(update(a, b, c), set())
+        # moved:
+        self.assertEqual(update(a, b, (4, 60, 50, 10, 10)), {(50, 50, 10, 10), (60, 50, 10, 10)})
+        # partly, then completely outside the window:
+        self.assertEqual(update(a, b, (4, 95, -5, 10, 10)), {(60, 50, 10, 10), (95, 0, 5, 5)})
+        self.assertEqual(update(a, b, (4, 40000, 50, 10, 10)), {(95, 0, 5, 5)})
+        self.assertEqual(update(a, b, c), {(50, 50, 10, 10)})
+        # re-ordered:
+        self.assertEqual(update(b, a, c), {(0, 0, 10, 10), (5, 5, 10, 10)})
+        # hidden:
+        server.refresh_window_area.reset_mock()
+        WaylandWindowServer.subsurface_unmap(server, 2)
+        source.cleanup_subsurface_source.assert_called_once_with(2)
+        self.assertEqual([call.args[1:5] for call in server.refresh_window_area.call_args_list], [(0, 0, 10, 10)])
+        self.assertEqual(update(b, c), set())
+        self.assertEqual(set(server.subsurface_info), {3, 4, 9})
+        # the window may be gone already:
+        server.get_window.return_value = None
+        WaylandWindowServer.subsurface_unmap(server, 3)
+        WaylandWindowServer.subsurface_unmap(server, 3)
+
     def test_subsurface_damage_is_marked_before_it_can_be_sent(self):
         window = Mock()
         server = self.make_server(window)

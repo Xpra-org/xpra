@@ -410,6 +410,37 @@ class CompositorTest(unittest.TestCase):
         self.compositor.process_events()
         self.assertEqual(shown, {})
 
+    def test_hidden_subsurfaces(self):
+        shown = self.track_subsurfaces()
+        client = self.client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        parent = client.subsurface(t.surface, 5, 6, 16, 8)
+        child = client.subsurface(parent.surface, 1, 2, 4, 3)
+        client.commit(parent.surface)
+        client.commit(t.surface)
+        client.flush()
+        both = dict(shown)
+        self.assertEqual(len(both), 2)
+
+        def hide(surface: int) -> None:
+            client.request(surface, 1, "uii", 0, 0, 0)
+            client.commit(surface)
+
+        def commit() -> dict:
+            client.commit(t.surface)
+            client.flush()
+            return shown
+        # this also hides the child, which must be captured again even if it is not drawn again:
+        hide(parent.surface)
+        self.assertEqual(commit(), {})
+        client.draw(parent.surface, 16, 8)
+        self.assertEqual(commit(), both)
+        hide(child.surface)
+        client.commit(parent.surface)
+        self.assertEqual([info[1:] for info in commit().values()], [(5, 6, 16, 8)])
+
     def test_nested_subsurface_without_contents(self):
         # the application creates all its surfaces first, and only draws them later:
         shown = self.track_subsurfaces()
