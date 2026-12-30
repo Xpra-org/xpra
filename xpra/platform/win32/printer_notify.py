@@ -163,6 +163,7 @@ JOB_STATUS_STRING = {
 
 
 class SYSTEMTIME(ctypes.Structure):
+    __slots__ = ()
     _fields_ = (('wYear', wintypes.WORD),
                 ('wMonth', wintypes.WORD),
                 ('wDayOfWeek', wintypes.WORD),
@@ -182,6 +183,7 @@ class SYSTEMTIME(ctypes.Structure):
 
 # noinspection PyTypeChecker
 class PRINTER_NOTIFY_OPTIONS_TYPE(ctypes.Structure):
+    __slots__ = ()
     _fields_ = (('Type', wintypes.WORD),
                 ('Reserved0', wintypes.WORD),
                 ('Reserved1', wintypes.DWORD),
@@ -209,6 +211,7 @@ PPRINTER_NOTIFY_OPTIONS_TYPE = ctypes.POINTER(PRINTER_NOTIFY_OPTIONS_TYPE)
 
 
 class PRINTER_NOTIFY_OPTIONS(ctypes.Structure):
+    __slots__ = ()
     _fields_ = (('Version', wintypes.DWORD),
                 ('Flags', wintypes.DWORD),
                 ('Count', wintypes.DWORD),
@@ -238,8 +241,13 @@ PPRINTER_NOTIFY_OPTIONS = ctypes.POINTER(PRINTER_NOTIFY_OPTIONS)
 
 
 class PRINTER_NOTIFY_INFO_DATA(ctypes.Structure):
+    __slots__ = ()
+
     class _NOTIFY_DATA(ctypes.Union):
+        __slots__ = ()
+
         class _DATA(ctypes.Structure):
+            __slots__ = ()
             _fields_ = (('cbBuf', wintypes.DWORD),
                         ('pBuf', wintypes.LPVOID))
 
@@ -302,6 +310,7 @@ class PRINTER_NOTIFY_INFO_DATA(ctypes.Structure):
 
 
 class PRINTER_NOTIFY_INFO(ctypes.Structure):
+    __slots__ = ()
     _fields_ = (('Version', wintypes.DWORD),
                 ('Flags', wintypes.DWORD),
                 ('Count', wintypes.DWORD),

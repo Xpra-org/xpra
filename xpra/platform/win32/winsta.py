@@ -86,6 +86,7 @@ DACL_SECURITY_INFORMATION = 0x00000004
 
 
 class SECURITY_DESCRIPTOR(Structure):
+    __slots__ = ()
     _fields_ = [
         ("Revision", c_char),
         ("Sbz1", c_char),
@@ -98,6 +99,7 @@ class SECURITY_DESCRIPTOR(Structure):
 
 
 class SECURITY_ATTRIBUTES(Structure):
+    __slots__ = ()
     _fields_ = [
         ("nLength", DWORD),
         ("lpSecurityDescriptor", c_void_p),

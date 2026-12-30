@@ -30,6 +30,7 @@ WM_DWMCOMPOSITIONCHANGED = 0x031E
 
 
 class WTS_SESSION_INFOA(Structure):
+    __slots__ = ()
     _fields_ = [
         ("SessionId", DWORD),
         ("pWinStationName", LPSTR),
@@ -38,6 +39,7 @@ class WTS_SESSION_INFOA(Structure):
 
 
 class WTS_CLIENT_DISPLAY(Structure):
+    __slots__ = ()
     _fields_ = [
         ("HorizontalResolution", DWORD),
         ("VerticalResolution", DWORD),
@@ -51,6 +53,7 @@ DOMAIN_LENGTH = 17
 
 
 class WTSINFOEX_LEVEL1_A(Structure):
+    __slots__ = ()
     _fields_ = [
         ("SessionId", ULONG),
         ("SessionState", c_int),
@@ -73,12 +76,14 @@ class WTSINFOEX_LEVEL1_A(Structure):
 
 
 class WTSINFOEX_LEVEL_A(Union):
+    __slots__ = ()
     _fields_ = [
         ("WTSInfoExLevel1", WTSINFOEX_LEVEL1_A),
     ]
 
 
 class WTSINFOEXA(Structure):
+    __slots__ = ()
     _fields_ = [
         ("Level", DWORD),
         ("Data", WTSINFOEX_LEVEL_A),

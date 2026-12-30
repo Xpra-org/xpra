@@ -38,6 +38,7 @@ INVALID_HANDLE = HANDLE(INVALID_HANDLE_VALUE)
 
 
 class _inner_struct(Structure):
+    __slots__ = ()
     _fields_ = [
         ('Offset', DWORD),
         ('OffsetHigh', DWORD),
@@ -45,6 +46,7 @@ class _inner_struct(Structure):
 
 
 class _inner_union(Union):
+    __slots__ = ()
     _fields_ = [
         ('anon_struct', _inner_struct),
         ('Pointer', c_void_p),
@@ -52,6 +54,7 @@ class _inner_union(Union):
 
 
 class OVERLAPPED(Structure):
+    __slots__ = ()
     _fields_ = [
         ('Internal', POINTER(ULONG)),
         ('InternalHigh', POINTER(ULONG)),
@@ -96,6 +99,8 @@ GetTokenInformation = makefunc(advapi32.GetTokenInformation, [HANDLE, INT, LPVOI
 
 
 class SID_IDENTIFIER_AUTHORITY(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = [
         ('Value', BYTE * 6),
@@ -109,6 +114,8 @@ PSID_IDENTIFIER_AUTHORITY = POINTER(SID_IDENTIFIER_AUTHORITY)
 
 
 class SID(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = [
         ('Revision', BYTE),
@@ -130,6 +137,7 @@ PSID = POINTER(SID)
 
 
 class ACL(Structure):
+    __slots__ = ()
     _fields_ = [
         ('AclRevision', BYTE),
         ('Sbz1', BYTE),
@@ -143,6 +151,7 @@ PACL = POINTER(ACL)
 
 
 class SECURITY_DESCRIPTOR(Structure):
+    __slots__ = ()
     SECURITY_DESCRIPTOR_CONTROL = WORD
     _fields_ = [
         ('Revision', c_ubyte),
@@ -182,6 +191,7 @@ CreateWellKnownSid = makefunc(advapi32.CreateWellKnownSid, [WORD, PSID, PSID, PD
 
 
 class ACE_HEADER(Structure):
+    __slots__ = ()
     _fields_ = [
         ('AceType', BYTE),
         ('AceFlags', BYTE),
@@ -190,6 +200,7 @@ class ACE_HEADER(Structure):
 
 
 class ACCESS_ALLOWED_ACE(Structure):
+    __slots__ = ()
     _fields_ = [
         ('Header', ACE_HEADER),
         ('Mask', DWORD),
@@ -201,6 +212,7 @@ AddAccessAllowedAce = makefunc(advapi32.AddAccessAllowedAce, [PACL, DWORD, DWORD
 
 
 class TOKEN_USER(Structure):
+    __slots__ = ()
     _fields_ = [
         ('SID', PSID),
         ('ATTRIBUTES', DWORD),
@@ -208,6 +220,7 @@ class TOKEN_USER(Structure):
 
 
 class TOKEN_PRIMARY_GROUP(Structure):
+    __slots__ = ()
     _fields_ = [
         ('PrimaryGroup', PSID),
     ]

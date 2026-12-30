@@ -33,6 +33,7 @@ GetPrinterA = makefunc(winspool.GetPrinterA, [HANDLE, DWORD, c_void_p, DWORD, LP
 
 
 class DOCINFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", c_int),
         ("lpszDocName", LPCSTR),
@@ -53,6 +54,8 @@ CCHDEVICENAME = 32
 
 
 class DEVMODE(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = [
         ("dmDeviceName", c_char * CCHDEVICENAME),
@@ -68,6 +71,7 @@ LPDEVMODE = POINTER(DEVMODE)
 
 
 class PRINTER_INFO_1(Structure):
+    __slots__ = ()
     _fields_ = [
         ("Flags", DWORD),
         ("pDescription", LPCSTR),
@@ -77,6 +81,7 @@ class PRINTER_INFO_1(Structure):
 
 
 class PRINTER_INFO_2(Structure):
+    __slots__ = ()
     _fields_ = [
         ("pServerName", LPCSTR),
         ("pPrinterName", LPCSTR),
@@ -103,12 +108,14 @@ class PRINTER_INFO_2(Structure):
 
 
 class PRINTER_INFO_8(Structure):
+    __slots__ = ()
     _fields_ = [
         ("pDevMode", LPDEVMODE),
     ]
 
 
 class PRINTER_INFO_9(Structure):
+    __slots__ = ()
     _fields_ = [
         ("pDevMode", LPDEVMODE),
     ]

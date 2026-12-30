@@ -31,6 +31,7 @@ MAX_REGISTRATIONS = envint("XPRA_CUDA_D3D11_MAX_REGISTRATIONS", 4)
 
 
 class CUDA_MEMCPY2D(Structure):
+    __slots__ = ()
     _fields_ = [
         ("srcXInBytes", c_size_t),
         ("srcY", c_size_t),

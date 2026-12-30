@@ -27,6 +27,7 @@ except OSError as e:  # @UndefinedVariable
 
 
 class FPDF_LIBRARY_CONFIG(Structure):
+    __slots__ = ()
     _fields_ = [
         ("version", c_int),
         ("m_pUserFontPaths", POINTER(POINTER(c_char))),

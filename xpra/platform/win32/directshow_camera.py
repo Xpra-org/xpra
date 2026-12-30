@@ -94,6 +94,7 @@ _BPP: dict[str, int] = {
 
 
 class _RECT(Structure):
+    __slots__ = ()
     _fields_ = [
         ("left",   c_long),
         ("top",    c_long),
@@ -103,6 +104,7 @@ class _RECT(Structure):
 
 
 class _BITMAPINFOHEADER(Structure):
+    __slots__ = ()
     _fields_ = [
         ("biSize",          c_ulong),
         ("biWidth",         c_long),
@@ -119,6 +121,7 @@ class _BITMAPINFOHEADER(Structure):
 
 
 class _VIDEOINFOHEADER(Structure):
+    __slots__ = ()
     _fields_ = [
         ("rcSource",        _RECT),
         ("rcTarget",        _RECT),
@@ -130,6 +133,7 @@ class _VIDEOINFOHEADER(Structure):
 
 
 class _AM_MEDIA_TYPE(Structure):
+    __slots__ = ()
     _fields_ = [
         ("majortype",            GUID),
         ("subtype",              GUID),

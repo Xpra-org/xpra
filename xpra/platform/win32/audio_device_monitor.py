@@ -35,6 +35,7 @@ COINIT_MULTITHREADED = 0x0
 
 class GUID(Structure):
     """Win32 GUID structure (guiddef.h)."""
+    __slots__ = ()
     _fields_ = [
         ("Data1", ctypes.c_ulong),
         ("Data2", ctypes.c_ushort),
@@ -84,6 +85,7 @@ class _Vtbl(Structure):
     Inherits IUnknown (QueryInterface, AddRef, Release) then adds the
     5 notification methods in the order declared in mmdeviceapi.h.
     """
+    __slots__ = ()
     _fields_ = [
         ("QueryInterface", _QI),
         ("AddRef", _ADDREF),
@@ -102,6 +104,7 @@ class _Client(Structure):
     All COM objects begin with a pointer to their vtable (lpVtbl).
     We add ref_count as instance data for our IUnknown implementation.
     """
+    __slots__ = ()
     _fields_ = [
         ("lpVtbl", POINTER(_Vtbl)),
         ("ref_count", c_long),

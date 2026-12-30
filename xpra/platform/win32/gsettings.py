@@ -14,6 +14,7 @@ log = Logger("win32", "gsettings")
 
 
 class HIGHCONTRAST(Structure):
+    __slots__ = ()
     _fields_ = (
         ("cbSize", UINT),
         ("dwFlags", DWORD),

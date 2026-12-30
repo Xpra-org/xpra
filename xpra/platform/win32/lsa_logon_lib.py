@@ -178,6 +178,7 @@ class LARGE_INTEGER_TIME(LARGE_INTEGER):
 
 
 class STRING(Structure):
+    __slots__ = ()
     _fields_ = (
         ('Length', USHORT),
         ('MaximumLength', USHORT),
@@ -189,6 +190,7 @@ PSTRING = POINTER(STRING)
 
 
 class UNICODE_STRING(Structure):
+    __slots__ = ()
     _fields_ = (
         ('Length', USHORT),
         ('MaximumLength', USHORT),
@@ -200,6 +202,7 @@ PUNICODE_STRING = POINTER(UNICODE_STRING)
 
 
 class LUID(Structure):
+    __slots__ = ()
     _fields_ = (
         ('LowPart', DWORD),
         ('HighPart', LONG),
@@ -221,6 +224,7 @@ PSID = LPVOID
 
 
 class SID_AND_ATTRIBUTES(Structure):
+    __slots__ = ()
     _fields_ = (
         ('Sid', PSID),
         ('Attributes', DWORD),
@@ -231,6 +235,7 @@ PSID_AND_ATTRIBUTES = POINTER(SID_AND_ATTRIBUTES)
 
 
 class TOKEN_GROUPS(Structure):
+    __slots__ = ()
     _fields_ = (
         ('GroupCount', DWORD),
         ('Groups', SID_AND_ATTRIBUTES * 1),
@@ -241,6 +246,8 @@ PTOKEN_GROUPS = POINTER(TOKEN_GROUPS)
 
 
 class TOKEN_SOURCE(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = (
         ('SourceName', CHAR * TOKEN_SOURCE_LENGTH),
@@ -268,6 +275,7 @@ py_logon_process_name = b"PythonLogonProcess-%d" % os.getpid()
 
 
 class QUOTA_LIMITS(Structure):
+    __slots__ = ()
     _fields_ = (
         ('PagedPoolLimit', SIZE_T),
         ('NonPagedPoolLimit', SIZE_T),
@@ -282,6 +290,8 @@ PQUOTA_LIMITS = POINTER(QUOTA_LIMITS)
 
 
 class ContiguousUnicode(Structure):
+    __slots__ = ()
+
     # _string_names_: sequence matched to underscore-prefixed fields
 
     def _get_unicode_string(self, name):
@@ -352,6 +362,8 @@ class ContiguousUnicode(Structure):
 
 
 class AuthInfo(ContiguousUnicode):
+    __slots__ = ()
+
     # _message_type_: from a logon-submit-type enumeration
     def __init__(self):
         super().__init__()
@@ -359,6 +371,7 @@ class AuthInfo(ContiguousUnicode):
 
 
 class MSV1_0_INTERACTIVE_LOGON(AuthInfo):
+    __slots__ = ()
     _message_type_ = MsV1_0InteractiveLogon
     _string_names_ = 'LogonDomainName', 'UserName', 'Password'
 
@@ -380,6 +393,7 @@ class MSV1_0_INTERACTIVE_LOGON(AuthInfo):
 
 
 class S4ULogon(AuthInfo):
+    __slots__ = ()
     _string_names_ = 'UserPrincipalName', 'DomainName'
 
     _fields_ = (
@@ -399,10 +413,12 @@ class S4ULogon(AuthInfo):
 
 
 class MSV1_0_S4U_LOGON(S4ULogon):
+    __slots__ = ()
     _message_type_ = MsV1_0S4ULogon
 
 
 class KERB_S4U_LOGON(S4ULogon):
+    __slots__ = ()
     _message_type_ = KerbS4ULogon
 
 
@@ -411,6 +427,8 @@ PKERB_S4U_LOGON = POINTER(KERB_S4U_LOGON)
 
 
 class ProfileBuffer(ContiguousUnicode):
+    __slots__ = ()
+
     # _message_type_
     def __init__(self):
         super().__init__()
@@ -418,6 +436,7 @@ class ProfileBuffer(ContiguousUnicode):
 
 
 class MSV1_0_INTERACTIVE_PROFILE(ProfileBuffer):
+    __slots__ = ()
     _message_type_ = MsV1_0InteractiveLogon
     _string_names_ = ('LogonScript', 'HomeDirectory', 'FullName',
                       'ProfilePath', 'HomeDirectoryDrive', 'LogonServer')
@@ -445,6 +464,7 @@ class MSV1_0_INTERACTIVE_PROFILE(ProfileBuffer):
 
 
 class SECURITY_ATTRIBUTES(Structure):
+    __slots__ = ()
     _fields_ = (
         ('nLength', DWORD),
         ('lpSecurityDescriptor', LPVOID),

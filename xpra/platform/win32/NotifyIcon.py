@@ -82,6 +82,7 @@ def truncate_wchars(text: str, max_len: int) -> str:
 # noinspection PyTypeChecker
 def getNOTIFYICONDATAClass(char_type=WCHAR):
     class _NOTIFYICONDATA(Structure):
+        __slots__ = ()
         _fields_ = (
             ("cbSize", DWORD),
             ("hWnd", HWND),
@@ -114,6 +115,7 @@ SHSTDAPI = HRESULT
 
 
 class NOTIFYICONIDENTIFIER(Structure):
+    __slots__ = ()
     _fields_ = (
         ("cbSize", DWORD),
         ("hWnd", HWND),

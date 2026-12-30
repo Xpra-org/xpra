@@ -311,6 +311,7 @@ POSIX_TCP_INFO = (
 def get_sockopt_tcp_info(sock, sockopt_tcpinfo: int, attributes=POSIX_TCP_INFO) -> dict[str, Any]:
     def get_tcpinfo_class(fields):
         class TCPInfo(Structure):
+            __slots__ = ()
             _fields_ = tuple(fields)
 
             def __repr__(self):

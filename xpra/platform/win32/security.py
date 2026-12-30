@@ -60,6 +60,7 @@ LOGON_PRIVILEGES: frozenset[str] = frozenset({
 
 # noinspection PyTypeChecker
 class PROCESS_MITIGATION_IMAGE_LOAD_POLICY(Structure):
+    __slots__ = ()
     _fields_ = [
         ("NoRemoteImages", c_uint32, 1),
         ("NoLowMandatoryLabelImages", c_uint32, 1),
@@ -72,6 +73,7 @@ class PROCESS_MITIGATION_IMAGE_LOAD_POLICY(Structure):
 
 # noinspection PyTypeChecker
 class PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY(Structure):
+    __slots__ = ()
     _fields_ = [
         ("DisableExtensionPoints", c_uint32, 1),
         ("ReservedFlags", c_uint32, 31),
@@ -79,6 +81,7 @@ class PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY(Structure):
 
 
 class LUID(Structure):
+    __slots__ = ()
     _fields_ = [
         ("LowPart", DWORD),
         ("HighPart", LONG),
@@ -86,6 +89,7 @@ class LUID(Structure):
 
 
 class LUID_AND_ATTRIBUTES(Structure):
+    __slots__ = ()
     _fields_ = [
         ("Luid", LUID),
         ("Attributes", DWORD),
@@ -94,6 +98,7 @@ class LUID_AND_ATTRIBUTES(Structure):
 
 def token_privileges_struct(count: int):
     class TOKEN_PRIVILEGES(Structure):
+        __slots__ = ()
         _fields_ = [
             ("PrivilegeCount", DWORD),
             ("Privileges", LUID_AND_ATTRIBUTES * count),

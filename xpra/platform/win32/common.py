@@ -40,6 +40,7 @@ LANGID = WORD
 
 
 class CURSORINFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", DWORD),
         ("flags", DWORD),
@@ -49,6 +50,7 @@ class CURSORINFO(Structure):
 
 
 class ICONINFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("fIcon", BOOL),
         ("xHotspot", DWORD),
@@ -63,6 +65,7 @@ PICONINFO = POINTER(ICONINFO)
 
 # noinspection PyTypeChecker
 class ICONINFOEXA(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", DWORD),
         ("fIcon", BOOL),
@@ -81,6 +84,7 @@ PICONINFOEXA = POINTER(ICONINFOEXA)
 
 # noinspection PyTypeChecker
 class ICONINFOEXW(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", DWORD),
         ("fIcon", BOOL),
@@ -98,6 +102,7 @@ PICONINFOEXW = POINTER(ICONINFOEXW)
 
 
 class Bitmap(Structure):
+    __slots__ = ()
     _fields_ = [
         ("bmType", LONG),
         ("bmWidth", LONG),
@@ -110,6 +115,7 @@ class Bitmap(Structure):
 
 
 class CIEXYZ(Structure):
+    __slots__ = ()
     _fields_ = [
         ('ciexyzX', DWORD),
         ('ciexyzY', DWORD),
@@ -118,6 +124,7 @@ class CIEXYZ(Structure):
 
 
 class CIEXYZTRIPLE(Structure):
+    __slots__ = ()
     _fields_ = [
         ('ciexyzRed', CIEXYZ),
         ('ciexyzBlue', CIEXYZ),
@@ -126,6 +133,7 @@ class CIEXYZTRIPLE(Structure):
 
 
 class BITMAPINFOHEADER(Structure):
+    __slots__ = ()
     _fields_ = [
         ("biSize", DWORD),
         ("biWidth", LONG),
@@ -145,6 +153,7 @@ PBITMAPINFOHEADER = POINTER(BITMAPINFOHEADER)
 
 
 class BITMAPINFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("bmiHeader", BITMAPINFOHEADER),
         ("bmiColors", DWORD),
@@ -155,6 +164,7 @@ PBITMAPINFO = POINTER(BITMAPINFO)
 
 
 class BITMAPV5HEADER(Structure):
+    __slots__ = ()
     _fields_ = [
         ('bV5Size', DWORD),
         ('bV5Width', LONG),
@@ -187,6 +197,7 @@ PBITMAPV5HEADER = POINTER(BITMAPV5HEADER)
 
 
 class MINMAXINFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("ptReserved", POINT),
         ("ptMaxSize", POINT),
@@ -197,6 +208,7 @@ class MINMAXINFO(Structure):
 
 
 class WINDOWPOS(Structure):
+    __slots__ = ()
     _fields_ = [
         ("hwnd", HWND),
         ("hwndInsertAfter", HWND),
@@ -209,6 +221,7 @@ class WINDOWPOS(Structure):
 
 
 class FLASHWINFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", UINT),
         ("hwnd", HWND),
@@ -219,6 +232,7 @@ class FLASHWINFO(Structure):
 
 
 class WINDOWPLACEMENT(Structure):
+    __slots__ = ()
     _fields_ = [
         ('flags', UINT),
         ('showCmd', UINT),
@@ -235,6 +249,8 @@ CCHDEVICENAME = 32
 
 
 class MONITORINFOEX(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = [
         ('cbSize', DWORD),
@@ -246,6 +262,7 @@ class MONITORINFOEX(Structure):
 
 
 class SECURITY_ATTRIBUTES(Structure):
+    __slots__ = ()
     _fields_ = [
         ("nLength", c_int),
         ("lpSecurityDescriptor", c_void_p),
@@ -257,6 +274,7 @@ LPSECURITY_ATTRIBUTES = POINTER(SECURITY_ATTRIBUTES)
 
 
 class MEMORYSTATUSEX(Structure):
+    __slots__ = ()
     _fields_ = [
         ("dwLength", DWORD),
         ("dwMemoryLoad", DWORD),
@@ -438,6 +456,7 @@ keybd_event = makefunc(user32.keybd_event, [BYTE, BYTE, DWORD, ULONG_PTR], None)
 
 
 class MOUSEINPUT(Structure):
+    __slots__ = ()
     _fields_ = [
         ("dx", LONG),
         ("dy", LONG),
@@ -449,6 +468,7 @@ class MOUSEINPUT(Structure):
 
 
 class KEYBDINPUT(Structure):
+    __slots__ = ()
     _fields_ = [
         ("wVk", WORD),
         ("wScan", WORD),
@@ -459,6 +479,7 @@ class KEYBDINPUT(Structure):
 
 
 class HARDWAREINPUT(Structure):
+    __slots__ = ()
     _fields_ = [
         ("uMsg", DWORD),
         ("wParamL", WORD),
@@ -467,6 +488,7 @@ class HARDWAREINPUT(Structure):
 
 
 class _INPUT_UNION(Union):
+    __slots__ = ()
     _fields_ = [
         ("mi", MOUSEINPUT),
         ("ki", KEYBDINPUT),
@@ -475,6 +497,7 @@ class _INPUT_UNION(Union):
 
 
 class INPUT(Structure):
+    __slots__ = ()
     _anonymous_ = ("u",)
     _fields_ = [
         ("type", DWORD),
@@ -563,6 +586,7 @@ CheckMenuItem = makefunc(user32.CheckMenuItem, [HMENU, UINT, UINT], DWORD)
 
 
 class COPYDATASTRUCT(Structure):
+    __slots__ = ()
     _fields_ = [
         ("dwData", POINTER(ULONG)),
         ("cbData", DWORD),
@@ -595,6 +619,7 @@ GetWindowTextLengthW = makefunc(user32.GetWindowTextLengthW, [HWND], c_int)
 
 
 class PROCESS_INFORMATION(Structure):
+    __slots__ = ()
     _fields_ = (
         ('_hProcess', HANDLE),
         ('_hThread', HANDLE),
@@ -607,6 +632,7 @@ PPROCESS_INFORMATION = POINTER(PROCESS_INFORMATION)
 
 
 class STARTUPINFOA(Structure):
+    __slots__ = ()
     _fields_ = (
         ('cb', DWORD),
         ('lpReserved', LPWSTR),
@@ -695,6 +721,7 @@ def GetIntSystemParametersInfo(key) -> int | None:
 
 
 class WNDCLASSEX(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", UINT),
         ("style", UINT),
@@ -719,6 +746,8 @@ RegisterClassExW = makefunc(user32.RegisterClassExW, [POINTER(WNDCLASSEX)], ATOM
 
 
 class GUID(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = [
         ('Data1', c_ulong),
@@ -835,6 +864,7 @@ PFD_STEREO_DONTCARE = 0x80000000
 
 
 class CREATESTRUCT(Structure):
+    __slots__ = ()
     _fields_ = [
         ('lpCreateParams', c_void_p),
         ('hInstance', HANDLE),
@@ -852,6 +882,7 @@ class CREATESTRUCT(Structure):
 
 
 class PIXELFORMATDESCRIPTOR(Structure):
+    __slots__ = ()
     _fields_ = [
         ('nSize', c_ushort),
         ('nVersion', c_ushort),
@@ -883,6 +914,8 @@ class PIXELFORMATDESCRIPTOR(Structure):
 
 
 class PAINTSTRUCT(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = [
         ('hdc', HDC),
@@ -921,6 +954,8 @@ DWM_BB_TRANSITIONONMAXIMIZED = 0x04
 
 
 class DWM_BLURBEHIND(Structure):
+    __slots__ = ()
+
     # noinspection PyTypeChecker
     _fields_ = [
         ("dwFlags", DWORD),

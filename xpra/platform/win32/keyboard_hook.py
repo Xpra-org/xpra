@@ -35,6 +35,7 @@ KEY_DOWN_EVENTS = [win32con.WM_KEYDOWN, win32con.WM_SYSKEYDOWN]
 
 
 class KBDLLHOOKSTRUCT(Structure):
+    __slots__ = ()
     _fields_ = [
         ("vk_code", DWORD),
         ("scan_code", DWORD),

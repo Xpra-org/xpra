@@ -21,6 +21,7 @@ def fourcc(value: str) -> int:
 
 
 class AudioObjectPropertyAddress(ctypes.Structure):
+    __slots__ = ()
     _fields_ = (("selector", ctypes.c_uint32), ("scope", ctypes.c_uint32), ("element", ctypes.c_uint32))
 
 

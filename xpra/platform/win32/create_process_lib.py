@@ -136,6 +136,7 @@ LPBYTE = POINTER(BYTE)
 
 class STARTUPINFO(Structure):
     """https://msdn.microsoft.com/en-us/library/ms686331"""
+    __slots__ = ()
     _fields_ = (
         ('cb',              DWORD),
         ('lpReserved',      LPWSTR),
@@ -166,13 +167,14 @@ class STARTUPINFO(Structure):
 
 
 class PROC_THREAD_ATTRIBUTE_LIST(Structure):
-    pass
+    __slots__ = ()
 
 
 PPROC_THREAD_ATTRIBUTE_LIST = POINTER(PROC_THREAD_ATTRIBUTE_LIST)
 
 
 class STARTUPINFOEX(STARTUPINFO):
+    __slots__ = ()
     _fields_ = (
         ('lpAttributelist', PPROC_THREAD_ATTRIBUTE_LIST),
     )
@@ -183,6 +185,7 @@ LPSTARTUPINFOEX = POINTER(STARTUPINFOEX)
 
 
 class SECURITY_ATTRIBUTES(Structure):
+    __slots__ = ()
     _fields_ = (
         ('nLength',              DWORD),
         ('lpSecurityDescriptor', LPVOID),

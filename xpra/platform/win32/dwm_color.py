@@ -22,6 +22,7 @@ COLORREF = DWORD  # 0x00bbggrr
 
 
 class COLORIZATIONPARAMS(Structure):
+    __slots__ = ()
     _fields_ = (
         ('Color', COLORREF),
         ('Afterglow', COLORREF),

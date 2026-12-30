@@ -107,6 +107,7 @@ def not_a_console(handle: int) -> bool:
 
 
 class COORD(ctypes.Structure):
+    __slots__ = ()
     _fields_ = [
         ('X', ctypes.c_short),
         ('Y', ctypes.c_short)
@@ -114,6 +115,7 @@ class COORD(ctypes.Structure):
 
 
 class CONSOLE_SCREEN_BUFFER_INFO(ctypes.Structure):
+    __slots__ = ()
     _fields_ = [
         ("dwSize", COORD),
         ("dwCursorPosition", COORD),

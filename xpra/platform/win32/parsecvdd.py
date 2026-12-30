@@ -86,6 +86,7 @@ WAIT_TIMEOUT     = 258
 # ---------------------------------------------------------------------------
 
 class GUID(Structure):
+    __slots__ = ()
     _fields_ = [
         ("Data1", DWORD),
         ("Data2", WORD),
@@ -102,6 +103,7 @@ class GUID(Structure):
 
 
 class SP_DEVINFO_DATA(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", DWORD),
         ("ClassGuid", GUID),
@@ -115,6 +117,7 @@ class SP_DEVINFO_DATA(Structure):
 
 
 class SP_DEVICE_INTERFACE_DATA(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cbSize", DWORD),
         ("InterfaceClassGuid", GUID),
@@ -128,6 +131,8 @@ class SP_DEVICE_INTERFACE_DATA(Structure):
 
 
 class SP_DEVICE_INTERFACE_DETAIL_DATA_A(Structure):
+    __slots__ = ()
+
     # Variable-length; we allocate a buffer and cast to this type.
     _fields_ = [
         ("cbSize", DWORD),
@@ -136,6 +141,7 @@ class SP_DEVICE_INTERFACE_DETAIL_DATA_A(Structure):
 
 
 class OVERLAPPED(Structure):
+    __slots__ = ()
     _fields_ = [
         ("Internal", c_void_p),
         ("InternalHigh", c_void_p),
@@ -629,6 +635,7 @@ def remove_display(handle: HANDLE, index: int) -> None:
 
 class _DISPLAY_DEVICE(Structure):
     """DISPLAY_DEVICEA — passed to EnumDisplayDevicesA."""
+    __slots__ = ()
     _fields_ = [
         ("cb", DWORD),
         ("DeviceName", c_char * 32),
@@ -656,6 +663,7 @@ _DISPLAY_DEVICE_ACTIVE = 0x00000001   # adapter is part of the desktop
 
 class DEVMODEA(Structure):
     """Standard fixed-layout DEVMODEA — only the display fields are used here."""
+    __slots__ = ()
     _fields_ = [
         ("dmDeviceName", c_char * 32),
         ("dmSpecVersion", WORD),

@@ -71,6 +71,7 @@ UINT64 = c_uint64
 
 
 class LUID(Structure):
+    __slots__ = ()
     _fields_ = [
         ("LowPart", UINT32),
         ("HighPart", INT32),
@@ -78,6 +79,7 @@ class LUID(Structure):
 
 
 class POINTL(Structure):
+    __slots__ = ()
     _fields_ = [
         ("x", LONG),
         ("y", LONG),
@@ -85,6 +87,7 @@ class POINTL(Structure):
 
 
 class RECTL(Structure):
+    __slots__ = ()
     _fields_ = [
         ("left", LONG),
         ("top", LONG),
@@ -94,6 +97,7 @@ class RECTL(Structure):
 
 
 class DISPLAYCONFIG_RATIONAL(Structure):
+    __slots__ = ()
     _fields_ = [
         ("Numerator", UINT32),
         ("Denominator", UINT32),
@@ -104,6 +108,7 @@ class DISPLAYCONFIG_RATIONAL(Structure):
 
 
 class DISPLAYCONFIG_PATH_SOURCE_INFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("adapterId", LUID),
         ("id", UINT32),
@@ -113,6 +118,7 @@ class DISPLAYCONFIG_PATH_SOURCE_INFO(Structure):
 
 
 class DISPLAYCONFIG_PATH_TARGET_INFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("adapterId", LUID),
         ("id", UINT32),
@@ -128,6 +134,7 @@ class DISPLAYCONFIG_PATH_TARGET_INFO(Structure):
 
 
 class DISPLAYCONFIG_PATH_INFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("sourceInfo", DISPLAYCONFIG_PATH_SOURCE_INFO),
         ("targetInfo", DISPLAYCONFIG_PATH_TARGET_INFO),
@@ -136,6 +143,7 @@ class DISPLAYCONFIG_PATH_INFO(Structure):
 
 
 class DISPLAYCONFIG_2DREGION(Structure):
+    __slots__ = ()
     _fields_ = [
         ("cx", UINT32),
         ("cy", UINT32),
@@ -143,6 +151,7 @@ class DISPLAYCONFIG_2DREGION(Structure):
 
 
 class DISPLAYCONFIG_VIDEO_SIGNAL_INFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("pixelRate", UINT64),
         ("hSyncFreq", DISPLAYCONFIG_RATIONAL),
@@ -155,12 +164,14 @@ class DISPLAYCONFIG_VIDEO_SIGNAL_INFO(Structure):
 
 
 class DISPLAYCONFIG_TARGET_MODE(Structure):
+    __slots__ = ()
     _fields_ = [
         ("targetVideoSignalInfo", DISPLAYCONFIG_VIDEO_SIGNAL_INFO),
     ]
 
 
 class DISPLAYCONFIG_SOURCE_MODE(Structure):
+    __slots__ = ()
     _fields_ = [
         ("width", UINT32),
         ("height", UINT32),
@@ -170,6 +181,7 @@ class DISPLAYCONFIG_SOURCE_MODE(Structure):
 
 
 class DISPLAYCONFIG_DESKTOP_IMAGE_INFO(Structure):
+    __slots__ = ()
     _fields_ = [
         ("PathSourceSize", POINTL),
         ("DesktopImageRegion", RECTL),
@@ -178,6 +190,7 @@ class DISPLAYCONFIG_DESKTOP_IMAGE_INFO(Structure):
 
 
 class DISPLAYCONFIG_MODE_INFO_union(Union):
+    __slots__ = ()
     _fields_ = [
         ("targetMode", DISPLAYCONFIG_TARGET_MODE),
         ("sourceMode", DISPLAYCONFIG_SOURCE_MODE),
@@ -186,6 +199,7 @@ class DISPLAYCONFIG_MODE_INFO_union(Union):
 
 
 class DISPLAYCONFIG_MODE_INFO(Structure):
+    __slots__ = ()
     _anonymous_ = ("u", )
     _fields_ = [
         ("infoType", UINT32),
@@ -196,6 +210,7 @@ class DISPLAYCONFIG_MODE_INFO(Structure):
 
 
 class DISPLAYCONFIG_DEVICE_INFO_HEADER(Structure):
+    __slots__ = ()
     _fields_ = [
         ("type", UINT32),
         ("size", UINT32),
@@ -205,6 +220,7 @@ class DISPLAYCONFIG_DEVICE_INFO_HEADER(Structure):
 
 
 class DISPLAYCONFIG_SOURCE_DEVICE_NAME(Structure):
+    __slots__ = ()
     _fields_ = [
         ("header", DISPLAYCONFIG_DEVICE_INFO_HEADER),
         ("viewGdiDeviceName", WCHAR * CCHDEVICENAME),
@@ -212,6 +228,7 @@ class DISPLAYCONFIG_SOURCE_DEVICE_NAME(Structure):
 
 
 class DISPLAYCONFIG_TARGET_DEVICE_NAME(Structure):
+    __slots__ = ()
     _fields_ = [
         ("header", DISPLAYCONFIG_DEVICE_INFO_HEADER),
         # `flags` is a bitfield; bit 2 (`edidIdsValid`) tells us whether the
@@ -227,6 +244,7 @@ class DISPLAYCONFIG_TARGET_DEVICE_NAME(Structure):
 
 
 class DISPLAYCONFIG_TARGET_PREFERRED_MODE(Structure):
+    __slots__ = ()
     _fields_ = [
         ("header", DISPLAYCONFIG_DEVICE_INFO_HEADER),
         ("width", UINT32),

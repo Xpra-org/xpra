@@ -35,6 +35,7 @@ DISABLE_DWM_COMPOSITION = envbool("XPRA_DISABLE_DWM_COMPOSITION", False)
 
 
 class PALETTEENTRY(Structure):
+    __slots__ = ()
     _fields_ = [
         ('peRed', c_ubyte),
         ('peGreen', c_ubyte),

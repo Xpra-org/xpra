@@ -115,6 +115,7 @@ def EnumPrinters(flags, name=None, level=PRINTER_LEVEL):
     EnumPrintersW = makefunc(winspool.EnumPrintersW, [DWORD, LPCWSTR, DWORD, LPBYTE, DWORD, LPDWORD, LPDWORD], BOOL)
 
     class PRINTER_INFO(Structure):
+        __slots__ = ()
         _fields_ = [
             ("Flags", DWORD),
             ("pDescription", LPCWSTR),

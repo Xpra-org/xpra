@@ -58,7 +58,7 @@ def restrict_formats(formats: Sequence[str] = PIXBUF_FORMATS) -> list[str]:
         return []
 
     class GSList(Structure):
-        pass
+        __slots__ = ()
 
     GSList._fields_ = [("data", c_void_p), ("next", POINTER(GSList))]
     makefunc(lib.gdk_pixbuf_get_formats, [], POINTER(GSList))
