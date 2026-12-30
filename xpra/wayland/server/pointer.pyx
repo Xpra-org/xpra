@@ -146,10 +146,14 @@ cdef class WaylandPointer(ListenerObject):
         return True
 
     def get_position(self) -> tuple[int, int]:
+        if self.cursor == NULL:
+            return 0, 0
         return round(self.cursor.x), round(self.cursor.y)
 
     def move_pointer(self, x: int, y: int, props: dict) -> None:
         log("move_pointer(%i, %i, %s)", x, y, props)
+        if self.seat == NULL:
+            return
         cdef uint32_t time = get_time_msec()
         cdef double dx = 0
         cdef double dy = 0
@@ -181,6 +185,8 @@ cdef class WaylandPointer(ListenerObject):
         # wlr_cursor_move(self.cursor, NULL, delta_x, delta_y)
 
     def enter_surface(self, uintptr_t xdg_surface_ptr, x: int, y: int) -> bool:
+        if self.seat == NULL:
+            return False
         cdef wlr_xdg_surface *xdg_surface = <wlr_xdg_surface*> xdg_surface_ptr
         cdef wlr_surface *surface = xdg_surface.surface
         if not surface:
@@ -209,6 +215,8 @@ cdef class WaylandPointer(ListenerObject):
 
     def leave_surface(self):
         log("leave_surface()")
+        if self.seat == NULL:
+            return
         self.deactivate_constraint()
         wlr_seat_pointer_notify_clear_focus(self.seat)
         self.focused_surface = NULL
@@ -219,6 +227,8 @@ cdef class WaylandPointer(ListenerObject):
 
     def click(self, button: int, pressed: bool, props: dict) -> None:
         log("click%s", (button, pressed, props))
+        if self.seat == NULL:
+            return
         cdef uint32_t time = get_time_msec()
         cdef uint32_t code
         cdef wlr_button_state state = WLR_BUTTON_PRESSED if pressed else WLR_BUTTON_RELEASED
@@ -251,6 +261,8 @@ cdef class WaylandPointer(ListenerObject):
     cdef void do_wheel_motion(self, uint32_t time, wl_pointer_axis orientation, double distance,
                               int32_t discrete) noexcept:
         log("do_wheel_motion%s", (time, orientation, distance, discrete))
+        if self.seat == NULL:
+            return
         wlr_seat_pointer_notify_axis(self.seat, time, orientation,
                                      distance, discrete,
                                      WL_POINTER_AXIS_SOURCE_WHEEL, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL)

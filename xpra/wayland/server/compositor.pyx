@@ -476,6 +476,8 @@ cdef class WaylandCompositor(ListenerObject):
         log.info("compositor running on WAYLAND_DISPLAY=%s", self.socket_name)
 
     def get_event_loop_fd(self) -> int:
+        if self.event_loop == NULL:
+            raise RuntimeError("the compositor has been closed")
         return wl_event_loop_get_fd(self.event_loop)
 
     def connect(self, event_name: str, handler: Callable) -> None:

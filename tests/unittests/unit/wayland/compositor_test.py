@@ -273,7 +273,10 @@ class CompositorTest(unittest.TestCase):
         output = self.outputs[0]
         self.assertEqual(output.get_info().get("width"), 1920)
         self.assertIn("1920", output.get_description())
+        self.assertGreaterEqual(self.compositor.get_event_loop_fd(), 0)
         self.compositor.cleanup()
+        with self.assertRaises(RuntimeError):
+            self.compositor.get_event_loop_fd()
         self.assertEqual(output.get_info(), {})
         self.assertNotIn("1920", output.get_description())
         with self.assertRaises(RuntimeError):
@@ -678,6 +681,17 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual(manager.pointer_focus, 0)
         self.assertEqual([opcode for obj, opcode, _data in client.events if obj == wl_pointer][:2], [0, 1])
         self.assertEqual(lock(), [])
+
+    def test_pointer_after_cleanup(self):
+        pointer = self.compositor.get_pointer_device()
+        pointer.cleanup()
+        self.assertEqual(pointer.get_position(), (0, 0))
+        self.assertFalse(pointer.enter_surface(0, 1, 1))
+        pointer.move_pointer(1, 1, {})
+        pointer.click(1, True, {})
+        pointer.click(4, True, {})
+        pointer.wheel_motion(4, 1)
+        pointer.leave_surface()
 
     def test_output_size_limit(self):
         # the output has a buffer, so its size has to be limited, ie: 4GB for 32767x32767
