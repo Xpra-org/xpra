@@ -175,6 +175,21 @@ class SourceMixinsTest(unittest.TestCase):
         assert ClientConnection.is_needed(typedict()) is True
         # self._test_mixin_class(ClientConnection)
 
+    def test_clipboard_recording(self):
+        from xpra.server.source.clipboard import ClipboardConnection
+        for record, allowed, expected in (
+            (True, True, (False, True)),
+            # refusing to let it record does not make it a clipboard peer:
+            (True, False, (False, False)),
+            (False, False, (True, False)),
+        ):
+            with self.subTest(record=record, allowed=allowed):
+                source = ClipboardConnection()
+                source.init_state()
+                with patch("xpra.server.source.clipboard.is_recording_allowed", return_value=allowed):
+                    source.parse_client_caps(typedict({"clipboard": {"record": record}}))
+                self.assertEqual((source.clipboard_enabled, source.clipboard_record), expected)
+
     def test_clipboard(self):
         from xpra.net.compression import Compressible, Compressed
         from xpra.server.source.clipboard import ClipboardConnection

@@ -65,7 +65,10 @@ class ClipboardConnection(StubClientConnection):
             self.clipboard_greedy = parse_greedy(ccaps, self.clipboard_selections)
             self.clipboard_want_targets = parse_want_targets(ccaps, self.clipboard_selections)
             self.clipboard_preferred_targets = ccaps.strtupleget("preferred-targets", ())
-            self.clipboard_record = ccaps.boolget("record") and is_recording_allowed(self, "clipboard")
+            if ccaps.boolget("record"):
+                # these clients only watch, even when they are not allowed to:
+                self.clipboard_enabled = False
+                self.clipboard_record = is_recording_allowed(self, "clipboard")
         compressors = c.strtupleget("compressors")
         self.clipboard_lz4 = "lz4" in compressors
         self.clipboard_brotli = "brotli" in compressors
