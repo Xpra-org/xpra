@@ -256,6 +256,29 @@ class WaylandUnmapTest(unittest.TestCase):
         self.manager._id_to_window[7] = self.window
         self.manager._window_to_id[self.window] = 7
 
+    def test_new_clients_are_sent_the_subsurfaces(self):
+        image = Mock()
+        image.get_pixel_format.return_value = "BGRA"
+        facades = {wid: SubsurfaceWindow(20, 10) for wid in (2, 3, 4)}
+        for facade in facades.values():
+            self.addCleanup(facade.unmanage)
+        for wid in (2, 3):
+            facades[wid].set_image(image)
+        self.manager.subsurface_facades = facades
+        # 4 has not been drawn yet, 5 does not even have a facade and the window of 6 is gone:
+        self.manager.subsurface_info = {
+            wid: (8 if wid == 6 else 7, wid, 1, 20, 10, 40, 20) for wid in (3, 2, 4, 5, 6)
+        }
+        for allowed in (True, False):
+            with self.subTest(allowed=allowed):
+                client = Mock(can_send_window=lambda _window: allowed)
+                self.manager.send_initial_windows(client, True)
+                calls = [call[0] for call in client.mock_calls]
+                # the window does not send them unless they have a source:
+                self.assertEqual(calls, ["make_subsurface_source", "stack_subsurfaces"] * 2 * allowed + ["new_window", "damage"])
+                self.assertEqual([call.args for call in client.make_subsurface_source.call_args_list],
+                                 [(wid, 7, wid, 1, facades[wid], 20, 10, 40, 20) for wid in (3, 2) if allowed])
+
     def map(self) -> None:
         self.manager._process_map(Mock(), Packet("window-map", 7, 0, 0, 100, 80, {}))
 

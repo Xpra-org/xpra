@@ -74,6 +74,9 @@ class SubsurfaceWindow(FrameCallbackModel):
         self._updateprop("frame-has-alpha", "A" in image.get_pixel_format())
         self.update_scaled()
 
+    def has_image(self) -> bool:
+        return self._image is not None
+
     def update_scaled(self) -> None:
         # the areas of the image do not match the areas of the subsurface when it is scaled:
         if image := self._image:

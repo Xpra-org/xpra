@@ -389,15 +389,22 @@ class WaylandWindowServer(WindowServer):
                 sub_ws.damage(0, 0, logical_w, logical_h, {})
 
     def make_subsurface_source(self, ss, wid: int):
-        """ returns `None` if this client is not allowed to see the window """
+        """ returns `None` if this client is not allowed to see the window, or if there is nothing to send yet """
         parent_wid, *geometry = self.subsurface_info[wid]
         parent = self.get_window(parent_wid)
         facade = self.subsurface_facades.get(wid)
-        if not parent or not facade or not ss.can_send_window(parent):
+        if not parent or not facade or not facade.has_image() or not ss.can_send_window(parent):
             return None
         sub_ws = ss.make_subsurface_source(wid, parent_wid, *geometry[:2], facade, *geometry[2:])
         ss.stack_subsurfaces(tuple(self.subsurface_info))
         return sub_ws
+
+    def send_initial_windows(self, ss, sharing=False) -> None:
+        # the subsurfaces are sent whenever their window is, but only if they have a source,
+        # the application may not redraw them for a long time:
+        for wid in self.subsurface_info:
+            self.make_subsurface_source(ss, wid)
+        super().send_initial_windows(ss, sharing)
 
     def get_subsurface_facade(self, wid: int, width: int, height: int) -> SubsurfaceWindow:
         facade = self.subsurface_facades.get(wid)
