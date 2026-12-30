@@ -786,7 +786,7 @@ SUBLANG_ENGLISH_US = 0x01
 
 
 def MAKELANGID(primary, sublang) -> int:
-    return (primary & 0xFF) | (sublang & 0xFF) << 16
+    return (primary & 0x3FF) | (sublang & 0x3F) << 10
 
 
 LCID_ENGLISH = MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US)
