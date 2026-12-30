@@ -182,7 +182,7 @@ class WGLContext:
         if DOUBLE_BUFFERED:
             flags |= PFD_DOUBLEBUFFER
         pfd = PIXELFORMATDESCRIPTOR()
-        pfd.nsize = sizeof(PIXELFORMATDESCRIPTOR)
+        pfd.nSize = sizeof(PIXELFORMATDESCRIPTOR)
         pfd.nVersion = 1
         pfd.dwFlags = flags
         pfd.iPixelType = PFD_TYPE_RGBA
