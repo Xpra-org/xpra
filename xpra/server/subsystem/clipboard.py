@@ -263,7 +263,7 @@ class ClipboardManager(StubSubsystem):
         if self.is_readonly(proto):
             return
         clipboard_enabled = packet.get_bool(1)
-        if ss := self.get_server_source(proto):
+        if ss := self.get_server_source(proto, ClipboardConnection):
             self.set_clipboard_enabled_status(ss, clipboard_enabled)
 
     def set_clipboard_enabled_status(self, ss, clipboard_enabled: bool) -> None:
@@ -272,16 +272,14 @@ class ClipboardManager(StubSubsystem):
             log.warn("Warning: client try to toggle clipboard-enabled status,")
             log.warn(" but we do not support clipboard at all! Ignoring it.")
             return
-        cc = self.client
-        if not cc:
-            return
-        cc.clipboard_enabled = clipboard_enabled
+        # each client can only change its own status:
+        ss.clipboard_enabled = clipboard_enabled
         log("toggled clipboard to %s for %s", clipboard_enabled, ss.protocol)
-        if cc != ss or ss is None:
-            log("received a request to change the clipboard status,")
-            log(" but it does not come from the clipboard owner! Ignoring it.")
-            log(" from %s", cc)
-            log(" owner is %s", self.client)
+        if clipboard_enabled and (not self.client or self.server.ui_driver == ss.uuid):
+            # it could not own the clipboard until now
+            self.set_clipboard_source(ss)
+        if self.client != ss:
+            log(" the clipboard owner is %s", self.client)
             return
         if not clipboard_enabled:
             ch.enable_selections()
