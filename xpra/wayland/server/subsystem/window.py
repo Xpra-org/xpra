@@ -488,6 +488,10 @@ class WaylandWindowServer(WindowServer):
             self.focused = 0
         if self.pointer_focus == wid:
             self.pointer_focus = 0
+            # the pointer device must not hold on to the surface:
+            pointer = self.server.subsystems.get("pointer")
+            if pointer and pointer.pointer_device:
+                pointer.pointer_device.leave_surface()
 
     def set_parent(self, wid: int, parent_wid: int) -> None:
         log("set_parent: wid=%i, parent_wid=%i", wid, parent_wid)

@@ -51,6 +51,7 @@ class WireClient:
         "zxdg_decoration_manager_v1": 1,
         "zwlr_data_control_manager_v1": 1,
         "wp_viewporter": 1,
+        "zwp_pointer_constraints_v1": 1,
     }
 
     def __init__(self, compositor, path: str):
@@ -217,6 +218,7 @@ class CompositorTest(unittest.TestCase):
         self.compositor.connect("new-output", self.outputs.append)
         self.path = os.path.join(self.runtime_dir.name, self.compositor.initialize())
         self.surfaces = []
+        self.manager = None
         self.compositor.connect("new-surface", lambda surface, *_args: self.surfaces.append(surface))
 
     def client(self) -> WireClient:
@@ -352,7 +354,7 @@ class CompositorTest(unittest.TestCase):
 
         server = AdHocStruct()
         server.compositor = self.compositor
-        manager = WaylandWindowServer(server)
+        manager = self.manager = WaylandWindowServer(server)
         patcher = patch.multiple(
             WaylandWindowServer, window_sources=lambda _self: (source, ),
             _do_send_new_window_packet=lambda *_args: None, do_add_new_window_common=add_window, _remove_wid=remove_window,
@@ -643,6 +645,39 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual(window_commits[-1][2:4], (window_size, ((0, 0) + window_size, )))
         self.assertEqual([info[3:] for info in window_commits[-1][4]], [size + (16, 8)])
         self.assertEqual(surface.get_size(), size)
+
+    def test_pointer_leaves_destroyed_windows(self):
+        # the application can keep the surface, or a new one may use the same address
+        self.track_subsurfaces()
+        manager = self.manager
+        pointer = self.compositor.get_pointer_device()
+        self.addCleanup(pointer.cleanup)
+        manager.server.subsystems = {"pointer": Mock(pointer_device=pointer)}
+        client = self.client()
+        wl_pointer = client.request(client.globals["wl_seat"], 0, "n")
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        surface = self.surfaces[0]
+
+        def lock() -> list:
+            constraint = client.request(client.globals["zwp_pointer_constraints_v1"], 1, "nuuuu",
+                                        t.surface, wl_pointer, 0, 1)
+            client.commit(t.surface)
+            client.flush()
+            events = [opcode for obj, opcode, _data in client.events if obj == constraint]
+            client.request(constraint, 0)
+            client.flush()
+            return events
+        self.assertTrue(pointer.enter_surface(surface.xdg_surface_ptr, 5, 5))
+        manager.pointer_focus = surface.wid
+        self.assertEqual(lock(), [0])
+        client.request(t.toplevel, 0)
+        client.request(t.xdg_surface, 0)
+        client.flush()
+        self.assertEqual(manager.pointer_focus, 0)
+        self.assertEqual([opcode for obj, opcode, _data in client.events if obj == wl_pointer][:2], [0, 1])
+        self.assertEqual(lock(), [])
 
     def test_output_size_limit(self):
         # the output has a buffer, so its size has to be limited, ie: 4GB for 32767x32767
