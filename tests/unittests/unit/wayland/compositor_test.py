@@ -4,6 +4,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import ctypes
 import importlib.util
 import os
 import socket
@@ -17,6 +18,7 @@ from xpra.util.objects import AdHocStruct
 from unit.test_util import silence_error
 
 COMPOSITOR = "xpra.wayland.server.compositor"
+RENDER_NODE = "/dev/dri/renderD128"
 
 
 def add_window(manager, wid: int, window) -> None:
@@ -52,6 +54,7 @@ class WireClient:
         "zwlr_data_control_manager_v1": 1,
         "wp_viewporter": 1,
         "zwp_pointer_constraints_v1": 1,
+        "zwp_linux_dmabuf_v1": 3,
     }
 
     def __init__(self, compositor, path: str):
@@ -198,17 +201,17 @@ class WireClient:
 
 
 @unittest.skipUnless(importlib.util.find_spec(COMPOSITOR), "the wayland compositor is not built")
-class CompositorTest(unittest.TestCase):
+class CompositorTestCase(unittest.TestCase):
+    ENV = {
+        "XPRA_WAYLAND_GPU": "no",
+        "WLR_RENDERER": "pixman",
+    }
 
     def setUp(self):
         # pylint: disable=import-outside-toplevel
         self.runtime_dir = tempfile.TemporaryDirectory(prefix="xpra-wayland-")
         self.addCleanup(self.runtime_dir.cleanup)
-        env = patch.dict(os.environ, {
-            "XDG_RUNTIME_DIR": self.runtime_dir.name,
-            "XPRA_WAYLAND_GPU": "no",
-            "WLR_RENDERER": "pixman",
-        })
+        env = patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.runtime_dir.name} | self.ENV)
         env.start()
         self.addCleanup(env.stop)
         from xpra.wayland.server.compositor import WaylandCompositor
@@ -230,6 +233,9 @@ class CompositorTest(unittest.TestCase):
         events = []
         surface.connect(event, lambda *args: events.append(args))
         return events
+
+
+class CompositorTest(CompositorTestCase):
 
     def test_recreate_renderer(self):
         # ie: after a GPU reset
@@ -1262,6 +1268,107 @@ class CompositorTest(unittest.TestCase):
             proxy.selection_api.send_source(proxy.local_source_ptr, "text/html", wfd)
             with self.assertRaises(OSError):
                 os.fstat(wfd)
+
+
+class VideoMemory:
+    """ a buffer which any GPU can use: linear, one byte per pixel """
+
+    def __init__(self, width: int, height: int):
+        self.fd = os.open(RENDER_NODE, os.O_RDWR | os.O_CLOEXEC)
+        self.gbm = gbm = ctypes.CDLL("libgbm.so.1")
+        self.size = width, height
+        pointer, u32 = ctypes.c_void_p, ctypes.c_uint32
+        for function, restype, argtypes in (
+            (gbm.gbm_create_device, pointer, [ctypes.c_int]),
+            (gbm.gbm_bo_create, pointer, [pointer, u32, u32, u32, u32]),
+            (gbm.gbm_bo_get_stride, u32, [pointer]),
+            (gbm.gbm_bo_get_fd, ctypes.c_int, [pointer]),
+            (gbm.gbm_bo_map, pointer, [pointer, u32, u32, u32, u32, u32,
+                                       ctypes.POINTER(u32), ctypes.POINTER(pointer)]),
+            (gbm.gbm_bo_unmap, None, [pointer, pointer]),
+            (gbm.gbm_bo_destroy, None, [pointer]),
+            (gbm.gbm_device_destroy, None, [pointer]),
+        ):
+            function.restype = restype
+            function.argtypes = argtypes
+        self.device = gbm.gbm_create_device(self.fd)
+        self.bo = gbm.gbm_bo_create(self.device, width, height, int.from_bytes(b"R8  ", "little"), 1 << 4)
+        self.stride = gbm.gbm_bo_get_stride(self.bo)
+
+    def write(self, rows: list[bytes]) -> None:
+        stride, handle = ctypes.c_uint32(), ctypes.c_void_p()
+        data = self.gbm.gbm_bo_map(self.bo, 0, 0, *self.size, 2, ctypes.byref(stride), ctypes.byref(handle))
+        for i, row in enumerate(rows):
+            ctypes.memmove(data + i * stride.value, row, len(row))
+        self.gbm.gbm_bo_unmap(self.bo, handle)
+
+    def close(self) -> None:
+        self.gbm.gbm_bo_destroy(self.bo)
+        self.gbm.gbm_device_destroy(self.device)
+        os.close(self.fd)
+
+
+def has_gpu() -> bool:
+    try:
+        ctypes.CDLL("libgbm.so.1")
+    except OSError:
+        return False
+    return os.access(RENDER_NODE, os.R_OK | os.W_OK)
+
+
+@unittest.skipUnless(has_gpu(), "no GPU")
+class GPUCompositorTest(CompositorTestCase):
+    ENV = {
+        "XPRA_WAYLAND_GPU": "yes",
+        "XPRA_WAYLAND_DRM_DEVICE": RENDER_NODE,
+        "WLR_RENDERER": "gles2",
+    }
+
+    def nv12_buffer(self, client: WireClient, width: int, height: int) -> int:
+        """ dark on the left, bright on the right """
+        memory = VideoMemory(width, height * 3 // 2)
+        self.addCleanup(memory.close)
+        luma = b"\x10" * (width // 2) + b"\xeb" * (width // 2)
+        memory.write([luma] * height + [b"\x80" * width] * (height // 2))
+        params = client.request(client.globals["zwp_linux_dmabuf_v1"], 1, "n")
+        fds = []
+        for plane, offset in enumerate((0, memory.stride * height)):
+            fds.append(memory.gbm.gbm_bo_get_fd(memory.bo))
+            client.request(params, 1, "uuuuu", plane, offset, memory.stride, 0, 0)
+        buffer = client.request(params, 3, "niiuu", width, height, int.from_bytes(b"NV12", "little"), 0)
+        client.flush(fds)
+        for fd in fds:
+            os.close(fd)
+        return buffer
+
+    def test_video_buffers(self):
+        # wlroots can draw these buffers, but it cannot read them
+        client = self.client()
+        t = client.toplevel()
+        client.map(t, 160, 120)
+        images = self.record(self.surfaces[0], "surface-image")
+        commits = self.record(self.surfaces[0], "commit")
+        client.request(t.surface, 1, "uii", self.nv12_buffer(client, 160, 120), 0, 0)
+        client.request(t.surface, 2, "iiii", 0, 0, 160, 120)
+        client.commit(t.surface)
+        client.flush()
+        self.assertEqual(len(images), 1)
+        image = images[0][1]
+        self.assertEqual((image.get_width(), image.get_height(), image.get_pixel_format()), (160, 120, "RGBX"))
+        pixels = bytes(image.get_plane(0))
+        for x, value in ((10, 0), (150, 255)):
+            offset = 60 * image.get_rowstride() + x * 4
+            for channel in pixels[offset:offset + 3]:
+                self.assertAlmostEqual(channel, value, delta=3)
+        # the pixels are lost, but this must not prevent us from handling the commit:
+        self.compositor.recreate_renderer()
+        for events in (images, commits):
+            events.clear()
+        client.request(t.surface, 2, "iiii", 0, 0, 160, 120)
+        client.request(t.xdg_surface, 3, "iiii", 0, 0, 100, 100)
+        client.commit(t.surface)
+        client.flush()
+        self.assertEqual((len(images), len(commits)), (0, 1))
 
 
 def main():

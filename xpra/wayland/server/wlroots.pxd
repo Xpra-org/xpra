@@ -108,6 +108,8 @@ cdef extern from "linux/input-event-codes.h":
 
 
 cdef extern from "drm/drm_fourcc.h":
+    uint32_t DRM_FORMAT_INVALID
+    uint64_t DRM_FORMAT_MOD_INVALID
     # RGB 15 / 16 bit:
     uint32_t DRM_FORMAT_BGRX5551
     uint32_t DRM_FORMAT_ARGB1555
@@ -387,6 +389,7 @@ cdef extern from "wlr/types/wlr_buffer.h":
 
     wlr_buffer *wlr_buffer_lock(wlr_buffer *buffer)
     void wlr_buffer_unlock(wlr_buffer *buffer)
+    void wlr_buffer_drop(wlr_buffer *buffer)
 
     cdef struct wlr_dmabuf_attributes:
         int32_t width
@@ -475,12 +478,14 @@ cdef extern from "wlr/render/pass.h":
 
     cdef struct wlr_render_texture_options:
         wlr_texture *texture
-        # wlr_fbox src_box
+        wlr_fbox src_box
         wlr_box dst_box
         const float *alpha
         const pixman_region32_t *clip
         # wlr_drm_syncobj_timeline *wait_timeline
         uint64_t wait_point
+        wlr_scale_filter_mode filter_mode
+        wlr_render_blend_mode blend_mode
 
     cdef struct wlr_render_pass:
         pass

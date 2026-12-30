@@ -5,7 +5,9 @@
 
 
 from xpra.wayland.server.events cimport ListenerObject
-from xpra.wayland.server.wlroots cimport wlr_surface, wlr_buffer, wlr_box, wlr_content_type_manager_v1
+from xpra.wayland.server.wlroots cimport (
+    wlr_surface, wlr_buffer, wlr_box, wlr_allocator, wlr_content_type_manager_v1,
+)
 from xpra.wayland.server.pixman cimport pixman_region32_t
 from libc.stdint cimport uint32_t
 
@@ -19,6 +21,8 @@ cdef tuple get_clipped_region(pixman_region32_t *region,
 
 
 cdef tuple get_window_size(wlr_box *geom)
+
+cdef void set_capture_allocator(wlr_allocator *allocator) noexcept
 
 
 cdef class WaylandSurface(ListenerObject):

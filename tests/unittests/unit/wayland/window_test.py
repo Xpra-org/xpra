@@ -468,6 +468,8 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         self.assertEqual(get_capture_pixel_format(abgr, xrgb), "RGBX")
         self.assertEqual(get_capture_pixel_format(argb, xbgr), "BGRX")
         self.assertEqual(get_capture_pixel_format(abgr, xbgr), "RGBX")
+        for fourcc in (b"XR30", b"RG16", b"NV12", b"P010"):
+            self.assertEqual(get_capture_pixel_format(abgr, int.from_bytes(fourcc, "little")), "RGBX")
 
         # An alpha-capable source must remain alpha-capable.
         self.assertEqual(get_capture_pixel_format(argb, argb), "BGRA")

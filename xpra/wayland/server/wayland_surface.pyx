@@ -19,7 +19,7 @@ from xpra.constants import MAX_WINDOW_SIZE
 from xpra.wayland.server.colourspace import get_colourspace as parse_colourspace
 
 from libc.string cimport memset
-from libc.stdint cimport uintptr_t, uint32_t
+from libc.stdint cimport uintptr_t, uint32_t, uint64_t
 from posix.time cimport CLOCK_MONOTONIC, clock_gettime, timespec
 
 from xpra.buffers.membuf cimport getbuf, MemBuf
@@ -32,6 +32,9 @@ from xpra.wayland.server.wlroots cimport (
     wlr_surface, wlr_buffer, wlr_texture, wlr_client_buffer, wlr_box, wlr_fbox,
     wlr_texture_read_pixels_options, wlr_texture_read_pixels, wlr_texture_preferred_read_format,
     wlr_texture_is_pixman, wlr_texture_from_buffer, wlr_texture_destroy,
+    wlr_allocator, wlr_allocator_create_buffer, wlr_drm_format, wlr_buffer_drop,
+    wlr_render_pass, wlr_renderer_begin_buffer_pass, wlr_render_pass_add_texture, wlr_render_pass_submit,
+    wlr_render_texture_options, WLR_RENDER_BLEND_MODE_NONE, WLR_SCALE_FILTER_NEAREST,
     wlr_buffer_begin_data_ptr_access, wlr_buffer_end_data_ptr_access, WLR_BUFFER_DATA_PTR_ACCESS_READ,
     wlr_dmabuf_attributes, wlr_shm_attributes, wlr_buffer_get_dmabuf, wlr_buffer_get_shm,
     wl_client, wl_resource_get_client, wl_client_get_credentials,
@@ -43,6 +46,7 @@ from xpra.wayland.server.wlroots cimport (
     WP_CONTENT_TYPE_V1_TYPE_NONE, WP_CONTENT_TYPE_V1_TYPE_PHOTO,
     WP_CONTENT_TYPE_V1_TYPE_VIDEO, WP_CONTENT_TYPE_V1_TYPE_GAME,
     DRM_FORMAT_ARGB8888, DRM_FORMAT_ABGR8888, DRM_FORMAT_XRGB8888, DRM_FORMAT_XBGR8888,
+    DRM_FORMAT_INVALID, DRM_FORMAT_MOD_INVALID,
 )
 
 
@@ -64,6 +68,14 @@ WAYLAND_CONTENT_TYPE_TO_XPRA = {
     "video": CONTENT_TYPE_VIDEO,
     "game": CONTENT_TYPE_VIDEO,
 }
+
+# the DRM formats which do not have an alpha channel:
+OPAQUE_FORMATS = frozenset(int.from_bytes(fourcc.encode("latin1"), "little") for fourcc in (
+    "XR24", "XB24", "RX24", "BX24", "RG24", "BG24", "RG16", "BG16",
+    "XR30", "XB30", "RX30", "BX30", "XR48", "XB48", "XR4H", "XB4H",
+    "NV12", "NV21", "NV16", "NV61", "NV24", "NV42", "P010", "P012", "P016", "P030",
+    "YU12", "YV12", "YU16", "YV16", "YU24", "YV24", "YUYV", "YVYU", "UYVY", "VYUY", "XYUV", "XV30",
+))
 
 
 cdef list get_damage_areas(pixman_region32_t *damage):
@@ -115,7 +127,7 @@ cdef tuple get_clipped_region(pixman_region32_t *region,
 def get_capture_pixel_format(read_format: int, source_format: int | None = None) -> str | None:
     """Return Xpra's layout name for a wlroots texture readback format.
 
-    An XRGB/XBGR client buffer has no meaningful alpha.  Preserve wlroots'
+    Some client buffers have no meaningful alpha, ie: XRGB, or YUV.  Preserve wlroots'
     chosen byte order, but express that fact by using the corresponding X
     layout.  This only relabels the four-byte pixels; it does not copy them.
     """
@@ -125,7 +137,7 @@ def get_capture_pixel_format(read_format: int, source_format: int | None = None)
         DRM_FORMAT_ARGB8888: "BGRA",
         DRM_FORMAT_XRGB8888: "BGRX",
     }.get(read_format)
-    if source_format in (DRM_FORMAT_XRGB8888, DRM_FORMAT_XBGR8888):
+    if source_format in OPAQUE_FORMATS:
         return {"RGBA": "RGBX", "BGRA": "BGRX"}.get(pixel_format, pixel_format)
     return pixel_format
 
@@ -148,6 +160,50 @@ cdef unsigned long next_wid() noexcept:
 cdef tuple get_window_size(wlr_box *geom):
     """ applications can request any size, ie: using `wp_viewport` """
     return min(geom.width, MAX_SURFACE_SIZE), min(geom.height, MAX_SURFACE_SIZE)
+
+
+# belongs to the compositor:
+cdef wlr_allocator *capture_allocator = NULL
+
+cdef void set_capture_allocator(wlr_allocator *allocator) noexcept:
+    global capture_allocator
+    capture_allocator = allocator
+
+
+cdef wlr_texture *render_texture(wlr_texture *texture, wlr_box *box):
+    """
+    Draw this area of the texture into a new RGB texture, which must be destroyed by the caller.
+    Some textures can be drawn but not read, ie: the YUV formats used by video players
+    """
+    if capture_allocator == NULL:
+        return NULL
+    # let the driver choose the layout:
+    cdef uint64_t modifier = DRM_FORMAT_MOD_INVALID
+    cdef wlr_drm_format format
+    format.format = DRM_FORMAT_ABGR8888
+    format.len = format.capacity = 1
+    format.modifiers = &modifier
+    cdef wlr_buffer *buffer = wlr_allocator_create_buffer(capture_allocator, box.width, box.height, &format)
+    if buffer == NULL:
+        return NULL
+    cdef wlr_texture *rendered = NULL
+    cdef wlr_render_texture_options options
+    cdef wlr_render_pass *render_pass = wlr_renderer_begin_buffer_pass(texture.renderer, buffer, NULL)
+    if render_pass != NULL:
+        memset(&options, 0, sizeof(wlr_render_texture_options))
+        options.texture = texture
+        options.src_box.x = box.x
+        options.src_box.y = box.y
+        options.src_box.width = options.dst_box.width = box.width
+        options.src_box.height = options.dst_box.height = box.height
+        options.filter_mode = WLR_SCALE_FILTER_NEAREST
+        options.blend_mode = WLR_RENDER_BLEND_MODE_NONE
+        wlr_render_pass_add_texture(render_pass, &options)
+        if wlr_render_pass_submit(render_pass):
+            rendered = wlr_texture_from_buffer(texture.renderer, buffer)
+    # the texture keeps the buffer alive:
+    wlr_buffer_drop(buffer)
+    return rendered
 
 
 cdef bint read_texture_pixels(wlr_texture *texture, wlr_buffer *source,
@@ -506,7 +562,12 @@ cdef class WaylandSurface(ListenerObject):
                                        dmabuf.format, dmabuf.modifier,
                                        fds, strides, offsets,
                                        lambda: self.download_texture_pixels(x, y, width, height))
-            image.may_download()
+            try:
+                image.may_download()
+            except RuntimeError as e:
+                # the caller still has to deal with the commit
+                log("%s.capture_pixels: %s", self, e)
+                return None
             return image
 
         return self.download_texture_pixels(x, y, width, height)
@@ -565,7 +626,19 @@ cdef class WaylandSurface(ListenerObject):
         if debug:
             log("%s.capture_pixels: %i,%i %dx%d (%d bytes)", self, box.x, box.y, read_width, read_height, texture_size)
 
+        cdef wlr_buffer *source = client_buffer.source
+        cdef wlr_texture *rendered = NULL
         cdef uint32_t read_format = wlr_texture_preferred_read_format(texture)
+        if read_format == DRM_FORMAT_INVALID:
+            # cannot be read
+            rendered = render_texture(texture, &box)
+            if rendered == NULL:
+                log.error("Error: failed to render the texture of %s", self)
+                return None
+            texture = rendered
+            source = NULL
+            box.x = box.y = 0
+            read_format = wlr_texture_preferred_read_format(texture)
         cdef str pixel_format = get_capture_pixel_format(
             read_format, self._source_format if self._has_source_format else None,
         )
@@ -594,7 +667,10 @@ cdef class WaylandSurface(ListenerObject):
         iptr = <int*> &opts.src_box.height
         iptr[0] = read_height
 
-        if not read_texture_pixels(texture, client_buffer.source, &opts):
+        cdef bint success = read_texture_pixels(texture, source, &opts)
+        if rendered != NULL:
+            wlr_texture_destroy(rendered)
+        if not success:
             log.error("Error: failed to read texture pixels for %s", self)
             return None
 

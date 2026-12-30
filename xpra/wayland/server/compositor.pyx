@@ -27,7 +27,7 @@ from xpra.wayland.server.display cimport Display
 from xpra.wayland.server.output cimport Output
 from xpra.wayland.server.events cimport ListenerObject
 from xpra.wayland.server.wayland_surface import surfaces
-from xpra.wayland.server.wayland_surface cimport get_window_size
+from xpra.wayland.server.wayland_surface cimport get_window_size, set_capture_allocator
 
 
 # Import definitions from .pxd file
@@ -255,6 +255,7 @@ cdef class WaylandCompositor(ListenerObject):
         self.allocator = wlr_allocator_autocreate(self.backend, self.renderer)
         if not self.allocator:
             raise RuntimeError("Failed to create allocator")
+        set_capture_allocator(self.allocator)
 
         self.wlr_compositor = wlr_compositor_create(self.display_ptr, 5, self.renderer)
         self.subcompositor = wlr_subcompositor_create(self.display_ptr)
@@ -499,6 +500,7 @@ cdef class WaylandCompositor(ListenerObject):
             wlr_renderer_destroy(renderer)
             raise RuntimeError("failed to initialize the outputs")
         wlr_compositor_set_renderer(self.wlr_compositor, renderer)
+        set_capture_allocator(allocator)
         self._detach_slot(L_RENDERER_LOST)
         # this also destroys the textures:
         # the surfaces are empty until the applications update them
@@ -745,6 +747,7 @@ cdef class WaylandCompositor(ListenerObject):
             wlr_seat_destroy(self.seat)
             self.seat = NULL
         if self.allocator:
+            set_capture_allocator(NULL)
             wlr_allocator_destroy(self.allocator)
             self.allocator = NULL
         if self.renderer:
