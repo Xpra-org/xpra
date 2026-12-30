@@ -74,6 +74,22 @@ class DistributionTest(unittest.TestCase):
                 patch.object(system, "is_distribution_variant", side_effect=lambda name: name == "Manjaro"):
             self.assertTrue(system.is_Arch())
 
+    def test_rhel10_detection(self):
+        with patch.object(system, "POSIX", True), patch.object(system, "load_os_release_file") as load:
+            for name, version, expected in (
+                ("Red Hat Enterprise Linux", "10.1", True),
+                ("AlmaLinux", "10.1", True),
+                ("Rocky Linux", "10.0", True),
+                ("Oracle Linux Server", "10.1", True),
+                ("CentOS Stream", "10", True),
+                ("AlmaLinux", "9.7", False),
+                ("Fedora Linux", "43", False),
+                ("Debian GNU/Linux", "10", False),
+            ):
+                with self.subTest(name=name, version=version):
+                    load.return_value = f'NAME="{name}"\nVERSION_ID="{version}"\n'
+                    self.assertEqual(system.is_RHEL10(), expected)
+
     def test_deb_xdummy_version_gate(self):
         with patch.object(system, "POSIX", True), patch.object(system, "load_os_release_file") as load:
             for data, expected in (

@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable
 from xpra import config
 from xpra.os_util import WIN32, OSX, POSIX
-from xpra.util.system import is_DEB, is_DEB_Xdummy_safe, can_use_fakescreenfps
+from xpra.util.system import is_DEB, is_DEB_Xdummy_safe, is_RHEL10, can_use_fakescreenfps
 
 
 X11_ENABLED_EXTENSIONS = tuple(os.environ.get("XPRA_X11_ENABLED_EXTENSIONS", "GLX,RANDR,RENDER,Composite").split(","))
@@ -162,12 +162,7 @@ def detect_xvfb_command(conf_dir="/etc/xpra/", bin_dir="",
     if Xdummy_ENABLED is None:
         config.debug("Xdummy support unspecified, will try to detect")
         # RHEL 10 needs to use `xpra_weston_xvfb` instead of Xorg:
-
-        from xpra.util.system import is_distribution_variant, get_distribution_version_id
-        rhel10 = get_distribution_version_id() == "10" and any(is_distribution_variant(x) for x in (
-            "RedHat", "AlmaLinux", "RockyLinux", "OracleLinux",
-        ))
-        if rhel10:
+        if is_RHEL10():
             config.debug(" using `xpra_weston_xvfb` on RHEL 10")
             return get_weston_Xwayland_command(depth=depth, dpi=dpi, fps=fps)
     return detect_xdummy_command(conf_dir, bin_dir, Xdummy_wrapper_ENABLED, warn_fn, depth=depth, dpi=dpi, fps=fps)
