@@ -4,10 +4,13 @@
 # later version. See the file COPYING for details.
 
 from time import monotonic
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from xpra.server.window.video_compress import WindowVideoSource
 from xpra.util.rectangle import rectangle
+from xpra.log import Logger
+
+log = Logger("window", "encoding")
 
 
 class SubsurfaceWindowSource(WindowVideoSource):
@@ -52,9 +55,28 @@ class SubsurfaceWindowSource(WindowVideoSource):
         w, h = self.window.get_dimensions()
         self.do_send_regions(monotonic(), (rectangle(0, 0, w, h), ), self.encoding, {})
 
-    def split_update(self, x: int, y: int, w: int, h: int) -> Sequence[rectangle]:
-        # `make_draw_packet` would stretch the first area to the size of the subsurface
-        return ()
+    def get_visible_area(self) -> rectangle | None:
+        """ the area of this subsurface which is inside the window, the client cannot show the rest """
+        w, h = self.window.get_dimensions()
+        return rectangle(0, 0, w, h).intersection(-self.offset_x, -self.offset_y, *self.window.get_parent_dimensions())
+
+    def do_send_regions(self, damage_time: float, regions: Sequence[rectangle], coding: str, options: dict,
+                        exclude_region=None, get_best_encoding: Callable | None = None) -> None:
+        visible = self.get_visible_area()
+        regions = tuple(r for r in regions if visible and visible.intersects_rect(r))
+        if not regions:
+            log("do_send_regions: subsurface %#x is outside its window", self.wid)
+            return
+        super().do_send_regions(damage_time, regions, coding, options, exclude_region, get_best_encoding)
+
+    def process_damage_region(self, damage_time: float, x: int, y: int, w: int, h: int,
+                              coding: str, options: dict, flush=0) -> None:
+        visible = self.get_visible_area()
+        area = visible.intersection(x, y, w, h) if visible else None
+        if not area:
+            log("process_damage_region: %s is outside the window", (x, y, w, h))
+            return
+        super().process_damage_region(damage_time, area.x, area.y, area.width, area.height, coding, options, flush)
 
     def update_encoding_selection(self, encoding="", exclude=None, init=False) -> None:
         # `scroll` moves the pixels that the client is showing in the parent window,
@@ -68,13 +90,3 @@ class SubsurfaceWindowSource(WindowVideoSource):
     def _draw_packet_source(self, x: int, y: int) -> tuple[int, int]:
         ox, oy = self.packet_offset
         return x - ox, y - oy
-
-    def make_draw_packet(self, x: int, y: int, outw: int, outh: int,
-                         coding: str, data, outstride: int, client_options, options):
-        logical_w = self.logical_width or self.window.get_dimensions()[0]
-        logical_h = self.logical_height or self.window.get_dimensions()[1]
-        if x == 0 and y == 0 and logical_w > 0 and logical_h > 0 and (outw, outh) != (logical_w, logical_h):
-            if "scaled_size" not in client_options:
-                client_options["scaled_size"] = (outw, outh)
-            outw, outh = logical_w, logical_h
-        return super().make_draw_packet(x, y, outw, outh, coding, data, outstride, client_options, options)

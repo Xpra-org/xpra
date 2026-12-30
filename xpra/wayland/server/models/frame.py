@@ -3,6 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+from xpra.codecs.image import ImageWrapper
 from xpra.util.env import envint
 from xpra.server.window.model import WindowModelStub
 from xpra.os_util import gi_import
@@ -26,6 +27,31 @@ FRAME_TIMEOUT = envint("XPRA_WAYLAND_FRAME_TIMEOUT", 1000)
 # clock then runs at whatever rate the round trip allows.
 # 16ms is the 60fps the damage path is already paced at (`batch_config.MIN_DELAY`):
 EMPTY_ACK_DELAY = envint("XPRA_WAYLAND_EMPTY_ACK_DELAY", 16)
+
+
+def get_image_area(image: ImageWrapper, w: int, h: int, x: int, y: int, width: int, height: int) -> ImageWrapper:
+    """
+    Get the pixels of an area of a surface of size `w`x`h`.
+    The image may be using a different size, ie: with `wp_viewport`,
+    in which case the size of the area returned will also differ from the size requested.
+    """
+    iw = image.get_width()
+    ih = image.get_height()
+    x2 = min(w, x + width)
+    y2 = min(h, y + height)
+    if (iw, ih) == (w, h):
+        return image.get_sub_image(x, y, x2 - x, y2 - y)
+    # include all the pixels which are at least partially in this area:
+    ix = x * iw // w
+    iy = y * ih // h
+    area = image.get_sub_image(ix, iy, (x2 * iw + w - 1) // w - ix, (y2 * ih + h - 1) // h - iy)
+    if area is image:
+        # don't modify the original
+        area = ImageWrapper(0, 0, iw, ih, (image.get_plane(0), ), image.get_pixel_format(), image.get_depth(),
+                            image.get_rowstride(), full_range=image.get_full_range())
+    area.set_target_x(x)
+    area.set_target_y(y)
+    return area
 
 
 class FrameCallbackModel(WindowModelStub):

@@ -17,6 +17,7 @@ from xpra.net.common import Packet
 # module imported inside it - including `gi.repository.GObject`, which cannot be
 # imported a second time. So anything needing it has to be imported before that:
 from xpra.wayland.server.models.subsurface_window import SubsurfaceWindow
+from xpra.wayland.server.models.window import Window
 from xpra.wayland.server.models import window as window_model
 from xpra.wayland.server.models import frame as frame_model
 from xpra.server.window.compress import WindowSource
@@ -485,6 +486,43 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         self.assertFalse(facade.get("frame-scaled", False))
         facade.update_dimensions(320, 240)
         self.assertTrue(facade.get("frame-scaled", False))
+
+    def test_scaled_image_area(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.codecs.image import ImageWrapper
+        from xpra.wayland.server.models.frame import get_image_area
+
+        def pixels(*columns) -> bytes:
+            return b"".join(bytes((c, c, c, 255)) for c in columns)
+
+        def check(image, w: int, area: tuple, target: int, *columns) -> None:
+            sub = get_image_area(image, w, 2, *area)
+            self.assertEqual((sub.get_target_x(), sub.get_target_y()), (target, area[1]))
+            self.assertEqual(sub.get_width(), len(columns))
+            self.assertEqual(bytes(sub.get_pixels())[:len(columns) * 4], pixels(*columns))
+            self.assertEqual((image.get_target_x(), image.get_target_y()), (0, 0))
+        image = ImageWrapper(0, 0, 4, 2, (pixels(1, 2, 3, 4) * 2, ), "BGRX", 24, 16)
+        check(image, 4, (1, 0, 2, 2), 1, 2, 3)
+        check(image, 2, (1, 0, 1, 2), 1, 3, 4)
+        check(image, 8, (4, 1, 4, 1), 4, 3, 4)
+        # partial pixels are included:
+        check(image, 8, (3, 0, 2, 2), 3, 2, 3)
+        # all the pixels, but not all of the surface:
+        check(image, 8, (1, 0, 6, 2), 1, 1, 2, 3, 4)
+        # areas are clipped to the size of the surface:
+        check(image, 8, (6, 0, 100, 100), 6, 4)
+        # ie: `wp_single_pixel_buffer`
+        check(ImageWrapper(0, 0, 1, 1, (pixels(9), ), "BGRX", 24, 4), 100, (40, 0, 10, 2), 40, 9)
+
+    def test_window_image_area(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.codecs.image import ImageWrapper
+        # the image can be smaller than the window without being scaled:
+        image = ImageWrapper(0, 0, 40, 20, (b"0" * 40 * 20 * 4, ), "BGRX", 24, 160)
+        for scaled, expected in {False: (20, 10, 10, 10), True: (20, 10, 5, 5)}.items():
+            window = Window({"geometry": (0, 0, 80, 40), "image": image, "frame-scaled": scaled})
+            area = window.get_image(20, 10, 10, 10)
+            self.assertEqual((area.get_target_x(), area.get_target_y(), area.get_width(), area.get_height()), expected)
 
     def test_a_subsurface_empty_commit_answers_its_callback(self):
         # the child committed without damaging anything: no damage will come through

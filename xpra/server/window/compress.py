@@ -2171,20 +2171,28 @@ class WindowSource(WindowIconSource):
         # WindowVideoSource overrides this method
         return self.full_frames_only
 
-    def split_update(self, x: int, y: int, w: int, h: int) -> Sequence[rectangle]:
+    @staticmethod
+    def is_too_big(w: int, h: int) -> bool:
+        """ the clients refuse the updates which are bigger than `MAX_IMAGE_DIMENSION` or `MAX_IMAGE_PIXELS` """
+        return w > MAX_IMAGE_DIMENSION or h > MAX_IMAGE_DIMENSION or w * h > MAX_IMAGE_PIXELS
+
+    @staticmethod
+    def split_area(x: int, y: int, w: int, h: int, image_w: int, image_h: int) -> Sequence[rectangle]:
         """
-        The clients refuse the updates which are bigger than `MAX_IMAGE_DIMENSION` or `MAX_IMAGE_PIXELS`,
-        returns the smaller areas to use instead, nothing if the update can be sent as it is.
+        Split an area into smaller ones that the clients will accept,
+        the image of this area uses a different size if the window is scaled.
         """
-        if w <= MAX_IMAGE_DIMENSION and h <= MAX_IMAGE_DIMENSION and w * h <= MAX_IMAGE_PIXELS:
-            return ()
-        if self.window.get("frame-scaled", False):
-            # we can only get the whole image
-            return ()
+        def step(size: int, image_size: int) -> int:
+            if size == image_size:
+                return MAX_UPDATE_SIZE
+            # the size of the scaled images is rounded up on both sides:
+            return max(1, min(MAX_UPDATE_SIZE, (MAX_UPDATE_SIZE - 2) * size // image_size))
+        dx = step(w, image_w)
+        dy = step(h, image_h)
         return tuple(
-            rectangle(tx, ty, min(MAX_UPDATE_SIZE, x + w - tx), min(MAX_UPDATE_SIZE, y + h - ty))
-            for ty in range(y, y + h, MAX_UPDATE_SIZE)
-            for tx in range(x, x + w, MAX_UPDATE_SIZE)
+            rectangle(tx, ty, min(dx, x + w - tx), min(dy, y + h - ty))
+            for ty in range(y, y + h, dy)
+            for tx in range(x, x + w, dx)
         )
 
     def get_split_encoding(self, _w: int, _h: int, _options: dict, coding: str) -> str:
@@ -2219,12 +2227,20 @@ class WindowSource(WindowIconSource):
         if w <= 0 or h <= 0:
             log("process_damage_region: dropped, invalid dimensions %ix%i", w, h)
             return
-        if areas := self.split_update(x, y, w, h):
+
+        def split(image_w: int, image_h: int) -> None:
+            areas = self.split_area(x, y, w, h, image_w, image_h)
             log("process_damage_region: splitting %ix%i update into %s", w, h, areas)
+            if len(areas) <= 1:
+                # ie: more than 8192 pixels scaled down to just one
+                log("process_damage_region: dropped, cannot split %ix%i image", image_w, image_h)
+                return
             for i, area in enumerate(areas):
                 encoding = self.get_split_encoding(area.width, area.height, options, coding)
                 self.process_damage_region(damage_time, area.x, area.y, area.width, area.height,
                                            encoding, options, flush=flush + len(areas) - 1 - i)
+        if self.is_too_big(w, h):
+            split(w, h)
             return
         self._sequence += 1
         sequence = self._sequence
@@ -2235,10 +2251,16 @@ class WindowSource(WindowIconSource):
         if image is None:
             log("process_damage_region: no pixel data for window %s, wid=%#x", self.window, self.wid)
             return
-        if x == 0 and y == 0 and (image.get_width(), image.get_height()) != (w, h):
+        iw = image.get_width()
+        ih = image.get_height()
+        if (iw, ih) != (w, h) and ((x == 0 and y == 0) or self.window.get("frame-scaled", False)):
             # Some backends can return native-size pixels for a logical
-            # full-window damage region. Preserve the requested destination
+            # damage region. Preserve the requested destination
             # size so the draw packet can carry `scaled_size` metadata.
+            if self.is_too_big(iw, ih):
+                split(iw, ih)
+                return
+            options = dict(options)
             options["scaled-damage-size"] = (w, h)
 
         def process_damage_image(img: ImageWrapper) -> None:

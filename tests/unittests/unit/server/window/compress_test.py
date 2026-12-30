@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 import unittest
+from math import ceil
 from concurrent.futures import ThreadPoolExecutor
 from threading import current_thread
 from types import SimpleNamespace
@@ -417,11 +418,16 @@ class CompressTest(unittest.TestCase):
         source.frame_scaled_changed(source.window)
         self.assertTrue(source.full_frames_only)
 
+    @staticmethod
+    def fake_image(_x: int, _y: int, w: int, h: int):
+        return Mock(get_width=lambda: w, get_height=lambda: h)
+
     def test_large_updates_are_split(self) -> None:
         source = self.make_source()
         window = source.window = Mock()
         window.is_managed.return_value = True
         window.get.return_value = False
+        window.get_image.side_effect = self.fake_image
         source.wid = 1
         source._sequence = 0
         source.is_cancelled = lambda _sequence=0: False
@@ -447,14 +453,57 @@ class CompressTest(unittest.TestCase):
                          ((0, 0, 8192, 8192), (8192, 0, 808, 8192), (0, 8192, 8192, 808), (8192, 8192, 808, 808)))
         # small updates of large windows do not need it:
         self.assertEqual(update(20000, 200, 19000, 0, 100, 100), ((19000, 0, 100, 100), ))
-        # we can only get the whole image:
-        window.get.return_value = True
-        self.assertEqual(source.split_update(0, 0, 9000, 9000), ())
+
+    def test_large_scaled_updates_are_split(self) -> None:
+        source = self.make_source()
+        source.window = Mock()
+        source.window.get.return_value = True
+        source.wid = 1
+        source.is_cancelled = lambda _sequence=0: False
+        source.painted = lambda *_args: None
+        source.image_filter = Mock(process_image=lambda image, callback: callback(image))
+        for (ww, wh), (iw, ih), count in (
+                ((300, 200), (600, 400), 1),
+                # only the window is too big:
+                ((12000, 9000), (120, 90), 4),
+                # only the image is too big:
+                ((300, 300), (9000, 9000), 4),
+                ((100, 1), (30000, 1), 4),
+                ((8193, 8193), (8192, 8193), 4),
+                # we can't use less than one pixel:
+                ((1, 1), (20000, 1), 0),
+        ):
+            with self.subTest(window=(ww, wh), image=(iw, ih)):
+                def get_image(x: int, y: int, w: int, h: int):
+                    # same as `get_image_area` for Wayland:
+                    sizes = (ceil((p + s) * i / t) - p * i // t for p, s, i, t in ((x, w, iw, ww), (y, h, ih, wh)))
+                    return Mock(get_width=Mock(return_value=next(sizes)), get_height=Mock(return_value=next(sizes)))
+                source._sequence = 0
+                source.window.get_image = get_image
+                source.may_update_window_dimensions = lambda size=(ww, wh): size
+                source.process_damage_image = Mock()
+                options = {}
+                with patch.object(compress, "check_main_thread"):
+                    source.process_damage_region(0, 0, 0, ww, wh, "png", options)
+                calls = source.process_damage_image.call_args_list
+                self.assertEqual([call.args[-1] for call in calls], list(reversed(range(count))))
+                pixels = 0
+                for call in calls:
+                    image, _coding, _sequence, image_options = call.args[2:6]
+                    w, h = image_options.get("scaled-damage-size", (image.get_width(), image.get_height()))
+                    pixels += w * h
+                    for size in ((w, h), (image.get_width(), image.get_height())):
+                        check_image_size(*size)
+                        self.assertLessEqual(size[0] * size[1], MAX_IMAGE_PIXELS)
+                self.assertEqual(pixels, ww * wh if count else 0)
+                # the caller can use the same options for other areas:
+                self.assertEqual(options, {})
 
     def test_flush_of_split_updates(self) -> None:
         source = self.make_source()
         source.window = Mock()
         source.window.get.return_value = False
+        source.window.get_image = self.fake_image
         source.wid = 1
         source._sequence = 0
         source.is_cancelled = lambda _sequence=0: False

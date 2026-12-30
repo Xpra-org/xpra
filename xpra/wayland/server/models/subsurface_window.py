@@ -7,7 +7,7 @@ from typing import Any
 
 from xpra.codecs.image import ImageWrapper
 from xpra.os_util import gi_import
-from xpra.wayland.server.models.frame import FrameCallbackModel
+from xpra.wayland.server.models.frame import FrameCallbackModel, get_image_area
 
 GObject = gi_import("GObject")
 
@@ -49,6 +49,8 @@ class SubsurfaceWindow(FrameCallbackModel):
         self._width = width
         self._height = height
         self._image: ImageWrapper | None = None
+        # the toplevel or popup this subsurface is painted into:
+        self.parent_window = None
         self._internal_set_property("surface", surface)
         self._internal_set_property("display", display)
         self._internal_set_property("depth", depth)
@@ -62,6 +64,7 @@ class SubsurfaceWindow(FrameCallbackModel):
         self.cancel_damage_frame_timer()
         self.cancel_empty_ack_timer()
         self._internal_set_property("surface", None)
+        self.parent_window = None
         super().unmanage(exiting)
 
     def set_image(self, image: ImageWrapper) -> None:
@@ -72,7 +75,7 @@ class SubsurfaceWindow(FrameCallbackModel):
         self.update_scaled()
 
     def update_scaled(self) -> None:
-        # `get_image` can only return the whole image when it is scaled:
+        # the areas of the image do not match the areas of the subsurface when it is scaled:
         if image := self._image:
             scaled = (image.get_width(), image.get_height()) != (self._width, self._height)
             self._updateprop("frame-scaled", scaled)
@@ -85,6 +88,11 @@ class SubsurfaceWindow(FrameCallbackModel):
     def get_dimensions(self) -> tuple[int, int]:
         return self._width, self._height
 
+    def get_parent_dimensions(self) -> tuple[int, int]:
+        if parent := self.parent_window:
+            return parent.get_dimensions()
+        return 0, 0
+
     def get_geometry(self) -> tuple[int, int, int, int]:
         return 0, 0, self._width, self._height
 
@@ -94,15 +102,7 @@ class SubsurfaceWindow(FrameCallbackModel):
             return None
         if x == 0 and y == 0 and width == self._width and height == self._height:
             return image
-        # Viewport-scaled subsurfaces deliberately keep a native-size image
-        # while exposing logical dimensions. Partial logical damage needs
-        # proportional source mapping; for now callers send full subsurface
-        # damage, so return the native image as the conservative fallback.
-        if image.get_width() != self._width or image.get_height() != self._height:
-            return image
-        iw = min(width, self._width - x)
-        ih = min(height, self._height - y)
-        return image.get_sub_image(x, y, iw, ih)
+        return get_image_area(image, self._width, self._height, x, y, width, height)
 
     def get(self, name: str, default_value: Any = None) -> Any:
         if name == "content-types":

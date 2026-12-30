@@ -163,6 +163,37 @@ class RefreshSourceTest(unittest.TestCase):
         sent(100, {})
         self.assertFalse(source.refresh_controller.timer)
 
+    def test_subsurfaces_are_clipped_to_the_window(self):
+        # pylint: disable=import-outside-toplevel
+        from xpra.server.window.subsurface_source import SubsurfaceWindowSource
+        from xpra.server.window.video_compress import WindowVideoSource
+        source = object.__new__(SubsurfaceWindowSource)
+        source.wid = 3
+        source.window = Mock()
+        source.window.get_dimensions.return_value = (100, 50)
+        source.window.get_parent_dimensions.return_value = (200, 200)
+        for position, visible in {
+            (0, 0): (0, 0, 100, 50),
+            (150, 180): (0, 0, 50, 20),
+            (-30, -40): (30, 40, 70, 10),
+            (200, 0): None,
+            (40000, 0): None,
+            (-100, 0): None,
+        }.items():
+            with self.subTest(position=position):
+                source.update_geometry(1, *position)
+                with patch.object(WindowVideoSource, "process_damage_region") as process:
+                    source.process_damage_region(0, 0, 0, 100, 50, "png", {}, 1)
+                self.assertEqual([call.args[1:5] for call in process.call_args_list], [visible] if visible else [])
+                with patch.object(WindowVideoSource, "do_send_regions") as send:
+                    source.do_send_regions(0, [rectangle(0, 0, 100, 50), rectangle(0, 49, 1, 1)], "png", {})
+                self.assertEqual(send.call_count, int(visible is not None))
+        # the regions which are not visible are not sent, or the last one might not be flushed:
+        source.update_geometry(1, -30, 0)
+        with patch.object(WindowVideoSource, "do_send_regions") as send:
+            source.do_send_regions(0, [rectangle(50, 0, 10, 10), rectangle(0, 0, 10, 10)], "png", {})
+        self.assertEqual(send.call_args.args[1], (rectangle(50, 0, 10, 10), ))
+
     def make_scrolling_source(self, source_type):
         source = self.make_source(source_type)
         source.has_subsurfaces = source.supports_scrolling = False

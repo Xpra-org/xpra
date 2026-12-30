@@ -7,7 +7,7 @@ from typing import Any
 
 from xpra.util.gobject import one_arg_signal
 from xpra.codecs.image import ImageWrapper
-from xpra.wayland.server.models.frame import FrameCallbackModel
+from xpra.wayland.server.models.frame import FrameCallbackModel, get_image_area
 from xpra.os_util import gi_import
 from xpra.log import Logger
 
@@ -228,9 +228,9 @@ class Window(FrameCallbackModel):
             raise ValueError("invalid position %ix%i for window of size %ix%i" % (x, y, w, h))
         if x == 0 and y == 0 and width == w and height == h:
             return image
-        iw = min(width, w - x)
-        ih = min(height, h - y)
-        return image.get_sub_image(x, y, iw, ih)
+        if self._gproperties.get("frame-scaled", False):
+            return get_image_area(image, w, h, x, y, width, height)
+        return image.get_sub_image(x, y, min(width, w - x), min(height, h - y))
 
     def get_dimensions(self) -> tuple[int, int]:
         # just extracts the size from the geometry:

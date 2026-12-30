@@ -317,6 +317,7 @@ class WaylandWindowServer(WindowServer):
             self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h)
             if facade := self.subsurface_facades.get(sub_wid):
                 facade.update_dimensions(logical_w, logical_h)
+                facade.parent_window = self.get_window(wid)
             for ss in self.window_sources():
                 if sub_ws := ss.subsurface_sources.get(sub_wid):
                     sub_ws.update_geometry(wid, sx, sy, logical_w, logical_h, native_w, native_h)
@@ -334,7 +335,8 @@ class WaylandWindowServer(WindowServer):
             log("subsurface-image: no parent info for wid=%i, dropping", wid)
             return
         parent_wid, ox, oy, old_logical_w, old_logical_h, old_native_w, old_native_h = info
-        if not self.get_window(parent_wid):
+        parent = self.get_window(parent_wid)
+        if not parent:
             log("subsurface-image: no parent window for wid=%i (parent=%i)", wid, parent_wid)
             return
         native_w = native_w or old_native_w or image.get_width()
@@ -344,6 +346,7 @@ class WaylandWindowServer(WindowServer):
         self.subsurface_info[wid] = (parent_wid, ox, oy, logical_w, logical_h, native_w, native_h)
         facade = self.get_subsurface_facade(wid, logical_w, logical_h)
         facade.update_dimensions(logical_w, logical_h)
+        facade.parent_window = parent
         # it may have to be sent more than once:
         image.free = noop
         facade.set_image(image)

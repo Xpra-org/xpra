@@ -1083,7 +1083,8 @@ class WindowVideoSource(WindowSource):
             w = w & self.width_mask
             h = h & self.height_mask
         regions = []
-        if video_mode and ee:
+        # (the edges of scaled images do not match the edges of the window)
+        if video_mode and ee and "scaled-damage-size" not in eoptions:
             dw = ow - w
             dh = oh - h
             if dw > 0 and h > 0:
@@ -2344,7 +2345,8 @@ class WindowVideoSource(WindowSource):
         delayed = client_options.get("delayed", 0)
         self.cancel_video_encoder_flush()
         if delayed > 0:
-            self.schedule_video_encoder_flush(ve, csc, frame, x, y, scaled_size, options.boolget("auto_refresh"))
+            self.schedule_video_encoder_flush(ve, csc, frame, x, y, scaled_size,
+                                              options.get("scaled-damage-size"), options.boolget("auto_refresh"))
         if data:
             self.schedule_video_encoder_timer(ve, csce)
         if delayed > 0 and not data:
@@ -2377,9 +2379,10 @@ class WindowVideoSource(WindowSource):
             self.b_frame_flush_timer = 0
             GLib.source_remove(bft)
 
-    def schedule_video_encoder_flush(self, ve, csc, frame, x: int, y: int, scaled_size, auto_refresh: bool = False) -> None:
+    def schedule_video_encoder_flush(self, ve, csc, frame, x: int, y: int, scaled_size,
+                                     damage_size=None, auto_refresh: bool = False) -> None:
         flush_delay: int = max(150, min(500, int(self.batch_config.delay*10)))
-        self.b_frame_flush_data = (ve, csc, frame, x, y, scaled_size, auto_refresh)
+        self.b_frame_flush_data = (ve, csc, frame, x, y, scaled_size, damage_size, auto_refresh)
         self.b_frame_flush_timer = GLib.timeout_add(flush_delay, self.flush_video_encoder)
 
     def flush_video_encoder_now(self) -> None:
@@ -2401,7 +2404,7 @@ class WindowVideoSource(WindowSource):
             return
         # consume the data now, so we don't hold on to an encoder that has been replaced or closed:
         self.b_frame_flush_data = ()
-        ve, csc, frame, x, y, scaled_size, auto_refresh = flush_data
+        ve, csc, frame, x, y, scaled_size, damage_size, auto_refresh = flush_data
         if self._video_encoder != ve or ve.is_closed():
             return
         csce = self._csc_encoder
@@ -2442,13 +2445,15 @@ class WindowVideoSource(WindowSource):
             # warning: 'options' will be missing the "window-size",
             # so we may end up not honouring gravity during window resizing:
             options = typedict({"auto_refresh": auto_refresh})
+            if damage_size:
+                options["scaled-damage-size"] = damage_size
             packet = self.make_draw_packet(x, y, w, h, encoding, Compressed(encoding, data), 0,
                                            client_options, options)
             self.queue_damage_packet(packet, now, now, options)
             if not closed:
                 # check for more delayed frames since we want to support multiple b-frames:
                 if not self.b_frame_flush_timer and client_options.get("delayed", 0) > 0:
-                    self.schedule_video_encoder_flush(ve, csc, frame, x, y, scaled_size, auto_refresh)
+                    self.schedule_video_encoder_flush(ve, csc, frame, x, y, scaled_size, damage_size, auto_refresh)
                 self.schedule_video_encoder_timer(ve, csce)
         finally:
             if closed:

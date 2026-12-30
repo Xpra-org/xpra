@@ -225,7 +225,7 @@ class VideoEncoderTimeoutTest(unittest.TestCase):
         source = self.source
         source.video_encoder_timeout_delay = 2
         self.scheduler.fire(self.schedule())
-        source.b_frame_flush_data = source._video_encoder, "RGB", 1, 0, 0, None, False
+        source.b_frame_flush_data = source._video_encoder, "RGB", 1, 0, 0, None, None, False
         # The flush may be queued even though its UI timer has already fired.
         source.b_frame_flush_timer = 0
         self.run_encode_queue()
@@ -242,7 +242,7 @@ class VideoEncoderTimeoutTest(unittest.TestCase):
             with self.subTest(delayed=delayed):
                 previous = self.schedule()
                 source.cancel_video_encoder_flush_timer()
-                source.b_frame_flush_data = source._video_encoder, "RGB", 1, 0, 0, None, False
+                source.b_frame_flush_data = source._video_encoder, "RGB", 1, 0, 0, None, None, False
                 source._video_encoder.flush.return_value = b"frame", {"delayed": delayed}
                 source.do_flush_video_encoder()
                 self.assertIn(previous, self.scheduler.cancelled)

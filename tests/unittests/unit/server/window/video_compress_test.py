@@ -166,7 +166,7 @@ class VideoContextCleanTest(unittest.TestCase):
         encoder.get_encoding.return_value = "h264"
         encoder.flush.return_value = b"data", {}
         source._video_encoder = encoder
-        source.b_frame_flush_data = encoder, None, 1, 0, 0, None, False
+        source.b_frame_flush_data = encoder, None, 1, 0, 0, None, None, False
         source.b_frame_flush_timer = 0
         source.start_video_frame = 0
         events = []
@@ -192,7 +192,7 @@ class VideoContextCleanTest(unittest.TestCase):
         old_encoder = Mock()
         old_encoder.is_closed.return_value = False
         source._video_encoder = Mock()
-        source.b_frame_flush_data = old_encoder, None, 1, 0, 0, None, False
+        source.b_frame_flush_data = old_encoder, None, 1, 0, 0, None, None, False
 
         source.do_flush_video_encoder()
 
@@ -204,7 +204,7 @@ class VideoContextCleanTest(unittest.TestCase):
         encoder = Mock()
         encoder.is_closed.return_value = True
         source._video_encoder = encoder
-        source.b_frame_flush_data = encoder, None, 1, 0, 0, None, False
+        source.b_frame_flush_data = encoder, None, 1, 0, 0, None, None, False
 
         source.do_flush_video_encoder()
 
@@ -221,7 +221,7 @@ class VideoContextCleanTest(unittest.TestCase):
         encoder.get_height.return_value = 64
         encoder.flush.return_value = b"data", {}
         source._video_encoder = encoder
-        source.b_frame_flush_data = encoder, None, 1, 0, 0, None, False
+        source.b_frame_flush_data = encoder, None, 1, 0, 0, None, None, False
         source.b_frame_flush_timer = 0
         source.start_video_frame = 0
         source.video_stream_file = None
@@ -375,6 +375,22 @@ class NonVideoEncodingsTest(unittest.TestCase):
             source.do_set_client_properties(properties)
 
         self.assertEqual(source.non_video_encodings, ("jpeg",))
+
+    def test_scaled_images_do_not_use_edges(self) -> None:
+        # the edges would be stretched to the size of the window
+        for scaled in (False, True):
+            source = WindowVideoSource.__new__(WindowVideoSource)
+            source.wid = 1
+            source.common_video_encodings = ("h264", )
+            source.edge_encoding = "png"
+            source.width_mask = source.height_mask = 0xFFFE
+            source.is_cancelled = Mock(return_value=False)
+            source.call_in_encode_thread = Mock()
+            image = ImageWrapper(0, 0, 65, 64, (b"0" * 65 * 64 * 4, ), "BGRX", 24, 65 * 4)
+            options = typedict({"scaled-damage-size": (130, 128)} if scaled else {})
+            source.do_process_damage_image(0, 0, image, "h264", 1, options)
+            encodings = [call.args[6] for call in source.call_in_encode_thread.call_args_list]
+            self.assertEqual(encodings, ["h264"] if scaled else ["png", "h264"])
 
     def test_split_updates_use_picture_encodings(self) -> None:
         source = WindowVideoSource.__new__(WindowVideoSource)
