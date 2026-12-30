@@ -39,7 +39,7 @@ try:
 except Exception:
     DwmGetColorizationParameters = None
 else:
-    DwmGetColorizationParameters.argyptes = [PCOLORIZATIONPARAMS]
+    DwmGetColorizationParameters.argtypes = [PCOLORIZATIONPARAMS]
     DwmGetColorizationParameters.restype = c_int
 
 
