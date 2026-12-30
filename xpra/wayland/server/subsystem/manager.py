@@ -6,11 +6,16 @@
 import os
 from collections.abc import Callable
 
+from xpra.exit_codes import ExitCode
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.scripts.server import VFBStartResult
 from xpra.log import Logger
 
 log = Logger("server", "wayland")
+
+# the GPU may not be usable straight after a reset:
+RENDERER_ATTEMPTS = 5
+RENDERER_RETRY_DELAY = 1000
 
 
 class WaylandManager(StubSubsystem):
@@ -22,7 +27,7 @@ class WaylandManager(StubSubsystem):
     `$XDG_RUNTIME_DIR`, `setup_display()` must run *after* privileges have been
     dropped (see `do_run_server`), so that the socket is owned by that user.
     """
-    __slots__ = ("compositor", "displayfd", "socket_name", "started")
+    __slots__ = ("compositor", "displayfd", "renderer_attempts", "renderer_timer", "socket_name", "started")
     # the session-files subsystem subscribes to this before the socket is bound,
     # and renames the session directory when it hears the name we picked:
     __signals__ = ["display-name"]
@@ -34,6 +39,8 @@ class WaylandManager(StubSubsystem):
         self.displayfd = ""
         self.socket_name = ""
         self.started = False
+        self.renderer_timer = 0
+        self.renderer_attempts = 0
 
     def init(self, opts) -> None:
         self.displayfd = str(opts.displayfd or "")
@@ -42,6 +49,7 @@ class WaylandManager(StubSubsystem):
         if self.compositor is None:
             from xpra.wayland.server.compositor import WaylandCompositor
             self.compositor = WaylandCompositor()
+            self.compositor.connect("renderer-lost", self.renderer_lost)
 
     def setup_display(self, progress: Callable) -> VFBStartResult:
         # bind the wayland display socket *only* (no backend start yet). The
@@ -79,7 +87,40 @@ class WaylandManager(StubSubsystem):
             self.compositor.start_backend()
             self.started = True
 
+    def renderer_lost(self) -> None:
+        # this fires every time wlroots tries to render a frame
+        if self.renderer_timer:
+            return
+        log.warn("Warning: the GPU was reset, the wayland renderer is lost")
+        self.renderer_attempts = 0
+        self.renderer_timer = self.idle_add(self.recreate_renderer)
+
+    def recreate_renderer(self) -> bool:
+        self.renderer_timer = 0
+        self.renderer_attempts += 1
+        try:
+            self.compositor.recreate_renderer()
+        except RuntimeError as e:
+            log("recreate_renderer()", exc_info=True)
+            if self.renderer_attempts < RENDERER_ATTEMPTS:
+                log.warn("Warning: unable to create a new renderer, will try again")
+                log.warn(" %s", e)
+                self.renderer_timer = self.timeout_add(RENDERER_RETRY_DELAY, self.recreate_renderer)
+                return False
+            log.error("Error: unable to create a new renderer")
+            log.estr(e)
+            log.error(" the server cannot continue without it")
+            # pylint: disable=protected-access
+            self.server._exit_code = ExitCode.FAILURE
+            self.server.clean_quit()
+            return False
+        log.info("the wayland renderer has been replaced")
+        return False
+
     def cleanup(self) -> None:
+        if timer := self.renderer_timer:
+            self.renderer_timer = 0
+            self.source_remove(timer)
         if c := self.compositor:
             self.compositor = None
             c.cleanup()

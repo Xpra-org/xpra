@@ -231,6 +231,34 @@ class CompositorTest(unittest.TestCase):
         surface.connect(event, lambda *args: events.append(args))
         return events
 
+    def test_recreate_renderer(self):
+        # ie: after a GPU reset
+        client = self.client()
+        shown, updated = client.toplevel(), client.toplevel()
+        for t in (shown, updated):
+            client.map(t, 100, 80)
+        images = [self.record(surface, "surface-image") for surface in self.surfaces]
+        self.assertEqual(len(images), 2)
+        for failure in (True, False):
+            with self.subTest(failure=failure):
+                if failure:
+                    with patch.dict(os.environ, {"XPRA_WAYLAND_GPU": "yes", "XPRA_WAYLAND_DRM_DEVICE": "/invalid"}):
+                        with self.assertRaises(RuntimeError):
+                            self.compositor.recreate_renderer()
+                else:
+                    self.compositor.recreate_renderer()
+                for events in images:
+                    events.clear()
+                # there is nothing new to show, and the pixels of this one are gone:
+                client.commit(shown.surface)
+                client.draw(updated.surface, 100, 80)
+                client.flush()
+                self.assertEqual([len(events) for events in images], [0, 1])
+        self.assertEqual(self.outputs[0].resize(800, 600), (800, 600))
+        self.compositor.process_events()
+        self.compositor.cleanup()
+        self.assertRaises(RuntimeError, self.compositor.recreate_renderer)
+
     def test_decoration_destroyed_before_the_first_commit(self):
         # we can only set the decoration mode once the surface has been committed,
         # by then, the application may have destroyed the decoration object

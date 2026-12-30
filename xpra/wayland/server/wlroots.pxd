@@ -623,7 +623,7 @@ cdef extern from "wlr/types/wlr_output.h":
         wlr_addon_set addons
         void *data
 
-    void wlr_output_init_render(wlr_output *output, wlr_allocator *allocator, wlr_renderer *renderer) nogil
+    bint wlr_output_init_render(wlr_output *output, wlr_allocator *allocator, wlr_renderer *renderer) nogil
     void wlr_output_schedule_frame(wlr_output *output) nogil
     void wlr_output_state_init(wlr_output_state *state) nogil
     int wlr_output_commit_state(wlr_output *output, const wlr_output_state *state) nogil
@@ -1469,6 +1469,7 @@ cdef extern from "wlr/types/wlr_compositor.h":
     wlr_surface *wlr_surface_surface_at(wlr_surface *surface, double sx, double sy, double *sub_x, double *sub_y)
 
     wlr_compositor *wlr_compositor_create(wl_display *display, int version, wlr_renderer *renderer)
+    void wlr_compositor_set_renderer(wlr_compositor *compositor, wlr_renderer *renderer)
     void wlr_surface_send_frame_done(wlr_surface *surface, const timespec *when)
     void wlr_surface_get_buffer_source_box(wlr_surface *surface, wlr_fbox *box)
 

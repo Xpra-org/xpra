@@ -42,7 +42,7 @@ from xpra.wayland.server.wlroots cimport (
     wlr_seat_create, wlr_seat_set_capabilities, wlr_seat_destroy,
     WL_SEAT_CAPABILITY_POINTER, WL_SEAT_CAPABILITY_KEYBOARD, WL_SEAT_CAPABILITY_TOUCH,
     wlr_allocator, wlr_allocator_destroy, wlr_allocator_autocreate,
-    wlr_compositor, wlr_compositor_create,
+    wlr_compositor, wlr_compositor_create, wlr_compositor_set_renderer,
     wlr_subcompositor, wlr_subcompositor_create,
     wlr_viewporter, wlr_viewporter_create,
     wlr_xdg_toplevel,
@@ -59,7 +59,7 @@ from xpra.wayland.server.wlroots cimport (
     wlr_headless_backend_create,
     wlr_output,
     wlr_output_layout_add, wlr_output_layout_create, wlr_output_layout_destroy, wlr_cursor_attach_output_layout,
-    wlr_output_init_render, wlr_output_layout,
+    wlr_output_init_render, wlr_output_schedule_frame, wlr_output_layout,
     wlr_xdg_output_manager_v1, wlr_xdg_output_manager_v1_create,
     wlr_primary_selection_v1_device_manager, wlr_primary_selection_v1_device_manager_create,
     wlr_seat_request_set_selection_event, wlr_seat_set_selection,
@@ -134,6 +134,7 @@ cdef enum:
     L_REQUEST_ACTIVATE
     L_NEW_ACTIVATION_TOKEN
     L_RING_BELL
+    L_RENDERER_LOST
     N_LISTENERS
 
 
@@ -172,12 +173,14 @@ cdef class WaylandCompositor(ListenerObject):
     cdef str drm_device
     cdef wl_event_loop *event_loop
     cdef dict event_listeners
+    cdef list outputs
 
     def __cinit__(self):
         # All cdef pointer fields are zero-initialised by Cython's tp_alloc.
         self.socket_name = ""
         self.drm_device = ""
         self.event_listeners = {}
+        self.outputs = []
 
     def __init__(self):
         super().__init__(N_LISTENERS)
@@ -209,6 +212,9 @@ cdef class WaylandCompositor(ListenerObject):
             self.new_activation_token(<wlr_xdg_activation_token_v1*> data)
         elif slot == L_RING_BELL:
             self.ring_bell(<wlr_xdg_system_bell_v1_ring_event*> data)
+        elif slot == L_RENDERER_LOST:
+            # wlroots is using the renderer, so it cannot be replaced from here:
+            self.emit("renderer-lost")
         else:
             log.error("Error: unexpected compositor event slot %i", slot)
 
@@ -241,11 +247,10 @@ cdef class WaylandCompositor(ListenerObject):
         wlr_headless_add_output(self.backend, 1920, 1080)
 
         self.renderer = self.create_renderer()
-        if not self.renderer:
-            raise RuntimeError("Failed to create renderer")
 
         if not wlr_renderer_init_wl_display(self.renderer, self.display_ptr):
             raise RuntimeError("Failed to initialize wayland renderer display")
+        self.add_listener(L_RENDERER_LOST, &self.renderer.events.lost)
 
         self.allocator = wlr_allocator_autocreate(self.backend, self.renderer)
         if not self.allocator:
@@ -462,13 +467,57 @@ cdef class WaylandCompositor(ListenerObject):
                 log.warn("Warning: %s", message)
 
         renderer = wlr_renderer_autocreate(self.backend)
-        if renderer != NULL:
-            renderer_drm_fd = wlr_renderer_get_drm_fd(renderer)
-            if renderer_drm_fd >= 0:
-                log.info("wayland renderer has DRM fd=%i", renderer_drm_fd)
-            else:
-                log("wayland renderer has no DRM fd")
+        if renderer == NULL:
+            raise RuntimeError("Failed to create renderer")
+        renderer_drm_fd = wlr_renderer_get_drm_fd(renderer)
+        if renderer_drm_fd >= 0:
+            log.info("wayland renderer has DRM fd=%i", renderer_drm_fd)
+        else:
+            log("wayland renderer has no DRM fd")
         return renderer
+
+    def recreate_renderer(self) -> None:
+        """
+        Replace the renderer, ie: after a GPU reset.
+        Raises an exception if that fails, in which case the current one is still in place.
+        This must not be called from an event handler: wlroots may be using the renderer.
+        """
+        if self.display_ptr == NULL:
+            raise RuntimeError("the compositor has been closed")
+        cdef wlr_renderer *renderer = self.create_renderer()
+        if wlr_renderer_get_drm_fd(self.renderer) >= 0 and wlr_renderer_get_drm_fd(renderer) < 0:
+            # the applications already use GPU buffers, which this one cannot read
+            wlr_renderer_destroy(renderer)
+            raise RuntimeError("the new renderer does not use the GPU")
+        cdef wlr_allocator *allocator = wlr_allocator_autocreate(self.backend, renderer)
+        if allocator == NULL:
+            wlr_renderer_destroy(renderer)
+            raise RuntimeError("failed to create allocator")
+        if not self.init_outputs(allocator, renderer):
+            self.init_outputs(self.allocator, self.renderer)
+            wlr_allocator_destroy(allocator)
+            wlr_renderer_destroy(renderer)
+            raise RuntimeError("failed to initialize the outputs")
+        wlr_compositor_set_renderer(self.wlr_compositor, renderer)
+        self._detach_slot(L_RENDERER_LOST)
+        # this also destroys the textures:
+        # the surfaces are empty until the applications update them
+        wlr_allocator_destroy(self.allocator)
+        wlr_renderer_destroy(self.renderer)
+        self.allocator = allocator
+        self.renderer = renderer
+        self.add_listener(L_RENDERER_LOST, &renderer.events.lost)
+        cdef Output output
+        for output in self.outputs:
+            if output.wlr_output != NULL:
+                wlr_output_schedule_frame(output.wlr_output)
+
+    cdef bint init_outputs(self, wlr_allocator *allocator, wlr_renderer *renderer):
+        cdef Output output
+        for output in self.outputs:
+            if output.wlr_output != NULL and not wlr_output_init_render(output.wlr_output, allocator, renderer):
+                return False
+        return True
 
     def start_backend(self) -> None:
         if not wlr_backend_start(self.backend):
@@ -614,7 +663,8 @@ cdef class WaylandCompositor(ListenerObject):
         self.emit("new-popup", parent.wid, popup_surface, position, size)
 
     cdef void new_output(self, wlr_output *wlr_out) noexcept:
-        wlr_output_init_render(wlr_out, self.allocator, self.renderer)
+        if not wlr_output_init_render(wlr_out, self.allocator, self.renderer):
+            log.warn("Warning: failed to initialize the renderer of a new output")
 
         cdef Output out = Output()
         out.wlr_output = wlr_out
@@ -626,6 +676,7 @@ cdef class WaylandCompositor(ListenerObject):
         if not wlr_output_layout_add(self.output_layout, wlr_out, 0, 0):
             log.warn("Warning: failed to add output %s to layout", out)
 
+        self.outputs.append(out)
         self.emit("new-output", out)
 
     def emit(self, event_name: str, *args) -> None:
