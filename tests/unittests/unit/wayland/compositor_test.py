@@ -713,27 +713,197 @@ class CompositorTest(unittest.TestCase):
         self.assertEqual([opcode for obj, opcode, _data in client.events if obj == wl_pointer][:2], [0, 1])
         self.assertEqual(lock(), [])
 
-    def test_pointer_position_with_subsurfaces(self):
-        # the window starts above its surface, with a title bar
+    def pointer_client(self) -> tuple:
+        """ a client with a pointer, and a function which returns the names of its new pointer events """
         pointer = self.compositor.get_pointer_device()
         self.addCleanup(pointer.cleanup)
         client = self.client()
         wl_pointer = client.request(client.globals["wl_seat"], 0, "n")
+        client.flush()
+
+        def events() -> list[tuple]:
+            client.flush()
+            found = []
+            for obj, opcode, data in client.events:
+                if obj != wl_pointer:
+                    continue
+                if opcode == 0:
+                    _serial, surface, x, y = struct.unpack("=IIii", data)
+                    found.append(("enter", surface, x / 256, y / 256))
+                elif opcode == 1:
+                    found.append(("leave", struct.unpack("=II", data)[1]))
+                elif opcode == 2:
+                    _time, x, y = struct.unpack("=Iii", data)
+                    found.append(("motion", x / 256, y / 256))
+                elif opcode == 3:
+                    found.append(("button", struct.unpack("=IIII", data)[3]))
+            client.events.clear()
+            return found
+        return pointer, client, wl_pointer, events
+
+    def test_pointer_enters_subsurfaces(self):
+        # the window starts above its surface, with a title bar which has a button
+        pointer, client, _wl_pointer, events = self.pointer_client()
         t = client.toplevel()
         client.flush()
         client.map(t)
-        client.subsurface(t.surface, 0, -10, 64, 10)
+        title = client.subsurface(t.surface, 0, -10, 64, 10)
+        close = client.subsurface(title.surface, 50, 2, 8, 6)
+        client.commit(title.surface)
         client.draw(t.surface, 64, 48)
         client.flush()
-
-        def position(opcode: int, offset: int) -> tuple:
-            client.flush()
-            data = [data for obj, op, data in client.events if obj == wl_pointer and op == opcode][-1]
-            return tuple(v / 256 for v in struct.unpack_from("=ii", data, offset))
-        self.assertTrue(pointer.enter_surface(self.surfaces[0].xdg_surface_ptr, 5, 15))
-        self.assertEqual(position(0, 8), (5, 5))
+        client.events.clear()
+        window = self.surfaces[0].xdg_surface_ptr
+        self.assertTrue(pointer.enter_surface(window, 5, 15))
+        self.assertEqual(events(), [("enter", t.surface, 5, 5)])
         pointer.move_pointer(6, 4, {})
-        self.assertEqual(position(2, 4), (6, -6))
+        self.assertEqual(events(), [("leave", t.surface), ("enter", title.surface, 6, 4)])
+        pointer.move_pointer(7, 4, {})
+        self.assertEqual(events(), [("motion", 7, 4)])
+        pointer.move_pointer(52, 5, {})
+        self.assertEqual(events(), [("leave", title.surface), ("enter", close.surface, 2, 3)])
+        # the events are sent to the same surface until all the buttons are released:
+        pointer.click(1, True, {})
+        pointer.move_pointer(40, 30, {})
+        pointer.click(3, True, {})
+        pointer.click(1, False, {})
+        pointer.move_pointer(-5, 31, {})
+        pointer.click(3, False, {})
+        self.assertEqual(events(), [("button", 1), ("motion", -10, 28), ("button", 1), ("button", 0),
+                                    ("motion", -55, 29), ("button", 0)])
+        pointer.move_pointer(40, 30, {})
+        self.assertEqual(events(), [("leave", close.surface), ("enter", t.surface, 40, 20)])
+        # directly into a subsurface:
+        pointer.leave_surface()
+        self.assertTrue(pointer.enter_surface(window, 52, 5))
+        self.assertEqual(events(), [("leave", t.surface), ("enter", close.surface, 2, 3)])
+        # the button is destroyed or hidden whilst it is pressed:
+        pointer.click(1, True, {})
+        client.request(close.subsurface, 0)
+        client.request(close.surface, 0)
+        client.flush()
+        pointer.move_pointer(52, 6, {})
+        self.assertEqual(events()[-1], ("enter", title.surface, 52, 6))
+        client.request(title.surface, 1, "uii", 0, 0, 0)
+        client.commit(title.surface)
+        client.commit(t.surface)
+        client.flush()
+        pointer.move_pointer(52, 7, {})
+        # (leaving the surface has already released the button)
+        pointer.click(1, False, {})
+        self.assertEqual(events(), [("leave", title.surface), ("enter", t.surface, 52, 7)])
+
+    def test_pointer_input_region(self):
+        # most subsurfaces do not want any input, ie: video players
+        pointer, client, _wl_pointer, events = self.pointer_client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        sub = client.subsurface(t.surface, 0, 0, 64, 48)
+        region = client.request(client.globals["wl_compositor"], 1, "n")
+        client.request(region, 1, "iiii", 0, 0, 10, 10)
+        client.request(sub.surface, 5, "u", region)
+        client.commit(sub.surface)
+        client.commit(t.surface)
+        client.flush()
+        client.events.clear()
+        self.assertTrue(pointer.enter_surface(self.surfaces[0].xdg_surface_ptr, 20, 20))
+        pointer.move_pointer(5, 5, {})
+        pointer.move_pointer(20, 21, {})
+        self.assertEqual(events(), [
+            ("enter", t.surface, 20, 20), ("leave", t.surface),
+            ("enter", sub.surface, 5, 5), ("leave", sub.surface),
+            ("enter", t.surface, 20, 21),
+        ])
+        # nothing accepts any input, we send it to the window:
+        client.request(region, 2, "iiii", 0, 0, 10, 10)
+        for surface in (sub.surface, t.surface):
+            client.request(surface, 5, "u", region)
+            client.commit(surface)
+        client.flush()
+        pointer.move_pointer(5, 6, {})
+        self.assertEqual(events(), [("motion", 5, 6)])
+
+    def test_pointer_follows_the_window_geometry(self):
+        pointer, client, _wl_pointer, events = self.pointer_client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        client.events.clear()
+        self.assertTrue(pointer.enter_surface(self.surfaces[0].xdg_surface_ptr, 5, 5))
+        # ie: the shadows are removed or added
+        client.request(t.xdg_surface, 3, "iiii", 10, 8, 40, 30)
+        client.commit(t.surface)
+        client.flush()
+        pointer.move_pointer(6, 6, {})
+        self.assertEqual(events(), [("enter", t.surface, 5, 5), ("motion", 16, 14)])
+
+    def test_pointer_constraints_with_subsurfaces(self):
+        pointer, client, wl_pointer, events = self.pointer_client()
+        constraints = client.globals["zwp_pointer_constraints_v1"]
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        title = client.subsurface(t.surface, 0, -10, 64, 10)
+        client.draw(t.surface, 64, 48)
+        client.flush()
+        client.events.clear()
+
+        def constrain(opcode: int, surface: int) -> int:
+            return client.request(constraints, opcode, "nuuuu", surface, wl_pointer, 0, 2)
+
+        def constraint_events(constraint: int) -> list[int]:
+            client.flush()
+            return [opcode for obj, opcode, _data in client.events if obj == constraint]
+        self.assertTrue(pointer.enter_surface(self.surfaces[0].xdg_surface_ptr, 5, 5))
+        # the pointer is not over the main surface:
+        confined = constrain(2, t.surface)
+        self.assertEqual(constraint_events(confined), [])
+        pointer.move_pointer(5, 15, {})
+        self.assertEqual(constraint_events(confined), [0])
+        self.assertEqual(events(), [("enter", title.surface, 5, 5), ("leave", title.surface), ("enter", t.surface, 5, 5)])
+        # and now it cannot leave it:
+        pointer.move_pointer(70, 2, {})
+        self.assertEqual(events(), [("motion", 63, 0)])
+        self.assertEqual(pointer.get_position(), (63, 10))
+        pointer.move_pointer(10, 100, {})
+        self.assertEqual(events(), [("motion", 10, 47)])
+        client.request(confined, 0)
+        # lock it to the subsurface:
+        locked = constrain(1, title.surface)
+        client.flush()
+        self.assertEqual(constraint_events(locked), [])
+        pointer.move_pointer(5, 6, {})
+        self.assertEqual(constraint_events(locked), [0])
+        self.assertEqual(events(), [("leave", t.surface), ("enter", title.surface, 5, 6)])
+        pointer.move_pointer(5, 30, {})
+        self.assertEqual(events(), [])
+        pointer.leave_surface()
+        self.assertEqual(constraint_events(locked), [1])
+        # a new surface can use the same address as the subsurface which had the pointer:
+        client.request(locked, 0)
+        self.assertTrue(pointer.enter_surface(self.surfaces[0].xdg_surface_ptr, 5, 5))
+        client.request(title.subsurface, 0)
+        client.request(title.surface, 0)
+        client.flush()
+        title = client.subsurface(t.surface, 0, -10, 64, 10)
+        locked = constrain(1, title.surface)
+        client.commit(t.surface)
+        self.assertEqual(constraint_events(locked), [])
+
+    def test_pointer_is_not_sent_to_destroyed_windows(self):
+        # even if the window subsystem does not tell us
+        pointer, client, _wl_pointer, events = self.pointer_client()
+        t = client.toplevel()
+        client.flush()
+        client.map(t)
+        client.events.clear()
+        self.assertTrue(pointer.enter_surface(self.surfaces[0].xdg_surface_ptr, 5, 5))
+        client.request(t.toplevel, 0)
+        client.request(t.xdg_surface, 0)
+        client.flush()
+        pointer.move_pointer(6, 6, {})
+        self.assertEqual(events(), [("enter", t.surface, 5, 5), ("leave", t.surface)])
 
     def test_pointer_after_cleanup(self):
         pointer = self.compositor.get_pointer_device()

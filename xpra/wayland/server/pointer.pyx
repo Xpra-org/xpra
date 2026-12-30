@@ -12,6 +12,7 @@ from xpra.wayland.server.events cimport ListenerObject
 from xpra.wayland.server.wlroots cimport (
     wl_listener,
     wlr_cursor, wlr_seat, wlr_surface, wlr_xdg_surface,
+    wlr_surface_surface_at, wlr_subsurface, wlr_subsurface_try_from_wlr_surface,
     wl_pointer_axis, wlr_button_state,
     wlr_seat_pointer_notify_motion, wlr_seat_pointer_notify_button, wlr_seat_pointer_notify_axis,
     wlr_seat_pointer_notify_enter, wlr_seat_pointer_notify_frame,
@@ -73,6 +74,7 @@ cdef inline int clamp_int(int value, int low, int high) noexcept:
 
 cdef enum PointerListener:
     L_NEW_CONSTRAINT
+    L_FOCUS_DESTROY
     N_POINTER_LISTENERS
 
 
@@ -87,11 +89,8 @@ cdef class WaylandPointer(ListenerObject):
     cdef wlr_seat *seat
     cdef wlr_relative_pointer_manager_v1 *relative_pointer_manager
     cdef wlr_pointer_constraints_v1 *pointer_constraints
-    cdef wlr_surface *focused_surface
     cdef wlr_xdg_surface *focused_xdg_surface
     cdef wlr_pointer_constraint_v1 *active_constraint
-    cdef int offset_x
-    cdef int offset_y
     cdef int last_x
     cdef int last_y
     cdef bint have_last
@@ -106,11 +105,8 @@ cdef class WaylandPointer(ListenerObject):
         self.cursor = <wlr_cursor*> cursor_ptr
         self.relative_pointer_manager = <wlr_relative_pointer_manager_v1*> relative_pointer_manager_ptr
         self.pointer_constraints = <wlr_pointer_constraints_v1*> pointer_constraints_ptr
-        self.focused_surface = NULL
         self.focused_xdg_surface = NULL
         self.active_constraint = NULL
-        self.offset_x = 0
-        self.offset_y = 0
         self.last_x = 0
         self.last_y = 0
         self.have_last = False
@@ -128,7 +124,6 @@ cdef class WaylandPointer(ListenerObject):
             constraint.cleanup()
         self.constraints.clear()
         self.active_constraint = NULL
-        self.focused_surface = NULL
         self.focused_xdg_surface = NULL
         self.pointer_constraints = NULL
         self.relative_pointer_manager = NULL
@@ -139,6 +134,8 @@ cdef class WaylandPointer(ListenerObject):
         cdef int slot = self.slot_of(listener)
         if slot == L_NEW_CONSTRAINT:
             self.new_constraint(<wlr_pointer_constraint_v1*> data)
+        elif slot == L_FOCUS_DESTROY:
+            self.leave_surface()
         else:
             log.error("Error: unexpected pointer event slot %i", slot)
 
@@ -177,9 +174,8 @@ cdef class WaylandPointer(ListenerObject):
         self.cursor.x = sx
         self.cursor.y = sy
         # wlr_cursor_warp(self.cursor, NULL, sx, sy)
-        cdef int relx = sx + self.offset_x
-        cdef int rely = sy + self.offset_y
-        wlr_seat_pointer_notify_motion(self.seat, time, relx, rely)
+        if self.focused_xdg_surface != NULL:
+            self.update_focus(time, sx, sy)
         wlr_seat_pointer_notify_frame(self.seat)
         # requires a device?
         # wlr_cursor_move(self.cursor, NULL, delta_x, delta_y)
@@ -197,21 +193,65 @@ cdef class WaylandPointer(ListenerObject):
             return False
         log("enter_surface(%#x, %i, %i) seat=%#x, surface=%#x",
             xdg_surface_ptr, x, y, <uintptr_t> self.seat, <uintptr_t> surface)
-        if self.focused_surface != surface:
-            self.deactivate_constraint()
-        self.focused_xdg_surface = xdg_surface
-        self.focused_surface = surface
-        self.offset_x = xdg_surface.geometry.x
-        self.offset_y = xdg_surface.geometry.y
+        if self.focused_xdg_surface != xdg_surface:
+            self._detach_slot(L_FOCUS_DESTROY)
+            self.add_listener(L_FOCUS_DESTROY, &xdg_surface.events.destroy)
+            self.focused_xdg_surface = xdg_surface
         self.last_x = x
         self.last_y = y
         self.have_last = True
-        cdef int relx = x + self.offset_x
-        cdef int rely = y + self.offset_y
-        wlr_seat_pointer_notify_enter(self.seat, surface, relx, rely)
+        self.update_focus(get_time_msec(), x, y)
         wlr_seat_pointer_notify_frame(self.seat)
-        self.activate_constraint()
         return True
+
+    cdef bint get_surface_offset(self, wlr_surface *surface, int *x, int *y) noexcept:
+        """ the position of the window relative to one of its surfaces, `False` if this is not one of them """
+        cdef wlr_subsurface *subsurface
+        if self.focused_xdg_surface == NULL:
+            return False
+        x[0] = self.focused_xdg_surface.geometry.x
+        y[0] = self.focused_xdg_surface.geometry.y
+        while surface != self.focused_xdg_surface.surface:
+            subsurface = NULL if surface == NULL else wlr_subsurface_try_from_wlr_surface(surface)
+            if subsurface == NULL:
+                return False
+            x[0] -= subsurface.current.x
+            y[0] -= subsurface.current.y
+            surface = subsurface.parent
+        return True
+
+    cdef void update_focus(self, uint32_t time, int x, int y) noexcept:
+        """ send the position to the surface found there, which can be a subsurface """
+        cdef wlr_surface *root = self.focused_xdg_surface.surface
+        cdef wlr_surface *surface = NULL
+        cdef int offset_x = 0
+        cdef int offset_y = 0
+        cdef double sx = 0
+        cdef double sy = 0
+        if root == NULL:
+            return
+        if self.active_constraint != NULL:
+            # the pointer cannot leave this surface
+            surface = self.active_constraint.surface
+        elif self.seat.pointer_state.button_count > 0 and self.seat.drag == NULL:
+            # nor this one, until all the buttons are released
+            surface = self.seat.pointer_state.focused_surface
+        if surface != NULL and surface.mapped and self.get_surface_offset(surface, &offset_x, &offset_y):
+            sx = x + offset_x
+            sy = y + offset_y
+        else:
+            self.get_surface_offset(root, &offset_x, &offset_y)
+            surface = wlr_surface_surface_at(root, x + offset_x, y + offset_y, &sx, &sy)
+            if surface == NULL:
+                surface = root
+                sx = x + offset_x
+                sy = y + offset_y
+        if self.active_constraint != NULL and self.active_constraint.surface != surface:
+            self.deactivate_constraint()
+        # this does nothing if the surface already has the pointer:
+        wlr_seat_pointer_notify_enter(self.seat, surface, sx, sy)
+        wlr_seat_pointer_notify_motion(self.seat, time, sx, sy)
+        self.activate_constraint()
 
     def leave_surface(self):
         log("leave_surface()")
@@ -219,10 +259,8 @@ cdef class WaylandPointer(ListenerObject):
             return
         self.deactivate_constraint()
         wlr_seat_pointer_notify_clear_focus(self.seat)
-        self.focused_surface = NULL
+        self._detach_slot(L_FOCUS_DESTROY)
         self.focused_xdg_surface = NULL
-        self.offset_x = 0
-        self.offset_y = 0
         self.have_last = False
 
     def click(self, button: int, pressed: bool, props: dict) -> None:
@@ -278,7 +316,7 @@ cdef class WaylandPointer(ListenerObject):
             log("ignoring pointer constraint for another seat")
             return
         self.constraints[<uintptr_t> constraint] = PointerConstraint(self, <uintptr_t> constraint)
-        if self.focused_surface != NULL and constraint.surface == self.focused_surface:
+        if constraint.surface != NULL and constraint.surface == self.seat.pointer_state.focused_surface:
             self.activate_constraint()
 
     cdef void remove_constraint(self, wlr_pointer_constraint_v1 *constraint) noexcept:
@@ -290,10 +328,11 @@ cdef class WaylandPointer(ListenerObject):
 
     cdef void activate_constraint(self) noexcept:
         cdef wlr_pointer_constraint_v1 *constraint = NULL
-        if self.pointer_constraints == NULL or self.focused_surface == NULL:
+        cdef wlr_surface *surface = self.seat.pointer_state.focused_surface
+        if self.pointer_constraints == NULL or surface == NULL:
             return
         constraint = wlr_pointer_constraints_v1_constraint_for_surface(
-            self.pointer_constraints, self.focused_surface, self.seat)
+            self.pointer_constraints, surface, self.seat)
         if constraint == self.active_constraint:
             return
         self.deactivate_constraint()
@@ -327,12 +366,14 @@ cdef class WaylandPointer(ListenerObject):
         cdef int min_y = 0
         cdef int max_x = 0
         cdef int max_y = 0
+        cdef int offset_x = 0
+        cdef int offset_y = 0
         cdef wlr_pointer_constraint_v1 *constraint = self.active_constraint
-        if self.focused_surface == NULL:
+        if constraint == NULL or not self.get_surface_offset(constraint.surface, &offset_x, &offset_y):
             return
-        max_x = self.focused_surface.current.width - 1
-        max_y = self.focused_surface.current.height - 1
-        if constraint != NULL and constraint.region.extents.x2 > constraint.region.extents.x1 \
+        max_x = constraint.surface.current.width - 1
+        max_y = constraint.surface.current.height - 1
+        if constraint.region.extents.x2 > constraint.region.extents.x1 \
                 and constraint.region.extents.y2 > constraint.region.extents.y1:
             min_x = constraint.region.extents.x1
             min_y = constraint.region.extents.y1
@@ -342,8 +383,9 @@ cdef class WaylandPointer(ListenerObject):
             max_x = min_x
         if max_y < min_y:
             max_y = min_y
-        x[0] = clamp_int(x[0], min_x, max_x)
-        y[0] = clamp_int(y[0], min_y, max_y)
+        # the position is relative to the window, but the limits are relative to the surface:
+        x[0] = clamp_int(x[0], min_x - offset_x, max_x - offset_x)
+        y[0] = clamp_int(y[0], min_y - offset_y, max_y - offset_y)
 
 
 cdef class PointerConstraint(ListenerObject):

@@ -771,6 +771,13 @@ cdef extern from "wlr/types/wlr_seat.h":
         wl_signal request_set_primary_selection
         wl_signal set_primary_selection
 
+    cdef struct wlr_drag:
+        pass
+
+    cdef struct wlr_seat_pointer_state:
+        wlr_surface *focused_surface
+        size_t button_count
+
     cdef struct wlr_seat:
         wl_list clients  # wlr_seat_client list
         char *name
@@ -778,6 +785,8 @@ cdef extern from "wlr/types/wlr_seat.h":
         uint32_t selection_serial
         wlr_primary_selection_source *primary_selection_source
         uint32_t primary_selection_serial
+        wlr_drag *drag  # `NULL` unless there is a drag in progress
+        wlr_seat_pointer_state pointer_state
         wlr_seat_events events
 
     cdef struct wlr_seat_request_set_selection_event:
@@ -1444,6 +1453,7 @@ cdef extern from "wlr/types/wlr_compositor.h":
 
     ctypedef void (*wlr_surface_iterator_func_t)(wlr_surface *surface, int sx, int sy, void *user_data)
     void wlr_surface_for_each_surface(wlr_surface *surface, wlr_surface_iterator_func_t iterator, void *user_data)
+    wlr_surface *wlr_surface_surface_at(wlr_surface *surface, double sx, double sy, double *sub_x, double *sub_y)
 
     wlr_compositor *wlr_compositor_create(wl_display *display, int version, wlr_renderer *renderer)
     void wlr_surface_send_frame_done(wlr_surface *surface, const timespec *when)
