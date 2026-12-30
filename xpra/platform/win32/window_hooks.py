@@ -112,7 +112,6 @@ class Win32Hooks:
                         if y > 0:
                             minh = max(minh, y)
                 point = POINT(minw, minh)
-                info.ptMinSize = point
                 info.ptMinTrackSize = point
                 log("on_getminmaxinfo actual min_size=%ix%i", minw, minh)
             if self.max_size > (0, 0):
