@@ -8,6 +8,7 @@ import os
 from collections.abc import Callable, Sequence
 
 from xpra.platform.keyboard_base import KeyboardBase, log
+from xpra.util.env import envbool
 from xpra.util.str_fn import Ellipsizer
 
 # from xpra.os_util import gi_import
@@ -18,12 +19,14 @@ from xpra.util.str_fn import Ellipsizer
 # Gdk.ModifierType.HYPER_MASK: 134217728,
 # Gdk.ModifierType.META_MASK: 268435456,
 # Gdk.ModifierType.CONTROL_MASK: 4,
+# Gdk.ModifierType.MOD1_MASK: 8,
 SHIFT_MASK = 1
 LOCK_MASK = 2
 SUPER_MASK = 67108864
 HYPER_MASK = 134217728
 META_MASK = 268435456
 CONTROL_MASK = 4
+MOD1_MASK = 8  # the "Option" key
 
 NUM_LOCK_KEYCODE = 71  # HARDCODED!
 # a key and the keys we want to translate it into when swapping keys
@@ -42,6 +45,8 @@ KEYS_TRANSLATION_OPTIONS: dict[str, list[str]] = {
 # keys we always want to swap,
 # irrespective of the swap-keys option:
 ALWAYS_SWAP: list[str] = os.environ.get("XPRA_MACOS_KEYS_ALWAYS_SWAP", "Alt_L,Alt_R").split(",")
+# turn this off if "Option" is only used for typing special characters:
+OPTION_MODIFIER = envbool("XPRA_MACOS_OPTION_MODIFIER", True)
 
 # data extracted from:
 # https://support.apple.com/en-us/HT201794
@@ -134,8 +139,6 @@ class Keyboard(KeyboardBase):
     def init_vars(self) -> None:
         super().init_vars()
         self.swap_keys = True
-        self.meta_modifier = ""
-        self.control_modifier = "control"
         self.super_modifier = ""
         self.hyper_modifier = ""
         self.num_lock_modifier = ""
@@ -198,14 +201,13 @@ class Keyboard(KeyboardBase):
 
     def set_modifier_mappings(self, mappings: dict[str, str]) -> None:
         super().set_modifier_mappings(mappings)
-        self.meta_modifier = self.modifier_keys.get("Meta_L") or self.modifier_keys.get("Meta_R") or ""
-        self.control_modifier = self.modifier_keys.get("Control_L") or self.modifier_keys.get("Control_R") or "control"
         self.super_modifier = self.modifier_keys.get("Super_L") or self.modifier_keys.get("Super_R") or ""
         self.hyper_modifier = self.modifier_keys.get("Hyper_L") or self.modifier_keys.get("Hyper_R") or ""
         self.num_lock_modifier = self.modifier_keys.get("Num_Lock") or ""
-        log("set_modifier_mappings(%s) meta=%s, control=%s, super=%s, hyper=%s, numlock=%s", mappings,
-            self.meta_modifier, self.control_modifier, self.super_modifier, self.hyper_modifier, self.num_lock_modifier)
+        log("set_modifier_mappings(%s) super=%s, hyper=%s, numlock=%s", mappings,
+            self.super_modifier, self.hyper_modifier, self.num_lock_modifier)
         # find the keysyms and keycodes to use for each key we may translate:
+        self.key_translations = {}
         for orig_keysym, keysyms in KEYS_TRANSLATION_OPTIONS.items():
             new_def = self.find_translation(keysyms)
             if new_def is not None:
@@ -252,24 +254,29 @@ class Keyboard(KeyboardBase):
                 return keycode_def  # ie: (55, 'Alt_L')
         return new_def
 
+    def get_modifier(self, name: str, default="") -> str:
+        # use the modifier of the key that `process_key_event` will send:
+        for keysym in (f"{name}_L", f"{name}_R"):
+            if self.swap_keys or keysym in ALWAYS_SWAP:
+                _, keysym = self.key_translations.get(keysym, (0, keysym))
+            if modifier := self.modifier_keys.get(keysym):
+                return modifier
+        return default
+
     def mask_to_names(self, mask) -> list[str]:
-        if self.swap_keys:
-            control = self.meta_modifier
-            meta = self.control_modifier
-        else:
-            meta = self.meta_modifier
-            control = self.control_modifier
+        # the defaults are for servers that did not send their modifier definitions
         modmap = {
             SHIFT_MASK: "shift",
             LOCK_MASK: "lock",
             SUPER_MASK: self.super_modifier,
             HYPER_MASK: self.hyper_modifier,
-            META_MASK: meta,
-            CONTROL_MASK: control,
+            META_MASK: self.get_modifier("Meta", "control" if self.swap_keys else ""),
+            CONTROL_MASK: self.get_modifier("Control", "control"),
+            MOD1_MASK: self.get_modifier("Alt", "mod1") if OPTION_MODIFIER else "",
         }
         names = []
         for modmask, modname in modmap.items():
-            if (mask & modmask) and modname:
+            if (mask & modmask) and modname and modname not in names:
                 names.append(modname)
         # don't trust GTK with numlock:
         if self.num_lock_modifier:
