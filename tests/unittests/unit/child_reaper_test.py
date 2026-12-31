@@ -156,6 +156,17 @@ class TestChildReaper(unittest.TestCase):
         os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
 
     @unittest.skipUnless(hasattr(os, "waitid"), "requires waitid")
+    def test_exit_status_logged(self):
+        for returncode, status in ((0, ""), (3, " with exit code 3"), (-signal.SIGTERM, " with exit code -15")):
+            with self.subTest(returncode=returncode):
+                cr = self.new_reaper()
+                proc = Mock(pid=12345)
+                proc.poll.return_value = returncode
+                with patch.object(child_reaper.GLib, "idle_add"), patch.object(child_reaper, "log") as logger:
+                    cr.add_process(proc, "test", "test")
+                fmt, *args = logger.info.call_args.args
+                self.assertEqual(fmt % tuple(args), f"child 'test' with pid 12345 has terminated{status}")
+
     def test_registered_exit_status(self):
         cr = self.new_reaper()
         with subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(7)"]) as proc:

@@ -345,7 +345,8 @@ class ChildReaper:
         if procinfo.ignore:
             log("child '%s' with pid %s has terminated (ignored)", procinfo.name, procinfo.pid)
         else:
-            log.info("child '%s' with pid %s has terminated", procinfo.name, procinfo.pid)
+            status = f" with exit code {procinfo.returncode}" if procinfo.returncode else ""
+            log.info("child '%s' with pid %s has terminated%s", procinfo.name, procinfo.pid, status)
         if procinfo.forget:
             try:
                 with self._proc_lock:
