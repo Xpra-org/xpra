@@ -479,6 +479,23 @@ class TestMain(unittest.TestCase):
                 assert xauthority == default_path
                 assert os.path.exists(default_path)
 
+    def test_setup_xauthority_creates_directory(self):
+        from xpra.server.subsystem.xvfb import XvfbManager
+        session_files = SimpleNamespace(write_session_file=lambda *_args: None)
+        xvfb = XvfbManager(SimpleNamespace(subsystems={"session-files": session_files}))
+        xvfb.uid = os.getuid()
+        xvfb.gid = os.getgid()
+        xvfb.username = "test"
+        with tempfile.TemporaryDirectory() as session_dir, tempfile.TemporaryDirectory() as runtime_dir:
+            xpra_dir = os.path.join(runtime_dir, "xpra")
+            default_path = os.path.join(xpra_dir, "Xauthority-42")
+            with patch.dict(os.environ, {"XPRA_SESSION_DIR": session_dir}, clear=False), \
+                    patch("xpra.x11.vfb_util.get_xauthority_path", return_value=default_path):
+                os.environ.pop("XAUTHORITY", None)
+                assert xvfb.setup_xauthority(":42", False) == default_path
+                assert os.path.exists(default_path)
+                assert os.stat(xpra_dir).st_mode & 0o777 == 0o700
+
     def test_start_server_vfb_noop_for_proxy(self):
         from xpra.server.subsystem.xvfb import XvfbManager
         xvfb = XvfbManager(SimpleNamespace(subsystems={}))
