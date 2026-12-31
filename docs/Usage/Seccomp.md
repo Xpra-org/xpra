@@ -504,6 +504,7 @@ filter:
 | `print-file` (server) | forwards a print job to clients (hash/compress) | Per-client send moved to the file worker thread |
 | `print-devices` (server) | configures virtual printers, spawns `lpadmin` | Moved to the main thread (`main_thread=True`) |
 | `command-start` (server) | starts a new command via `subprocess.Popen` | Moved to the main thread (`main_thread=True`) |
+| `connection-close` (server) | runs the `start-on-disconnect` commands via `subprocess.Popen` | The handler stays on the parse thread, the commands are started from the main thread |
 | `control-request` (server) | runs a control command (may fork/exec, do file I/O) | Moved to the main thread (`main_thread=True`) |
 | `shell-exec` (server) | runs arbitrary Python (`exec`) - gated by `--shell` | Off by default; grants RCE when enabled (see below) |
 | `challenge` | starts the auth worker (may fork/exec, read files) | Kept off-thread (`main_thread=True`) |

@@ -13,6 +13,7 @@ import unittest
 from contextlib import nullcontext
 from select import select
 from textwrap import dedent
+from threading import Thread
 from unittest.mock import Mock, patch
 
 from xpra.exit_codes import ExitCode
@@ -236,6 +237,41 @@ class ChildCommandProcessGroupTest(unittest.TestCase):
                     ccs._exec_commands(start, start_child)
                 self.assertEqual(server.clean_quit.called, exits)
                 self.assertEqual(server._exit_code, ExitCode.COMPONENT_MISSING if exits else ExitCode.OK)
+
+    def test_disconnect_commands_from_network_thread(self):
+        from xpra.server.subsystem import command
+        self.command.start_on_disconnect = ["notify %client.uuid %client.connection.type"]
+        self.command.start_child_on_disconnect = ["child %client.connection.type"]
+        expected = [["notify", "1234", "tcp"], ["child", "tcp"]]
+        for main_thread in (True, False):
+            with self.subTest(main_thread=main_thread), \
+                    patch.object(command, "Popen") as popen, patch.object(command, "get_child_reaper"), \
+                    patch.object(self.command, "idle_add") as idle_add, \
+                    patch.dict(os.environ, {"XPRA_SESSION_DIR": ""}), silence_info(command):
+                source = Mock()
+                source.get_info.return_value = {"uuid": "1234", "connection": {"type": "tcp"}}
+                if main_thread:
+                    self.command.remove_client(self.command.server, source)
+                else:
+                    thread = Thread(target=self.command.remove_client, args=(self.command.server, source))
+                    thread.start()
+                    thread.join()
+                # the source is closed as soon as the signal handlers return:
+                source.get_info.return_value = {"uuid": "1234"}
+                if not main_thread:
+                    # the network thread's seccomp filter would deny starting the commands:
+                    popen.assert_not_called()
+                    idle_add.assert_called_once()
+                    callback, *args = idle_add.call_args.args
+                    callback(*args)
+                self.assertEqual([call.args[0] for call in popen.call_args_list], expected)
+
+    def test_no_disconnect_commands(self):
+        source = Mock()
+        with patch.object(self.command, "idle_add") as idle_add:
+            self.command.remove_client(self.command.server, source)
+        source.get_info.assert_not_called()
+        idle_add.assert_not_called()
 
     def test_launch_process_group(self):
         from xpra.server.subsystem import command
