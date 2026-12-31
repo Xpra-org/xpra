@@ -355,6 +355,7 @@ class ChildCommandServer(StubSubsystem):
 
     def _exec_commands(self, start_list: Sequence[str], start_child_list: Sequence[str], source=None) -> None:
         started = []
+        failed = False
         for x in start_list:
             if x:
                 if proc := self.start_command(x, x, ignore=True, source=source):
@@ -363,6 +364,10 @@ class ChildCommandServer(StubSubsystem):
             if x:
                 if proc := self.start_command(x, x, ignore=False, source=source):
                     started.append(proc)
+                else:
+                    failed = True
+        if failed and self.exit_with_children:
+            self.idle_add(self.start_child_failed)
         procs = tuple(x for x in started if x)
         if not self.server.session_name:
             self.idle_add(self.guess_session_name, procs)
@@ -420,6 +425,17 @@ class ChildCommandServer(StubSubsystem):
         if self.exit_with_children and self.children_count:
             log.info("all children have exited and --exit-with-children was specified, exiting")
             self.idle_add(self.server.clean_quit)
+
+    def start_child_failed(self) -> None:
+        # the child reaper only calls us for the children that did start,
+        # so without any others nothing else would make the server exit:
+        alive = tuple(procinfo for procinfo in self.children_started if not procinfo.ignore and not procinfo.dead)
+        log(f"start_child_failed() alive={alive}")
+        if alive or self.server._closing:
+            return
+        log.error("Error: no child command is running and --exit-with-children was specified, exiting")
+        self.server._exit_code = ExitCode.COMPONENT_MISSING
+        self.server.clean_quit()
 
     def terminate_children_processes(self) -> None:
         cl = tuple(self.children_started)
