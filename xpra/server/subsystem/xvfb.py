@@ -371,6 +371,8 @@ class XvfbManager(StubSubsystem):
                 # broken symlink
                 os.unlink(xauthority)
             log(f"creating XAUTHORITY file {xauthority!r}")
+            # ie: "$XDG_RUNTIME_DIR/xpra" may not exist yet:
+            os.makedirs(os.path.dirname(xauthority), mode=0o700, exist_ok=True)
             with open(xauthority, "ab") as xauth_file:
                 os.fchmod(xauth_file.fileno(), 0o640)
                 if root and (self.uid != 0 or self.gid != 0):
