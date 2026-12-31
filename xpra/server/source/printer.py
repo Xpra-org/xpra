@@ -7,11 +7,12 @@ import os
 from typing import Any
 from collections.abc import Sequence
 from xpra.util.objects import typedict
-from xpra.util.str_fn import single_line, truncate
+from xpra.util.str_fn import repr_ellipsized
 from xpra.util.env import envbool, envint
 from xpra.os_util import get_machine_id, gi_import
 from xpra.util.thread import is_main_thread
 from xpra.auth.auth_helper import AuthDef
+from xpra.net.printer_packet import parse_printers
 from xpra.server.source.stub import StubClientConnection
 from xpra.log import Logger
 
@@ -21,7 +22,6 @@ log = Logger("printing")
 
 ADD_LOCAL_PRINTERS = envbool("XPRA_ADD_LOCAL_PRINTERS", False)
 PRINTER_LOCATION_STRING = os.environ.get("XPRA_PRINTER_LOCATION_STRING", "via xpra")
-MAX_PRINTER_INFO = 128
 MAX_PRINTERS = envint("XPRA_MAX_PRINTERS", 10)
 
 
@@ -63,6 +63,15 @@ class PrinterConnection(StubClientConnection):
     def init_state(self) -> None:
         self.printers: dict[str, dict] = {}
         self.printers_added: set[str] = set()
+        # the new printers have to wait for the old ones to be removed, as they may use the same cups queue:
+        self.printers_removing: set[str] = set()
+        self.printers_pending: dict[str, tuple[dict, dict]] = {}
+        # printers whose `lpadmin` add is still in flight, by name:
+        # a newer definition for the same cups queue has to wait for the
+        # add to complete, then reconcile against `printers_wanted`
+        # (the latest definition the client asked for):
+        self.printers_adding: dict[str, dict] = {}
+        self.printers_wanted: dict[str, dict] = {}
         # duplicated from clientinfo mixin
         self.machine_id = ""
 
@@ -101,11 +110,16 @@ class PrinterConnection(StubClientConnection):
     ######################################################################
     # printing:
     def set_printers(self, printers: dict, password_file: Sequence[str], auth_defs: Sequence[AuthDef]) -> None:
-        log("set_printers%s for %s", (printers, password_file, auth_defs), self)
+        log("set_printers%s for %s", (tuple(printers), password_file, auth_defs), self)
         if len(printers) > MAX_PRINTERS:
             # each printer we add runs `lpadmin`:
             log.warn("Warning: too many printers, only forwarding the first %i out of %i", MAX_PRINTERS, len(printers))
             printers = dict(tuple(printers.items())[:MAX_PRINTERS])
+        printers, rejected = parse_printers(printers)
+        for name, reason in rejected.items():
+            log.warn("Warning: ignoring client printer %s", repr_ellipsized(name))
+            log.warn(" %s", reason)
+        self.printers_wanted = dict(printers)
         if self.machine_id == get_machine_id() and not ADD_LOCAL_PRINTERS:
             self.printers = printers
             log("local client with identical machine id,")
@@ -117,6 +131,7 @@ class PrinterConnection(StubClientConnection):
             return
         # remove the printers no longer defined
         # or those whose definition has changed (and we will re-add them):
+        modified: list[str] = []
         for k in tuple(self.printers.keys()):
             cpd = self.printers.get(k)
             npd = printers.get(k)
@@ -132,7 +147,7 @@ class PrinterConnection(StubClientConnection):
                 log(f" now {npd}")
             # remove it:
             self.printers.pop(k, None)
-            self.remove_printer(k)
+            modified.append(k)
         # expand it here so the xpraforwarder doesn't need to import anything xpra:
         attributes = {
             "display": os.environ.get("DISPLAY", ""),
@@ -147,9 +162,35 @@ class PrinterConnection(StubClientConnection):
             # prefer sockets in public paths:
             attributes["socket-path"] = self.choose_socket_path()
         log("printer attributes: %s", attributes)
-        for printer, props in printers.items():
-            if printer not in self.printers:
-                self.setup_printer(printer, props, attributes)
+        self.printers_pending = {printer: (props, attributes) for printer, props in printers.items()}
+        self.printers_removing.update(modified)
+        for k in modified:
+            self.remove_printer(k)
+        self.add_pending_printers()
+
+    def add_pending_printers(self) -> None:
+        if self.printers_removing:
+            log("add_pending_printers() waiting for %s", self.printers_removing)
+            return
+        for printer, (props, attributes) in tuple(self.printers_pending.items()):
+            if printer in self.printers:
+                self.printers_pending.pop(printer, None)
+                continue
+            # cups queue names are not case-sensitive, so a printer cannot
+            # be added while another definition for the same queue is
+            # still being added: it would be skipped as a duplicate
+            # and never registered. Wait for the add to complete,
+            # it reconciles against the latest wanted definition:
+            adding = next((name for name in self.printers_adding if name.lower() == printer.lower()), None)
+            if adding is not None:
+                if adding == printer and self.printers_adding[adding] == props:
+                    # this exact definition is already being added:
+                    self.printers_pending.pop(printer, None)
+                else:
+                    log("add_pending_printers() %s waiting for %s to be added", printer, adding)
+                continue
+            self.printers_pending.pop(printer, None)
+            self.setup_printer(printer, props, attributes)
 
     def choose_socket_path(self) -> str:
         assert self.unix_socket_paths
@@ -162,49 +203,77 @@ class PrinterConnection(StubClientConnection):
     def setup_printer(self, printer: str, props_dict: dict, attributes: dict) -> None:
         from xpra.platform.pycups_printing import add_printer  # pylint: disable=import-outside-toplevel
         props = typedict(props_dict)
-        # the description is visible to all the users of the server's printing system:
-        info = truncate(single_line(props.strget("printer-info")), MAX_PRINTER_INFO)
+        info = props.strget("printer-info")
         attrs = attributes.copy()
         attrs["remote-printer"] = printer
-        attrs["remote-device-uri"] = props.strget("device-uri")
         location = PRINTER_LOCATION_STRING
         if self.hostname:
             location = f"on {self.hostname}"
             if PRINTER_LOCATION_STRING:
                 # ie: on FOO (via xpra)
                 location = f"on {self.hostname} ({PRINTER_LOCATION_STRING})"
+        self.printers_adding[printer] = props_dict
         try:
             def printer_added() -> None:
+                self.printers_adding.pop(printer, None)
+                if self.printers_wanted.get(printer) != props_dict:
+                    # the client changed its mind while this add was in
+                    # flight (renamed, modified or removed the printer):
+                    # don't register the stale definition, remove the
+                    # queue and let the pending printers be added:
+                    log.info(f"the remote printer {printer!r} was superseded while it was being added")
+                    self.printers_added.add(printer)
+                    self.printers_removing.add(printer)
+                    self.remove_printer(printer)
+                    return
                 # once the printer has been added, register it in the list
                 # (so it will be removed on exit)
                 log.info(f"the remote printer {printer!r} has been configured")
                 self.printers[printer] = props_dict
                 self.printers_added.add(printer)
 
-            add_printer(printer, props, info, location, attrs, success_cb=printer_added)
+            def printer_add_exit() -> None:
+                # `lpadmin` has finished, successfully or not:
+                self.printers_adding.pop(printer, None)
+                self.add_pending_printers()
+
+            add_printer(printer, props, info, location, attrs,
+                        success_cb=printer_added, exit_cb=printer_add_exit)
         except Exception as e:
+            self.printers_adding.pop(printer, None)
             log.warn(f"Warning: failed to add virtual printer {printer!r}")
             log.warn(" %s", e)
             log("setup_printer(%s, %s, %s)", printer, props, attributes, exc_info=True)
+            self.add_pending_printers()
 
     def remove_printers(self) -> None:
         if self.machine_id == get_machine_id() and not ADD_LOCAL_PRINTERS:
             return
         self.printers = {}
+        self.printers_pending = {}
+        # any add still in flight is now superseded and will be
+        # removed when it completes, see `printer_added`:
+        self.printers_wanted = {}
         for k in tuple(self.printers_added):
             self.remove_printer(k)
 
     def remove_printer(self, printer: str) -> None:
+        def printer_removed() -> None:
+            self.printers_removing.discard(printer)
+            self.add_pending_printers()
+
         try:
             self.printers_added.remove(printer)
         except KeyError:
             log("not removing printer '%s' - since we didn't add it", printer)
+            printer_removed()
         else:
             try:
                 from xpra.platform.pycups_printing import remove_printer
-                remove_printer(printer)
+                remove_printer(printer, exit_cb=printer_removed)
                 log.info(f"removed remote printer {printer!r}")
             except Exception as e:
                 log("remove_printer(%s)", printer, exc_info=True)
                 log.error(f"Error: failed to remove printer {printer!r}:")
                 log.estr(e)
+                printer_removed()

@@ -108,7 +108,7 @@ class PrinterServer(StubSubsystem):
         f = self.file_transfer.get_printer_features()
         if self.is_readonly() or getattr(source, "effective_readonly", lambda: False)():
             f["printing"] = False
-        f["attributes"] = ("printer-info", "device-uri")
+        f["attributes"] = ("printer-info", )
         return {PrinterServer.PREFIX: f}
 
     def get_info(self, _proto) -> dict[str, Any]:

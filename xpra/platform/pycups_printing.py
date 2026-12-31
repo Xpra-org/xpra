@@ -8,7 +8,6 @@
 import sys
 import os
 import time
-import string
 import tempfile
 from subprocess import PIPE, Popen
 import shlex
@@ -24,6 +23,7 @@ from xpra.util.str_fn import bytestostr
 from xpra.util.parsing import parse_simple_dict
 from xpra.util.objects import typedict
 from xpra.util.env import envint, envbool
+from xpra.net.printer_packet import sanitize_name
 from xpra.log import Logger
 from xpra.util.system import stop_proc
 
@@ -41,6 +41,9 @@ DEFAULT_MIMETYPE = os.environ.get("XPRA_PRINTER_DEFAULT_MIMETYPE", "application/
 LPADMIN = "lpadmin"
 LPINFO = "lpinfo"
 ADD_OPTIONS = ["-E", "-o printer-is-shared=false", "-u allow:$USER"]
+
+# cups refuses longer queue names:
+MAX_QUEUE_NAME = 127
 
 FORWARDER_BACKEND = "xpraforwarder"
 
@@ -234,7 +237,7 @@ def get_printer_definition(mimetype: str) -> str:
     return v[1]  # ie: /usr/share/ppd/cupsfilters/Generic-PDF_Printer-PDF.ppd
 
 
-def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop) -> None:
+def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop, exit_cb: Callable = noop) -> None:
     # pylint: disable=import-outside-toplevel
     command = shlex.split(LPADMIN) + list(args)
     log("exec_lpadmin(%s) command=%s", args, command)
@@ -254,28 +257,33 @@ def exec_lpadmin(args: Iterable[str], success_cb: Callable = noop) -> None:
             log.warn(" full command: %s", " ".join(f"{x!r}" for x in command))
         else:
             success_cb()
+        exit_cb()
 
     cr.add_process(proc, "lpadmin", command, ignore=True, forget=True, callback=check_returncode)
     if proc.poll() not in (None, 0):
         raise RuntimeError(f"lpadmin command {command!r} failed and returned {proc.poll()}")
 
 
-def sanitize_name(name: str) -> str:
-    name = name.replace(" ", "-")
-    valid_chars = f"-_.:{string.ascii_letters}{string.digits}"
-    return ''.join(c for c in name if c in valid_chars)
-
-
 def add_printer(name: str, options: typedict, info: str, location: str,
-                attributes: dict, success_cb: Callable = noop) -> None:
+                attributes: dict, success_cb: Callable = noop, exit_cb: Callable = noop) -> None:
+    # `exit_cb` is always called, even when the printer is not added,
+    # so the caller does not wait forever for an add that never happened:
     log("add_printer%s", (name, options, info, location, attributes, success_cb))
     mimetypes = options.strtupleget("mimetypes", (DEFAULT_MIMETYPE,))
     if not mimetypes:
         log.error(f"Error: no mimetypes specified for printer {name!r}")
+        exit_cb()
         return
     xpra_printer_name = PRINTER_PREFIX + sanitize_name(name)
-    if xpra_printer_name in get_all_printers():
+    if len(xpra_printer_name) > MAX_QUEUE_NAME:
+        log.warn(f"Warning: cannot add printer {name!r}")
+        log.warn(f" the queue name is longer than {MAX_QUEUE_NAME} characters")
+        exit_cb()
+        return
+    # cups queue names are not case-sensitive:
+    if xpra_printer_name.lower() in (queue.lower() for queue in get_all_printers()):
         log.warn(f"Warning: not adding duplicate printer {name!r}")
+        exit_cb()
         return
     # find a matching definition:
     mimetype, printer_def = None, None
@@ -288,8 +296,9 @@ def add_printer(name: str, options: typedict, info: str, location: str,
             attributes["mimetype"] = mimetype
             break
     if not printer_def:
-        log.error("Error: cannot add printer '%s':", name)
+        log.error("Error: cannot add printer %r:", name)
         log.error(" the printing system does not support %s", " or ".join(mimetypes))
+        exit_cb()
         return
     from urllib.parse import urlencode  # pylint: disable=import-outside-toplevel
     command = [
@@ -307,12 +316,12 @@ def add_printer(name: str, options: typedict, info: str, location: str,
     command += printer_def
     # add attributes:
     log("pycups_printing adding printer: %s", command)
-    exec_lpadmin(command, success_cb=success_cb)
+    exec_lpadmin(command, success_cb=success_cb, exit_cb=exit_cb)
 
 
-def remove_printer(name: str) -> None:
-    log("remove_printer(%s)", name)
-    exec_lpadmin(["-x", PRINTER_PREFIX + sanitize_name(name)])
+def remove_printer(name: str, exit_cb: Callable = noop) -> None:
+    log("remove_printer(%s, %s)", name, exit_cb)
+    exec_lpadmin(["-x", PRINTER_PREFIX + sanitize_name(name)], exit_cb=exit_cb)
 
 
 dbus_init = None
@@ -409,7 +418,7 @@ def get_printers() -> dict[str, dict]:
 def get_all_printers() -> dict[str, dict]:
     conn = Connection()
     printers = conn.getPrinters()
-    log("pycups.get_all_printers()=%s", printers)
+    log("pycups.get_all_printers()=%s", tuple(printers))
     return printers
 
 
