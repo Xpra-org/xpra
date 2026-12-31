@@ -21,7 +21,7 @@ from xpra.util.str_fn import csv
 from xpra.util.env import envint, envbool, redact_env, source_env
 from xpra.net.common import Packet, packet_handler
 from xpra.util.system import stop_proc, is_child_alive
-from xpra.util.thread import start_thread
+from xpra.util.thread import is_main_thread, start_thread
 from xpra.exit_codes import ExitCode
 from xpra.scripts.parsing import parse_env
 from xpra.util.pid import write_pid
@@ -284,7 +284,15 @@ class ChildCommandServer(StubSubsystem):
 
     def remove_client(self, server, ss) -> None:
         log("remove_client(%s, %s)", server, ss)
-        self.exec_on_disconnect_commands(ss)
+        if not (self.start_on_disconnect or self.start_child_on_disconnect):
+            return
+        # the source is closed right after this signal, which loses its `connection` info, so collect it now:
+        attrs = get_attrs(ss)
+        if is_main_thread():
+            self.exec_on_disconnect_commands(ss, attrs)
+        else:
+            # the network thread's seccomp filter denies starting commands:
+            self.idle_add(self.exec_on_disconnect_commands, ss, attrs)
 
     def get_info(self, _proto) -> dict[str, Any]:
         info: dict[Any, Any] = {
@@ -349,20 +357,21 @@ class ChildCommandServer(StubSubsystem):
         log("exec_on_connect_commands(%s) start=%s, start_child=%s", source, self.start_on_connect, self.start_child_on_connect)
         self._exec_commands(self.start_on_connect, self.start_child_on_connect, source)
 
-    def exec_on_disconnect_commands(self, source) -> None:
+    def exec_on_disconnect_commands(self, source, attrs: dict[str, Any]) -> None:
         log("exec_on_disconnect_commands(%s) start=%s, start_child=%s", source, self.start_on_disconnect, self.start_child_on_disconnect)
-        self._exec_commands(self.start_on_disconnect, self.start_child_on_disconnect, source)
+        self._exec_commands(self.start_on_disconnect, self.start_child_on_disconnect, attrs=attrs)
 
-    def _exec_commands(self, start_list: Sequence[str], start_child_list: Sequence[str], source=None) -> None:
+    def _exec_commands(self, start_list: Sequence[str], start_child_list: Sequence[str],
+                       source=None, attrs: dict[str, Any] | None = None) -> None:
         started = []
         failed = False
         for x in start_list:
             if x:
-                if proc := self.start_command(x, x, ignore=True, source=source):
+                if proc := self.start_command(x, x, ignore=True, source=source, attrs=attrs):
                     started.append(proc)
         for x in start_child_list:
             if x:
-                if proc := self.start_command(x, x, ignore=False, source=source):
+                if proc := self.start_command(x, x, ignore=False, source=source, attrs=attrs):
                     started.append(proc)
                 else:
                     failed = True
@@ -373,7 +382,8 @@ class ChildCommandServer(StubSubsystem):
             self.idle_add(self.guess_session_name, procs)
 
     def start_command(self, name: str, child_cmd, ignore: bool = False, callback: Callable = noop,
-                      use_wrapper: bool = True, shell: bool = False, source=None, **kwargs):
+                      use_wrapper: bool = True, shell: bool = False, source=None,
+                      attrs: dict[str, Any] | None = None, **kwargs):
         env = self.server.get_child_env()
         log("start_command%s exec_wrapper=%s, exec_cwd=%s",
             (name, child_cmd, ignore, callback, use_wrapper, shell, kwargs), self.exec_wrapper, self.exec_cwd)
@@ -381,7 +391,7 @@ class ChildCommandServer(StubSubsystem):
         cmd_str = None
         try:
             real_cmd = self.get_full_child_command(child_cmd, use_wrapper)
-            attrs = get_attrs(source)
+            attrs = attrs or get_attrs(source)
             real_cmd = expand_vars(real_cmd, attrs)
             log("full child command(%s, %s)=%s", child_cmd, use_wrapper, real_cmd)
             cmd_str = " ".join(real_cmd)
