@@ -17,6 +17,7 @@ from xpra.server.source.window import WindowsConnection
 from xpra.util.objects import typedict
 from xpra.util.env import envbool, envint
 from xpra.common import noop
+from xpra.os_util import valid_uuid
 from xpra.constants import WORKSPACE_NAMES
 from xpra.net.common import Packet, packet_handler
 from xpra.net.packet_type import WINDOW_CREATE, WINDOW_METADATA, WINDOW_DISMISS, WINDOW_SIGNAL
@@ -40,6 +41,9 @@ windowlog = Logger("server", "window")
 workspacelog = Logger("x11", "workspace")
 framelog = Logger("x11", "frame")
 sharinglog = Logger("sharing")
+
+# the root window property used for preserving the `epoch`:
+EPOCH_PROPERTY = "XPRA_WINDOW_EPOCH"
 
 NotifyPointerRoot = constants["NotifyPointerRoot"]
 NotifyDetailNone = constants["NotifyDetailNone"]
@@ -257,6 +261,20 @@ class SeamlessWindowServer(WindowServer):
     # WM lifecycle - the seamless server creates the `Wm` instance, calls
     # `init_wm` once it has the X11 connection ready (see SeamlessServer.setup)
     # --------------------------------------------------------------------
+
+    def init_epoch(self) -> None:
+        """
+        Our window ids are the X11 window ids: they remain valid for as long as the X11 server is running,
+        even if the xpra server is upgraded or restarted, so keep the epoch with the X11 server.
+        """
+        with xlog:
+            epoch = root_get(EPOCH_PROPERTY, "latin1") or ""
+            # any X11 client can change this property:
+            if valid_uuid(epoch):
+                self.epoch = epoch
+            else:
+                root_set(EPOCH_PROPERTY, "latin1", self.epoch)
+        log("init_epoch() epoch=%s", self.epoch)
 
     def get_wid(self, model) -> int:
         # reverse lookup: window model -> window id. Returns -1 if the

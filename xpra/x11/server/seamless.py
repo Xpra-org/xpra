@@ -102,6 +102,7 @@ class SeamlessServer(GObject.GObject, ServerBase):
             window_sub._wm.init_atoms()
             window_sub.receive_root_events()
             self.init_wm()
+            window_sub.init_epoch()
 
     def get_child_env(self) -> dict[str, str]:
         env: dict[str, str] = super().get_child_env()

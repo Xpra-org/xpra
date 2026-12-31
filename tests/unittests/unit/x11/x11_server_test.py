@@ -71,6 +71,30 @@ class X11ServerTest(ServerTestUtil):
 		xvfb.terminate()
 
 
+	def test_window_epoch(self):
+		def get_ids() -> tuple[str, str]:
+			info = self.get_server_info(display)
+			return info.get("window.epoch", ""), info.get("uuid", "")
+		display, xvfb, server = self.start_test_xvfb_and_server("--windows=yes")
+		epoch, uuid = get_ids()
+		assert epoch and uuid, f"missing epoch {epoch!r} or uuid {uuid!r}"
+		#the X11 window ids are still valid after an upgrade:
+		upgraded = self.check_server("upgrade", display, "--windows=yes")
+		assert pollwait(server, SERVER_TIMEOUT) is not None, "the server should have been replaced"
+		self.assertEqual(get_ids()[0], epoch)
+		self.check_stop_server(upgraded, "exit", display)
+		xvfb.terminate()
+		assert pollwait(xvfb, 5) is not None
+		#same display number, but a new X11 server:
+		xvfb = self.start_Xvfb(display)
+		time.sleep(1)
+		server = self.check_fast_start_server(display, "--use-display=yes", "--windows=yes")
+		new_epoch = get_ids()[0]
+		assert new_epoch and new_epoch != epoch, f"the epoch should have changed from {epoch!r}: {new_epoch!r}"
+		self.check_stop_server(server, "stop", display)
+		xvfb.terminate()
+
+
 	def test_dbus(self):
 		dbus_send = which("dbus-send")
 		if not dbus_send:

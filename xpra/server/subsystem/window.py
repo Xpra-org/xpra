@@ -9,6 +9,7 @@ from typing import Any, NoReturn
 from collections.abc import Sequence
 
 from xpra.constants import MAX_WINDOW_SIZE
+from xpra.os_util import get_hex_uuid
 from xpra.util.objects import typedict
 from xpra.util.str_fn import csv
 from xpra.server.common import is_readonly_source
@@ -61,7 +62,7 @@ class WindowServer(StubSubsystem):
     """
     __slots__ = (
         "_counter", "_id_to_window", "_max_window_id", "_window_to_id", "border", "client_properties",
-        "window_filters", "window_max_size", "window_min_size",
+        "epoch", "window_filters", "window_max_size", "window_min_size",
     )
     PREFIX = "window"
     # the X11 servers use 1, as X11 windows cannot be empty:
@@ -74,6 +75,10 @@ class WindowServer(StubSubsystem):
         self._window_to_id: dict[Any, int] = {}
         self._id_to_window: dict[int, Any] = {}
         self._counter = 0
+        # changes whenever the window ids given out before are no longer valid,
+        # unlike the server's uuid which is preserved by upgrades.
+        # our counter starts again with every server process, and so does the epoch:
+        self.epoch = get_hex_uuid()
         # the default border for the clients that don't specify one:
         self.border = ""
         self.window_filters = []
@@ -199,6 +204,7 @@ class WindowServer(StubSubsystem):
         return {
             "windows": True,
             "border": self.border,
+            "window": {"epoch": self.epoch},
         }
 
     def get_info(self, _proto) -> dict[str, Any]:
@@ -209,6 +215,7 @@ class WindowServer(StubSubsystem):
                 "count": count,
                 "filters": filter_info,
                 "border": self.border,
+                "epoch": self.epoch,
             }
         }
 

@@ -94,6 +94,18 @@ are ignored. The popup's normal unmap handling sends `window-destroy` to clients
 The default `Control+Escape` shortcut releases local grabs and sends this request
 for each popup known to the client.
 
+The server's `window.epoch` is an opaque string which changes whenever the window IDs
+it has sent before are no longer valid. A client that reconnects can compare it with the
+previous value to find out if a window ID can still refer to the same window.
+The server's `uuid` cannot be used for this: it is preserved by `xpra upgrade`,
+but the window IDs may not be.
+The X11 seamless server uses the X11 window IDs, so its epoch is stored on the
+root window (`XPRA_WINDOW_EPOCH`) and lasts as long as the X11 server does.
+All the other servers number their windows themselves and use a new epoch every time
+they are started.
+The same epoch does not guarantee that a window still exists, or that its ID has not
+been used again: the X11 server can recycle the IDs of the windows that have been closed.
+
 <div class="docs-section-heading" markdown="1">
 
 ## Network Packets
