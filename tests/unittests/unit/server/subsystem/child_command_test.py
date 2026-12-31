@@ -15,6 +15,7 @@ from select import select
 from textwrap import dedent
 from unittest.mock import Mock, patch
 
+from xpra.exit_codes import ExitCode
 from xpra.net.packet_type import COMMAND_START
 from xpra.os_util import POSIX, OPENBSD
 from xpra.util.child_reaper import ChildReaper, get_child_reaper
@@ -207,6 +208,34 @@ class ChildCommandProcessGroupTest(unittest.TestCase):
                         for call in queue:
                             call()
                     self.assertEqual(start_command.called, not readonly and not disconnect)
+
+    def test_start_child_failed(self):
+        from xpra.server.subsystem import command
+        missing = "/no/such/command"
+        for start, start_child, exit_with_children, closing, exits in (
+                ((), (missing, ), True, False, True),
+                ((), (missing, ), False, False, False),
+                ((), (missing, ), True, True, False),
+                ((), (missing, "good"), True, False, False),
+                (("good", ), (missing, ), True, False, True),
+                ((missing, ), (), True, False, False),
+        ):
+            with self.subTest(start=start, start_child=start_child, exit_with_children=exit_with_children, closing=closing):
+                server = Mock(_closing=closing, _exit_code=ExitCode.OK)
+                server.idle_add = lambda fn, *args: fn(*args)
+                ccs = command.ChildCommandServer(server)
+                ccs.exit_with_children = exit_with_children
+
+                def start_command(name, _cmd, ignore=False, **_kwargs):
+                    if name == missing:
+                        return None
+                    ccs.children_started.append(Mock(ignore=ignore, dead=False))
+                    return Mock()
+                with patch.object(command.ChildCommandServer, "start_command", side_effect=start_command), \
+                        patch.object(command, "log"):
+                    ccs._exec_commands(start, start_child)
+                self.assertEqual(server.clean_quit.called, exits)
+                self.assertEqual(server._exit_code, ExitCode.COMPONENT_MISSING if exits else ExitCode.OK)
 
     def test_launch_process_group(self):
         from xpra.server.subsystem import command
