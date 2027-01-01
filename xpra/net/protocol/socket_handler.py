@@ -223,7 +223,7 @@ class SocketProtocol:
         self.make_frame_header: Callable[[str | int, list[SizedBuffer]], SizedBuffer] = self.noframe_header
         self._write_queue: Queue[WriteRequest | None] = Queue(1)
         self._pre_read: list[SizedBuffer] = []
-        self.read_ahead = 0  # opt in only after session startup
+        self.read_ahead = 0  # disabled until session startup completes
         self._get_packet_cb: Callable[[], tuple[Packet, bool, bool]] = get_packet_cb
         # counters:
         self.input_stats: dict[str, int] = {}

@@ -2,6 +2,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -64,21 +65,39 @@ class StreamTests(unittest.TestCase):
 
     def test_session_gate(self):
         server = Mock()
-        for kind, enabled, expected in (
-            ("socket", True, 8192),
-            ("tcp", True, 8192),
-            ("ssl", True, 0),
-            ("ws", True, 0),
-            ("socket", False, 0),
+        for kind, setting, expected in (
+            ("socket", None, 8192),
+            ("tcp", None, 8192),
+            ("ssl", None, 0),
+            ("ws", None, 0),
+            ("socket", "0", 0),
+            ("tcp", "0", 0),
+            ("socket", "1", 8192),
         ):
-            p = self.protocol(bytearray(), ahead=0)
-            p.socket_type = kind
-            p.read_buffer_size = 65536
-            ss = SimpleNamespace(protocol=p, startup_complete=Mock(), uuid="test")
-            with patch.object(client_session, "READ_AHEAD", enabled):
+            with self.subTest(kind=kind, setting=setting), patch.dict(os.environ):
+                os.environ.pop("XPRA_SESSION_READ_AHEAD", None)
+                if setting is not None:
+                    os.environ["XPRA_SESSION_READ_AHEAD"] = setting
+                p = self.protocol(bytearray(), ahead=0)
+                p.socket_type = kind
+                p.read_buffer_size = 65536
+                ss = SimpleNamespace(protocol=p, startup_complete=Mock(), uuid="test")
                 client_session.ClientSessionServer.client_startup_complete(server, ss)
-            ss.startup_complete.assert_called_once()
-            self.assertEqual(p.read_ahead, expected)
+                ss.startup_complete.assert_called_once()
+                self.assertEqual(p.read_ahead, expected)
+
+    def test_transport_subclass(self):
+        class FramedProtocol(SocketProtocol):
+            pass
+
+        p = FramedProtocol.__new__(FramedProtocol)
+        p.socket_type = "tcp"
+        p.read_buffer_size = 65536
+        p.read_ahead = 0
+        ss = SimpleNamespace(protocol=p, startup_complete=Mock(), uuid="test")
+        with patch.dict(os.environ, XPRA_SESSION_READ_AHEAD="1"):
+            client_session.ClientSessionServer.client_startup_complete(Mock(), ss)
+        self.assertEqual(p.read_ahead, 0)
 
 
 if __name__ == "__main__":

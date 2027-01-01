@@ -19,7 +19,6 @@ from xpra.log import Logger
 
 log = Logger("server")
 netlog = Logger("network")
-READ_AHEAD = envbool("XPRA_SESSION_READ_AHEAD", False)
 
 
 class ClientSessionServer(StubSubsystem):
@@ -111,9 +110,9 @@ class ClientSessionServer(StubSubsystem):
             reject("error accepting new connection")
 
     def client_startup_complete(self, ss) -> None:
-        if READ_AHEAD:
+        if envbool("XPRA_SESSION_READ_AHEAD", True):
             from xpra.net.protocol.socket_handler import SocketProtocol
-            proto = ss.protocol
+            proto = getattr(ss, "protocol", None)
             # No read-ahead for initial protocol negotiation, proxies or framed transports.
             if type(proto) is SocketProtocol and getattr(proto, "socket_type", "") in ("socket", "tcp"):
                 proto.read_ahead = min(8192, proto.read_buffer_size)
