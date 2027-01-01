@@ -17,7 +17,7 @@ from xpra.server.source.display import DisplayConnection
 from xpra.util.env import envbool
 from xpra.exit_codes import ExitCode
 from xpra.net.common import PacketElement
-from xpra.server import ServerExitMode, CLOBBER_UPGRADE
+from xpra.server import ServerExitMode, CLOBBER_UPGRADE, features
 from xpra.util.gobject import n_arg_signal, to_gsignals
 from xpra.x11.common import get_wm_name
 from xpra.server.base import ServerBase
@@ -59,7 +59,7 @@ class SeamlessServer(GObject.GObject, ServerBase):
 
     def __init__(self, clobber):
         self.input_batches = None
-        if envbool("XPRA_X11_INPUT_BATCH", False):
+        if features.keyboard and envbool("XPRA_X11_INPUT_BATCH", True):
             from xpra.x11.server.input_batch import InputBatches
             self.input_batches = InputBatches(self)
         self.clobber = clobber

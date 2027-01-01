@@ -2,6 +2,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+import os
 import unittest
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -10,6 +11,8 @@ from unittest.mock import Mock, patch
 from xpra.net.common import Packet
 from xpra.net.dispatch import PacketDispatcher
 from xpra.net.packet_type import KEYBOARD_EVENT
+from xpra.os_util import OSX, POSIX
+from xpra.server import features
 from xpra.server.subsystem.keyboard import KeyboardManager
 from xpra.x11.server import input_batch
 
@@ -18,6 +21,24 @@ def key(down, wid=10, name="a", mods=(), code=29, **extra):
     attrs = {"modifiers": mods, "keyval": ord(name), "string": name, "keycode": code, "group": 0}
     attrs.update(extra)
     return Packet(KEYBOARD_EVENT, wid, name, down, attrs)
+
+
+@unittest.skipUnless(POSIX and not OSX, "requires X11")
+class ServerTests(unittest.TestCase):
+    def test_batch_setting(self):
+        from xpra.x11.server.seamless import SeamlessServer
+        for keyboard, setting, expected in (
+            (True, None, True),
+            (True, "0", False),
+            (True, "1", True),
+            (False, None, False),
+            (False, "1", False),
+        ):
+            with self.subTest(keyboard=keyboard, setting=setting), patch.dict(os.environ), patch.object(features, "keyboard", keyboard):
+                os.environ.pop("XPRA_X11_INPUT_BATCH", None)
+                if setting is not None:
+                    os.environ["XPRA_X11_INPUT_BATCH"] = setting
+                self.assertEqual(SeamlessServer(0).input_batches is not None, expected)
 
 
 class InputTests(unittest.TestCase):
