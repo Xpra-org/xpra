@@ -400,6 +400,16 @@ class RefreshSourceTest(unittest.TestCase):
         self.assertEqual(self.scheduler.cancelled, [timer])
         source.window.acknowledge_changes.assert_not_called()
 
+    def test_full_quality_refresh_with_mmap(self):
+        source = self.make_source()
+        source._mmap = True
+        source.has_shape = False
+        source.update_encoding_selection()
+        source.full_quality_refresh({})
+        source.send_delayed_regions.assert_called_once()
+        damage = source.send_delayed_regions.call_args.args[0]
+        self.assertEqual((damage.encoding, damage.regions), ("mmap", [rectangle(0, 0, *source.window_dimensions)]))
+
     def test_full_quality_refresh_detaches_pending_regions(self):
         source = self.make_source()
         source.do_schedule_auto_refresh("jpeg", rectangle(0, 0, 50, 50), {}, typedict())

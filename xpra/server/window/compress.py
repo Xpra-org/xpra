@@ -2488,7 +2488,7 @@ class WindowSource(WindowIconSource):
         if not self.window or not self.window.is_managed():
             # this window is no longer managed
             return
-        if not self.auto_refresh_encodings or self.is_cancelled():
+        if self.is_cancelled():
             # can happen during cleanup
             return
         refresh_regions = self.refresh_controller.clear_regions()
@@ -2496,7 +2496,8 @@ class WindowSource(WindowIconSource):
         w, h = self.window_dimensions
         refreshlog("full_quality_refresh() for %sx%s window with pending refresh regions: %s", w, h, refresh_regions)
         new_options = damage_options.copy()
-        encoding = self.auto_refresh_encodings[0]
+        # mmap is lossless, it has no encodings for auto-refresh:
+        encoding = self.auto_refresh_encodings[0] if self.auto_refresh_encodings else self.encoding
         new_options.update(self.get_refresh_options())
         refreshlog("full_quality_refresh() using %s with options=%s", encoding, new_options)
         # just refresh the whole window:
