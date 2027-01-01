@@ -241,6 +241,21 @@ class MmapIOTest(unittest.TestCase):
             # the section is gone once the client has closed it:
             self.assertEqual(init_server_mmap_section(filename, size), (None, 0))
 
+    def test_read_frees_in_order(self):
+        area = self.area()
+        size = (SIZE - 8) * 2 // 5
+        earlier = [mmap_read(area, *mmap_write(area, SIZE, b"1" * size)) for _ in range(2)]
+        earlier[0][1]()
+        chunks = mmap_write(area, SIZE, b"2" * size)
+        self.assertEqual(len(chunks), 2)
+        free_size = mmap_free_size(area, SIZE)
+        free = mmap_read(area, *chunks)[1]
+        # the second update has not been used yet:
+        self.assertEqual(mmap_free_size(area, SIZE), free_size)
+        for free_mem in (earlier[1][1], free):
+            free_mem()
+        self.assertGreater(mmap_free_size(area, SIZE), SIZE - 10)
+
     def test_unused_area_pointers(self):
         # a brand new area has both pointers set to zero:
         area = self.area()
