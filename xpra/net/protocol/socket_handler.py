@@ -223,6 +223,7 @@ class SocketProtocol:
         self.make_frame_header: Callable[[str | int, list[SizedBuffer]], SizedBuffer] = self.noframe_header
         self._write_queue: Queue[WriteRequest | None] = Queue(1)
         self._pre_read: list[SizedBuffer] = []
+        self.read_ahead = 0  # disabled until session startup completes
         self._get_packet_cb: Callable[[], tuple[Packet, bool, bool]] = get_packet_cb
         # counters:
         self.input_stats: dict[str, int] = {}
@@ -973,6 +974,23 @@ class SocketProtocol:
         return n
 
     def read_exact(self, size: int) -> memoryview | None:
+        # Read what is already available, without waiting for a full buffer.
+        # Reuse the handover queue. Never overwrite memory held by raw chunks.
+        if 0 < size < self.read_ahead and not self._closed:
+            if not self._pre_read:
+                buf = bytearray(self.read_ahead)
+                n = self.recv_into(buf)
+                if not n:
+                    return None
+                self._pre_read.append(memoryview(buf)[:n])
+            block = self._pre_read[0]
+            if len(block) >= size:
+                if len(block) == size:
+                    self._pre_read.pop(0)
+                else:
+                    self._pre_read[0] = block[size:]
+                return memoryview(block)[:size]
+        # recv_into drains any short prefix before reading the rest.
         data = bytearray(size)
         view = memoryview(data)
         pos = 0

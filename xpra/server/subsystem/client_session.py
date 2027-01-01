@@ -13,6 +13,7 @@ from xpra.os_util import valid_uuid
 from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.stub import StubSubsystem
 from xpra.util.background_worker import add_work_item
+from xpra.util.env import envbool
 from xpra.util.objects import typedict, merge_dicts
 from xpra.log import Logger
 
@@ -109,6 +110,12 @@ class ClientSessionServer(StubSubsystem):
             reject("error accepting new connection")
 
     def client_startup_complete(self, ss) -> None:
+        if envbool("XPRA_SESSION_READ_AHEAD", True):
+            from xpra.net.protocol.socket_handler import SocketProtocol
+            proto = getattr(ss, "protocol", None)
+            # No read-ahead for initial protocol negotiation, proxies or framed transports.
+            if type(proto) is SocketProtocol and getattr(proto, "socket_type", "") in ("socket", "tcp"):
+                proto.read_ahead = min(8192, proto.read_buffer_size)
         ss.startup_complete()
         self.server.server_event("startup-complete", ss.uuid)
 
