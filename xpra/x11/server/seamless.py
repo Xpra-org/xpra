@@ -58,6 +58,10 @@ class SeamlessServer(GObject.GObject, ServerBase):
     SESSION_MODE = "seamless"
 
     def __init__(self, clobber):
+        self.input_batches = None
+        if envbool("XPRA_X11_INPUT_BATCH", False):
+            from xpra.x11.server.input_batch import InputBatches
+            self.input_batches = InputBatches(self)
         self.clobber = clobber
         GObject.GObject.__init__(self)
         ServerBase.__init__(self)
@@ -65,6 +69,11 @@ class SeamlessServer(GObject.GObject, ServerBase):
         self._xsettings_enabled = True
         # the per-monitor workareas exported as `_GTK_WORKAREAS_D#`:
         self.workareas: Sequence[tuple[int, int, int, int]] = ()
+
+    def call_packet_handler(self, main, handler, proto, packet) -> None:
+        if self.input_batches and self.input_batches.queue(main, handler, proto, packet):
+            return
+        super().call_packet_handler(main, handler, proto, packet)
 
     def get_display_subsystem_class(self) -> type:
         from xpra.x11.server.display import X11SeamlessDisplayManager

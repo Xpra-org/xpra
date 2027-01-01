@@ -5,6 +5,7 @@
 # later version. See the file COPYING for details.
 
 from collections.abc import Sequence
+from contextlib import contextmanager
 
 from xpra.x11.error import xsync, xlog
 from xpra.x11.xkbhelper import clean_keyboard_state
@@ -19,21 +20,37 @@ X11Keyboard = X11KeyboardBindings()
 
 
 class XTestKeyboardDevice:
-    __slots__ = ("min_keycode", "max_keycode")
+    __slots__ = ("buffered", "max_keycode", "min_keycode")
 
     def __init__(self):
+        self.buffered = False
         with xsync:
             self.min_keycode, self.max_keycode = X11KeyboardBindings().get_minmax_keycodes()
 
     def __repr__(self):
         return "XTestKeyboardDevice"
 
+    @contextmanager
+    def key_batch(self):
+        # Nested Xpra error traps still XFlush on every exit. Only skip
+        # those inner traps while an outer one owns this short XTEST run.
+        with xsync:
+            previous = self.buffered
+            self.buffered = True
+            try:
+                yield
+            finally:
+                self.buffered = previous
+
     def press_key(self, keycode: int, press: bool) -> None:
         log("press_key%s", (keycode, press))
         if keycode < self.min_keycode or keycode > self.max_keycode:
             return
-        with xsync:
+        if self.buffered:
             XTest.xtest_fake_key(keycode, press)
+        else:
+            with xsync:
+                XTest.xtest_fake_key(keycode, press)
 
     @staticmethod
     def set_keyboard_repeat(delay: int, interval: int) -> None:
