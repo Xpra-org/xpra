@@ -50,6 +50,24 @@ class MmapIOTest(unittest.TestCase):
         self.assertEqual(bytes(rdata), data)
         free()
 
+    def test_full_area(self):
+        area = self.area()
+        data = b"x" * 500
+        written = [mmap_write(area, SIZE, data) for _ in range(8)]
+        # the client has used five updates, the writer starts again and catches up with it:
+        mmap_read(area, *written[4])[1]()
+        for _ in range(4):
+            self.assertEqual(len(mmap_write(area, SIZE, data)), 1)
+        with silence_warn(io):
+            # this one would take all that is left, and the area would look empty:
+            self.assertEqual(mmap_write(area, SIZE, data), ())
+            # the same with the writer ahead of the reader:
+            area = self.area()
+            first = mmap_write(area, SIZE, data)
+            mmap_write(area, SIZE, data)
+            mmap_read(area, *first)[1]()
+            self.assertEqual(mmap_write(area, SIZE, b"x" * (SIZE - 8 - len(data))), ())
+
     def test_invalid_chunks(self):
         area = self.area()
         for chunks in (
