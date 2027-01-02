@@ -18,7 +18,7 @@ from xpra.net.mmap.common import (
 )
 from xpra.net.common import MmapPointerError
 from xpra.util.parsing import FALSE_OPTIONS
-from xpra.common import roundup, noop, PaintCallback
+from xpra.common import roundup, PaintCallback
 from xpra.os_util import WIN32, POSIX, get_hex_uuid, get_group_id
 from xpra.util.str_fn import csv
 from xpra.util.env import envbool
@@ -438,27 +438,25 @@ def mmap_read(mmap_area, *descr_data: tuple[int, int]) -> tuple[bytes | memoryvi
     validate_chunks(mmap_area, descr_data)
     data_start: c_uint32 = int_from_buffer(mmap_area, 0)
     mv = memoryview(mmap_area)
+    end = data_start.value
+
+    def free_mem(*_args) -> None:
+        data_start.value = end
+
     if len(descr_data) == 1:
         # construct a zero copy buffer directly from the mmap zone
         # we can only move the `data_start` shared pointer after the buffer has been used
         offset, length = descr_data[0]
         end = offset + length
-
-        def free_mem(*_args) -> None:
-            data_start.value = end
-
         return mv[offset:end], free_mem
     # re-construct the buffer from discontiguous chunks
     # and concatenate them into a byte buffer
     data = []
-    end = data_start.value
     for offset, length in descr_data:
         end = offset + length
         data.append(mv[offset:end])
-    bdata = b"".join(data)
-    # we can not update the shared pointer:
-    data_start.value = end
-    return bdata, noop
+    # the shared pointer must not overtake the updates which are still waiting to be used:
+    return b"".join(data), free_mem
 
 
 def mmap_write(mmap_area, mmap_size: int, data) -> tuple[tuple[int, int], ...]:
