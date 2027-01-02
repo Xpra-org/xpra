@@ -11,6 +11,7 @@ from unittest.mock import patch
 from xpra.common import noop
 from xpra.util.objects import AdHocStruct
 from xpra.client.subsystem import encoding
+from xpra.client.gui.window import backing
 from unit.test_util import silence_error
 from unit.client.subsystem.clientmixintest_util import ClientMixinTest
 
@@ -117,6 +118,26 @@ class EncodingClientTest(ClientMixinTest):
         self.assertEqual(get_warnings(video_decoders=("none", )), 0)
         self.assertEqual(get_warnings(video_decoders=()), 0)
         self.assertEqual(get_warnings(encodings=("png", "jpeg", "rgb24")), 0)
+
+    def test_windows_created_before_the_codecs_are_loaded(self):
+        decoders = {"YUV420P": ["decoder"]}
+        helper = AdHocStruct()
+        helper.get_csc_inputs = helper.get_decodings = lambda: ()
+        helper.get_decoder_specs = lambda _encoding: decoders
+        usable = []
+        self.send = lambda *_args: usable.append(dict(backing.VIDEO_DECODERS))
+        with (
+            patch.object(backing, "getVideoHelper", return_value=helper),
+            patch.object(backing, "_loaded_video", False),
+            patch.dict(backing.VIDEO_DECODERS, clear=True),
+        ):
+            # every window does this when it is created:
+            backing.load_video()
+            self.assertFalse(backing.VIDEO_DECODERS)
+            helper.get_decodings = lambda: ("h264", )
+            encoding.Encodings(self).send_encoding_config()
+        # the server only starts using video when it receives this packet:
+        self.assertEqual([{"h264": decoders}], usable)
 
 
 def main():
