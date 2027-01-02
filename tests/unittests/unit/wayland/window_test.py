@@ -296,6 +296,23 @@ class WaylandUnmapTest(unittest.TestCase):
             for direction in (MoveResize.MOVE, MoveResize.SIZE_LEFT)
         ])
 
+    def test_pointer_enters_window(self):
+        # clients send the absolute position, and the one relative to the window as a property:
+        server = self.manager.server
+        pointer = WaylandPointerManager(server)
+        pointer.pointer_device = device = Mock()
+        server.subsystems = {"window": self.manager, "pointer": pointer}
+        server.get_server_source.return_value = self.source
+        server.get_sources_by_type.return_value = ()
+        pointer.process_mouse_common(Mock(), -1, 7, (150, 270), {"window-position": (10, 20)})
+        surface = self.window.get_property("surface")
+        device.enter_surface.assert_called_once_with(surface.xdg_surface_ptr, 10, 20)
+        self.assertEqual(device.move_pointer.call_args.args[:2], (10, 20))
+        self.assertEqual(self.manager.pointer_focus, 7)
+        pointer.process_mouse_common(Mock(), -1, 0, (5, 6), {})
+        device.leave_surface.assert_called_once_with()
+        self.assertEqual(self.manager.pointer_focus, 0)
+
     def map(self) -> None:
         self.manager._process_map(Mock(), Packet("window-map", 7, 0, 0, 100, 80, {}))
 
