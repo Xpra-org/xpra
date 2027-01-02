@@ -343,6 +343,17 @@ class WindowConnectionTest(unittest.TestCase):
         source.set_window_stacking((1,))
         self.assertFalse(source.get_window_coverage(1))
 
+    def test_lost_window_before_hello(self):
+        # the client drops the connection if any other packet comes before the hello
+        source = self.connection()
+        source.send = Mock()
+        source.hello_sent = 0.0
+        source.lost_window(1, Mock())
+        source.send.assert_not_called()
+        source.hello_sent = 1.0
+        source.lost_window(2, Mock())
+        source.send.assert_called_once_with("window-destroy", 2)
+
     def test_unsuitable_covering_windows_are_ignored(self):
         source = self.connection()
         source.set_window_stacking((1, 2))
