@@ -499,7 +499,8 @@ def mmap_write(mmap_area, mmap_size: int, data) -> tuple[tuple[int, int], ...]:
         # [****--------S++++++++++++E*********]
         chunk = mmap_size - end
         available = chunk + (start - 8)
-    if size > available:
+    # never fill the area completely: it is empty when E and S are equal
+    if size >= available:
         log.warn("Warning: mmap area is full!")
         log.warn(" we need to store %s bytes but only have %s free space left", size, available)
         return ()
