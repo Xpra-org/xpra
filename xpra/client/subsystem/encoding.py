@@ -14,7 +14,7 @@ from xpra.codecs.loader import load_codec, codec_versions, has_codec, get_codec,
 from xpra.codecs.video import getVideoHelper
 from xpra.util.parsing import parse_bool_or_int
 from xpra.common import noop
-from xpra.client.gui.window.backing import VIDEO_MAX_SIZE
+from xpra.client.gui.window.backing import VIDEO_MAX_SIZE, load_video
 from xpra.net.common import Packet, FULL_INFO, BACKWARDS_COMPATIBLE, packet_handler
 from xpra.net import compression
 from xpra.util.objects import typedict
@@ -305,6 +305,9 @@ class Encodings(StubClientSubsystem):
         }
 
     def send_encoding_config(self) -> None:
+        # the windows created before the codecs were loaded have not found any video decoders,
+        # they need them before the server uses these encodings:
+        load_video()
         caps = self.get_encodings_caps()
         log("send_encoding_config() caps=%s", caps)
         self.send(ENCODING_CONFIG, caps)

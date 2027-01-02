@@ -96,7 +96,7 @@ _loaded_video = False
 def load_video() -> None:
     # no locking needed:
     # this only runs when a backing is being instantiated,
-    # and this can only happen in the UI thread
+    # or once the codecs are loaded, always in the UI thread
     check_main_thread()
     global _loaded_video
     if _loaded_video:
