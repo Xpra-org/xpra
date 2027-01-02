@@ -51,24 +51,23 @@ class WaylandPointerManager(PointerManager):
             return
         surface = window.get_surface(wid)
         log("surface(%i)=%s", wid, surface)
-        if surface and len(pointer) >= 4 and (ptr := surface.xdg_surface_ptr):
-            x, y = pointer[2:4]
+        if surface and len(pointer) >= 2 and (ptr := surface.xdg_surface_ptr):
+            x, y = pointer[:2]
             if self.pointer_device.enter_surface(ptr, x, y):
                 window.pointer_focus = wid
         server.compositor.flush()
 
     def _adjust_pointer(self, proto, device_id: int, wid: int, pointer):
-        # entering the surface is what makes the position meaningful:
-        self.set_pointer_focus(wid, pointer)
         pointer = super()._adjust_pointer(proto, device_id, wid, pointer)
         self.pointer_position = pointer[0], pointer[1]
         return pointer
 
     def get_pointer_target(self, proto, wid: int, pos, props=None, *, device_id=-1, start_drag=False) -> tuple[int, int]:
-        # wayland surfaces are fed surface-relative coordinates:
-        if len(pos) >= 4:
-            return pos[2], pos[3]
-        return pos[0], pos[1]
+        # wayland surfaces are fed coordinates relative to the window,
+        # and entering the surface is what makes them meaningful:
+        position = self.get_pointer_window_position(pos, props)
+        self.set_pointer_focus(wid, position or ())
+        return position or (pos[0], pos[1])
 
     def _move_pointer(self, device_id: int, wid: int, pos, props=None) -> None:
         try:
