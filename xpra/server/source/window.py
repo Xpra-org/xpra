@@ -619,7 +619,8 @@ class WindowsConnection(StubClientConnection):
         ws.send_window_icon()
 
     def lost_window(self, wid: int, _window) -> None:
-        self.send(WINDOW_DESTROY, wid)
+        if self.hello_sent:
+            self.send(WINDOW_DESTROY, wid)
 
     def next_resize_counter(self, wid: int, size: tuple[int, int]) -> int:
         # 1 is the geometry sent with the new window:
