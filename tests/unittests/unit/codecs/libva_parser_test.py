@@ -146,6 +146,10 @@ class LibvaParserTest(unittest.TestCase):
                 proc = run(self.build(name))
                 self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf8", "replace"))
 
+    def test_encoder_quality_level(self):
+        proc = run(self.build("test_libva_quality_level"))
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf8", "replace"))
+
     def test_vp9(self):
         for width in WIDTHS:
             for options in VP9_OPTIONS:
