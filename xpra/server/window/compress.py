@@ -3046,6 +3046,9 @@ class WindowSource(WindowIconSource):
                 sleep((1 + i * i) / 1000)
             if not mmap_data:
                 log("mmap write failed!")
+                if len(data) < self._mmap.size - 8:
+                    # there will be room for it once the client has read the earlier updates:
+                    GLib.idle_add(self.refresh)
                 return ()
             self.global_statistics.mmap_bytes_sent += len(data)
             self.global_statistics.mmap_free_size = self._mmap.get_free_size()

@@ -192,6 +192,28 @@ class CompressTest(unittest.TestCase):
         source.window = Mock()
         return source
 
+    def test_update_without_room_in_the_mmap_area(self) -> None:
+        # the second area can never hold the 800 bytes of the image:
+        for size, refreshed in ((4096, True), (808, False)):
+            with (self.subTest(size=size), patch.object(compress, "sleep"),
+                  patch.object(compress.GLib, "idle_add") as idle_add):
+                source = self.make_cancellable_source()
+                source.suspended = False
+                source.image_depth = 24
+                source.cuda_device_context = None
+                source.rgb_formats = ("BGRX", )
+                source._encoders = {"mmap": source.mmap_encode}
+                source._mmap = Mock(size=size)
+                source._mmap.write_data.return_value = ()
+                source.window_dimensions = 40, 30
+                source.damage = Mock()
+                image = ImageWrapper(3, 4, 20, 10, (bytes(800), ), "BGRX", 24, 80)
+                self.assertIsNone(source.make_data_packet(0, 0, image, "mmap", 5, typedict()))
+                # what the main loop does next:
+                for later in idle_add.call_args_list:
+                    later.args[0](*later.args[1:])
+                self.assertEqual([item.args[:4] for item in source.damage.mock_calls], [(0, 0, 40, 30)] if refreshed else [])
+
     def test_dropping_a_delayed_region_acknowledges_it(self) -> None:
         # nothing else will: `send_delayed_regions` is never going to run for it,
         # and a wayland client throttles its rendering on that acknowledgement
